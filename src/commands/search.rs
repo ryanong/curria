@@ -97,15 +97,17 @@ pub fn run(
             .as_deref()
             .unwrap_or("-");
 
-        // Get labels for this track
+        // Get labels for this track, de-duplicating manual/predicted repeats
         let labels = store
             .get_labels_for_track(result.track.id)
             .unwrap_or_default();
-        let label_str = labels
-            .iter()
-            .map(|l| l.label.as_str())
-            .collect::<Vec<_>>()
-            .join(", ");
+        let mut label_names: Vec<&str> = Vec::new();
+        for label in &labels {
+            if !label_names.contains(&label.label.as_str()) {
+                label_names.push(label.label.as_str());
+            }
+        }
+        let label_str = label_names.join(", ");
         let label_display: String = label_str.chars().take(13).collect();
 
         println!(

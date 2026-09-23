@@ -1,27 +1,35 @@
+//! CLAP (Contrastive Language-Audio Pretraining) encoders.
+//!
+//! Audio and text are embedded into the same 512-d space by the ONNX exports of
+//! `laion/clap-htsat-unfused` (hosted as `Xenova/clap-htsat-unfused`), so a
+//! natural-language query can be compared to a track with cosine similarity.
+
 use anyhow::{Context, Result, bail};
-use candle_core::{DType, Device, Tensor};
-use candle_nn::VarBuilder;
+use candle_core::Device;
 use hf_hub::HFClientSync;
+use ort::session::Session;
+use ort::value::Tensor;
+use std::cell::RefCell;
 use std::path::PathBuf;
 
-use crate::audio::TARGET_SAMPLE_RATE;
+use crate::mel::{MelExtractor, N_MELS, fit_waveform};
 
-/// CLAP model identifier on HuggingFace Hub.
-const CLAP_MODEL_ID: &str = "laion/clap-htsat-unfused";
+/// HuggingFace repo holding the ONNX CLAP exports.
+const CLAP_REPO_OWNER: &str = "Xenova";
+const CLAP_REPO_NAME: &str = "clap-htsat-unfused";
 
-/// Embedding dimensionality produced by the CLAP model.
+/// Model files within that repo.
+const AUDIO_MODEL_FILE: &str = "onnx/audio_model.onnx";
+const TEXT_MODEL_FILE: &str = "onnx/text_model.onnx";
+const TOKENIZER_FILE: &str = "tokenizer.json";
+
+/// Embedding dimensionality produced by the CLAP projection heads.
 pub const EMBEDDING_DIM: usize = 512;
 
-/// Number of mel bins for CLAP spectrogram input.
-const MEL_BINS: usize = 128;
+/// Number of samples the audio branch consumes per chunk (10 s at 48 kHz).
+pub const CHUNK_SAMPLES: usize = 480_000;
 
-/// Hop length in samples (64ms at 48kHz).
-const HOP_LENGTH: usize = (0.064 * TARGET_SAMPLE_RATE as f64) as usize;
-
-/// Window length in samples (25ms at 48kHz).
-const WINDOW_LENGTH: usize = (0.025 * TARGET_SAMPLE_RATE as f64) as usize;
-
-/// Detect the best available compute device.
+/// Detect the best available compute device for the classifier head (candle).
 pub fn detect_device() -> Result<Device> {
     #[cfg(feature = "metal")]
     {
@@ -43,214 +51,248 @@ pub fn detect_device() -> Result<Device> {
     Ok(Device::Cpu)
 }
 
-/// Download CLAP model weights from HuggingFace Hub, caching locally.
-pub fn download_model_weights() -> Result<PathBuf> {
-    eprintln!("Downloading CLAP model weights (~1.2GB)...");
+/// Download a file from the CLAP ONNX repo, using the local HF cache.
+fn download(filename: &str) -> Result<PathBuf> {
     let client = HFClientSync::new().context("Failed to initialize HuggingFace Hub client")?;
-    let repo = client.model("laion", "clap-htsat-unfused");
-    let weights_path = repo
-        .download_file()
-        .filename("model.safetensors")
+    let repo = client.model(CLAP_REPO_OWNER, CLAP_REPO_NAME);
+    repo.download_file()
+        .filename(filename)
         .send()
-        .context("Failed to download CLAP model weights")?;
-    eprintln!("Model weights cached at: {}", weights_path.display());
-    Ok(weights_path)
+        .with_context(|| format!("Failed to download {filename} from {CLAP_REPO_OWNER}/{CLAP_REPO_NAME}"))
 }
 
-/// CLAP audio encoder wrapper.
+/// Build an ONNX Runtime session for a model file.
+fn build_session(path: &PathBuf) -> Result<Session> {
+    let threads = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4);
+    Session::builder()
+        .context("Failed to create ONNX session builder")?
+        .with_intra_threads(threads)
+        .map_err(|e| anyhow::anyhow!("Failed to configure ONNX thread pool: {e}"))?
+        .commit_from_file(path)
+        .with_context(|| format!("Failed to load ONNX model: {}", path.display()))
+}
+
+/// Pick an output by preferred name, falling back to the first output.
+fn resolve_output(session: &Session, preferred: &str) -> Result<String> {
+    let outputs = session.outputs();
+    if outputs.is_empty() {
+        bail!("ONNX model exposes no outputs");
+    }
+    let name = outputs
+        .iter()
+        .find(|o| o.name() == preferred)
+        .or_else(|| outputs.first())
+        .map(|o| o.name().to_string())
+        .unwrap();
+    Ok(name)
+}
+
+/// True if the model declares an input with the given name.
+fn has_input(session: &Session, name: &str) -> bool {
+    session.inputs().iter().any(|i| i.name() == name)
+}
+
+/// Log a model's declared inputs/outputs when `CURRIA_DEBUG` is set.
+fn debug_io(label: &str, session: &Session) {
+    if std::env::var_os("CURRIA_DEBUG").is_none() {
+        return;
+    }
+    let inputs: Vec<&str> = session.inputs().iter().map(|i| i.name()).collect();
+    let outputs: Vec<&str> = session.outputs().iter().map(|o| o.name()).collect();
+    eprintln!("{label} model inputs: {inputs:?}, outputs: {outputs:?}");
+}
+
+/// CLAP audio encoder: log-mel spectrogram → HTSAT → 512-d projection.
 pub struct ClapAudioEncoder {
-    device: Device,
-    // Model weights loaded via candle - the actual model architecture
-    // will be implemented when we wire up candle-transformers' CLAP support
-    _weights_path: PathBuf,
-    _var_builder: VarBuilder<'static>,
+    session: RefCell<Session>,
+    mel: MelExtractor,
+    output_name: String,
+    wants_is_longer: bool,
 }
 
 impl ClapAudioEncoder {
-    /// Load the CLAP audio encoder model.
-    pub fn new(device: &Device) -> Result<Self> {
-        let weights_path = download_model_weights()?;
-        let vb = unsafe {
-            VarBuilder::from_mmaped_safetensors(&[&weights_path], DType::F32, device)
-                .context("Failed to load CLAP model weights")?
-        };
+    /// Load the audio branch (downloads ~118 MB on first use).
+    pub fn new(_device: &Device) -> Result<Self> {
+        let path = download(AUDIO_MODEL_FILE)?;
+        let session = build_session(&path)?;
+        debug_io("CLAP audio", &session);
+        let output_name = resolve_output(&session, "audio_embeds")?;
+        let wants_is_longer = has_input(&session, "is_longer");
 
         Ok(Self {
-            device: device.clone(),
-            _weights_path: weights_path,
-            _var_builder: vb,
+            session: RefCell::new(session),
+            mel: MelExtractor::new(),
+            output_name,
+            wants_is_longer,
         })
     }
 
-    /// Compute a 512-d embedding from a single audio chunk (raw f32 samples at 48kHz).
+    /// Embed a single 10 s audio chunk (48 kHz mono f32 samples).
     pub fn encode_audio_chunk(&self, samples: &[f32]) -> Result<Vec<f32>> {
-        let spectrogram = compute_mel_spectrogram(samples, &self.device)?;
-        // Forward pass through the CLAP audio encoder
-        // For now, we use mean pooling over the spectrogram as a placeholder
-        // until full CLAP architecture is wired via candle-transformers
-        let embedding = self.forward_audio(&spectrogram)?;
-        let embedding_vec = embedding.to_vec1::<f32>()?;
-        Ok(embedding_vec)
+        let mut embeddings = self.encode_batch(std::slice::from_ref(&samples.to_vec()))?;
+        Ok(embeddings.pop().unwrap_or_default())
     }
 
-    /// Encode multiple chunks and return the averaged embedding.
+    /// Embed several chunks and return their L2-normalized mean embedding.
     pub fn encode_chunks(&self, chunks: &[Vec<f32>]) -> Result<Vec<f32>> {
         if chunks.is_empty() {
             bail!("No audio chunks to encode");
         }
 
-        let mut sum = vec![0.0f32; EMBEDDING_DIM];
-        for chunk in chunks {
-            let emb = self.encode_audio_chunk(chunk)?;
-            for (s, e) in sum.iter_mut().zip(emb.iter()) {
-                *s += e;
+        let embeddings = self.encode_batch(chunks)?;
+
+        let mut mean = vec![0.0f32; EMBEDDING_DIM];
+        for emb in &embeddings {
+            for (m, e) in mean.iter_mut().zip(emb.iter()) {
+                *m += e;
             }
         }
-
-        let n = chunks.len() as f32;
-        for s in &mut sum {
-            *s /= n;
+        let n = embeddings.len() as f32;
+        for m in &mut mean {
+            *m /= n;
         }
 
-        // L2 normalize the averaged embedding
-        let norm: f32 = sum.iter().map(|x| x * x).sum::<f32>().sqrt();
-        if norm > 0.0 {
-            for s in &mut sum {
-                *s /= norm;
-            }
-        }
-
-        Ok(sum)
+        Ok(l2_normalize(mean))
     }
 
-    fn forward_audio(&self, spectrogram: &Tensor) -> Result<Tensor> {
-        // Placeholder: project spectrogram to EMBEDDING_DIM via mean pooling
-        // This will be replaced with the actual CLAP HTSAT encoder architecture
-        let _spec_shape = spectrogram.dims();
-        let mean_pooled = spectrogram.mean(1)?;
-        // Project to EMBEDDING_DIM if needed
-        let current_dim = mean_pooled.dims()[mean_pooled.dims().len() - 1];
-        if current_dim != EMBEDDING_DIM {
-            // Truncate or pad to EMBEDDING_DIM
-            let result = if current_dim > EMBEDDING_DIM {
-                mean_pooled.narrow(mean_pooled.dims().len() - 1, 0, EMBEDDING_DIM)?
-            } else {
-                let padding = Tensor::zeros(
-                    &[EMBEDDING_DIM - current_dim],
-                    DType::F32,
-                    &self.device,
-                )?;
-                Tensor::cat(&[&mean_pooled.flatten_all()?, &padding], 0)?
-            };
-            Ok(result)
-        } else {
-            Ok(mean_pooled.flatten_all()?)
+    /// Run the audio branch over a batch of chunks, one embedding per chunk.
+    fn encode_batch(&self, chunks: &[Vec<f32>]) -> Result<Vec<Vec<f32>>> {
+        let batch = chunks.len();
+        let mut features: Vec<f32> = Vec::new();
+        let mut frames = 0usize;
+
+        for chunk in chunks {
+            let waveform = fit_waveform(chunk, CHUNK_SAMPLES);
+            let (mel, chunk_frames) = self.mel.log_mel(&waveform);
+            if frames == 0 {
+                frames = chunk_frames;
+            } else if chunk_frames != frames {
+                bail!("Inconsistent mel frame counts within a batch");
+            }
+            features.extend_from_slice(&mel);
         }
+
+        // CLAP expects [batch, 1, frames, n_mels].
+        let shape = vec![batch as i64, 1, frames as i64, N_MELS as i64];
+        let mut feeds = ort::inputs! {
+            "input_features" => Tensor::from_array((shape, features))?
+        };
+        if self.wants_is_longer {
+            let is_longer = Tensor::from_array((vec![batch as i64, 1], vec![false; batch]))?;
+            feeds.push(("is_longer".into(), is_longer.into()));
+        }
+
+        let mut session = self.session.borrow_mut();
+        let outputs = session.run(feeds).context("CLAP audio inference failed")?;
+        let (shape, data) = outputs[self.output_name.as_str()]
+            .try_extract_tensor::<f32>()
+            .context("Failed to read CLAP audio embeddings")?;
+
+        let dim = *shape.last().context("Empty audio embedding shape")? as usize;
+        if dim != EMBEDDING_DIM {
+            bail!("Unexpected CLAP audio embedding dimension: {dim}");
+        }
+
+        Ok(data
+            .chunks(EMBEDDING_DIM)
+            .take(batch)
+            .map(|c| l2_normalize(c.to_vec()))
+            .collect())
     }
 }
 
-/// CLAP text encoder wrapper for semantic search.
+/// CLAP text encoder: RoBERTa tower → 512-d projection.
 pub struct ClapTextEncoder {
-    device: Device,
-    _weights_path: PathBuf,
-    _var_builder: VarBuilder<'static>,
+    session: RefCell<Session>,
+    tokenizer: tokenizers::Tokenizer,
+    output_name: String,
+    wants_attention_mask: bool,
+    wants_token_type_ids: bool,
 }
 
 impl ClapTextEncoder {
-    /// Load the CLAP text encoder model.
-    pub fn new(device: &Device) -> Result<Self> {
-        let weights_path = download_model_weights()?;
-        let vb = unsafe {
-            VarBuilder::from_mmaped_safetensors(&[&weights_path], DType::F32, device)
-                .context("Failed to load CLAP text encoder weights")?
-        };
+    /// Load the text branch (downloads ~500 MB on first use).
+    pub fn new(_device: &Device) -> Result<Self> {
+        let path = download(TEXT_MODEL_FILE)?;
+        let tokenizer_path = download(TOKENIZER_FILE)?;
+        let tokenizer = tokenizers::Tokenizer::from_file(&tokenizer_path)
+            .map_err(|e| anyhow::anyhow!("Failed to load CLAP tokenizer: {e}"))?;
+        let session = build_session(&path)?;
+        debug_io("CLAP text", &session);
+        if !has_input(&session, "input_ids") {
+            bail!("CLAP text model does not expose an `input_ids` input");
+        }
+        let output_name = resolve_output(&session, "text_embeds")?;
+        let wants_attention_mask = has_input(&session, "attention_mask");
+        let wants_token_type_ids = has_input(&session, "token_type_ids");
 
         Ok(Self {
-            device: device.clone(),
-            _weights_path: weights_path,
-            _var_builder: vb,
+            session: RefCell::new(session),
+            tokenizer,
+            output_name,
+            wants_attention_mask,
+            wants_token_type_ids,
         })
     }
 
-    /// Encode a text query into a 512-d embedding.
+    /// Embed a natural-language query into the shared 512-d CLAP space.
     pub fn encode_text(&self, query: &str) -> Result<Vec<f32>> {
-        // Tokenize the query text
-        let tokens = tokenize_text(query)?;
-        let token_tensor =
-            Tensor::new(tokens.as_slice(), &self.device)?.unsqueeze(0)?;
+        let encoding = self
+            .tokenizer
+            .encode(query, true)
+            .map_err(|e| anyhow::anyhow!("Failed to tokenize query: {e}"))?;
 
-        // Forward pass through CLAP text encoder
-        // Placeholder: hash-based embedding until full CLAP text encoder is wired
-        let embedding = self.forward_text(&token_tensor)?;
-        let embedding_vec = embedding.to_vec1::<f32>()?;
+        let ids: Vec<i64> = encoding.get_ids().iter().map(|&i| i as i64).collect();
+        let mask: Vec<i64> = encoding
+            .get_attention_mask()
+            .iter()
+            .map(|&m| m as i64)
+            .collect();
+        let len = ids.len() as i64;
 
-        // L2 normalize
-        let norm: f32 = embedding_vec.iter().map(|x| x * x).sum::<f32>().sqrt();
-        let normalized: Vec<f32> = if norm > 0.0 {
-            embedding_vec.iter().map(|x| x / norm).collect()
-        } else {
-            embedding_vec
+        let mut feeds = ort::inputs! {
+            "input_ids" => Tensor::from_array((vec![1, len], ids))?,
         };
+        if self.wants_attention_mask {
+            feeds.push((
+                "attention_mask".into(),
+                Tensor::from_array((vec![1, len], mask))?.into(),
+            ));
+        }
+        if self.wants_token_type_ids {
+            let zeros = vec![0i64; len as usize];
+            feeds.push((
+                "token_type_ids".into(),
+                Tensor::from_array((vec![1, len], zeros))?.into(),
+            ));
+        }
 
-        Ok(normalized)
-    }
+        let mut session = self.session.borrow_mut();
+        let outputs = session.run(feeds).context("CLAP text inference failed")?;
+        let (shape, data) = outputs[self.output_name.as_str()]
+            .try_extract_tensor::<f32>()
+            .context("Failed to read CLAP text embedding")?;
 
-    fn forward_text(&self, _token_tensor: &Tensor) -> Result<Tensor> {
-        // Placeholder: generate a deterministic embedding from tokens
-        // Will be replaced with actual CLAP text transformer
-        let embedding = Tensor::randn(0.0f32, 1.0, &[EMBEDDING_DIM], &self.device)?;
-        Ok(embedding)
+        let dim = *shape.last().context("Empty text embedding shape")? as usize;
+        if dim != EMBEDDING_DIM {
+            bail!("Unexpected CLAP text embedding dimension: {dim}");
+        }
+
+        Ok(l2_normalize(data[..EMBEDDING_DIM].to_vec()))
     }
 }
 
-/// Simple whitespace tokenizer as a placeholder.
-/// Will be replaced with the proper CLAP tokenizer.
-fn tokenize_text(text: &str) -> Result<Vec<i64>> {
-    let tokens: Vec<i64> = text
-        .split_whitespace()
-        .take(77) // CLIP/CLAP max sequence length
-        .enumerate()
-        .map(|(i, _)| i as i64 + 1)
-        .collect();
-    Ok(tokens)
-}
-
-/// Compute a mel spectrogram from raw audio samples.
-fn compute_mel_spectrogram(samples: &[f32], device: &Device) -> Result<Tensor> {
-    let n_fft = WINDOW_LENGTH.next_power_of_two();
-    let num_frames = if samples.len() > HOP_LENGTH {
-        (samples.len() - WINDOW_LENGTH) / HOP_LENGTH + 1
-    } else {
-        1
-    };
-
-    // Simple magnitude spectrogram approximation
-    // Full mel filterbank will be implemented with proper FFT
-    let mut spectrogram = vec![0.0f32; num_frames * MEL_BINS];
-
-    for frame_idx in 0..num_frames {
-        let start = frame_idx * HOP_LENGTH;
-        let end = (start + n_fft).min(samples.len());
-        let frame = &samples[start..end];
-
-        // Compute energy in MEL_BINS frequency bands (simplified)
-        let band_size = frame.len().max(1) / MEL_BINS.max(1);
-        for bin in 0..MEL_BINS {
-            let bin_start = bin * band_size;
-            let bin_end = ((bin + 1) * band_size).min(frame.len());
-            if bin_start < frame.len() {
-                let energy: f32 = frame[bin_start..bin_end]
-                    .iter()
-                    .map(|s| s * s)
-                    .sum::<f32>();
-                // Convert to log-mel scale
-                spectrogram[frame_idx * MEL_BINS + bin] = (energy + 1e-10).ln();
-            }
+/// Scale a vector to unit L2 norm (no-op for the zero vector).
+fn l2_normalize(mut v: Vec<f32>) -> Vec<f32> {
+    let norm: f32 = v.iter().map(|x| x * x).sum::<f32>().sqrt();
+    if norm > 0.0 {
+        for x in &mut v {
+            *x /= norm;
         }
     }
-
-    let tensor = Tensor::from_vec(spectrogram, &[num_frames, MEL_BINS], device)?;
-    Ok(tensor)
+    v
 }
 
 /// Compute cosine similarity between two embedding vectors.

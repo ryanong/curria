@@ -1,1 +1,5 @@
 /target
+.DS_Store
+
+# Local audio libraries used for testing - never commit media files
+/NICO MUSIC/

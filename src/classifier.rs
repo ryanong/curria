@@ -13,6 +13,7 @@ pub const FEATURE_DIM: usize = EMBEDDING_DIM + METADATA_FEATURES;
 /// Multi-label sigmoid classifier.
 pub struct MultiLabelClassifier {
     linear: Linear,
+    var_map: VarMap,
     num_labels: usize,
     device: Device,
 }
@@ -26,6 +27,7 @@ impl MultiLabelClassifier {
 
         Ok(Self {
             linear,
+            var_map,
             num_labels,
             device: device.clone(),
         })
@@ -66,6 +68,7 @@ impl MultiLabelClassifier {
 
         Ok(Self {
             linear,
+            var_map,
             num_labels,
             device: device.clone(),
         })
@@ -78,9 +81,10 @@ impl MultiLabelClassifier {
         Ok(probs)
     }
 
-    /// Train the classifier on labeled data.
+    /// Train the classifier on labeled data, updating this instance's weights
+    /// in place so they can be serialized afterwards.
     ///
-    /// Returns per-label accuracy after training.
+    /// Returns per-label accuracy on the training data.
     pub fn train(
         &self,
         features: &Tensor,
@@ -88,12 +92,8 @@ impl MultiLabelClassifier {
         epochs: usize,
         learning_rate: f64,
     ) -> Result<Vec<f64>> {
-        let var_map = VarMap::new();
-        let vb = VarBuilder::from_varmap(&var_map, DType::F32, &self.device);
-        let linear = linear(FEATURE_DIM, self.num_labels, vb.pp("classifier"))?;
-
         let mut optimizer =
-            candle_nn::AdamW::new(var_map.all_vars(), candle_nn::ParamsAdamW {
+            candle_nn::AdamW::new(self.var_map.all_vars(), candle_nn::ParamsAdamW {
                 lr: learning_rate,
                 ..Default::default()
             })?;
@@ -103,7 +103,7 @@ impl MultiLabelClassifier {
             num_samples, self.num_labels, epochs);
 
         for epoch in 0..epochs {
-            let logits = linear.forward(features)?;
+            let logits = self.linear.forward(features)?;
             let probs = ops::sigmoid(&logits)?;
 
             // Binary cross-entropy loss
@@ -125,7 +125,7 @@ impl MultiLabelClassifier {
         }
 
         // Compute per-label accuracy
-        let final_logits = linear.forward(features)?;
+        let final_logits = self.linear.forward(features)?;
         let final_probs = ops::sigmoid(&final_logits)?;
         let predictions = final_probs.ge(0.5f32)?;
         let labels_bool = labels.ge(0.5f32)?;
@@ -239,4 +239,63 @@ fn encode_musical_key(key: Option<&str>) -> [f32; 24] {
     }
 
     onehot
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Build a trivially separable two-label dataset: label 0 fires when the
+    /// first embedding dimension is positive, label 1 when it is negative.
+    fn synthetic_dataset(device: &Device) -> Result<(Tensor, Tensor)> {
+        let samples = 40;
+        let mut features = Vec::with_capacity(samples * FEATURE_DIM);
+        let mut labels: Vec<f32> = Vec::with_capacity(samples * 2);
+
+        for i in 0..samples {
+            let positive = i % 2 == 0;
+            let mut row = vec![0.0f32; FEATURE_DIM];
+            row[0] = if positive { 1.0 } else { -1.0 };
+            features.extend_from_slice(&row);
+            labels.extend_from_slice(if positive { &[1.0f32, 0.0] } else { &[0.0f32, 1.0] });
+        }
+
+        Ok((
+            Tensor::from_vec(features, &[samples, FEATURE_DIM], device)?,
+            Tensor::from_vec(labels, &[samples, 2], device)?,
+        ))
+    }
+
+    /// Training must mutate the classifier that gets serialized, and a
+    /// round-trip through `serialize_weights`/`from_weights` must preserve
+    /// predictions. A previous version trained a throwaway copy of the layer
+    /// and persisted the untrained random weights instead.
+    #[test]
+    fn training_updates_serialized_weights() -> Result<()> {
+        let device = Device::Cpu;
+        let (features, labels) = synthetic_dataset(&device)?;
+
+        let classifier = MultiLabelClassifier::new(2, &device)?;
+        let before = classifier.serialize_weights()?;
+        let accuracies = classifier.train(&features, &labels, 300, 0.05)?;
+        let after = classifier.serialize_weights()?;
+
+        assert_ne!(before, after, "serialized weights did not change after training");
+        for acc in &accuracies {
+            assert!(*acc > 0.9, "separable data should train cleanly, got {acc}");
+        }
+
+        // Reloading the saved weights must reproduce the trained predictions.
+        let reloaded = MultiLabelClassifier::from_weights(&after, 2, &device)?;
+        let original = classifier.predict(&features)?.flatten_all()?.to_vec1::<f32>()?;
+        let restored = reloaded.predict(&features)?.flatten_all()?.to_vec1::<f32>()?;
+        for (a, b) in original.iter().zip(restored.iter()) {
+            assert!((a - b).abs() < 1e-5, "prediction mismatch after reload: {a} vs {b}");
+        }
+
+        // And it must actually discriminate the two classes.
+        assert!(original[0] > 0.5 && original[1] < 0.5);
+
+        Ok(())
+    }
 }

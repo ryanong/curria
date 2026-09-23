@@ -61,12 +61,15 @@ pub fn run(
     }
 
     // Step 2: Store manual labels in DB
+    let all_tracks = store.get_all_tracks(None)?;
+    let track_ids: HashMap<&str, i64> = all_tracks
+        .iter()
+        .map(|t| (t.path.as_str(), t.id))
+        .collect();
     for (path, labels) in &label_assignments {
-        // Find track by path
-        let all_tracks = store.get_all_tracks(None)?;
-        if let Some(track) = all_tracks.iter().find(|t| t.path == *path) {
+        if let Some(&track_id) = track_ids.get(path.as_str()) {
             for label in labels {
-                store.upsert_label(track.id, label, "manual", 1.0)?;
+                store.upsert_label(track_id, label, "manual", 1.0)?;
             }
         }
     }
@@ -171,15 +174,49 @@ fn load_labels_from_csv(path: &Path) -> Result<HashMap<String, Vec<String>>> {
 
     for line in content.lines().skip(1) {
         // Skip header
-        let parts: Vec<&str> = line.split(',').map(str::trim).collect();
+        let parts = split_csv_line(line);
         if parts.len() >= 2 {
-            let track_path = parts[0].to_string();
-            let labels: Vec<String> = parts[1..].iter().map(|s| s.to_string()).collect();
-            assignments.insert(track_path, labels);
+            let track_path = parts[0].clone();
+            let labels: Vec<String> = parts[1..]
+                .iter()
+                .filter(|s| !s.is_empty())
+                .cloned()
+                .collect();
+            if !track_path.is_empty() && !labels.is_empty() {
+                assignments.insert(track_path, labels);
+            }
         }
     }
 
     Ok(assignments)
+}
+
+/// Split a CSV line on commas, honouring double-quoted fields so that file
+/// paths containing commas survive intact.
+fn split_csv_line(line: &str) -> Vec<String> {
+    let mut fields = Vec::new();
+    let mut current = String::new();
+    let mut in_quotes = false;
+    let mut chars = line.chars().peekable();
+
+    while let Some(c) = chars.next() {
+        match c {
+            '"' if in_quotes && chars.peek() == Some(&'"') => {
+                // Escaped quote inside a quoted field.
+                current.push('"');
+                chars.next();
+            }
+            '"' => in_quotes = !in_quotes,
+            ',' if !in_quotes => {
+                fields.push(current.trim().to_string());
+                current.clear();
+            }
+            _ => current.push(c),
+        }
+    }
+    fields.push(current.trim().to_string());
+
+    fields
 }
 
 fn discover_labels_from_folders(dir: &Path) -> Result<HashMap<String, Vec<String>>> {

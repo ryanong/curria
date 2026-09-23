@@ -1,5 +1,6 @@
 use anyhow::{Context, Result};
-use id3::TagLike;
+use lofty::file::{AudioFile, TaggedFileExt};
+use lofty::tag::{Accessor, ItemKey};
 use std::path::Path;
 
 /// Normalized track metadata produced by all import sources.
@@ -321,7 +322,7 @@ fn decode_itunes_path(raw: &str) -> String {
 /// Audio file extensions to scan for.
 const AUDIO_EXTENSIONS: &[&str] = &["mp3", "wav", "aiff", "aif", "flac", "m4a", "aac"];
 
-/// Recursively scan a directory for audio files and read their ID3 tags.
+/// Recursively scan a directory for audio files and read their embedded tags.
 pub fn scan_directory_id3(dir: &Path) -> Result<Vec<TrackMetadata>> {
     let mut tracks = Vec::new();
     scan_dir_recursive(dir, &mut tracks)?;
@@ -339,7 +340,7 @@ fn scan_dir_recursive(dir: &Path, tracks: &mut Vec<TrackMetadata>) -> Result<()>
         if path.is_dir() {
             scan_dir_recursive(&path, tracks)?;
         } else if is_audio_file(&path) {
-            let meta = read_id3_tags(&path);
+            let meta = read_file_tags(&path);
             tracks.push(meta);
         }
     }
@@ -353,29 +354,45 @@ fn is_audio_file(path: &Path) -> bool {
         .is_some_and(|ext| AUDIO_EXTENSIONS.contains(&ext.to_lowercase().as_str()))
 }
 
-fn read_id3_tags(path: &Path) -> TrackMetadata {
+/// Read embedded tags from any supported container (ID3v2 in MP3/AIFF,
+/// MP4 atoms in M4A/AAC, Vorbis comments in FLAC, RIFF INFO in WAV).
+fn read_file_tags(path: &Path) -> TrackMetadata {
     let mut meta = TrackMetadata {
         path: path.to_string_lossy().to_string(),
         ..Default::default()
     };
 
-    if let Ok(tag) = id3::Tag::read_from_path(path) {
-        meta.title = tag.title().map(String::from);
-        meta.artist = tag.artist().map(String::from);
-        meta.album = tag.album().map(String::from);
-        meta.genre = tag.genre().map(|g| g.to_string());
-        meta.duration_secs = tag.duration().map(|d| d as f64);
+    let Ok(tagged) = lofty::read_from_path(path) else {
+        return meta;
+    };
 
-        // Try to extract BPM from TBPM frame
-        if let Some(bpm_text) = tag.get("TBPM").and_then(|f| f.content().text()) {
-            meta.bpm = bpm_text.parse().ok();
-        }
+    meta.duration_secs = Some(tagged.properties().duration().as_secs_f64());
 
-        // Try to extract key from TKEY frame
-        if let Some(key_text) = tag.get("TKEY").and_then(|f| f.content().text()) {
-            meta.key = Some(key_text.to_string());
-        }
-    }
+    // Prefer the primary tag, but fall back to any other tag present.
+    let tag = tagged.primary_tag().or_else(|| tagged.first_tag());
+    let Some(tag) = tag else {
+        return meta;
+    };
+
+    meta.title = tag.title().map(|c| c.to_string());
+    meta.artist = tag.artist().map(|c| c.to_string());
+    meta.album = tag.album().map(|c| c.to_string());
+    meta.genre = tag.genre().map(|c| c.to_string());
+
+    meta.bpm = tag
+        .get_string(&ItemKey::Bpm)
+        .or_else(|| tag.get_string(&ItemKey::IntegerBpm))
+        .and_then(|v| v.trim().parse::<f64>().ok())
+        .filter(|b| *b > 0.0);
+
+    meta.key = tag
+        .get_string(&ItemKey::InitialKey)
+        .map(|k| k.trim().to_string())
+        .filter(|k| !k.is_empty());
+
+    meta.rating = tag
+        .get_string(&ItemKey::Popularimeter)
+        .and_then(|v| v.trim().parse::<i32>().ok());
 
     meta
 }

@@ -4,6 +4,7 @@ mod commands;
 mod dedup;
 mod embeddings;
 mod import;
+mod mel;
 mod search;
 mod store;
 

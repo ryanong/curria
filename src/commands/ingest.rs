@@ -54,16 +54,6 @@ pub fn run(store: &Store, encoder: &ClapAudioEncoder, reprocess: bool) -> Result
             continue;
         }
 
-        // Check file extension for AAC warning
-        if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
-            if ext.eq_ignore_ascii_case("aac") || ext.eq_ignore_ascii_case("m4a") {
-                eprintln!(
-                    "\nWarning: AAC/M4A format has limited support, attempting decode: {}",
-                    track.path
-                );
-            }
-        }
-
         match process_track(store, encoder, track.id, path) {
             Ok(()) => success += 1,
             Err(e) => {
