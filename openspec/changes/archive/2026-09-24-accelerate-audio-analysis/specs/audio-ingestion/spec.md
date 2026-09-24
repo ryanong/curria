@@ -7,7 +7,7 @@ The system MUST load audio files in MP3, WAV, AIFF, FLAC, M4A/AAC and ALAC forma
 - **WHEN** `curria ingest` is run on a directory containing MP3, WAV, AIFF, FLAC, M4A/AAC or ALAC files
 - **THEN** each file is decoded successfully and proceeds to embedding generation
 
-#### Scenario: Undecodable file
+#### Scenario: Unsupported audio format
 - **WHEN** `curria ingest` encounters a file whose container or codec cannot be decoded
 - **THEN** a warning naming that file is printed to stderr, the file is counted as a failure, and ingestion continues with the remaining files
 

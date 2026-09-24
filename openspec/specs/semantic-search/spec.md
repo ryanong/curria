@@ -1,4 +1,13 @@
-## ADDED Requirements
+# semantic-search Specification
+
+## Purpose
+
+Define how a natural-language query is matched against stored CLAP embeddings:
+the two ranking modes (track-level mean and per-section), the filters and result
+presentation offered, and the in-memory latency budget the 10k-track scale must
+meet.
+
+## Requirements
 
 ### Requirement: Natural language query search
 The search command MUST accept a free-text natural language query, encode it using the CLAP text encoder, and return ranked results by cosine similarity against stored audio embeddings. Ranking MUST default to cosine similarity against the track-level mean embedding. A `--match-section` flag MUST rank instead by the maximum cosine similarity across a track's individual chunk embeddings.

@@ -1,4 +1,13 @@
-## ADDED Requirements
+# taxonomy-training Specification
+
+## Purpose
+
+Define how labels are discovered from folder structure or a CSV sidecar, how the
+multi-label linear classifier is trained from stored audio-derived embeddings,
+and how its accuracy is stratified, baselined and persisted — with tag-derived
+metadata confined to validation data.
+
+## Requirements
 
 ### Requirement: Label discovery from folder structure
 The train command MUST discover label names from the subdirectory names of the provided labeled music directory. Each subdirectory name becomes a label. No hardcoded label names SHALL exist in the application.

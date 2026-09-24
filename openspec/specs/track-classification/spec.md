@@ -1,4 +1,12 @@
-## ADDED Requirements
+# track-classification Specification
+
+## Purpose
+
+Define how a trained model is applied to unlabeled tracks: which tracks are
+classified, how confidence is thresholded and stored, when re-classification
+overwrites prior results, and the summary reported afterwards.
+
+## Requirements
 
 ### Requirement: Batch classification of unlabeled tracks
 The classify command MUST apply the trained classifier to all tracks in the database that do not yet have predicted labels, using their stored CLAP embeddings.

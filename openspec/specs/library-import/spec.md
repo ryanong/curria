@@ -1,4 +1,13 @@
-## ADDED Requirements
+# library-import Specification
+
+## Purpose
+
+Define how external DJ libraries and raw file tags are read into a single
+normalized track catalogue: the supported sources, the tolerant metadata schema
+they resolve to, and the rule that tag-derived values stay out of model inputs
+so that importing richer tags cannot change a classification result.
+
+## Requirements
 
 ### Requirement: Rekordbox XML import
 The system MUST parse a Rekordbox XML library export file and extract track metadata into the normalized `TrackMetadata` schema. Missing fields MUST be treated as `None` without failing.

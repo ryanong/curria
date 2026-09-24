@@ -1,4 +1,13 @@
-## ADDED Requirements
+# deduplication Specification
+
+## Purpose
+
+Define how the library detects and reports duplicate tracks at three
+independent layers — exact file hash, metadata fingerprint, and embedding
+similarity — and the non-destructive default that governs how, or whether,
+detected duplicates are acted upon.
+
+## Requirements
 
 ### Requirement: File hash deduplication
 The dedup command MUST compute SHA256 hashes of all audio files and identify groups of files with identical hashes as exact duplicates.
