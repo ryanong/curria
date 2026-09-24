@@ -1,8 +1,13 @@
+use std::collections::HashMap;
+
 use anyhow::Result;
 
+use crate::analysis::AudioFeatures;
 use crate::audio::format_offset;
 use crate::embeddings::{ClapTextEncoder, detect_device};
-use crate::search::{RankMode, SearchFilters, rank_by_max_pool, rank_by_similarity};
+use crate::search::{
+    RankMode, SearchFilters, explain_track, rank_by_max_pool, rank_by_similarity,
+};
 use crate::store::Store;
 
 /// Run the search command.
@@ -12,12 +17,22 @@ pub fn run(
     limit: usize,
     filters: SearchFilters,
     mode: RankMode,
+    explain: bool,
 ) -> Result<()> {
     eprintln!("Encoding query: \"{}\"", query);
 
     let device = detect_device()?;
     let text_encoder = ClapTextEncoder::new(&device)?;
     let query_embedding = text_encoder.encode_text(query)?;
+
+    // Computed features, keyed by track, for filtering and display. Rows at an
+    // older analyzer version are still measurements, and search does not gate
+    // on version the way training does.
+    let computed: HashMap<i64, AudioFeatures> = store
+        .load_all_audio_features()?
+        .into_iter()
+        .map(|(id, _version, features)| (id, features))
+        .collect();
 
     // Load all tracks for metadata
     let all_tracks = store.get_all_tracks(None)?;
@@ -29,11 +44,11 @@ pub fn run(
         all_tracks
     };
 
-    // Apply metadata filters. These are tag-derived values, used for filtering
-    // and display only — never as model features.
+    // Apply the remaining filters. Tempo, Camelot, dynamics and pulse filters
+    // read computed features; key and genre remain tag-derived.
     let filtered_tracks: Vec<_> = filtered_tracks
         .into_iter()
-        .filter(|t| filters.matches(t))
+        .filter(|t| filters.matches(t, computed.get(&t.id)))
         .collect();
 
     let filtered_ids: std::collections::HashSet<i64> =
@@ -75,12 +90,14 @@ pub fn run(
         }
     };
 
-    // Print results table. BPM/Key are tag-derived; Homog. is audio-derived.
+    // Print results table. Columns marked ~ are tag-derived; those marked *
+    // are computed from the audio. Where both exist for the same property they
+    // are shown side by side so a disagreement is visible rather than hidden.
     println!(
-        "\n{:<5} {:<30} {:<25} {:>7} {:>7} {:<15} {:>8} {:>8} {:>7}",
-        "Rank", "Title", "Artist", "BPM~", "Key~", "Labels", "Score", "At", "Homog."
+        "\n{:<5} {:<28} {:<22} {:>7} {:>7} {:>7} {:>7} {:<15} {:>7} {:>8} {:>7}",
+        "Rank", "Title", "Artist", "BPM~", "BPM*", "Key~", "Key*", "Labels", "Score", "At", "Homog."
     );
-    println!("{:-<122}", "");
+    println!("{:-<130}", "");
 
     for (i, result) in results.iter().enumerate() {
         let title = result
@@ -89,7 +106,7 @@ pub fn run(
             .as_deref()
             .unwrap_or("(unknown)")
             .chars()
-            .take(28)
+            .take(26)
             .collect::<String>();
         let artist = result
             .track
@@ -97,15 +114,34 @@ pub fn run(
             .as_deref()
             .unwrap_or("(unknown)")
             .chars()
-            .take(23)
+            .take(20)
             .collect::<String>();
-        // BPM and key shown here come from file tags where present.
-        let bpm = result
+
+        // Tag-derived BPM and key, where the file carried them.
+        let bpm_tag = result
             .track
             .bpm
-            .map(|b| format!("{:.0}", b))
+            .map(|b| format!("{b:.0}"))
             .unwrap_or_else(|| "-".to_string());
-        let key = result.track.key.as_deref().unwrap_or("-");
+        let key_tag = result.track.key.as_deref().unwrap_or("-");
+
+        // Computed tempo and key, withheld where the estimator was unsure.
+        let features = computed.get(&result.track.id);
+        let bpm_computed = features
+            .filter(|f| f.has_pulse())
+            .and_then(|f| f.primary_tempo())
+            .map(|b| format!("{b:.0}"))
+            .unwrap_or_else(|| "-".to_string());
+        let key_computed = features
+            .and_then(|f| f.camelot())
+            .and_then(|camelot| {
+                features
+                    .and_then(|f| f.overall_key())
+                    .map(|(tonic, major)| {
+                        format!("{camelot} {}", crate::analysis::features::key_name(tonic, major))
+                    })
+            })
+            .unwrap_or_else(|| "-".to_string());
 
         // Get labels for this track, de-duplicating manual/predicted repeats
         let labels = store
@@ -133,21 +169,44 @@ pub fn run(
             .ok()
             .flatten()
             .and_then(|info| info.homogeneity)
-            .map(|h| format!("{:.2}", h))
+            .map(|h| format!("{h:.2}"))
             .unwrap_or_default();
 
         println!(
-            "{:<5} {:<30} {:<25} {:>7} {:>7} {:<15} {:>7.4} {:>8} {:>7}",
+            "{:<5} {:<28} {:<22} {:>7} {:>7} {:>7} {:>7} {:<15} {:>7.4} {:>8} {:>7}",
             i + 1,
             title,
             artist,
-            bpm,
-            key,
+            bpm_tag,
+            bpm_computed,
+            key_tag,
+            key_computed,
             label_display,
             result.score,
             at,
             homogeneity
         );
+    }
+
+    // Grounded match explanations (9.5/9.6). The ranking itself is embedding
+    // similarity; what follows is the track's measurable description, with
+    // undefined features omitted rather than substituted.
+    if explain {
+        println!("\nMatch explanations (computed features; undefined values omitted):");
+        for (i, result) in results.iter().enumerate() {
+            let Some(features) = computed.get(&result.track.id) else {
+                continue;
+            };
+            let title = result
+                .track
+                .title
+                .as_deref()
+                .unwrap_or("(unknown)")
+                .chars()
+                .take(26)
+                .collect::<String>();
+            println!("  {:<4} {:<28} {}", i + 1, title, explain_track(features));
+        }
     }
 
     let mode_note = match mode {
@@ -156,9 +215,10 @@ pub fn run(
     };
     println!("\n{} results returned, ranked by {}.", results.len(), mode_note);
     println!(
-        "Columns marked ~ (BPM, Key) are read from file tags and are used for \
-         filtering and display only; ranking is audio-derived. Homog. is the mean \
-         pairwise similarity between a track's chunks — blank where undefined."
+        "Columns marked ~ (BPM, Key) are read from file tags; columns marked * are \
+         computed from the audio. Tempo, Camelot, dynamics and pulse filters use \
+         computed values across the whole library. Homog. is the mean pairwise \
+         similarity between a track's chunks — blank where undefined."
     );
 
     Ok(())

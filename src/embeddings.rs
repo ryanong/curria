@@ -12,7 +12,7 @@ use ort::value::Tensor;
 use std::cell::RefCell;
 use std::path::PathBuf;
 
-use crate::mel::{MelExtractor, MelScratch, N_FRAMES, N_MELS, fit_waveform};
+use crate::mel::{MelExtractor, N_FRAMES, N_MELS, fit_waveform};
 use rayon::prelude::*;
 
 /// HuggingFace repo holding the ONNX CLAP exports.
@@ -476,7 +476,7 @@ pub fn mel_batch<C: AsRef<[f32]> + Sync>(
     chunks: &[C],
 ) -> Vec<(Vec<f32>, usize)> {
     if std::env::var_os("CURRIA_SERIAL_MEL").is_some() {
-        let mut scratch = MelScratch::new();
+        let mut scratch = MelExtractor::scratch();
         return chunks
             .iter()
             .map(|chunk| {
@@ -488,7 +488,7 @@ pub fn mel_batch<C: AsRef<[f32]> + Sync>(
 
     chunks
         .par_iter()
-        .map_init(MelScratch::new, |scratch, chunk| {
+        .map_init(MelExtractor::scratch, |scratch, chunk| {
             let waveform = fit_waveform(chunk.as_ref(), CHUNK_SAMPLES);
             extractor.log_mel_into(scratch, &waveform)
         })

@@ -6,7 +6,7 @@
 ### Requirement: Metadata filter
 The search command MUST accept optional filters over computed audio features: `--tempo` (BPM range), `--camelot`, `--min-dynamics`, and `--has-pulse`. Filters MUST operate on computed values rather than tag-derived values, so that filter semantics are uniform across every track in the library. The existing `--bpm-min` and `--bpm-max` flags MUST filter on computed tempo. Tracks whose relevant computed feature is undefined MUST be excluded from results for that filter rather than matched against a substituted value.
 
-#### Scenario: Tempo-filtered search at full coverage
+#### Scenario: BPM-filtered search
 - **WHEN** `curria search "energetic driving" --bpm-min 120 --bpm-max 135` is run
 - **THEN** every track in the library is considered using its computed tempo, not only tracks that carry a BPM tag
 
@@ -28,6 +28,10 @@ Results MUST be displayed as a formatted table showing: rank, title, artist, BPM
 #### Scenario: Result table output
 - **WHEN** a search returns results
 - **THEN** a formatted table is printed to stdout with the specified columns
+
+#### Scenario: Tag provenance marked
+- **WHEN** a result's BPM or key value was read from file tags rather than measured from audio
+- **THEN** the display marks that value as tag-sourced
 
 #### Scenario: Computed and tagged values both shown
 - **WHEN** a track has both a tag-derived BPM and a computed tempo, and the two disagree

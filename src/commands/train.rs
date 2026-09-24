@@ -4,9 +4,10 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use crate::analyzer::ANALYZER_VERSION;
-use crate::classifier::{MultiLabelClassifier, build_feature_vector};
+use crate::classifier::{DEFAULT_WEIGHT_DECAY, MultiLabelClassifier};
 use crate::embeddings::{ClapTextEncoder, cosine_similarity, detect_device};
 use crate::eval::{self, EvalSample};
+use crate::featurization::{FeatureStandardizer, RETAINED_GROUPS, build_feature_vector};
 use crate::store::Store;
 
 /// Run the train command.
@@ -84,10 +85,13 @@ pub fn run(
 
     // Check for missing embeddings
     let mut missing_embeddings = 0;
-    let mut features_list: Vec<Vec<f32>> = Vec::new();
+    let mut missing_features = 0;
     let mut labels_matrix: Vec<Vec<f32>> = Vec::new();
     // Held-out evaluation needs the confounding variables alongside each
-    // sample, so they are collected here rather than re-derived later.
+    // sample, so they are collected here rather than re-derived later. The
+    // sample carries the *ingredients* of a feature vector: standardization
+    // statistics cannot be fit until after the split (D5), so no vector is
+    // built here.
     let mut eval_samples: Vec<EvalSample> = Vec::new();
 
     for (track, track_labels) in &labeled_tracks {
@@ -100,8 +104,10 @@ pub fn run(
         };
 
         // Audio only: no tag-derived values enter the feature vector.
-        let feature_vec = build_feature_vector(&embedding);
-        features_list.push(feature_vec.clone());
+        let computed = store.get_audio_features(track.id)?;
+        if computed.is_none() {
+            missing_features += 1;
+        }
 
         // Build multi-hot label vector
         let mut label_vec = vec![0.0f32; num_labels];
@@ -115,7 +121,8 @@ pub fn run(
         labels_matrix.push(label_vec.clone());
 
         eval_samples.push(EvalSample {
-            features: feature_vec,
+            embedding,
+            computed,
             labels: label_vec,
             format: eval::format_of_path(&track.path),
             duration_secs: track.duration_secs,
@@ -127,12 +134,23 @@ pub fn run(
             "Warning: {} labeled tracks are missing embeddings. Run 'curria ingest' first.",
             missing_embeddings
         );
-        if features_list.is_empty() {
+        if eval_samples.is_empty() {
             bail!("No labeled tracks have embeddings. Run 'curria ingest' first.");
         }
     }
 
-    let num_samples = features_list.len();
+    // A missing analysis row is a coverage failure, not a kind of track: it is
+    // reported so it can be fixed, and its computed block reads as all-zero
+    // rather than being filled from the tracks that do have one.
+    if missing_features > 0 {
+        eprintln!(
+            "Warning: {} labeled tracks have no computed audio features and will \
+             train on their embedding alone. Run 'curria analyze'.",
+            missing_features
+        );
+    }
+
+    let num_samples = eval_samples.len();
     eprintln!("Training on {} labeled tracks with embeddings", num_samples);
 
     // Step 4: Zero-shot baseline (optional)
@@ -146,7 +164,15 @@ pub fn run(
     // Held-out, stratified evaluation on a fixed split. Reported before the
     // production model is fit on all data, because the number that matters is
     // the one measured on data the model never saw.
-    match eval::train_and_evaluate(&eval_samples, num_labels, epochs, learning_rate, &device) {
+    match eval::train_and_evaluate(
+        &eval_samples,
+        num_labels,
+        &label_names,
+        RETAINED_GROUPS,
+        epochs,
+        learning_rate,
+        &device,
+    ) {
         Ok(report) => {
             report.print("Held-out evaluation (audio-only features):");
             println!(
@@ -159,23 +185,39 @@ pub fn run(
         Err(e) => eprintln!("\nSkipping held-out evaluation: {e}"),
     }
 
-    let classifier = MultiLabelClassifier::new(num_labels, &device)?;
+    // The shipped model is fit on every labeled track, so its standardization
+    // statistics are fit on every labeled track too: the two must describe the
+    // same data. The held-out numbers above come from the split fit, which is
+    // where leakage would matter and where it is prevented.
+    let training: Vec<crate::analysis::AudioFeatures> = eval_samples
+        .iter()
+        .filter_map(|s| s.computed.clone())
+        .collect();
+    let standardizer = FeatureStandardizer::fit(RETAINED_GROUPS, &training);
 
-    let features_flat: Vec<f32> = features_list.into_iter().flatten().collect();
+    let features_flat: Vec<f32> = eval_samples
+        .iter()
+        .flat_map(|s| build_feature_vector(&s.embedding, s.computed.as_ref(), &standardizer))
+        .collect();
     let labels_flat: Vec<f32> = labels_matrix.into_iter().flatten().collect();
 
     let feature_dim = features_flat.len() / num_samples;
+    let classifier = MultiLabelClassifier::new(feature_dim, num_labels, &device)?;
     let features_tensor =
         Tensor::from_vec(features_flat, &[num_samples, feature_dim], &device)?;
     let labels_tensor =
         Tensor::from_vec(labels_flat, &[num_samples, num_labels], &device)?;
 
-    let accuracies = classifier.train(&features_tensor, &labels_tensor, epochs, learning_rate)?;
+    let accuracies = classifier.train(&features_tensor, &labels_tensor, epochs, learning_rate, DEFAULT_WEIGHT_DECAY)?;
 
     // Step 6: Save model
     let weights = classifier.serialize_weights()?;
     let label_map = serde_json::json!(label_names);
-    store.save_model(&label_map, &weights, ANALYZER_VERSION)?;
+    // The transform is saved with the weights: applied statistics and learned
+    // weights are one artefact, and reuniting them at load time is the only
+    // way `classify` can reproduce what training measured.
+    let feature_stats = serde_json::to_string(&standardizer)?;
+    store.save_model(&label_map, &weights, ANALYZER_VERSION, Some(&feature_stats))?;
 
     // Step 7: Print summary
     println!("\nTraining Summary:");
@@ -192,7 +234,13 @@ pub fn run(
          data itself). Use the held-out evaluation for real performance."
     );
 
-    println!("\nModel saved to database (analyzer version {ANALYZER_VERSION}).");
+    println!(
+        "\nModel saved to database (analyzer version {ANALYZER_VERSION}, \
+         {} embedding + {} computed feature dimensions over {} tracks with analysis).",
+        crate::embeddings::EMBEDDING_DIM,
+        standardizer.dim(),
+        standardizer.fit_n,
+    );
 
     Ok(())
 }

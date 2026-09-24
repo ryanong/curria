@@ -2,6 +2,7 @@ use anyhow::{Context, Result};
 use rusqlite::{Connection, OptionalExtension, params};
 use std::path::{Path, PathBuf};
 
+use crate::analysis::AudioFeatures;
 use crate::import::TrackMetadata;
 
 /// Default database path.
@@ -103,6 +104,20 @@ pub struct TrackEmbeddingInfo {
     pub analyzer_version: i64,
 }
 
+/// Tempo values a different analyser committed to, for scoring ours against.
+///
+/// Validation data, held separately from computed features so there is no path
+/// by which a reference value can be mistaken for one of ours. At least one of
+/// the two tempos is present.
+#[derive(Debug, Clone)]
+pub struct TempoReference {
+    pub track_id: i64,
+    /// From the file's BPM tag. Rounded to an integer in this library.
+    pub tag_bpm: Option<f64>,
+    /// From Traktor's beatgrid. Not rounded.
+    pub traktor_bpm: Option<f64>,
+}
+
 /// A stored model and the analyzer version its embeddings were computed under.
 #[derive(Debug, Clone)]
 pub struct ModelRecord {
@@ -110,6 +125,15 @@ pub struct ModelRecord {
     pub weights: Vec<u8>,
     /// `None` for models saved before analyzer versions were tracked.
     pub analyzer_version: Option<i64>,
+    /// Serialized [`crate::featurization::FeatureStandardizer`]: which feature
+    /// groups the weights were trained over, and the centre and scale of each
+    /// column, fit on the training split.
+    ///
+    /// `None` for a model trained before computed features existed, whose
+    /// vector was the bare embedding. Without this a reloaded model cannot
+    /// reproduce the transform it was trained under, so it is stored with the
+    /// weights rather than recomputed.
+    pub feature_stats: Option<String>,
 }
 
 /// The SQLite-backed store for all application state.
@@ -194,8 +218,10 @@ impl Store {
             self.add_column_if_missing("tracks", column, decl)?;
         }
 
-        // Models record the analyzer version they were trained under.
+        // Models record the analyzer version they were trained under, and the
+        // feature transform their weights assume.
         self.add_column_if_missing("models", "analyzer_version", "INTEGER")?;
+        self.add_column_if_missing("models", "feature_stats", "TEXT")?;
 
         // Legacy `embeddings` held one mean vector per track. A mean vector
         // cannot be decomposed back into chunks, so old rows are dropped
@@ -237,6 +263,84 @@ impl Store {
             ",
             )
             .context("Failed to create per-chunk embedding tables")?;
+
+        // Computed features, keyed by track. A separate table from `tracks`
+        // because these are derived values with a version and a recomputation
+        // story, whereas `tracks` holds imported facts.
+        //
+        // Every nullable column here means "undefined", never "zero". See
+        // `crate::analysis::features` for why that distinction is load-bearing.
+        self.conn
+            .execute_batch(
+                "
+            CREATE TABLE IF NOT EXISTS audio_features (
+                track_id           INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
+                analyzer_version   INTEGER NOT NULL,
+                analyzed_secs      REAL NOT NULL,
+                features           TEXT NOT NULL,  -- JSON: the full AudioFeatures record
+                -- Columns duplicated out of the JSON so search can filter on
+                -- them in SQL. NULL where the feature is undefined, which is
+                -- what excludes a track from a filter rather than matching it
+                -- against a substituted value.
+                primary_bpm        REAL,
+                beat_confidence    REAL NOT NULL,
+                tempo_stability    REAL,
+                onset_rate         REAL NOT NULL,
+                hpss_ratio         REAL NOT NULL,
+                attack_sharpness   REAL NOT NULL,
+                decay_time         REAL,
+                lufs               REAL NOT NULL,
+                crest_factor       REAL NOT NULL,
+                dynamic_range      REAL NOT NULL,
+                key_confidence     REAL NOT NULL,
+                camelot            TEXT,
+                mode               TEXT,
+                modulation_count   INTEGER NOT NULL,
+                spectral_centroid  REAL NOT NULL,
+                spectral_rolloff   REAL NOT NULL,
+                spectral_flatness  REAL NOT NULL,
+                spectral_bandwidth REAL NOT NULL,
+                stereo_width       REAL NOT NULL,
+                low_end_energy     REAL NOT NULL,
+                -- Mean frame-to-frame centroid change. Nullable only because a
+                -- row written by an older analyzer predates the column; every
+                -- row at the current version carries a measured value.
+                timbre_jitter      REAL,
+                created_at         TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_audio_features_bpm
+                ON audio_features(primary_bpm) WHERE primary_bpm IS NOT NULL;
+
+            CREATE INDEX IF NOT EXISTS idx_audio_features_camelot
+                ON audio_features(camelot) WHERE camelot IS NOT NULL;
+
+            -- Tempo values other analysers committed to, kept only to score
+            -- ours against. Validation data, never a classifier input and
+            -- never a fallback for a track we failed to analyse.
+            CREATE TABLE IF NOT EXISTS tempo_reference (
+                track_id     INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
+                -- `TBPM` and friends, as imported into `tracks.bpm`. Written as
+                -- a rounded integer in this library, so an agreement tolerance
+                -- against it must allow at least ±0.5 BPM before any estimator
+                -- error is counted.
+                tag_bpm      REAL,
+                -- Traktor's beatgrid tempo, a full f32 and therefore the
+                -- stronger reference of the two.
+                traktor_bpm  REAL,
+                updated_at   TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+            ",
+            )
+            .context("Failed to create computed feature tables")?;
+
+        // Columns added after the table first shipped. Nullable, because an
+        // existing row was written before the feature was measured and there is
+        // no value that would be true of it — the `analyzer_version` bump is
+        // what causes those rows to be recomputed and filled in.
+        for (column, decl) in [("decay_time", "REAL"), ("timbre_jitter", "REAL")] {
+            self.add_column_if_missing("audio_features", column, decl)?;
+        }
 
         Ok(())
     }
@@ -493,19 +597,230 @@ impl Store {
         Ok(())
     }
 
-    /// Save a trained model, recording the analyzer version it was trained on.
+    /// Save a trained model, recording the analyzer version it was trained on
+    /// and the standardization statistics its weights assume.
+    ///
+    /// The statistics travel with the weights because they are part of the
+    /// model: applying the same weights under a transform fit on different
+    /// data is a different classifier, and one nothing downstream could detect.
     pub fn save_model(
         &self,
         label_map: &serde_json::Value,
         weights: &[u8],
         analyzer_version: i64,
+        feature_stats: Option<&str>,
     ) -> Result<i64> {
         let label_map_str = serde_json::to_string(label_map)?;
         self.conn.execute(
-            "INSERT INTO models (label_map, weights, analyzer_version) VALUES (?1, ?2, ?3)",
-            params![label_map_str, weights, analyzer_version],
+            "INSERT INTO models (label_map, weights, analyzer_version, feature_stats)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![label_map_str, weights, analyzer_version, feature_stats],
         )?;
         Ok(self.conn.last_insert_rowid())
+    }
+
+    // ── Computed features ───────────────────────────────────────────────
+
+    /// Store one track's computed features, replacing any existing row.
+    ///
+    /// The full record is written as JSON, with the scalars search filters on
+    /// duplicated into their own columns. The JSON stays authoritative: the
+    /// columns exist so SQLite can do the filtering, and are derived from the
+    /// same record in one place here rather than by callers.
+    pub fn upsert_audio_features(
+        &self,
+        track_id: i64,
+        features: &AudioFeatures,
+        analyzer_version: i64,
+    ) -> Result<()> {
+        let json = serde_json::to_string(features)
+            .context("Failed to serialize computed features")?;
+        // A tempo is only reported when the track actually has a pulse. A
+        // candidate list that exists but failed the confidence threshold does
+        // not become a filterable BPM, because a filter that matched it would
+        // be matching against a number we do not believe.
+        let primary_bpm = features.has_pulse().then(|| features.primary_tempo()).flatten();
+        let mode = features.mode.map(|m| match m {
+            crate::analysis::Mode::Major => "major",
+            crate::analysis::Mode::Minor => "minor",
+        });
+
+        self.conn.execute(
+            "INSERT INTO audio_features (
+                track_id, analyzer_version, analyzed_secs, features,
+                primary_bpm, beat_confidence, tempo_stability, onset_rate,
+                hpss_ratio, attack_sharpness, decay_time,
+                lufs, crest_factor, dynamic_range,
+                key_confidence, camelot, mode, modulation_count,
+                spectral_centroid, spectral_rolloff, spectral_flatness,
+                spectral_bandwidth, stereo_width, low_end_energy, timbre_jitter)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13,
+                     ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25)
+             ON CONFLICT(track_id) DO UPDATE SET
+                analyzer_version   = excluded.analyzer_version,
+                analyzed_secs      = excluded.analyzed_secs,
+                features           = excluded.features,
+                primary_bpm        = excluded.primary_bpm,
+                beat_confidence    = excluded.beat_confidence,
+                tempo_stability    = excluded.tempo_stability,
+                onset_rate         = excluded.onset_rate,
+                hpss_ratio         = excluded.hpss_ratio,
+                attack_sharpness   = excluded.attack_sharpness,
+                decay_time         = excluded.decay_time,
+                lufs               = excluded.lufs,
+                crest_factor       = excluded.crest_factor,
+                dynamic_range      = excluded.dynamic_range,
+                key_confidence     = excluded.key_confidence,
+                camelot            = excluded.camelot,
+                mode               = excluded.mode,
+                modulation_count   = excluded.modulation_count,
+                spectral_centroid  = excluded.spectral_centroid,
+                spectral_rolloff   = excluded.spectral_rolloff,
+                spectral_flatness  = excluded.spectral_flatness,
+                spectral_bandwidth = excluded.spectral_bandwidth,
+                stereo_width       = excluded.stereo_width,
+                low_end_energy     = excluded.low_end_energy,
+                timbre_jitter      = excluded.timbre_jitter,
+                created_at         = datetime('now')",
+            params![
+                track_id,
+                analyzer_version,
+                features.analyzed_secs,
+                json,
+                primary_bpm,
+                features.beat_confidence,
+                features.tempo_stability,
+                features.onset_rate,
+                features.hpss_ratio,
+                features.attack_sharpness,
+                features.decay_time,
+                features.lufs,
+                features.crest_factor,
+                features.dynamic_range,
+                features.key_confidence,
+                features.camelot(),
+                mode,
+                features.modulation_count,
+                features.spectral_centroid,
+                features.spectral_rolloff,
+                features.spectral_flatness,
+                features.spectral_bandwidth,
+                features.stereo_width,
+                features.low_end_energy,
+                features.timbre_jitter,
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Read one track's computed features.
+    pub fn get_audio_features(&self, track_id: i64) -> Result<Option<AudioFeatures>> {
+        let json: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT features FROM audio_features WHERE track_id = ?1",
+                params![track_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        match json {
+            Some(json) => Ok(Some(serde_json::from_str(&json).with_context(|| {
+                format!("Stored features for track {track_id} could not be parsed")
+            })?)),
+            None => Ok(None),
+        }
+    }
+
+    /// Read computed features for every track that has them.
+    ///
+    /// Rows at an older feature version are included: a stale feature is still
+    /// a measurement, and callers that care about the version filter on it.
+    pub fn load_all_audio_features(&self) -> Result<Vec<(i64, i64, AudioFeatures)>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT track_id, analyzer_version, features FROM audio_features")?;
+        let mut rows = stmt.query([])?;
+        let mut out = Vec::new();
+        while let Some(row) = rows.next()? {
+            let track_id: i64 = row.get(0)?;
+            let version: i64 = row.get(1)?;
+            let json: String = row.get(2)?;
+            let features = serde_json::from_str(&json).with_context(|| {
+                format!("Stored features for track {track_id} could not be parsed")
+            })?;
+            out.push((track_id, version, features));
+        }
+        Ok(out)
+    }
+
+    /// Tracks needing feature work: no feature row, or one at an older version.
+    ///
+    /// The same shape as [`Self::get_tracks_needing_embeddings`], so the
+    /// analysis pass is resumable and version-gated with no flag.
+    pub fn get_tracks_needing_features(&self, feature_version: i64) -> Result<Vec<TrackRecord>> {
+        let sql = format!(
+            "SELECT {}
+             FROM tracks t
+             LEFT JOIN audio_features f ON t.id = f.track_id
+             WHERE f.track_id IS NULL OR f.analyzer_version < ?1
+             ORDER BY t.duration_secs DESC NULLS LAST",
+            track_columns("t.")
+        );
+        let mut stmt = self.conn.prepare(&sql)?;
+        self.query_tracks(&mut stmt, params![feature_version])
+    }
+
+    /// How many tracks have a feature row at exactly `feature_version`.
+    pub fn count_audio_features(&self, feature_version: i64) -> Result<usize> {
+        let n: i64 = self.conn.query_row(
+            "SELECT COUNT(*) FROM audio_features WHERE analyzer_version = ?1",
+            params![feature_version],
+            |row| row.get(0),
+        )?;
+        Ok(n as usize)
+    }
+
+    // ── Tempo reference data ────────────────────────────────────────────
+
+    /// Record the reference tempos available for a track.
+    ///
+    /// Validation data only. Nothing in the classifier or the search path
+    /// reads this table; it exists so the tempo estimator can be scored.
+    pub fn upsert_tempo_reference(
+        &self,
+        track_id: i64,
+        tag_bpm: Option<f64>,
+        traktor_bpm: Option<f64>,
+    ) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO tempo_reference (track_id, tag_bpm, traktor_bpm)
+             VALUES (?1, ?2, ?3)
+             ON CONFLICT(track_id) DO UPDATE SET
+                tag_bpm     = excluded.tag_bpm,
+                traktor_bpm = excluded.traktor_bpm,
+                updated_at  = datetime('now')",
+            params![track_id, tag_bpm, traktor_bpm],
+        )?;
+        Ok(())
+    }
+
+    /// Every track with at least one reference tempo.
+    pub fn load_tempo_reference(&self) -> Result<Vec<TempoReference>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT track_id, tag_bpm, traktor_bpm
+             FROM tempo_reference
+             WHERE tag_bpm IS NOT NULL OR traktor_bpm IS NOT NULL",
+        )?;
+        let mut rows = stmt.query([])?;
+        let mut out = Vec::new();
+        while let Some(row) = rows.next()? {
+            out.push(TempoReference {
+                track_id: row.get(0)?,
+                tag_bpm: row.get(1)?,
+                traktor_bpm: row.get(2)?,
+            });
+        }
+        Ok(out)
     }
 
     // ── Query methods ───────────────────────────────────────────────────
@@ -670,24 +985,28 @@ impl Store {
         let row = self
             .conn
             .query_row(
-                "SELECT label_map, weights, analyzer_version
+                "SELECT label_map, weights, analyzer_version, feature_stats
                  FROM models ORDER BY trained_at DESC, id DESC LIMIT 1",
                 [],
                 |row| {
                     let label_map_str: String = row.get(0)?;
                     let weights: Vec<u8> = row.get(1)?;
                     let analyzer_version: Option<i64> = row.get(2)?;
-                    Ok((label_map_str, weights, analyzer_version))
+                    let feature_stats: Option<String> = row.get(3)?;
+                    Ok((label_map_str, weights, analyzer_version, feature_stats))
                 },
             )
             .optional()?;
 
         match row {
-            Some((label_map_str, weights, analyzer_version)) => Ok(Some(ModelRecord {
-                label_map: serde_json::from_str(&label_map_str)?,
-                weights,
-                analyzer_version,
-            })),
+            Some((label_map_str, weights, analyzer_version, feature_stats)) => {
+                Ok(Some(ModelRecord {
+                    label_map: serde_json::from_str(&label_map_str)?,
+                    weights,
+                    analyzer_version,
+                    feature_stats,
+                }))
+            }
             None => Ok(None),
         }
     }
@@ -755,6 +1074,22 @@ impl Store {
             )
             .optional()?;
         Ok(blob.map(|b| blob_to_embedding(&b)))
+    }
+
+    /// The held-out split recorded by `eliminate-feature-confounds`, when the
+    /// database has one. Returns an empty vector when the `holdout` table does
+    /// not exist, so callers can fall back to a deterministic split.
+    pub fn load_holdout_paths(&self) -> Result<Vec<String>> {
+        if !self.table_exists("holdout")? {
+            return Ok(Vec::new());
+        }
+        let mut stmt = self.conn.prepare("SELECT path FROM holdout")?;
+        let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+        let mut paths = Vec::new();
+        for row in rows {
+            paths.push(row?);
+        }
+        Ok(paths)
     }
 
     /// Update the file hash for a track.

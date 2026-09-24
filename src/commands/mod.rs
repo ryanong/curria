@@ -1,3 +1,4 @@
+pub mod analyze;
 pub mod import;
 pub mod ingest;
 pub mod train;

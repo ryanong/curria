@@ -32,6 +32,18 @@ No constant sentinel value may stand in for an absent or undefined computed feat
 - **WHEN** a track with no detectable pulse is used for training or classification
 - **THEN** its feature vector conveys pulse absence through `beat_confidence` and contains no fabricated tempo value
 
+#### Scenario: Tempo encoded so a non-monotonic relation is learnable
+- **WHEN** computed tempo is placed in a feature vector
+- **THEN** it is encoded as activations across overlapping tempo bands rather than as a single scalar, so that a label associated with one tempo range is learnable by a linear head
+
+#### Scenario: Metrically equivalent tempos encode alike
+- **WHEN** two tracks are analysed whose reported tempos differ by a factor of two
+- **THEN** their tempo encodings agree, and the stored candidate list remains unresolved so the metrical ambiguity stays inspectable
+
+#### Scenario: Pulse absence encoded without a substituted value
+- **WHEN** a track with no reported tempo is encoded
+- **THEN** every tempo band reads as no evidence, and no band is filled from a cohort statistic or from a tag value
+
 #### Scenario: Missing embeddings warning
 - **WHEN** some labeled tracks do not yet have stored embeddings
 - **THEN** the user is warned and prompted to run `curria ingest` first; training is aborted

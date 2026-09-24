@@ -4,52 +4,71 @@ use candle_nn::{Linear, Module, Optimizer, VarBuilder, VarMap, linear, ops};
 
 use crate::embeddings::EMBEDDING_DIM;
 
-/// Total feature dimension.
+/// Feature dimension when the vector is the bare CLAP embedding.
 ///
 /// The classifier consumes audio-derived values only. A feature may enter the
 /// model only if it is available for every file by construction; tag-derived
 /// fields have coverage determined by file provenance, so they can never
-/// satisfy that and are excluded entirely (see `design.md` D1).
-pub const FEATURE_DIM: usize = EMBEDDING_DIM;
+/// satisfy that and are excluded entirely (see `design.md` D1). Computed audio
+/// features do satisfy it, so the vector is this plus whatever
+/// [`crate::featurization::FeatureStandardizer`] contributes — which is why the
+/// width is a constructor argument rather than a constant.
+pub const EMBEDDING_ONLY_DIM: usize = EMBEDDING_DIM;
+
+/// Weight decay applied to the linear head by default.
+///
+/// The head is fit on a few hundred examples with no other regularization, so
+/// a non-zero weight decay keeps the train/held-out gap from widening as
+/// feature dimensions are added (task 8.8). The measurement harness in
+/// `examples/feature_integration.rs` overrides it to sweep the setting.
+pub const DEFAULT_WEIGHT_DECAY: f64 = 0.01;
 
 /// Multi-label sigmoid classifier.
 pub struct MultiLabelClassifier {
     linear: Linear,
     var_map: VarMap,
+    feature_dim: usize,
     num_labels: usize,
     device: Device,
 }
 
 impl MultiLabelClassifier {
-    /// Create a new classifier with random weights.
-    pub fn new(num_labels: usize, device: &Device) -> Result<Self> {
+    /// Create a new classifier with random weights over `feature_dim` inputs.
+    pub fn new(feature_dim: usize, num_labels: usize, device: &Device) -> Result<Self> {
         let var_map = VarMap::new();
         let vb = VarBuilder::from_varmap(&var_map, DType::F32, device);
-        let linear = linear(FEATURE_DIM, num_labels, vb.pp("classifier"))?;
+        let linear = linear(feature_dim, num_labels, vb.pp("classifier"))?;
 
         Ok(Self {
             linear,
             var_map,
+            feature_dim,
             num_labels,
             device: device.clone(),
         })
     }
 
     /// Load a classifier from serialized weights and label map.
+    ///
+    /// `feature_dim` must be the width the weights were trained at. It is
+    /// recovered from the persisted feature layout rather than assumed, so a
+    /// model trained before a feature group was added fails loudly on the size
+    /// check below instead of silently reinterpreting its own weights.
     pub fn from_weights(
         weights_data: &[u8],
+        feature_dim: usize,
         num_labels: usize,
         device: &Device,
     ) -> Result<Self> {
         let mut var_map = VarMap::new();
         let vb = VarBuilder::from_varmap(&var_map, DType::F32, device);
-        let linear = linear(FEATURE_DIM, num_labels, vb.pp("classifier"))?;
+        let linear = linear(feature_dim, num_labels, vb.pp("classifier"))?;
         let weight_values: Vec<f32> = weights_data
             .chunks_exact(4)
             .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
             .collect();
 
-        let weight_size = FEATURE_DIM * num_labels;
+        let weight_size = feature_dim * num_labels;
         let bias_size = num_labels;
 
         if weight_values.len() != weight_size + bias_size {
@@ -61,7 +80,7 @@ impl MultiLabelClassifier {
         }
 
         let weight_tensor =
-            Tensor::from_vec(weight_values[..weight_size].to_vec(), &[num_labels, FEATURE_DIM], device)?;
+            Tensor::from_vec(weight_values[..weight_size].to_vec(), &[num_labels, feature_dim], device)?;
         let bias_tensor =
             Tensor::from_vec(weight_values[weight_size..].to_vec(), &[num_labels], device)?;
 
@@ -71,9 +90,15 @@ impl MultiLabelClassifier {
         Ok(Self {
             linear,
             var_map,
+            feature_dim,
             num_labels,
             device: device.clone(),
         })
+    }
+
+    /// Input width this classifier was built for.
+    pub fn feature_dim(&self) -> usize {
+        self.feature_dim
     }
 
     /// Run forward pass: linear → sigmoid, returning per-label confidence scores.
@@ -93,10 +118,12 @@ impl MultiLabelClassifier {
         labels: &Tensor,
         epochs: usize,
         learning_rate: f64,
+        weight_decay: f64,
     ) -> Result<Vec<f64>> {
         let mut optimizer =
             candle_nn::AdamW::new(self.var_map.all_vars(), candle_nn::ParamsAdamW {
                 lr: learning_rate,
+                weight_decay,
                 ..Default::default()
             })?;
 
@@ -143,6 +170,24 @@ impl MultiLabelClassifier {
         Ok(accuracies)
     }
 
+    /// The linear head's weights and bias, flattened.
+    ///
+    /// Weights are returned in row-major order over `[num_labels][feature_dim]`,
+    /// so the entry for label `l` and feature `f` is `weights[l * feature_dim + f]`.
+    /// Exposed for feature attribution: for a linear head, a feature's
+    /// contribution to a label's logit is exactly `weight × value`, and that is
+    /// the whole story — no second-order terms to hide behind.
+    pub fn linear_weights(&self) -> Result<(Vec<f32>, Vec<f32>)> {
+        let weights = self.linear.weight().flatten_all()?.to_vec1::<f32>()?;
+        let bias = self
+            .linear
+            .bias()
+            .context("Classifier has no bias")?
+            .flatten_all()?
+            .to_vec1::<f32>()?;
+        Ok((weights, bias))
+    }
+
     /// Serialize the classifier weights to bytes.
     pub fn serialize_weights(&self) -> Result<Vec<u8>> {
         let weight = self.linear.weight().flatten_all()?.to_vec1::<f32>()?;
@@ -159,16 +204,6 @@ impl MultiLabelClassifier {
     }
 }
 
-/// Build a feature vector from a CLAP embedding.
-///
-/// The vector is the embedding and nothing else. No tag-derived value, and no
-/// indicator of whether a tag was present, may be added here: tag
-/// availability in this library is determined by container format, which
-/// correlates with the labels, so any such value is a provenance shortcut
-/// rather than a musical feature.
-pub fn build_feature_vector(embedding: &[f32]) -> Vec<f32> {
-    embedding.to_vec()
-}
 
 #[cfg(test)]
 mod tests {
@@ -178,19 +213,19 @@ mod tests {
     /// first embedding dimension is positive, label 1 when it is negative.
     fn synthetic_dataset(device: &Device) -> Result<(Tensor, Tensor)> {
         let samples = 40;
-        let mut features = Vec::with_capacity(samples * FEATURE_DIM);
+        let mut features = Vec::with_capacity(samples * EMBEDDING_ONLY_DIM);
         let mut labels: Vec<f32> = Vec::with_capacity(samples * 2);
 
         for i in 0..samples {
             let positive = i % 2 == 0;
-            let mut row = vec![0.0f32; FEATURE_DIM];
+            let mut row = vec![0.0f32; EMBEDDING_ONLY_DIM];
             row[0] = if positive { 1.0 } else { -1.0 };
             features.extend_from_slice(&row);
             labels.extend_from_slice(if positive { &[1.0f32, 0.0] } else { &[0.0f32, 1.0] });
         }
 
         Ok((
-            Tensor::from_vec(features, &[samples, FEATURE_DIM], device)?,
+            Tensor::from_vec(features, &[samples, EMBEDDING_ONLY_DIM], device)?,
             Tensor::from_vec(labels, &[samples, 2], device)?,
         ))
     }
@@ -204,9 +239,9 @@ mod tests {
         let device = Device::Cpu;
         let (features, labels) = synthetic_dataset(&device)?;
 
-        let classifier = MultiLabelClassifier::new(2, &device)?;
+        let classifier = MultiLabelClassifier::new(EMBEDDING_ONLY_DIM, 2, &device)?;
         let before = classifier.serialize_weights()?;
-        let accuracies = classifier.train(&features, &labels, 300, 0.05)?;
+        let accuracies = classifier.train(&features, &labels, 300, 0.05, 0.0)?;
         let after = classifier.serialize_weights()?;
 
         assert_ne!(before, after, "serialized weights did not change after training");
@@ -215,7 +250,8 @@ mod tests {
         }
 
         // Reloading the saved weights must reproduce the trained predictions.
-        let reloaded = MultiLabelClassifier::from_weights(&after, 2, &device)?;
+        let reloaded =
+            MultiLabelClassifier::from_weights(&after, EMBEDDING_ONLY_DIM, 2, &device)?;
         let original = classifier.predict(&features)?.flatten_all()?.to_vec1::<f32>()?;
         let restored = reloaded.predict(&features)?.flatten_all()?.to_vec1::<f32>()?;
         for (a, b) in original.iter().zip(restored.iter()) {

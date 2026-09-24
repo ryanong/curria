@@ -1,5 +1,14 @@
-## ADDED Requirements
+# audio-analysis Specification
 
+## Purpose
+
+Define how a single analysis pass computes tempo, key, articulation, dynamics and
+spectral features from decoded audio, sharing one STFT across all estimators;
+how undefined values are represented without imputation; and how the tempo
+estimator is validated against retained tag-derived reference data before it
+reaches the classifier.
+
+## Requirements
 ### Requirement: Single shared analysis pass
 The system MUST compute all audio features for a track in a single analysis pass over that track's decoded audio, sharing one short-time Fourier transform across all estimators. The pass MUST reuse the decode performed during ingest rather than decoding the file a second time where the two run together. Every track with decodable audio MUST receive a feature record, so that feature coverage is complete by construction.
 
@@ -65,7 +74,7 @@ The system MUST compute a per-window chroma representation matched against the 2
 - **THEN** its Camelot/Open Key value is derivable for harmonic mixing
 
 ### Requirement: Articulation and dynamics features
-The system MUST compute `hpss_ratio` (harmonic versus percussive energy balance), `attack_sharpness`, `lufs`, `crest_factor` and `dynamic_range` for every track.
+The system MUST compute `hpss_ratio` (harmonic versus percussive energy balance), `attack_sharpness`, `lufs`, `crest_factor` and `dynamic_range` for every track. The system MUST compute `decay_time`, the characteristic time for energy to fall after an onset, for every track whose audio contains enough separable events to measure one.
 
 #### Scenario: Percussive track
 - **WHEN** a track dominated by sharp drum attacks is analysed
@@ -75,16 +84,32 @@ The system MUST compute `hpss_ratio` (harmonic versus percussive energy balance)
 - **WHEN** a track of sustained tones with no attacks is analysed
 - **THEN** its `hpss_ratio` reflects harmonic dominance and its `attack_sharpness` is low
 
+#### Scenario: Reverberant track
+- **WHEN** a track whose events ring on well after they are struck is analysed
+- **THEN** its `decay_time` is longer than that of a dry track with the same events
+
+#### Scenario: Decay not observable
+- **WHEN** a track has too few separable events for a characteristic decay, or its events crowd each other so that no decay completes before the next begins
+- **THEN** `decay_time` is undefined rather than being reported as the spacing between events
+
 #### Scenario: Dynamics independent of tags
 - **WHEN** loudness and crest factor are computed for an m4a file carrying an `iTunNORM` tag
 - **THEN** the values are measured from the audio and the tag value is not consulted
 
 ### Requirement: Spectral features
-The system MUST compute `spectral_centroid`, `spectral_rolloff`, `spectral_flatness`, `spectral_bandwidth`, `stereo_width` and `low_end_energy` for every track.
+The system MUST compute `spectral_centroid`, `spectral_rolloff`, `spectral_flatness`, `spectral_bandwidth`, `stereo_width` and `low_end_energy` for every track. The system MUST additionally compute `timbre_jitter`, a measure of how much the track's spectral shape changes from moment to moment, which the other spectral summaries average away.
 
 #### Scenario: Spectral features computed
 - **WHEN** a track is analysed
 - **THEN** all spectral features are stored, with mono files reporting a stereo width of zero rather than null
+
+#### Scenario: Timbral movement measured rather than averaged
+- **WHEN** a track holding a steady timbre and a track whose timbre shifts constantly are analysed
+- **THEN** the steady track reports a lower `timbre_jitter` than the shifting one
+
+#### Scenario: Silence excluded from timbral movement
+- **WHEN** a track contains passages too quiet for their spectral shape to be the music's rather than the noise floor's
+- **THEN** those passages do not contribute to `timbre_jitter`
 
 ### Requirement: Estimator validation against retained reference data
 Before any computed tempo feature is used as a classifier input, the system MUST report tempo estimator agreement against the retained tag-derived reference values. The report MUST include octave-corrected agreement, raw agreement, octave error rate, and a per-label breakdown. The report MUST state that the reference set is provenance-skewed and content-skewed, so that strong agreement is treated as necessary but not sufficient evidence of estimator quality.
@@ -100,3 +125,4 @@ Before any computed tempo feature is used as a classifier input, the system MUST
 #### Scenario: Weak agreement blocks integration
 - **WHEN** octave-corrected agreement on the reference set falls below the documented acceptance threshold
 - **THEN** the tempo feature is not integrated into the classifier feature vector, and the feature remains available for search and display only
+

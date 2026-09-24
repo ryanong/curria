@@ -161,50 +161,176 @@ fn mel_filterbank() -> MelFilterbank {
     }
 }
 
-/// Periodic Hann window of length [`N_FFT`].
-fn hann_window() -> Vec<f64> {
-    (0..N_FFT)
-        .map(|n| 0.5 - 0.5 * (2.0 * std::f64::consts::PI * n as f64 / N_FFT as f64).cos())
+/// Periodic Hann window of length `n_fft`.
+fn hann_window(n_fft: usize) -> Vec<f64> {
+    (0..n_fft)
+        .map(|n| 0.5 - 0.5 * (2.0 * std::f64::consts::PI * n as f64 / n_fft as f64).cos())
         .collect()
 }
 
-/// Scratch buffers for one in-flight [`MelExtractor::log_mel_into`] call.
+/// A short-time Fourier transform: periodic Hann window, reflect padding,
+/// one-sided power spectrum in `f64`.
 ///
-/// Held separately from [`MelExtractor`] so that the extractor stays immutable
-/// and shareable: a track's chunks can be transformed concurrently, each task
-/// carrying its own scratch, without any interior mutability. Reusing one
-/// across chunks also removes the per-call padding allocation, which was
-/// ~1.9 MB per 10 s chunk.
-pub struct MelScratch {
+/// This is the transform the CLAP front-end below is built on, factored out so
+/// that the feature estimators in [`crate::analysis`] consume the *same*
+/// implementation rather than a second, subtly different one. They run it at
+/// their own `n_fft`/`hop` — a tempogram and a CLAP mel want different time
+/// resolutions — but every frame any estimator sees is windowed, padded and
+/// squared by this code.
+///
+/// Immutable after construction and `Send + Sync`: one instance can serve
+/// every thread, each carrying its own [`StftScratch`].
+pub struct Stft {
+    n_fft: usize,
+    hop: usize,
+    window: Vec<f64>,
+    fft: std::sync::Arc<dyn rustfft::Fft<f32>>,
+}
+
+/// Scratch buffers for one in-flight transform.
+///
+/// Held separately from [`Stft`] so the transform stays shareable, and reused
+/// across calls so a per-call padding allocation (~1.9 MB for a 10 s chunk)
+/// does not recur.
+pub struct StftScratch {
     padded: Vec<f32>,
     spectrum: Vec<Complex32>,
     power: Vec<f64>,
 }
 
-impl Default for MelScratch {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl MelScratch {
-    pub fn new() -> Self {
+impl StftScratch {
+    pub fn new(n_fft: usize) -> Self {
         Self {
             padded: Vec::new(),
-            spectrum: vec![Complex32::new(0.0, 0.0); N_FFT],
-            power: vec![0.0f64; N_FREQ_BINS],
+            spectrum: vec![Complex32::new(0.0, 0.0); n_fft],
+            power: vec![0.0f64; n_fft / 2 + 1],
         }
     }
 }
 
-/// Reusable log-mel extractor (caches the filterbank, window and FFT plan).
+impl Stft {
+    pub fn new(n_fft: usize, hop: usize) -> Self {
+        let mut planner = FftPlanner::<f32>::new();
+        Self {
+            n_fft,
+            hop,
+            window: hann_window(n_fft),
+            fft: planner.plan_fft_forward(n_fft),
+        }
+    }
+
+    /// Number of one-sided frequency bins.
+    pub fn n_freq_bins(&self) -> usize {
+        self.n_fft / 2 + 1
+    }
+
+    /// Frequency, in hertz, of bin `bin` at `sample_rate`.
+    pub fn bin_hz(&self, bin: usize, sample_rate: f64) -> f64 {
+        sample_rate * bin as f64 / self.n_fft as f64
+    }
+
+    /// Seconds of audio advanced per frame at `sample_rate`.
+    pub fn frame_secs(&self, sample_rate: f64) -> f64 {
+        self.hop as f64 / sample_rate
+    }
+
+    /// Reflect-pad `samples` into `scratch` and report how many frames the
+    /// padded signal yields. Must be called before [`Self::power_frame`].
+    ///
+    /// A signal shorter than one window is zero-filled to exactly one frame.
+    pub fn prepare(&self, scratch: &mut StftScratch, samples: &[f32]) -> usize {
+        // `center=True` reflect padding of n_fft/2 on both sides.
+        reflect_pad_into(&mut scratch.padded, samples, self.n_fft / 2);
+        if scratch.padded.len() < self.n_fft {
+            scratch.padded.resize(self.n_fft, 0.0);
+        }
+        1 + (scratch.padded.len() - self.n_fft) / self.hop
+    }
+
+    /// The one-sided power spectrum `|X|^2` of frame `frame`, truncated to the
+    /// first `bins` bins.
+    ///
+    /// Truncation is a cost control, not an approximation: a caller that only
+    /// reads bins below some frequency never pays for the rest. Values for the
+    /// bins it does read are unaffected by where the truncation falls.
+    pub fn power_frame<'s>(
+        &self,
+        scratch: &'s mut StftScratch,
+        frame: usize,
+        bins: usize,
+    ) -> &'s [f64] {
+        // `frame` is expected to be below the count `prepare` returned, so this
+        // window is always in bounds and needs no per-sample bounds check.
+        let start = frame * self.hop;
+        let bins = bins.min(scratch.power.len());
+        transform(
+            &self.window,
+            self.fft.as_ref(),
+            &scratch.padded[start..start + self.n_fft],
+            &mut scratch.spectrum,
+            &mut scratch.power,
+            bins,
+        );
+        &scratch.power[..bins]
+    }
+
+    /// As [`Self::power_frame`], for a caller that already holds exactly one
+    /// window of `n_fft` samples.
+    ///
+    /// This is the streaming entry point: the analysis pass frames the track
+    /// itself, a packet at a time, because it cannot hold a whole 71-minute
+    /// decode in memory to hand to [`Self::prepare`]. Both paths run the same
+    /// [`transform`], so a frame means the same thing on either.
+    pub fn power_window<'s>(
+        &self,
+        scratch: &'s mut StftScratch,
+        window: &[f32],
+        bins: usize,
+    ) -> &'s [f64] {
+        let bins = bins.min(scratch.power.len());
+        transform(
+            &self.window,
+            self.fft.as_ref(),
+            window,
+            &mut scratch.spectrum,
+            &mut scratch.power,
+            bins,
+        );
+        &scratch.power[..bins]
+    }
+}
+
+/// Window, transform and square one frame.
+///
+/// A free function over borrowed pieces rather than a method, so both entry
+/// points above can call it while holding disjoint parts of the same scratch.
+fn transform(
+    window_fn: &[f64],
+    fft: &dyn rustfft::Fft<f32>,
+    samples: &[f32],
+    spectrum: &mut [Complex32],
+    power: &mut [f64],
+    bins: usize,
+) {
+    for ((slot, &sample), &w) in spectrum.iter_mut().zip(samples).zip(window_fn) {
+        *slot = Complex32::new((sample as f64 * w) as f32, 0.0);
+    }
+    fft.process(spectrum);
+    for (p, c) in power.iter_mut().zip(spectrum.iter()).take(bins) {
+        *p = (c.re as f64 * c.re as f64) + (c.im as f64 * c.im as f64);
+    }
+}
+
+/// Scratch buffers for one in-flight [`MelExtractor::log_mel_into`] call.
+pub type MelScratch = StftScratch;
+
+/// Reusable log-mel extractor (caches the filterbank and the shared STFT).
 ///
 /// Immutable after construction and `Send + Sync`, so one extractor can serve
 /// every thread.
 pub struct MelExtractor {
     filters: MelFilterbank,
-    window: Vec<f64>,
-    fft: std::sync::Arc<dyn rustfft::Fft<f32>>,
+    stft: Stft,
 }
 
 impl Default for MelExtractor {
@@ -215,12 +341,15 @@ impl Default for MelExtractor {
 
 impl MelExtractor {
     pub fn new() -> Self {
-        let mut planner = FftPlanner::<f32>::new();
         Self {
             filters: mel_filterbank(),
-            window: hann_window(),
-            fft: planner.plan_fft_forward(N_FFT),
+            stft: Stft::new(N_FFT, HOP_LENGTH),
         }
+    }
+
+    /// Fresh scratch buffers sized for this extractor's transform.
+    pub fn scratch() -> MelScratch {
+        MelScratch::new(N_FFT)
     }
 
     /// Compute the log-mel spectrogram of `samples` (48 kHz mono).
@@ -231,43 +360,18 @@ impl MelExtractor {
     /// Allocates fresh scratch on every call. Use [`Self::log_mel_into`] when
     /// transforming several chunks in a row.
     pub fn log_mel(&self, samples: &[f32]) -> (Vec<f32>, usize) {
-        self.log_mel_into(&mut MelScratch::new(), samples)
+        self.log_mel_into(&mut MelScratch::new(N_FFT), samples)
     }
 
     /// As [`Self::log_mel`], reusing caller-owned scratch buffers.
     pub fn log_mel_into(&self, scratch: &mut MelScratch, samples: &[f32]) -> (Vec<f32>, usize) {
-        // `center=True` reflect padding of n_fft/2 on both sides.
-        reflect_pad_into(&mut scratch.padded, samples, N_FFT / 2);
-        // A frame is a whole `N_FFT` window, so a signal shorter than one
-        // window is zero-filled to exactly one frame. The old per-sample
-        // `get().unwrap_or(0.0)` did this implicitly; doing it once up front
-        // lets the frame loop index slices directly.
-        if scratch.padded.len() < N_FFT {
-            scratch.padded.resize(N_FFT, 0.0);
-        }
-        let padded = &scratch.padded;
-        let num_frames = 1 + (padded.len() - N_FFT) / HOP_LENGTH;
-
+        let num_frames = self.stft.prepare(scratch, samples);
         let mut out = vec![0.0f32; num_frames * N_MELS];
-        let spectrum = &mut scratch.spectrum;
-        let power = &mut scratch.power;
 
         for frame in 0..num_frames {
-            // `num_frames` is derived from `padded.len()`, so this window is
-            // always in bounds — no per-sample bounds check is needed.
-            let start = frame * HOP_LENGTH;
-            let window = &padded[start..start + N_FFT];
-            for ((slot, &sample), &w) in spectrum.iter_mut().zip(window).zip(&self.window) {
-                *slot = Complex32::new((sample as f64 * w) as f32, 0.0);
-            }
-            self.fft.process(spectrum);
-
-            // power = |X|^2 over the one-sided spectrum. Only bins some mel
-            // filter actually reads are computed; above 14 kHz every weight is
-            // zero, which is ~40% of the spectrum.
-            for (p, c) in power.iter_mut().zip(spectrum.iter()).take(self.filters.live_bins) {
-                *p = (c.re as f64 * c.re as f64) + (c.im as f64 * c.im as f64);
-            }
+            // Only bins some mel filter actually reads are computed; above
+            // 14 kHz every weight is zero, which is ~40% of the spectrum.
+            let power = self.stft.power_frame(scratch, frame, self.filters.live_bins);
 
             // Project onto mel filters, floor, then convert to dB.
             let row = &mut out[frame * N_MELS..(frame + 1) * N_MELS];

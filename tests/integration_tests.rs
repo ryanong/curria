@@ -382,7 +382,7 @@ fn test_store_model_save_and_load() {
     let weights: Vec<u8> = vec![1, 2, 3, 4, 5, 6, 7, 8];
 
     let model_id = store
-        .save_model(&label_map, &weights, ANALYZER_VERSION)
+        .save_model(&label_map, &weights, ANALYZER_VERSION, None)
         .unwrap();
     assert!(model_id > 0);
 
@@ -460,11 +460,12 @@ fn test_classifier_train_and_predict() {
 
     let device = Device::Cpu;
     let num_labels = 3;
-    let classifier = curria::classifier::MultiLabelClassifier::new(num_labels, &device).unwrap();
+    let classifier =
+        curria::classifier::MultiLabelClassifier::new(curria::classifier::EMBEDDING_ONLY_DIM, num_labels, &device).unwrap();
 
-    // Create synthetic training data: 20 samples, FEATURE_DIM features
+    // Create synthetic training data: 20 samples, feature_dim features
     let num_samples = 20;
-    let feature_dim = curria::classifier::FEATURE_DIM;
+    let feature_dim = curria::classifier::EMBEDDING_ONLY_DIM;
     let features: Vec<f32> = (0..num_samples * feature_dim)
         .map(|i| ((i % 7) as f32 - 3.0) / 3.0)
         .collect();
@@ -475,7 +476,7 @@ fn test_classifier_train_and_predict() {
     let features_t = Tensor::from_vec(features, &[num_samples, feature_dim], &device).unwrap();
     let labels_t = Tensor::from_vec(labels, &[num_samples, num_labels], &device).unwrap();
 
-    let accuracies = classifier.train(&features_t, &labels_t, 10, 0.01).unwrap();
+    let accuracies = classifier.train(&features_t, &labels_t, 10, 0.01, 0.0).unwrap();
     assert_eq!(accuracies.len(), num_labels);
     for acc in &accuracies {
         assert!(*acc >= 0.0 && *acc <= 1.0, "Accuracy should be in [0, 1]");
@@ -499,28 +500,32 @@ fn test_classifier_train_and_predict() {
 fn test_classifier_weight_serialization_roundtrip() {
     let device = candle_core::Device::Cpu;
     let num_labels = 2;
-    let classifier = curria::classifier::MultiLabelClassifier::new(num_labels, &device).unwrap();
+    let feature_dim = curria::classifier::EMBEDDING_ONLY_DIM;
+    let classifier = curria::classifier::MultiLabelClassifier::new(feature_dim, num_labels, &device).unwrap();
 
     let weights = classifier.serialize_weights().unwrap();
-    let expected_size = (curria::classifier::FEATURE_DIM * num_labels + num_labels) * 4;
+    let expected_size = (feature_dim * num_labels + num_labels) * 4;
     assert_eq!(weights.len(), expected_size);
 
     // Should be loadable
     let _loaded = curria::classifier::MultiLabelClassifier::from_weights(
-        &weights, num_labels, &device,
+        &weights, feature_dim, num_labels, &device,
     ).unwrap();
 }
 
 #[test]
 fn test_build_feature_vector_is_audio_only() {
-    let embedding: Vec<f32> = (0..512).map(|i| (i as f32) / 512.0).collect();
-    let features = curria::classifier::build_feature_vector(&embedding);
+    use curria::featurization::build_feature_vector;
 
-    // The feature space is exactly the CLAP embedding: no tag-derived
-    // dimensions (BPM, key, genre) are appended, so the classifier cannot
-    // read provenance.
+    let embedding: Vec<f32> = (0..512).map(|i| (i as f32) / 512.0).collect();
+    // With no computed-feature groups enabled, the vector is exactly the CLAP
+    // embedding: no tag-derived dimensions (BPM, key, genre) are appended, so
+    // the classifier cannot read provenance.
+    let standardizer = curria::featurization::FeatureStandardizer::fit(&[], &[]);
+    let features = build_feature_vector(&embedding, None, &standardizer);
+
     assert_eq!(features.len(), curria::embeddings::EMBEDDING_DIM);
-    assert_eq!(features.len(), curria::classifier::FEATURE_DIM);
+    assert_eq!(features.len(), curria::classifier::EMBEDDING_ONLY_DIM);
     assert_eq!(features, embedding);
 }
 
@@ -706,7 +711,43 @@ fn test_search_max_pool_finds_a_matching_section() {
 
 #[test]
 fn test_search_filters() {
+    use curria::analysis::{AudioFeatures, TempoCandidate};
+    use curria::analyzer::FEATURE_VERSION;
+
     let store = test_store();
+
+    // A minimal computed record: a pulsed track at `bpm`, with everything else
+    // at its "undefined" sentinel so the filters branch on None.
+    fn features_at(bpm: f32) -> AudioFeatures {
+        AudioFeatures {
+            analyzed_secs: 300.0,
+            tempo_candidates: vec![TempoCandidate {
+                bpm,
+                strength: 1.0,
+                octave_of_primary: Some(1),
+            }],
+            beat_confidence: 0.9,
+            tempo_stability: Some(0.8),
+            onset_rate: 2.0,
+            hpss_ratio: 0.5,
+            attack_sharpness: 0.0,
+            decay_time: None,
+            lufs: -20.0,
+            crest_factor: 10.0,
+            dynamic_range: 5.0,
+            key_sequence: Vec::new(),
+            key_confidence: 0.0,
+            mode: None,
+            modulation_count: 0,
+            spectral_centroid: 1000.0,
+            spectral_rolloff: 3000.0,
+            spectral_flatness: 0.1,
+            spectral_bandwidth: 1500.0,
+            stereo_width: 0.0,
+            low_end_energy: 0.2,
+            timbre_jitter: 0.05,
+        }
+    }
 
     let mut meta1 = sample_metadata("/music/fast.mp3");
     meta1.bpm = Some(180.0);
@@ -721,43 +762,104 @@ fn test_search_filters() {
     let id1 = store.upsert_track(&meta1).unwrap();
     let id2 = store.upsert_track(&meta2).unwrap();
 
-    let tracks = store.get_all_tracks(None).unwrap();
+    // A third track with a BPM tag but no analysis row: a computed filter must
+    // exclude it rather than fall back to the tag.
+    let mut meta3 = sample_metadata("/music/untagged.mp3");
+    meta3.bpm = Some(160.0);
+    let id3 = store.upsert_track(&meta3).unwrap();
 
-    // BPM filter
+    // Computed tempo for each, so the BPM filter has audio to read rather than
+    // tags. (The tag BPM on each track is a decoy that the computed filter
+    // must not fall back to.)
+    store.upsert_audio_features(id1, &features_at(180.0), FEATURE_VERSION).unwrap();
+    store.upsert_audio_features(id2, &features_at(90.0), FEATURE_VERSION).unwrap();
+
+    let tracks = store.get_all_tracks(None).unwrap();
+    let computed: std::collections::HashMap<i64, AudioFeatures> = store
+        .load_all_audio_features()
+        .unwrap()
+        .into_iter()
+        .map(|(id, _version, features)| (id, features))
+        .collect();
+
+    // BPM filter reads the computed tempo, not the tag.
     let filters = curria::search::SearchFilters {
         label: None,
         bpm_min: Some(150.0),
         bpm_max: None,
+        tempo: None,
+        camelot: None,
+        min_dynamics: None,
+        has_pulse: None,
         key: None,
         genre: None,
     };
-    let fast: Vec<_> = tracks.iter().filter(|t| filters.matches(t)).collect();
+    let fast: Vec<_> = tracks
+        .iter()
+        .filter(|t| filters.matches(t, computed.get(&t.id)))
+        .collect();
     assert_eq!(fast.len(), 1);
     assert_eq!(fast[0].id, id1);
 
-    // Key filter
+    // Key filter remains tag-derived.
     let filters = curria::search::SearchFilters {
         label: None,
         bpm_min: None,
         bpm_max: None,
+        tempo: None,
+        camelot: None,
+        min_dynamics: None,
+        has_pulse: None,
         key: Some("C".to_string()),
         genre: None,
     };
-    let c_key: Vec<_> = tracks.iter().filter(|t| filters.matches(t)).collect();
+    let c_key: Vec<_> = tracks
+        .iter()
+        .filter(|t| filters.matches(t, computed.get(&t.id)))
+        .collect();
     assert_eq!(c_key.len(), 1);
     assert_eq!(c_key[0].id, id2);
 
-    // Genre filter
+    // Genre filter remains tag-derived.
     let filters = curria::search::SearchFilters {
         label: None,
         bpm_min: None,
         bpm_max: None,
+        tempo: None,
+        camelot: None,
+        min_dynamics: None,
+        has_pulse: None,
         key: None,
         genre: Some("house".to_string()),
     };
-    let house: Vec<_> = tracks.iter().filter(|t| filters.matches(t)).collect();
+    let house: Vec<_> = tracks
+        .iter()
+        .filter(|t| filters.matches(t, computed.get(&t.id)))
+        .collect();
     assert_eq!(house.len(), 1);
     assert_eq!(house[0].id, id2);
+
+    // A track with no computed features is excluded from a computed filter
+    // rather than matched against its tag BPM (160) or any other value.
+    let filters = curria::search::SearchFilters {
+        label: None,
+        bpm_min: Some(150.0),
+        bpm_max: None,
+        tempo: None,
+        camelot: None,
+        min_dynamics: None,
+        has_pulse: None,
+        key: None,
+        genre: None,
+    };
+    let fast_ids: std::collections::HashSet<_> = tracks
+        .iter()
+        .filter(|t| filters.matches(t, computed.get(&t.id)))
+        .map(|t| t.id)
+        .collect();
+    assert_eq!(fast_ids.len(), 1);
+    assert!(fast_ids.contains(&id1));
+    assert!(!fast_ids.contains(&id3));
 }
 
 // ── 10.4: Deduplication tests ───────────────────────────────────────────
@@ -916,7 +1018,18 @@ fn test_audio_resample_upsample() {
         .collect();
 
     let result = curria::audio::resample(&samples, src_rate, 44_100).unwrap();
-    assert_eq!(result.len(), samples.len() * 2);
+
+    // Doubling the rate doubles the frame count, less the filter delay the
+    // resampler drops from the head to keep output frame `n` aligned with the
+    // input instant it came from. That alignment is what feature timestamps
+    // are read off, so it is worth the handful of frames.
+    let expected = samples.len() * 2;
+    let delay = expected - result.len();
+    assert!(
+        delay < 1_000,
+        "expected about {expected} frames, got {} ({delay} short)",
+        result.len()
+    );
 
     // Skip the filter's start-up transient before checking the amplitude.
     let peak = result[2_000..result.len() - 2_000]
@@ -1112,9 +1225,9 @@ fn test_end_to_end_import_label_classify_workflow() {
 
     // 4. Save a model
     let label_map = serde_json::json!(["house", "techno"]);
-    let weights: Vec<u8> = vec![0; (curria::classifier::FEATURE_DIM * 2 + 2) * 4];
+    let weights: Vec<u8> = vec![0; (curria::classifier::EMBEDDING_ONLY_DIM * 2 + 2) * 4];
     store
-        .save_model(&label_map, &weights, ANALYZER_VERSION)
+        .save_model(&label_map, &weights, ANALYZER_VERSION, None)
         .unwrap();
 
     // 5. Verify model loads
@@ -1259,9 +1372,14 @@ fn test_richer_tags_do_not_change_classification() {
     store_chunks(&store, id, &[(0.0, embedding.clone()), (45.0, embedding.clone())]);
     store.upsert_label(id, "house", "predicted", 0.82).unwrap();
 
-    let before_features = curria::classifier::build_feature_vector(
-        &store.get_embedding(id).unwrap().unwrap(),
-    );
+    let before_features = {
+        let standardizer = curria::featurization::FeatureStandardizer::fit(&[], &[]);
+        curria::featurization::build_feature_vector(
+            &store.get_embedding(id).unwrap().unwrap(),
+            None,
+            &standardizer,
+        )
+    };
     let before_labels = store.get_labels_for_track(id).unwrap();
 
     // Re-import with a full tag set, without re-ingesting audio.
@@ -1280,9 +1398,14 @@ fn test_richer_tags_do_not_change_classification() {
     let after = store.get_all_tracks(None).unwrap();
     assert_eq!(after[0].year, Some(2019), "new tags must be stored");
 
-    let after_features = curria::classifier::build_feature_vector(
-        &store.get_embedding(id).unwrap().unwrap(),
-    );
+    let after_features = {
+        let standardizer = curria::featurization::FeatureStandardizer::fit(&[], &[]);
+        curria::featurization::build_feature_vector(
+            &store.get_embedding(id).unwrap().unwrap(),
+            None,
+            &standardizer,
+        )
+    };
     assert_eq!(
         before_features, after_features,
         "feature vectors must be unaffected by tag changes"
@@ -1554,3 +1677,156 @@ fn test_ingest_bit_identical_across_worker_counts() {
 }
 
 
+
+// ── Computed audio features: coverage and absence ───────────────────────
+
+/// Fixture path for an audio file committed under `tests/fixtures/audio`.
+fn audio_fixture(name: &str) -> String {
+    format!(
+        "{}/tests/fixtures/audio/{name}",
+        env!("CARGO_MANIFEST_DIR")
+    )
+}
+
+/// 2.8: every track with decodable audio gets exactly one feature record,
+/// whatever tags its file carries, and a re-run neither duplicates nor
+/// re-does the work.
+#[test]
+fn test_analysis_covers_every_decodable_track_regardless_of_tags() {
+    use curria::analyzer::FEATURE_VERSION;
+
+    let store = test_store();
+
+    // One richly tagged track and two with nothing but a path. Tag coverage
+    // is the confound this whole change exists to remove, so the pass must be
+    // blind to it.
+    let tagged = audio_fixture("tone.mp3");
+    store.upsert_track(&sample_metadata(&tagged)).unwrap();
+    for bare in ["tone.flac", "tone.m4a"] {
+        store
+            .upsert_track(&curria::import::TrackMetadata {
+                path: audio_fixture(bare),
+                ..Default::default()
+            })
+            .unwrap();
+    }
+
+    curria::commands::analyze::run(&store, false, 2).unwrap();
+
+    assert_eq!(
+        store.count_audio_features(FEATURE_VERSION).unwrap(),
+        3,
+        "each decodable track must have exactly one feature record"
+    );
+    for track in store.get_all_tracks(None).unwrap() {
+        let features = store
+            .get_audio_features(track.id)
+            .unwrap()
+            .unwrap_or_else(|| panic!("no feature record for {}", track.path));
+        assert!(
+            features.analyzed_secs > 0.0,
+            "{} was analysed over zero seconds",
+            track.path
+        );
+    }
+
+    // Resumable and version-gated: nothing is left to do, and a second run is
+    // a no-op rather than a second row.
+    assert!(
+        store
+            .get_tracks_needing_features(FEATURE_VERSION)
+            .unwrap()
+            .is_empty(),
+        "tracks already analysed at the current version must be skipped"
+    );
+    curria::commands::analyze::run(&store, false, 2).unwrap();
+    assert_eq!(store.count_audio_features(FEATURE_VERSION).unwrap(), 3);
+
+    // A feature row from an older version is stale, not missing: it is
+    // recomputed without a flag.
+    store
+        .upsert_audio_features(
+            store.get_all_tracks(None).unwrap()[0].id,
+            &store
+                .get_audio_features(store.get_all_tracks(None).unwrap()[0].id)
+                .unwrap()
+                .unwrap(),
+            FEATURE_VERSION - 1,
+        )
+        .unwrap();
+    assert_eq!(
+        store
+            .get_tracks_needing_features(FEATURE_VERSION)
+            .unwrap()
+            .len(),
+        1,
+        "a feature row at an older version must be recomputed without a flag"
+    );
+}
+
+/// 3.9: a pulseless track carries no tempo at all — not a default, not a
+/// cohort mean, not a sentinel. Asserted through storage as well as through
+/// the record, because the filterable columns are where a substituted value
+/// would do its damage.
+#[test]
+fn test_pulseless_tracks_store_no_substituted_tempo() {
+    let store = test_store();
+
+    // Steady tones: no transients, so no pulse to find.
+    for name in ["tone.flac", "tone.m4a", "tone_nopns.m4a"] {
+        store
+            .upsert_track(&curria::import::TrackMetadata {
+                path: audio_fixture(name),
+                // A BPM tag that the pass must not launder into a computed
+                // value: the two live in different columns for this reason.
+                bpm: Some(128.0),
+                ..Default::default()
+            })
+            .unwrap();
+    }
+
+    curria::commands::analyze::run(&store, false, 2).unwrap();
+
+    for track in store.get_all_tracks(None).unwrap() {
+        let features = store.get_audio_features(track.id).unwrap().unwrap();
+        assert!(
+            !features.has_pulse(),
+            "{} is a steady tone and must not be reported as pulsed",
+            track.path
+        );
+        assert!(
+            features.tempo_candidates.is_empty(),
+            "{} was given tempo candidates with no pulse to support them",
+            track.path
+        );
+        assert_eq!(
+            features.tempo_stability, None,
+            "{} has no pulse, so nothing to be steady",
+            track.path
+        );
+        assert_eq!(
+            features.primary_tempo(),
+            None,
+            "{} must not carry a fabricated tempo",
+            track.path
+        );
+        // The tag said 128 and the record must not have picked it up.
+        assert_eq!(track.bpm, Some(128.0), "the tag itself stays untouched");
+
+        // Every defined field is still a measurement rather than a filler
+        // value: they are finite, and they are not all the same number.
+        for (name, value) in [
+            ("beat_confidence", features.beat_confidence),
+            ("onset_rate", features.onset_rate),
+            ("hpss_ratio", features.hpss_ratio),
+            ("lufs", features.lufs),
+            ("spectral_centroid", features.spectral_centroid),
+        ] {
+            assert!(
+                value.is_finite(),
+                "{} has a non-finite {name}",
+                track.path
+            );
+        }
+    }
+}

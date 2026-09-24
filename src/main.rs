@@ -1,3 +1,4 @@
+mod analysis;
 mod analyzer;
 mod audio;
 mod classifier;
@@ -5,6 +6,7 @@ mod commands;
 mod dedup;
 mod embeddings;
 mod eval;
+mod featurization;
 mod import;
 mod mel;
 mod search;
@@ -15,7 +17,7 @@ use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 
 use crate::embeddings::detect_device;
-use crate::search::{RankMode, SearchFilters};
+use crate::search::{RankMode, SearchFilters, parse_tempo_range};
 use crate::store::Store;
 
 #[derive(Parser)]
@@ -63,6 +65,18 @@ enum Commands {
         jobs: usize,
     },
 
+    /// Compute audio features (tempo, key, dynamics, spectral shape)
+    Analyze {
+        /// Recompute features for all tracks, even those already at the
+        /// current feature version
+        #[arg(long)]
+        reprocess: bool,
+
+        /// Number of tracks to analyse concurrently (default: one per core)
+        #[arg(long, default_value_t = crate::commands::analyze::default_analyze_jobs())]
+        jobs: usize,
+    },
+
     /// Train a multi-label classifier on labeled tracks
     Train {
         /// Directory with subdirectories as label names
@@ -95,6 +109,10 @@ enum Commands {
         /// Re-classify all tracks, including those with existing predictions
         #[arg(long)]
         all: bool,
+
+        /// Print per-label feature attribution for each classified track
+        #[arg(long)]
+        explain: bool,
     },
 
     /// Semantic search over the library using natural language
@@ -118,13 +136,33 @@ enum Commands {
         #[arg(long)]
         bpm_max: Option<f64>,
 
-        /// Filter by musical key
+        /// Filter by musical key (tag-derived)
         #[arg(long)]
         key: Option<String>,
 
-        /// Filter by genre
+        /// Filter by genre (tag-derived)
         #[arg(long)]
         genre: Option<String>,
+
+        /// Filter by computed tempo: a BPM value (±2%) or MIN-MAX range
+        #[arg(long)]
+        tempo: Option<String>,
+
+        /// Filter by computed Camelot key (e.g. "8A")
+        #[arg(long)]
+        camelot: Option<String>,
+
+        /// Minimum computed dynamic range in dB
+        #[arg(long)]
+        min_dynamics: Option<f64>,
+
+        /// Only tracks with (true) or without (false) a detectable pulse
+        #[arg(long)]
+        has_pulse: Option<bool>,
+
+        /// Print a grounded explanation of each match's computed features
+        #[arg(long)]
+        explain: bool,
 
         /// Rank by the best-matching 10s section instead of the whole track
         #[arg(long)]
@@ -181,6 +219,10 @@ fn main() -> Result<()> {
             commands::ingest::run(&store, &device, reprocess, jobs)?;
         }
 
+        Commands::Analyze { reprocess, jobs } => {
+            commands::analyze::run(&store, reprocess, jobs)?;
+        }
+
         Commands::Train {
             label_dir,
             labels,
@@ -198,8 +240,8 @@ fn main() -> Result<()> {
             )?;
         }
 
-        Commands::Classify { threshold, all } => {
-            commands::classify::run(&store, threshold, all)?;
+        Commands::Classify { threshold, all, explain } => {
+            commands::classify::run(&store, threshold, all, explain)?;
         }
 
         Commands::Search {
@@ -210,12 +252,25 @@ fn main() -> Result<()> {
             bpm_max,
             key,
             genre,
+            tempo,
+            camelot,
+            min_dynamics,
+            has_pulse,
+            explain,
             match_section,
         } => {
+            let tempo = tempo
+                .as_deref()
+                .map(parse_tempo_range)
+                .transpose()?;
             let filters = SearchFilters {
                 label,
                 bpm_min,
                 bpm_max,
+                tempo,
+                camelot,
+                min_dynamics,
+                has_pulse,
                 key,
                 genre,
             };
@@ -224,7 +279,7 @@ fn main() -> Result<()> {
             } else {
                 RankMode::MeanPool
             };
-            commands::search::run(&store, &query, limit, filters, mode)?;
+            commands::search::run(&store, &query, limit, filters, mode, explain)?;
         }
 
         Commands::List { label, sort } => {
