@@ -1,6 +1,10 @@
 use anyhow::Result;
+use candle_core::Device;
 use indicatif::{ProgressBar, ProgressStyle};
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::sync_channel;
+use std::sync::Arc;
 
 use crate::analyzer::ANALYZER_VERSION;
 use crate::audio::{chunk_count_for_duration, extract_chunks_from_file};
@@ -12,13 +16,49 @@ use crate::store::{ChunkEmbedding, Store, TrackRecord};
 /// the progress bar.
 const ASSUMED_DURATION_SECS: f64 = 300.0;
 
+/// The outcome of embedding one track, before any database write.
+///
+/// Per-track computation is deliberately a pure function of `(track, encoder)`:
+/// it reads the file, derives chunk audio, and runs inference, but never
+/// touches the `Store`. Workers own only their encoder and the read-only track
+/// list, so the only value that crosses back to the writer is one of these —
+/// the database stays owned by a single thread.
+enum TrackOutcome {
+    /// Everything needed to persist the track was computed.
+    Success {
+        track_id: i64,
+        file_hash: String,
+        chunk_rows: Vec<ChunkEmbedding>,
+        mean: Vec<f32>,
+        homogeneity: Option<f32>,
+        /// Diagnostic warnings collected while processing (emitted, not
+        /// stored, by the writer so they never interleave with a progress bar).
+        warnings: Vec<String>,
+    },
+    /// The file is absent from disk; the track is skipped.
+    Missing { path: String },
+    /// Processing failed; the run continues and reports it.
+    Failed(String),
+}
+
+/// A completed track's outcome plus its progress-bar weight, sent to the writer.
+struct Job {
+    weight: u64,
+    outcome: TrackOutcome,
+}
+
 /// Run the ingest command: compute embeddings for all tracks that need them.
 ///
 /// A track needs work when it has no stored embedding, or when its stored
 /// embedding was computed under an older [`ANALYZER_VERSION`]. Version
 /// mismatches are recomputed without requiring a flag; `--reprocess` forces
 /// every track regardless of version.
-pub fn run(store: &Store, encoder: &ClapAudioEncoder, reprocess: bool) -> Result<()> {
+///
+/// `jobs` workers each own a [`ClapAudioEncoder`] and draw tracks from a shared
+/// cursor; a single writer on this thread owns the [`Store`] and performs every
+/// database write. `jobs == 1` keeps the same single code path, so there is no
+/// divergent serial implementation to drift from it.
+pub fn run(store: &Store, device: &Device, reprocess: bool, jobs: usize) -> Result<()> {
     let tracks = if reprocess {
         eprintln!("Reprocessing all tracks...");
         store.get_all_tracks(None)?
@@ -51,63 +91,149 @@ pub fn run(store: &Store, encoder: &ClapAudioEncoder, reprocess: bool) -> Result
             .progress_chars("=> "),
     );
 
-    let mut success = 0;
-    let mut errors = 0;
-    let mut chunks_written = 0usize;
-
-    for (index, track) in tracks.iter().enumerate() {
-        let display_name = track
-            .title
-            .as_deref()
-            .unwrap_or_else(|| {
-                Path::new(&track.path)
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .unwrap_or(&track.path)
-            });
-
-        pb.set_message(format!(
-            "[{}/{}] {}",
-            index + 1,
-            tracks.len(),
-            display_name
-        ));
-
-        let weight = track_duration(track).round() as u64;
-
-        let path = Path::new(&track.path);
-        if !path.exists() {
-            eprintln!("\nWarning: File not found, skipping: {}", track.path);
-            errors += 1;
-            pb.inc(weight);
-            continue;
-        }
-
-        match process_track(store, encoder, track.id, path) {
-            Ok(count) => {
-                success += 1;
-                chunks_written += count;
-            }
-            Err(e) => {
-                eprintln!("\nError processing {}: {}", track.path, e);
-                errors += 1;
-            }
-        }
-
-        pb.inc(weight);
+    // One owned session per worker (D1): each encoder is created here and
+    // moved into its worker thread, so no session is ever aliased.
+    let mut encoders = Vec::with_capacity(jobs);
+    for _ in 0..jobs {
+        encoders.push(ClapAudioEncoder::new(device)?);
     }
 
+    let tracks = Arc::new(tracks);
+    let next = Arc::new(AtomicUsize::new(0));
+    // Bounded so a burst of fast tracks cannot queue unboundedly many results
+    // ahead of the writer (D5); the heavy state (sessions) is already bounded
+    // by `jobs`.
+    let (tx, rx) = sync_channel::<Job>(jobs.saturating_mul(2).max(1));
+
+    let mut handles = Vec::with_capacity(jobs);
+    for encoder in encoders {
+        let tracks = Arc::clone(&tracks);
+        let next = Arc::clone(&next);
+        let tx = tx.clone();
+        handles.push(std::thread::spawn(move || {
+            worker(&tracks, &next, tx, encoder);
+        }));
+    }
+    // Drop the writer's own sender so the channel closes once every worker
+    // finishes and drops its clone.
+    drop(tx);
+
+    let mut summary = Summary::default();
+    let write_result: Result<()> = (|| {
+        for job in rx {
+            pb.set_message(format!(
+                "{}/{} tracks",
+                summary.success + summary.errors,
+                tracks.len()
+            ));
+            apply(store, &pb, &mut summary, job.weight, job.outcome)?;
+        }
+        Ok(())
+    })();
+
+    // Join workers whether or not the writer errored: a writer error drops
+    // `rx`, which closes the channel and lets every worker's next send fail and
+    // exit rather than block forever.
+    for handle in handles {
+        let _ = handle.join();
+    }
+
+    write_result?;
+    finish(&pb, &summary, tracks.len());
+    Ok(())
+}
+
+/// A worker: pull track indices from the shared cursor until exhausted and send
+/// each outcome to the writer. It owns the encoder outright, so inference is
+/// never entered by more than one thread at a time.
+fn worker(
+    tracks: &[TrackRecord],
+    next: &AtomicUsize,
+    tx: std::sync::mpsc::SyncSender<Job>,
+    mut encoder: ClapAudioEncoder,
+) {
+    loop {
+        let index = next.fetch_add(1, Ordering::SeqCst);
+        if index >= tracks.len() {
+            break;
+        }
+        let track = &tracks[index];
+        let weight = track_duration(track).round() as u64;
+        let outcome = process_track(&mut encoder, track);
+        if tx.send(Job { weight, outcome }).is_err() {
+            break; // the writer is gone; stop pulling work
+        }
+    }
+}
+
+/// Aggregate success/error counts and chunk totals across the run.
+#[derive(Default)]
+struct Summary {
+    success: usize,
+    errors: usize,
+    chunks_written: usize,
+}
+
+/// Emit any warnings from an outcome atomically above the progress bar.
+fn emit_warnings(pb: &ProgressBar, warnings: &[String]) {
+    for warning in warnings {
+        pb.println(format!("Warning: {warning}"));
+    }
+}
+
+/// Persist a successful outcome and fold its bookkeeping into the summary.
+///
+/// This is the *only* place the `Store` is written, and it runs on the single
+/// writer thread.
+fn apply(
+    store: &Store,
+    pb: &ProgressBar,
+    summary: &mut Summary,
+    weight: u64,
+    outcome: TrackOutcome,
+) -> Result<()> {
+    match outcome {
+        TrackOutcome::Success {
+            track_id,
+            file_hash,
+            chunk_rows,
+            mean,
+            homogeneity,
+            warnings,
+        } => {
+            emit_warnings(pb, &warnings);
+            let chunk_count = chunk_rows.len();
+            store.write_track_embedding(
+                track_id,
+                &file_hash,
+                &chunk_rows,
+                &mean,
+                homogeneity,
+                chunk_count,
+                ANALYZER_VERSION,
+            )?;
+            summary.success += 1;
+            summary.chunks_written += chunk_count;
+        }
+        TrackOutcome::Missing { path } => {
+            pb.println(format!("Warning: File not found, skipping: {path}"));
+            summary.errors += 1;
+        }
+        TrackOutcome::Failed(message) => {
+            pb.println(format!("Error: {message}"));
+            summary.errors += 1;
+        }
+    }
+    pb.inc(weight);
+    Ok(())
+}
+
+fn finish(pb: &ProgressBar, summary: &Summary, total: usize) {
     pb.finish_with_message("Ingestion complete");
     println!(
         "\nIngestion summary: {} succeeded, {} failed, {} total, {} chunk embeddings written (analyzer version {})",
-        success,
-        errors,
-        tracks.len(),
-        chunks_written,
-        ANALYZER_VERSION
+        summary.success, summary.errors, total, summary.chunks_written, ANALYZER_VERSION
     );
-
-    Ok(())
 }
 
 fn track_duration(track: &TrackRecord) -> f64 {
@@ -140,42 +266,54 @@ fn report_recomputation_cost(stale: &[TrackRecord]) {
     );
 }
 
-/// Embed one track: decode, chunk, encode each chunk, persist per-chunk rows
-/// plus the derived track-level mean and homogeneity score.
+/// Embed one track: hash, decode, chunk, encode. No database access.
 ///
-/// Returns the number of chunk rows written.
-fn process_track(
-    store: &Store,
-    encoder: &ClapAudioEncoder,
-    track_id: i64,
-    path: &Path,
-) -> Result<usize> {
-    // Compute file hash
-    let hash = compute_file_hash(path)?;
-    store.update_file_hash(track_id, &hash)?;
+/// Returns a [`TrackOutcome`] describing what the caller should persist. Any
+/// failure is captured into the outcome rather than propagated, so one bad
+/// track cannot abort the run or disturb any in-flight sibling.
+fn process_track(encoder: &mut ClapAudioEncoder, track: &TrackRecord) -> TrackOutcome {
+    let path = Path::new(&track.path);
+    if !path.exists() {
+        return TrackOutcome::Missing {
+            path: track.path.clone(),
+        };
+    }
+
+    let mut warnings = Vec::new();
+
+    let file_hash = match compute_file_hash(path) {
+        Ok(hash) => hash,
+        Err(e) => return TrackOutcome::Failed(format!("{e:#}")),
+    };
 
     // Decode only the spans that get embedded: clamp(floor(duration / 45), 4,
     // 16) chunks across the 5%-95% span, placed from the container's duration.
-    let (chunks, duration_secs) = extract_chunks_from_file(path)?;
+    let (chunks, duration_secs) = match extract_chunks_from_file(path) {
+        Ok(chunks) => chunks,
+        Err(e) => return TrackOutcome::Failed(format!("{e:#}")),
+    };
     if chunks.is_empty() {
-        anyhow::bail!("Could not extract any audio chunks");
+        return TrackOutcome::Failed("Could not extract any audio chunks".to_string());
     }
 
     let expected = chunk_count_for_duration(duration_secs);
     if chunks.len() < expected {
-        eprintln!(
-            "\nWarning: {} chunks extracted where {} were expected — the 5%-95% span of this \
+        warnings.push(format!(
+            "{} chunks extracted where {} were expected — the 5%-95% span of this \
              {:.0}s track cannot hold more without overlap: {}",
             chunks.len(),
             expected,
             duration_secs,
             path.display()
-        );
+        ));
     }
 
     // One embedding per chunk. Borrowed, not cloned: a chunk is 1.9 MB.
     let waveforms: Vec<&[f32]> = chunks.iter().map(|c| c.samples.as_slice()).collect();
-    let embeddings = encoder.encode_chunks_individually(&waveforms)?;
+    let embeddings = match encoder.encode_chunks_individually(&waveforms) {
+        Ok(embeddings) => embeddings,
+        Err(e) => return TrackOutcome::Failed(format!("{e:#}")),
+    };
 
     let chunk_rows: Vec<ChunkEmbedding> = chunks
         .iter()
@@ -188,18 +326,12 @@ fn process_track(
         })
         .collect();
 
-    // Replacing (rather than inserting) keeps re-runs idempotent: an
-    // interrupted ingest can never leave duplicate chunk rows behind.
-    store.replace_chunk_embeddings(track_id, &chunk_rows, ANALYZER_VERSION)?;
-
-    // Derived track-level values.
-    store.upsert_track_embedding(
-        track_id,
-        &mean_embedding(&embeddings),
-        homogeneity(&embeddings),
-        chunk_rows.len(),
-        ANALYZER_VERSION,
-    )?;
-
-    Ok(chunk_rows.len())
+    TrackOutcome::Success {
+        track_id: track.id,
+        file_hash,
+        chunk_rows,
+        mean: mean_embedding(&embeddings),
+        homogeneity: homogeneity(&embeddings),
+        warnings,
+    }
 }

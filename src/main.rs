@@ -14,7 +14,7 @@ use anyhow::Result;
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 
-use crate::embeddings::{ClapAudioEncoder, detect_device};
+use crate::embeddings::detect_device;
 use crate::search::{RankMode, SearchFilters};
 use crate::store::Store;
 
@@ -55,6 +55,12 @@ enum Commands {
         /// Re-embed all tracks, even those with existing embeddings
         #[arg(long)]
         reprocess: bool,
+
+        /// Number of tracks to process concurrently (default: one per 8 cores,
+        /// so 2 on a 10-core machine). Each worker adds roughly 1 GB of
+        /// resident memory — the first ~1 GB is the base CLAP session.
+        #[arg(long, default_value_t = crate::embeddings::default_ingest_jobs())]
+        jobs: usize,
     },
 
     /// Train a multi-label classifier on labeled tracks
@@ -170,10 +176,9 @@ fn main() -> Result<()> {
             )?;
         }
 
-        Commands::Ingest { reprocess } => {
+        Commands::Ingest { reprocess, jobs } => {
             let device = detect_device()?;
-            let encoder = ClapAudioEncoder::new(&device)?;
-            commands::ingest::run(&store, &encoder, reprocess)?;
+            commands::ingest::run(&store, &device, reprocess, jobs)?;
         }
 
         Commands::Train {

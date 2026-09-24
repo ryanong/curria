@@ -45,7 +45,7 @@ fn main() -> anyhow::Result<()> {
         // One warm-up round, then ROUNDS timed rounds, cycling through the
         // candidates within each round.
         for round in 0..=ROUNDS {
-            for (i, (_, encoder)) in encoders.iter().enumerate() {
+            for (i, (_, encoder)) in encoders.iter_mut().enumerate() {
                 let t = Instant::now();
                 let out = encoder.encode_chunks_individually(&batch)?;
                 assert_eq!(out.len(), n);

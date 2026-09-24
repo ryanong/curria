@@ -117,7 +117,7 @@ fn main() -> Result<()> {
     let store = Store::open(Path::new(&db))?;
     let tracks = store.get_all_tracks(None)?;
     let device = detect_device()?;
-    let encoder = ClapAudioEncoder::new(&device)?;
+    let mut encoder = ClapAudioEncoder::new(&device)?;
     let mel = MelExtractor::new();
 
     // Encode one chunk before timing anything: the first ONNX run pays

@@ -801,6 +801,16 @@ pipelining ceiling falls from 27% to ~12% — at which point the extra thread,
 channel and resident track are probably not worth it. Neither belongs in this
 change, which has already taken ingest from 13 minutes to 5.3.
 
+> **Superseded by `parallel-track-ingest` (2026-09-24).** That change measured
+> the cross-track win this recommendation left on the table: processing tracks
+> concurrently (`--jobs 2` by default, one session per worker) takes the real
+> 1011-track ingest from 415 s serial to **251.6 s (1.65x)** at 4.97x average
+> parallelism, and subsumes the decode overlap rather than complementing it.
+> Its task 7.5 re-measures this intra-track idea against the new baseline and
+> concludes it is **not worth taking now** — the machine is already saturated
+> by two workers' inference, and the remaining slack is the single writer, not
+> serial decode. See `openspec/changes/parallel-track-ingest/tasks.md` 7.3/7.5.
+
 ### Cleanup: what was deleted, and what was deliberately kept
 
 Removed: the two throwaway `bench_mel` / `bench_mel_old` examples used for

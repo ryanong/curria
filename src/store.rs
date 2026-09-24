@@ -340,6 +340,9 @@ impl Store {
     ///
     /// Existing rows are deleted first, so re-running ingest after an
     /// interruption can never leave duplicate or stale chunk rows behind.
+    // Kept for tests and the rechunk experiment; ingest writes through
+    // `write_track_embedding` instead.
+    #[allow(dead_code)]
     pub fn replace_chunk_embeddings(
         &self,
         track_id: i64,
@@ -367,10 +370,82 @@ impl Store {
         Ok(())
     }
 
+    /// Persist one track's embedding state as a single unit.
+    ///
+    /// This is the ingest write path: the file hash, the per-chunk rows and
+    /// the derived track-level row commit in one transaction, so an ingest
+    /// interrupted mid-track can never leave chunk rows without their
+    /// track-level row (or vice versa). The skip-existing logic keys on the
+    /// track-level row, so a partial write would be mistaken for a complete
+    /// one. Serially the window was narrow; with concurrent workers it is N
+    /// times likelier, which is why the two statements are folded together
+    /// rather than left as `replace_chunk_embeddings` + `upsert_track_embedding`.
+    ///
+    /// The two public methods above remain for callers that write one side at
+    /// a time (tests, the rechunk experiment); ingest itself goes through here.
+    pub fn write_track_embedding(
+        &self,
+        track_id: i64,
+        file_hash: &str,
+        chunks: &[ChunkEmbedding],
+        mean_embedding: &[f32],
+        homogeneity: Option<f32>,
+        chunk_count: usize,
+        analyzer_version: i64,
+    ) -> Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+
+        tx.execute(
+            "UPDATE tracks SET file_hash = ?1, updated_at = datetime('now') WHERE id = ?2",
+            params![file_hash, track_id],
+        )?;
+
+        tx.execute("DELETE FROM embeddings WHERE track_id = ?1", params![track_id])?;
+        {
+            let mut stmt = tx.prepare(
+                "INSERT INTO embeddings (track_id, chunk_index, offset_secs, embedding, analyzer_version)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+            )?;
+            for chunk in chunks {
+                stmt.execute(params![
+                    track_id,
+                    chunk.chunk_index as i64,
+                    chunk.offset_secs,
+                    embedding_to_blob(&chunk.embedding),
+                    analyzer_version,
+                ])?;
+            }
+        }
+
+        tx.execute(
+            "INSERT INTO track_embeddings (track_id, mean_embedding, homogeneity, chunk_count, analyzer_version)
+             VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(track_id) DO UPDATE SET
+                mean_embedding   = excluded.mean_embedding,
+                homogeneity      = excluded.homogeneity,
+                chunk_count      = excluded.chunk_count,
+                analyzer_version = excluded.analyzer_version,
+                created_at       = datetime('now')",
+            params![
+                track_id,
+                embedding_to_blob(mean_embedding),
+                homogeneity,
+                chunk_count as i64,
+                analyzer_version,
+            ],
+        )?;
+
+        tx.commit()?;
+        Ok(())
+    }
+
     /// Store the derived track-level mean embedding and homogeneity score.
     ///
     /// `homogeneity` is `None` (stored as `NULL`) when the track has fewer
     /// than two chunks, where mean pairwise similarity is undefined.
+    // Kept for tests and the rechunk experiment; ingest writes through
+    // `write_track_embedding` instead.
+    #[allow(dead_code)]
     pub fn upsert_track_embedding(
         &self,
         track_id: i64,
@@ -683,6 +758,8 @@ impl Store {
     }
 
     /// Update the file hash for a track.
+    // Kept for tests; ingest folds this into `write_track_embedding`.
+    #[allow(dead_code)]
     pub fn update_file_hash(&self, track_id: i64, hash: &str) -> Result<()> {
         self.conn.execute(
             "UPDATE tracks SET file_hash = ?1, updated_at = datetime('now') WHERE id = ?2",

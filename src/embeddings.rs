@@ -130,7 +130,9 @@ fn commit_session(path: &PathBuf, use_coreml: bool) -> Result<Session> {
     let builder = Session::builder()
         .context("Failed to create ONNX session builder")?
         .with_intra_threads(onnx_threads())
-        .map_err(|e| anyhow::anyhow!("Failed to configure ONNX thread pool: {e}"))?;
+        .map_err(|e| anyhow::anyhow!("Failed to configure ONNX thread pool: {e}"))?
+        .with_intra_op_spinning(allow_spinning())
+        .map_err(|e| anyhow::anyhow!("Failed to configure ONNX intra-op spinning: {e}"))?;
 
     let mut builder = if use_coreml {
         with_coreml(builder)?
@@ -141,6 +143,20 @@ fn commit_session(path: &PathBuf, use_coreml: bool) -> Result<Session> {
     builder
         .commit_from_file(path)
         .with_context(|| format!("Failed to load ONNX model: {}", path.display()))
+}
+
+/// Whether ONNX Runtime's intra-op threads may spin-wait between tasks.
+///
+/// Measured off by default (task 4.2): ORT's idle intra-op threads spin
+/// instead of sleeping, which is faster when inference is continuous but burns
+/// CPU during the decode phase that precedes every chunk. Under concurrency
+/// that is decisive — at `--jobs 2` on a 10-core Apple Silicon machine,
+/// spinning measured **2.37 tracks/s against 4.95 with it disabled**, because
+/// the spinning sessions heat the SoC into thermal throttling that the
+/// compute it is supposedly hiding never pays for. `CURRIA_ALLOW_SPIN` restores
+/// ORT's default for re-measurement.
+fn allow_spinning() -> bool {
+    std::env::var_os("CURRIA_ALLOW_SPIN").is_some()
 }
 
 /// Register the CoreML execution provider, when compiled and permitted.
@@ -220,6 +236,14 @@ fn with_coreml(builder: ort::session::builder::SessionBuilder) -> Result<ort::se
 ///
 /// Capped rather than hardcoded, so a machine with fewer than 8 cores is not
 /// oversubscribed.
+///
+/// This is the pool size **per worker session**: each ingest worker owns its
+/// own CLAP sessions (see [`ClapAudioEncoder`]), so at `--jobs 2` the process
+/// runs two 8-thread pools side by side. The joint (workers, threads) sweep at
+/// task 4.1 measured that `threads = 8` stays best even while another worker's
+/// sessions run concurrently — halving it to 4 lost more from reduced
+/// single-chunk width than it saved in contention — so the per-worker cap
+/// stays 8 and concurrency is bought with workers, not wider pools.
 const MAX_ONNX_THREADS: usize = 8;
 
 /// ONNX Runtime intra-op thread count for both CLAP sessions.
@@ -236,6 +260,23 @@ fn onnx_threads() -> usize {
                 .unwrap_or(4)
                 .min(MAX_ONNX_THREADS)
         })
+}
+
+/// Default number of concurrent ingest workers (`--jobs` when it is omitted).
+///
+/// Derived from the machine rather than hardcoded, as the spec requires: one
+/// worker per [`MAX_ONNX_THREADS`] cores, rounded up. Each worker owns a CLAP
+/// session with up to `MAX_ONNX_THREADS` intra-op threads, so this ratio
+/// reproduces the measured optimum — 2 workers on the 10-core machine that
+/// produced the task 1.3/4.1 tables — while scaling down to 1 on a machine
+/// small enough that a second 8-thread session would oversubscribe it. It also
+/// never exceeds the core count, so the default stays predictable and bounded
+/// regardless of hardware. `--jobs` overrides it, and `--jobs 1` remains the
+/// serial fallback.
+pub fn default_ingest_jobs() -> usize {
+    std::thread::available_parallelism()
+        .map(|n| n.get().div_ceil(MAX_ONNX_THREADS).max(1))
+        .unwrap_or(1)
 }
 
 /// Fixed encoder batch size, or `None` to submit every chunk of a track in one
@@ -286,7 +327,16 @@ fn debug_io(label: &str, session: &Session) {
 
 /// CLAP audio encoder: log-mel spectrogram → HTSAT → 512-d projection.
 pub struct ClapAudioEncoder {
-    session: RefCell<Session>,
+    /// Owned, never shared: ONNX Runtime's `run_*` methods take `&mut self`
+    /// not because they mutate state but because ORT internals — certain EP
+    /// allocators and statistics trackers — are not thread-safe. `ort`
+    /// documents this at `session/mod.rs:116-122` and recommends one session
+    /// per thread for concurrent inference. Keeping the session a plain owned
+    /// field (not `RefCell`, not `Arc<Mutex>`) lets the type system forbid two
+    /// threads entering the same session at once: an encoder can only be used
+    /// through `&mut self`, which requires exclusive ownership. Do not share
+    /// one encoder across threads — create one per worker instead.
+    session: Session,
     mel: MelExtractor,
     output_name: String,
     wants_is_longer: bool,
@@ -302,7 +352,7 @@ impl ClapAudioEncoder {
         let wants_is_longer = has_input(&session, "is_longer");
 
         Ok(Self {
-            session: RefCell::new(session),
+            session,
             mel: MelExtractor::new(),
             output_name,
             wants_is_longer,
@@ -320,7 +370,7 @@ impl ClapAudioEncoder {
     /// A chunk is 480,000 samples (1.9 MB), so requiring owned `Vec`s forced
     /// every caller to clone the whole batch just to call this.
     pub fn encode_chunks_individually<C: AsRef<[f32]> + Sync>(
-        &self,
+        &mut self,
         chunks: &[C],
     ) -> Result<Vec<Vec<f32>>> {
         if chunks.is_empty() {
@@ -331,7 +381,10 @@ impl ClapAudioEncoder {
 
     /// Encode in fixed-size groups when a batch size is pinned, otherwise in
     /// one variable-width pass. See [`batch_size`].
-    fn encode_in_batches<C: AsRef<[f32]> + Sync>(&self, chunks: &[C]) -> Result<Vec<Vec<f32>>> {
+    fn encode_in_batches<C: AsRef<[f32]> + Sync>(
+        &mut self,
+        chunks: &[C],
+    ) -> Result<Vec<Vec<f32>>> {
         match batch_size() {
             Some(n) => {
                 let mut out = Vec::with_capacity(chunks.len());
@@ -348,7 +401,7 @@ impl ClapAudioEncoder {
     ///
     /// The mel stage runs in parallel (see [`mel_batch`]); inference stays
     /// serial, so the returned embeddings are in chunk order.
-    fn encode_batch<C: AsRef<[f32]> + Sync>(&self, chunks: &[C]) -> Result<Vec<Vec<f32>>> {
+    fn encode_batch<C: AsRef<[f32]> + Sync>(&mut self, chunks: &[C]) -> Result<Vec<Vec<f32>>> {
         let batch = chunks.len();
         let mels = mel_batch(&self.mel, chunks);
 
@@ -373,8 +426,10 @@ impl ClapAudioEncoder {
             feeds.push(("is_longer".into(), is_longer.into()));
         }
 
-        let mut session = self.session.borrow_mut();
-        let outputs = session.run(feeds).context("CLAP audio inference failed")?;
+        let outputs = self
+            .session
+            .run(feeds)
+            .context("CLAP audio inference failed")?;
         let (shape, data) = outputs[self.output_name.as_str()]
             .try_extract_tensor::<f32>()
             .context("Failed to read CLAP audio embeddings")?;
@@ -396,7 +451,8 @@ impl ClapAudioEncoder {
 ///
 /// Chunks are independent and [`MelExtractor`] is immutable and `Sync`, so
 /// this is the one part of encoding that parallelises cleanly. The ONNX
-/// session cannot: it has its own thread pool and sits behind a `RefCell`.
+/// session cannot: it has its own intra-op thread pool, and each worker owns
+/// its session exclusively rather than sharing it.
 ///
 /// `map_init` gives each rayon worker one [`MelScratch`], reused across every
 /// chunk that worker handles, rather than one per chunk — the padded buffer
@@ -405,6 +461,13 @@ impl ClapAudioEncoder {
 /// it, because a mis-ordered batch would silently attach each embedding to
 /// the wrong offset.
 ///
+/// Under concurrency this runs on rayon's **global** pool (D7): N workers each
+/// invoke it, and their mel phases simply share the fixed-size pool — rayon
+/// bounds the parallelism itself, so there is no oversubscription to manage,
+/// only a little work-stealing between phases. `CURRIA_SERIAL_MEL` turns the
+/// parallel path off so the two can be measured against each other; it exists
+/// for that measurement, not as a user-facing knob.
+///
 /// Public so `examples/profile_ingest.rs` can time the mel phase the way
 /// ingest actually runs it, rather than timing a serial loop that no longer
 /// corresponds to anything.
@@ -412,6 +475,17 @@ pub fn mel_batch<C: AsRef<[f32]> + Sync>(
     extractor: &MelExtractor,
     chunks: &[C],
 ) -> Vec<(Vec<f32>, usize)> {
+    if std::env::var_os("CURRIA_SERIAL_MEL").is_some() {
+        let mut scratch = MelScratch::new();
+        return chunks
+            .iter()
+            .map(|chunk| {
+                let waveform = fit_waveform(chunk.as_ref(), CHUNK_SAMPLES);
+                extractor.log_mel_into(&mut scratch, &waveform)
+            })
+            .collect();
+    }
+
     chunks
         .par_iter()
         .map_init(MelScratch::new, |scratch, chunk| {

@@ -234,6 +234,110 @@ fn test_store_chunk_embeddings_roundtrip_and_replace() {
     assert_eq!(store.get_chunk_embeddings(id).unwrap().len(), 4);
 }
 
+/// A failed `write_track_embedding` must roll back the whole per-track unit:
+/// the file-hash update, the chunk delete and the chunk inserts all live in
+/// one transaction, so a constraint failure halfway through restores the
+/// prior state instead of leaving a partial set behind.
+#[test]
+fn test_write_track_embedding_rolls_back_atomically() {
+    let store = test_store();
+    let id = store.upsert_track(&sample_metadata("/music/atomic.mp3")).unwrap();
+
+    // A complete, valid write.
+    let original = ChunkEmbedding {
+        chunk_index: 0,
+        offset_secs: 0.0,
+        embedding: vec![0.1; 512],
+    };
+    store
+        .write_track_embedding(id, "h1", &[original.clone()], &vec![0.2; 512], Some(0.9), 1, ANALYZER_VERSION)
+        .unwrap();
+    assert_eq!(store.get_chunk_embeddings(id).unwrap().len(), 1);
+    assert!(store.get_embedding(id).unwrap().is_some());
+
+    // A write that fails partway through its transaction: two chunks share an
+    // index, violating the (track_id, chunk_index) primary key. The delete of
+    // the existing row and the file-hash update must roll back with it.
+    let chunk_a = ChunkEmbedding {
+        chunk_index: 0,
+        offset_secs: 5.0,
+        embedding: vec![0.3; 512],
+    };
+    let chunk_b = ChunkEmbedding {
+        chunk_index: 0, // duplicate index forces the INSERT to fail
+        offset_secs: 10.0,
+        embedding: vec![0.4; 512],
+    };
+    let result = store.write_track_embedding(
+        id,
+        "h2",
+        &[chunk_a, chunk_b],
+        &vec![0.5; 512],
+        None,
+        2,
+        ANALYZER_VERSION,
+    );
+    assert!(result.is_err(), "duplicate chunk index must fail the write");
+
+    // Rollback: the pre-existing row, track-level row and file hash survive.
+    let chunks = store.get_chunk_embeddings(id).unwrap();
+    assert_eq!(chunks.len(), 1, "failed write must not delete existing chunk rows");
+    assert_eq!(chunks[0].offset_secs, 0.0);
+    assert_eq!(chunks[0].embedding, vec![0.1; 512]);
+
+    let track = store
+        .get_all_tracks(None)
+        .unwrap()
+        .into_iter()
+        .find(|t| t.id == id)
+        .unwrap();
+    assert_eq!(
+        track.file_hash.as_deref(),
+        Some("h1"),
+        "failed write must roll back the file-hash update"
+    );
+    assert!(
+        store.get_embedding(id).unwrap().is_some(),
+        "failed write must not remove the track-level row"
+    );
+}
+
+/// The skip-existing logic keys on the track-level row, so a track that has
+/// chunk rows but no track-level row (the old two-statement window, or an
+/// interruption) must be recomputed rather than mistaken for complete.
+#[test]
+fn test_partial_chunk_state_is_recomputed_not_skipped() {
+    let store = test_store();
+    let id = store.upsert_track(&sample_metadata("/music/partial.mp3")).unwrap();
+
+    // Simulate the old two-write bug: chunk rows landed, the track-level row
+    // never did.
+    let rows = vec![ChunkEmbedding {
+        chunk_index: 0,
+        offset_secs: 0.0,
+        embedding: vec![0.7; 512],
+    }];
+    store.replace_chunk_embeddings(id, &rows, ANALYZER_VERSION).unwrap();
+
+    let needing = store.get_tracks_needing_embeddings(ANALYZER_VERSION).unwrap();
+    assert!(
+        needing.iter().any(|t| t.id == id),
+        "a partial track must still be picked up for recompute"
+    );
+
+    // Re-running ingest completes it through the atomic write path.
+    store
+        .write_track_embedding(id, "h", &rows, &vec![0.8; 512], None, 1, ANALYZER_VERSION)
+        .unwrap();
+    assert!(store.get_embedding(id).unwrap().is_some());
+    assert!(
+        store
+            .get_tracks_needing_embeddings(ANALYZER_VERSION)
+            .unwrap()
+            .is_empty()
+    );
+}
+
 #[test]
 fn test_store_labels() {
     let store = test_store();
@@ -1273,6 +1377,179 @@ fn test_ranking_latency_at_10k_tracks() {
     assert!(
         max_elapsed.as_secs_f64() < 2.0,
         "section ranking took {max_elapsed:?}, budget is 2s"
+    );
+}
+
+// ── 5. Bit-identity gate ────────────────────────────────────────────────
+
+/// The fixtures whose decoded audio is reproducible bit for bit. `tone.m4a`
+/// is excluded: it was encoded with AAC perceptual noise substitution, whose
+/// decoded noise depends on decoder state, so no decode of it is bit-stable
+/// (see `aac_noise_substitution_is_the_only_inexact_case`). Including it here
+/// would make the comparison fail for a reason unrelated to concurrency.
+const BIT_IDENTITY_FIXTURES: [&str; 4] = [
+    "tone.flac",
+    "tone.mp3",
+    "tone_nopns.m4a",
+    "tone_noxing.mp3",
+];
+
+/// Write a minimal 16-bit mono PCM WAV holding `seconds` of a 440 Hz tone.
+///
+/// Generated on the fly rather than committed so the bit-identity test has a
+/// track long enough to yield more than one chunk (the committed fixtures are
+/// 6 s and each produces a single zero-padded chunk).
+fn write_tone_wav(path: &std::path::Path, seconds: f64, sample_rate: u32) {
+    let num_samples = (seconds * sample_rate as f64) as usize;
+    let mut pcm = Vec::with_capacity(num_samples * 2);
+    for i in 0..num_samples {
+        let t = i as f64 / sample_rate as f64;
+        let v = (2.0 * std::f64::consts::PI * 440.0 * t).sin();
+        let s = (v * 0.5 * i16::MAX as f64) as i16;
+        pcm.extend_from_slice(&s.to_le_bytes());
+    }
+
+    let data_len = (num_samples * 2) as u32;
+    let mut wav = Vec::with_capacity(44 + data_len as usize);
+    wav.extend_from_slice(b"RIFF");
+    wav.extend_from_slice(&(36 + data_len).to_le_bytes());
+    wav.extend_from_slice(b"WAVE");
+    wav.extend_from_slice(b"fmt ");
+    wav.extend_from_slice(&16u32.to_le_bytes()); // fmt chunk size
+    wav.extend_from_slice(&1u16.to_le_bytes()); // PCM
+    wav.extend_from_slice(&1u16.to_le_bytes()); // mono
+    wav.extend_from_slice(&sample_rate.to_le_bytes());
+    wav.extend_from_slice(&(sample_rate * 2).to_le_bytes()); // byte rate
+    wav.extend_from_slice(&2u16.to_le_bytes()); // block align
+    wav.extend_from_slice(&16u16.to_le_bytes()); // bits per sample
+    wav.extend_from_slice(b"data");
+    wav.extend_from_slice(&data_len.to_le_bytes());
+    wav.extend_from_slice(&pcm);
+
+    std::fs::write(path, wav).unwrap();
+}
+
+fn push_opt_f32(out: &mut Vec<u8>, value: Option<f32>) {
+    out.push(value.is_some() as u8);
+    if let Some(v) = value {
+        out.extend_from_slice(&v.to_bits().to_le_bytes());
+    }
+}
+
+/// A byte-for-byte snapshot of everything ingest persisted, keyed by path so
+/// the comparison is independent of database row ids.
+fn ingest_fingerprint(store: &Store) -> Vec<u8> {
+    let mut out = Vec::new();
+
+    let mut tracks = store.get_all_tracks(None).unwrap();
+    tracks.sort_by(|a, b| a.path.cmp(&b.path));
+
+    for track in &tracks {
+        out.extend_from_slice(track.path.as_bytes());
+        out.push(0); // terminator; paths here contain no NUL
+        out.extend_from_slice(track.file_hash.as_deref().unwrap_or("").as_bytes());
+        out.push(0);
+
+        let chunks = store.get_chunk_embeddings(track.id).unwrap();
+        out.extend_from_slice(&(chunks.len() as u64).to_le_bytes());
+        for chunk in &chunks {
+            out.extend_from_slice(&(chunk.chunk_index as u64).to_le_bytes());
+            out.extend_from_slice(&chunk.offset_secs.to_bits().to_le_bytes());
+            for v in &chunk.embedding {
+                out.extend_from_slice(&v.to_bits().to_le_bytes());
+            }
+        }
+
+        if let Some(mean) = store.get_embedding(track.id).unwrap() {
+            for v in &mean {
+                out.extend_from_slice(&v.to_bits().to_le_bytes());
+            }
+        }
+
+        let info = store.get_track_embedding_info(track.id).unwrap();
+        match info {
+            Some(info) => {
+                push_opt_f32(&mut out, info.homogeneity);
+                out.extend_from_slice(&(info.chunk_count as u64).to_le_bytes());
+                out.extend_from_slice(&info.analyzer_version.to_le_bytes());
+            }
+            None => out.push(0),
+        }
+    }
+
+    out
+}
+
+/// The bit-identity gate (D8): the same library ingested at `--jobs 1` and
+/// `--jobs 4` must store identical bytes — every chunk embedding, offset,
+/// index, track-level mean and homogeneity score. A chunk is a pure function
+/// of `(track, offset)` and no worker shares an encoder, so any difference
+/// indicates a real defect (e.g. shared mutable scratch).
+///
+/// Ignored by default: it needs the CLAP ONNX audio model (~118 MB, cached on
+/// first use) and the committed audio fixtures. Run with:
+///
+/// ```text
+/// cargo test --release -- --ignored bit_identity
+/// ```
+#[test]
+#[ignore = "requires the CLAP audio model download and audio fixtures"]
+fn test_ingest_bit_identical_across_worker_counts() {
+    let device = curria::embeddings::detect_device().unwrap();
+
+    // A generated multi-chunk track plus the committed single-chunk fixtures,
+    // so both the >1-chunk ordering and four decode paths are exercised.
+    let wav_path = std::env::temp_dir().join("curria-bit-identity-tone.wav");
+    write_tone_wav(&wav_path, 30.0, 48_000);
+
+    let fixture = |name: &str| {
+        format!(
+            "{}/tests/fixtures/audio/{name}",
+            env!("CARGO_MANIFEST_DIR")
+        )
+    };
+    let mut paths: Vec<String> = BIT_IDENTITY_FIXTURES.iter().map(|n| fixture(n)).collect();
+    paths.push(wav_path.to_string_lossy().into_owned());
+
+    let mut fingerprints = Vec::new();
+    for jobs in [1usize, 4usize] {
+        let store = test_store();
+        for path in &paths {
+            store
+                .upsert_track(&curria::import::TrackMetadata {
+                    path: path.clone(),
+                    ..Default::default()
+                })
+                .unwrap();
+        }
+
+        curria::commands::ingest::run(&store, &device, false, jobs).unwrap();
+
+        // Chunk ordering (5.2): rows are returned in chunk_index order, so
+        // offsets must ascend with it.
+        for track in store.get_all_tracks(None).unwrap() {
+            let chunks = store.get_chunk_embeddings(track.id).unwrap();
+            for pair in chunks.windows(2) {
+                assert!(
+                    pair[1].offset_secs > pair[0].offset_secs,
+                    "chunk_index must ascend with offset_secs for track {}",
+                    track.path
+                );
+            }
+        }
+
+        fingerprints.push(ingest_fingerprint(&store));
+    }
+
+    let _ = std::fs::remove_file(&wav_path);
+
+    assert!(
+        !fingerprints[0].is_empty(),
+        "ingest must have persisted something to compare"
+    );
+    assert_eq!(
+        fingerprints[0], fingerprints[1],
+        "ingest must be bit-identical at --jobs 1 and --jobs 4"
     );
 }
 

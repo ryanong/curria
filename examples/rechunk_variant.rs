@@ -155,7 +155,7 @@ fn main() -> Result<()> {
 
     let store = Store::open(Path::new(&db))?;
     let device = detect_device()?;
-    let encoder = ClapAudioEncoder::new(&device)?;
+    let mut encoder = ClapAudioEncoder::new(&device)?;
 
     let mut tracks: Vec<_> = store
         .get_labeled_tracks()?
@@ -181,7 +181,7 @@ fn main() -> Result<()> {
             skipped += 1;
             continue;
         }
-        match rechunk(&store, &encoder, track.id, Path::new(&track.path), &variant) {
+        match rechunk(&store, &mut encoder, track.id, Path::new(&track.path), &variant) {
             Ok(n) => {
                 done += 1;
                 chunks_written += n;
@@ -237,7 +237,7 @@ fn already_at_variant(
 
 fn rechunk(
     store: &Store,
-    encoder: &ClapAudioEncoder,
+    encoder: &mut ClapAudioEncoder,
     track_id: i64,
     path: &Path,
     variant: &Variant,
