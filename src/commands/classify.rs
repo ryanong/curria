@@ -2,6 +2,7 @@ use anyhow::Result;
 use candle_core::Tensor;
 use std::collections::HashMap;
 
+use crate::analyzer::ANALYZER_VERSION;
 use crate::classifier::{MultiLabelClassifier, build_feature_vector};
 use crate::embeddings::detect_device;
 use crate::store::Store;
@@ -9,15 +10,31 @@ use crate::store::Store;
 /// Run the classify command.
 pub fn run(store: &Store, threshold: f64, all: bool) -> Result<()> {
     // Load the latest trained model
-    let (label_map, weights) = store
+    let model = store
         .get_latest_model()?
         .ok_or_else(|| anyhow::anyhow!("No trained model found. Run 'curria train' first."))?;
 
-    let label_names: Vec<String> = serde_json::from_value(label_map)?;
+    // A model trained on embeddings from an older analyzer cannot be applied
+    // to embeddings from the current one: the feature space changed.
+    match model.analyzer_version {
+        Some(v) if v == ANALYZER_VERSION => {}
+        other => {
+            anyhow::bail!(
+                "The stored model was trained under analyzer version {} but this build uses {}. \
+                 Re-run 'curria ingest' then 'curria train'.",
+                other
+                    .map(|v| v.to_string())
+                    .unwrap_or_else(|| "unknown (pre-versioning)".to_string()),
+                ANALYZER_VERSION
+            );
+        }
+    }
+
+    let label_names: Vec<String> = serde_json::from_value(model.label_map)?;
     let num_labels = label_names.len();
 
     let device = detect_device()?;
-    let classifier = MultiLabelClassifier::from_weights(&weights, num_labels, &device)?;
+    let classifier = MultiLabelClassifier::from_weights(&model.weights, num_labels, &device)?;
 
     // Get tracks to classify
     let tracks = if all {
@@ -49,11 +66,7 @@ pub fn run(store: &Store, threshold: f64, all: bool) -> Result<()> {
             }
         };
 
-        let feature_vec = build_feature_vector(
-            &embedding,
-            track.bpm,
-            track.key.as_deref(),
-        );
+        let feature_vec = build_feature_vector(&embedding);
 
         let features = Tensor::from_vec(feature_vec, &[1, crate::classifier::FEATURE_DIM], &device)?;
         let probs = classifier.predict(&features)?;

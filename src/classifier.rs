@@ -4,11 +4,13 @@ use candle_nn::{Linear, Module, Optimizer, VarBuilder, VarMap, linear, ops};
 
 use crate::embeddings::EMBEDDING_DIM;
 
-/// Number of additional metadata features (BPM normalized + 24 key one-hot).
-pub const METADATA_FEATURES: usize = 25;
-
-/// Total feature dimension = CLAP embedding + metadata features.
-pub const FEATURE_DIM: usize = EMBEDDING_DIM + METADATA_FEATURES;
+/// Total feature dimension.
+///
+/// The classifier consumes audio-derived values only. A feature may enter the
+/// model only if it is available for every file by construction; tag-derived
+/// fields have coverage determined by file provenance, so they can never
+/// satisfy that and are excluded entirely (see `design.md` D1).
+pub const FEATURE_DIM: usize = EMBEDDING_DIM;
 
 /// Multi-label sigmoid classifier.
 pub struct MultiLabelClassifier {
@@ -157,88 +159,15 @@ impl MultiLabelClassifier {
     }
 }
 
-/// Build a feature vector from a CLAP embedding and optional track metadata.
-pub fn build_feature_vector(
-    embedding: &[f32],
-    bpm: Option<f64>,
-    key: Option<&str>,
-) -> Vec<f32> {
-    let mut features = Vec::with_capacity(FEATURE_DIM);
-
-    // CLAP embedding (512-d)
-    features.extend_from_slice(embedding);
-
-    // Normalized BPM (0-1 range, assuming 60-200 BPM range)
-    let bpm_normalized = bpm
-        .map(|b| ((b - 60.0) / 140.0).clamp(0.0, 1.0) as f32)
-        .unwrap_or(0.5); // default to mid-range
-    features.push(bpm_normalized);
-
-    // One-hot encode musical key (24 dims: 12 semitones x 2 modes)
-    let key_onehot = encode_musical_key(key);
-    features.extend_from_slice(&key_onehot);
-
-    features
-}
-
-/// One-hot encode a musical key string into 24 dimensions.
-/// Format: C, C#, D, D#, E, F, F#, G, G#, A, A#, B × (major, minor)
-fn encode_musical_key(key: Option<&str>) -> [f32; 24] {
-    let mut onehot = [0.0f32; 24];
-
-    let Some(key) = key else {
-        return onehot;
-    };
-
-    let key_upper = key.to_uppercase();
-    let is_minor = key_upper.contains('M') && !key_upper.contains("MAJ");
-
-    let note_names = [
-        "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
-    ];
-    // Also handle flat notation
-    let flat_to_sharp = [
-        ("DB", "C#"), ("EB", "D#"), ("FB", "E"), ("GB", "F#"),
-        ("AB", "G#"), ("BB", "A#"), ("CB", "B"),
-    ];
-
-    // Extract just the note name (A-G, optionally followed by # or b)
-    // Strip mode suffixes like "m", "min", "maj"
-    let note_part: String = {
-        let mut chars = key_upper.chars().peekable();
-        let mut note = String::new();
-        if let Some(first) = chars.next() {
-            if first.is_alphabetic() && "ABCDEFG".contains(first) {
-                note.push(first);
-                if let Some(&second) = chars.peek() {
-                    if second == '#' {
-                        note.push('#');
-                    } else if second == 'B' {
-                        // Check if this forms a valid flat (e.g., DB, EB, GB, AB, BB, CB, FB)
-                        let candidate = format!("{}B", first);
-                        if flat_to_sharp.iter().any(|(flat, _)| *flat == candidate) {
-                            note.push('B');
-                        }
-                    }
-                }
-            }
-        }
-        note
-    };
-
-    // Convert flats to sharps
-    let normalized_note = flat_to_sharp
-        .iter()
-        .find(|(flat, _)| *flat == note_part)
-        .map(|(_, sharp)| sharp.to_string())
-        .unwrap_or(note_part);
-
-    if let Some(idx) = note_names.iter().position(|n| *n == normalized_note) {
-        let offset = if is_minor { 12 } else { 0 };
-        onehot[idx + offset] = 1.0;
-    }
-
-    onehot
+/// Build a feature vector from a CLAP embedding.
+///
+/// The vector is the embedding and nothing else. No tag-derived value, and no
+/// indicator of whether a tag was present, may be added here: tag
+/// availability in this library is determined by container format, which
+/// correlates with the labels, so any such value is a provenance shortcut
+/// rather than a musical feature.
+pub fn build_feature_vector(embedding: &[f32]) -> Vec<f32> {
+    embedding.to_vec()
 }
 
 #[cfg(test)]

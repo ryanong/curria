@@ -4,13 +4,22 @@ use lofty::tag::{Accessor, ItemKey};
 use std::path::Path;
 
 /// Normalized track metadata produced by all import sources.
+///
+/// Every field here is tag-derived and exists for display and filtering only.
+/// None of it may be used as a classifier input: tag availability is
+/// determined by file provenance, not by audio content.
 #[derive(Debug, Clone, Default)]
 pub struct TrackMetadata {
     pub path: String,
     pub title: Option<String>,
     pub artist: Option<String>,
     pub album: Option<String>,
+    pub album_artist: Option<String>,
+    pub composer: Option<String>,
     pub genre: Option<String>,
+    pub year: Option<i32>,
+    pub track_number: Option<i32>,
+    pub disc_number: Option<i32>,
     pub bpm: Option<f64>,
     pub key: Option<String>,
     pub rating: Option<i32>,
@@ -379,6 +388,38 @@ fn read_file_tags(path: &Path) -> TrackMetadata {
     meta.album = tag.album().map(|c| c.to_string());
     meta.genre = tag.genre().map(|c| c.to_string());
 
+    // Extended tag fields. `lofty` resolves each `ItemKey` to the right
+    // underlying frame/atom/comment per container, so ID3v2, MP4 atoms,
+    // Vorbis comments and RIFF INFO are all covered by the same lookup.
+    //
+    // Only these named keys are read. Container-specific identity atoms (for
+    // example the `account_id` purchaser email present in some MP4 files) are
+    // never touched, so no personally identifying tag content enters the
+    // database.
+    meta.album_artist = tag
+        .get_string(&ItemKey::AlbumArtist)
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty());
+
+    meta.composer = tag
+        .get_string(&ItemKey::Composer)
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty());
+
+    meta.year = tag
+        .get_string(&ItemKey::Year)
+        .or_else(|| tag.get_string(&ItemKey::RecordingDate))
+        .or_else(|| tag.get_string(&ItemKey::ReleaseDate))
+        .and_then(parse_year);
+
+    meta.track_number = tag
+        .get_string(&ItemKey::TrackNumber)
+        .and_then(parse_leading_number);
+
+    meta.disc_number = tag
+        .get_string(&ItemKey::DiscNumber)
+        .and_then(parse_leading_number);
+
     meta.bpm = tag
         .get_string(&ItemKey::Bpm)
         .or_else(|| tag.get_string(&ItemKey::IntegerBpm))
@@ -395,6 +436,18 @@ fn read_file_tags(path: &Path) -> TrackMetadata {
         .and_then(|v| v.trim().parse::<i32>().ok());
 
     meta
+}
+
+/// Parse a year from a tag value, tolerating full dates like `1998-04-21`.
+fn parse_year(raw: &str) -> Option<i32> {
+    let digits: String = raw.trim().chars().take_while(|c| c.is_ascii_digit()).collect();
+    digits.parse::<i32>().ok().filter(|y| *y > 0)
+}
+
+/// Parse a leading integer from a tag value, tolerating `3/12` forms.
+fn parse_leading_number(raw: &str) -> Option<i32> {
+    let digits: String = raw.trim().chars().take_while(|c| c.is_ascii_digit()).collect();
+    digits.parse::<i32>().ok()
 }
 
 // ── Merge Logic ─────────────────────────────────────────────────────────
@@ -415,7 +468,15 @@ pub fn merge_metadata(existing: &TrackMetadata, incoming: &TrackMetadata) -> Tra
         title: primary.title.clone().or_else(|| secondary.title.clone()),
         artist: primary.artist.clone().or_else(|| secondary.artist.clone()),
         album: primary.album.clone().or_else(|| secondary.album.clone()),
+        album_artist: primary
+            .album_artist
+            .clone()
+            .or_else(|| secondary.album_artist.clone()),
+        composer: primary.composer.clone().or_else(|| secondary.composer.clone()),
         genre: primary.genre.clone().or_else(|| secondary.genre.clone()),
+        year: primary.year.or(secondary.year),
+        track_number: primary.track_number.or(secondary.track_number),
+        disc_number: primary.disc_number.or(secondary.disc_number),
         bpm: primary.bpm.or(secondary.bpm),
         key: primary.key.clone().or_else(|| secondary.key.clone()),
         rating: primary.rating.or(secondary.rating),
@@ -437,7 +498,12 @@ fn count_fields(meta: &TrackMetadata) -> usize {
     if meta.title.is_some() { count += 1; }
     if meta.artist.is_some() { count += 1; }
     if meta.album.is_some() { count += 1; }
+    if meta.album_artist.is_some() { count += 1; }
+    if meta.composer.is_some() { count += 1; }
     if meta.genre.is_some() { count += 1; }
+    if meta.year.is_some() { count += 1; }
+    if meta.track_number.is_some() { count += 1; }
+    if meta.disc_number.is_some() { count += 1; }
     if meta.bpm.is_some() { count += 1; }
     if meta.key.is_some() { count += 1; }
     if meta.rating.is_some() { count += 1; }

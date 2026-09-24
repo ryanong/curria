@@ -1,8 +1,10 @@
+mod analyzer;
 mod audio;
 mod classifier;
 mod commands;
 mod dedup;
 mod embeddings;
+mod eval;
 mod import;
 mod mel;
 mod search;
@@ -13,7 +15,7 @@ use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 
 use crate::embeddings::{ClapAudioEncoder, detect_device};
-use crate::search::SearchFilters;
+use crate::search::{RankMode, SearchFilters};
 use crate::store::Store;
 
 #[derive(Parser)]
@@ -117,6 +119,10 @@ enum Commands {
         /// Filter by genre
         #[arg(long)]
         genre: Option<String>,
+
+        /// Rank by the best-matching 10s section instead of the whole track
+        #[arg(long)]
+        match_section: bool,
     },
 
     /// List tracks in the library
@@ -199,6 +205,7 @@ fn main() -> Result<()> {
             bpm_max,
             key,
             genre,
+            match_section,
         } => {
             let filters = SearchFilters {
                 label,
@@ -207,7 +214,12 @@ fn main() -> Result<()> {
                 key,
                 genre,
             };
-            commands::search::run(&store, &query, limit, filters)?;
+            let mode = if match_section {
+                RankMode::MaxPool
+            } else {
+                RankMode::MeanPool
+            };
+            commands::search::run(&store, &query, limit, filters, mode)?;
         }
 
         Commands::List { label, sort } => {

@@ -6,11 +6,48 @@
 
 use std::path::Path;
 
+use curria::analyzer::ANALYZER_VERSION;
+use curria::store::{ChunkEmbedding, Store};
+
 // ── Test helpers ────────────────────────────────────────────────────────
 
 /// Create a temporary in-memory database for testing.
 fn test_store() -> curria::store::Store {
     curria::store::Store::open(Path::new(":memory:")).expect("Failed to open in-memory DB")
+}
+
+/// Store a track-level embedding at the current analyzer version.
+fn store_track_embedding(store: &Store, track_id: i64, embedding: &[f32], chunk_count: usize) {
+    store
+        .upsert_track_embedding(track_id, embedding, None, chunk_count, ANALYZER_VERSION)
+        .unwrap();
+}
+
+/// Store per-chunk embeddings plus the derived track-level mean.
+fn store_chunks(store: &Store, track_id: i64, chunks: &[(f64, Vec<f32>)]) {
+    let rows: Vec<ChunkEmbedding> = chunks
+        .iter()
+        .enumerate()
+        .map(|(i, (offset, embedding))| ChunkEmbedding {
+            chunk_index: i,
+            offset_secs: *offset,
+            embedding: embedding.clone(),
+        })
+        .collect();
+    store
+        .replace_chunk_embeddings(track_id, &rows, ANALYZER_VERSION)
+        .unwrap();
+
+    let embeddings: Vec<Vec<f32>> = chunks.iter().map(|(_, e)| e.clone()).collect();
+    store
+        .upsert_track_embedding(
+            track_id,
+            &curria::embeddings::mean_embedding(&embeddings),
+            curria::embeddings::homogeneity(&embeddings),
+            rows.len(),
+            ANALYZER_VERSION,
+        )
+        .unwrap();
 }
 
 fn sample_metadata(path: &str) -> curria::import::TrackMetadata {
@@ -27,6 +64,7 @@ fn sample_metadata(path: &str) -> curria::import::TrackMetadata {
         duration_secs: Some(240.0),
         color_label: None,
         play_count: Some(10),
+        ..Default::default()
     }
 }
 
@@ -98,7 +136,7 @@ fn test_store_embedding_roundtrip() {
 
     // Create a synthetic 512-d embedding
     let embedding: Vec<f32> = (0..512).map(|i| (i as f32) / 512.0).collect();
-    store.upsert_embedding(track_id, &embedding, 4).unwrap();
+    store_track_embedding(&store, track_id, &embedding, 4);
 
     // Verify storage
     let loaded = store.get_embedding(track_id).unwrap().expect("Embedding should exist");
@@ -107,24 +145,93 @@ fn test_store_embedding_roundtrip() {
         assert!((a - b).abs() < 1e-6, "Embedding values should roundtrip exactly");
     }
 
-    // Verify tracks without embeddings excludes this track
-    let without = store.get_tracks_without_embeddings().unwrap();
-    assert!(without.iter().all(|t| t.id != track_id));
+    // Verify tracks needing embeddings excludes this track
+    let needing = store.get_tracks_needing_embeddings(ANALYZER_VERSION).unwrap();
+    assert!(needing.iter().all(|t| t.id != track_id));
 }
 
 #[test]
-fn test_store_tracks_without_embeddings() {
+fn test_store_tracks_needing_embeddings() {
     let store = test_store();
     let id1 = store.upsert_track(&sample_metadata("/music/a.mp3")).unwrap();
     let id2 = store.upsert_track(&sample_metadata("/music/b.mp3")).unwrap();
 
     // Only embed one
     let emb: Vec<f32> = vec![0.0; 512];
-    store.upsert_embedding(id1, &emb, 4).unwrap();
+    store_track_embedding(&store, id1, &emb, 4);
 
-    let without = store.get_tracks_without_embeddings().unwrap();
-    assert_eq!(without.len(), 1);
-    assert_eq!(without[0].id, id2);
+    let needing = store.get_tracks_needing_embeddings(ANALYZER_VERSION).unwrap();
+    assert_eq!(needing.len(), 1);
+    assert_eq!(needing[0].id, id2);
+}
+
+#[test]
+fn test_store_stale_embeddings_are_recomputed_without_a_flag() {
+    let store = test_store();
+    let id = store.upsert_track(&sample_metadata("/music/old.mp3")).unwrap();
+
+    // An embedding from an earlier analyzer version.
+    store
+        .upsert_track_embedding(id, &vec![0.1; 512], None, 4, ANALYZER_VERSION - 1)
+        .unwrap();
+
+    let stale = store
+        .get_tracks_with_stale_embeddings(ANALYZER_VERSION)
+        .unwrap();
+    assert_eq!(stale.len(), 1, "older-version embeddings must be reported stale");
+
+    let needing = store.get_tracks_needing_embeddings(ANALYZER_VERSION).unwrap();
+    assert_eq!(
+        needing.len(),
+        1,
+        "stale embeddings must be picked up by a plain ingest run"
+    );
+
+    // Re-embedding at the current version clears both.
+    store_track_embedding(&store, id, &vec![0.2; 512], 6);
+    assert!(
+        store
+            .get_tracks_with_stale_embeddings(ANALYZER_VERSION)
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        store
+            .get_tracks_needing_embeddings(ANALYZER_VERSION)
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
+fn test_store_chunk_embeddings_roundtrip_and_replace() {
+    let store = test_store();
+    let id = store.upsert_track(&sample_metadata("/music/chunked.mp3")).unwrap();
+
+    let chunks: Vec<(f64, Vec<f32>)> = (0..6)
+        .map(|i| {
+            let mut v = vec![0.0f32; 512];
+            v[i] = 1.0;
+            (30.0 * i as f64, v)
+        })
+        .collect();
+    store_chunks(&store, id, &chunks);
+
+    let loaded = store.get_chunk_embeddings(id).unwrap();
+    assert_eq!(loaded.len(), 6);
+    assert_eq!(loaded[0].chunk_index, 0);
+    assert_eq!(loaded[0].embedding.len(), 512);
+    assert_eq!(loaded[3].offset_secs, 90.0);
+
+    let info = store.get_track_embedding_info(id).unwrap().unwrap();
+    assert_eq!(info.chunk_count, 6);
+    assert_eq!(info.analyzer_version, ANALYZER_VERSION);
+    assert!(info.homogeneity.is_some());
+
+    // Re-ingesting replaces rather than appends, so an interrupted run cannot
+    // leave duplicates behind.
+    store_chunks(&store, id, &chunks[..4]);
+    assert_eq!(store.get_chunk_embeddings(id).unwrap().len(), 4);
 }
 
 #[test]
@@ -151,7 +258,7 @@ fn test_store_labels() {
 fn test_store_labeled_and_unlabeled_tracks() {
     let store = test_store();
     let id1 = store.upsert_track(&sample_metadata("/music/labeled.mp3")).unwrap();
-    let id2 = store.upsert_track(&sample_metadata("/music/unlabeled.mp3")).unwrap();
+    let _id2 = store.upsert_track(&sample_metadata("/music/unlabeled.mp3")).unwrap();
 
     store.upsert_label(id1, "techno", "manual", 1.0).unwrap();
 
@@ -170,16 +277,23 @@ fn test_store_model_save_and_load() {
     let label_map = serde_json::json!(["house", "techno", "trance"]);
     let weights: Vec<u8> = vec![1, 2, 3, 4, 5, 6, 7, 8];
 
-    let model_id = store.save_model(&label_map, &weights).unwrap();
+    let model_id = store
+        .save_model(&label_map, &weights, ANALYZER_VERSION)
+        .unwrap();
     assert!(model_id > 0);
 
-    let (loaded_map, loaded_weights) = store
+    let model = store
         .get_latest_model()
         .unwrap()
         .expect("Model should exist");
 
-    assert_eq!(loaded_map, label_map);
-    assert_eq!(loaded_weights, weights);
+    assert_eq!(model.label_map, label_map);
+    assert_eq!(model.weights, weights);
+    assert_eq!(
+        model.analyzer_version,
+        Some(ANALYZER_VERSION),
+        "models must record the analyzer version they were trained under"
+    );
 }
 
 #[test]
@@ -215,7 +329,7 @@ fn test_store_remove_track_cascades() {
     let store = test_store();
     let id = store.upsert_track(&sample_metadata("/music/track.mp3")).unwrap();
     store.upsert_label(id, "house", "manual", 1.0).unwrap();
-    store.upsert_embedding(id, &vec![0.0; 512], 4).unwrap();
+    store_chunks(&store, id, &[(0.0, vec![0.0; 512]), (10.0, vec![0.1; 512])]);
 
     store.remove_track(id).unwrap();
 
@@ -227,13 +341,18 @@ fn test_store_remove_track_cascades() {
 
     let emb = store.get_embedding(id).unwrap();
     assert!(emb.is_none());
+
+    assert!(
+        store.get_chunk_embeddings(id).unwrap().is_empty(),
+        "chunk embeddings must cascade with the track"
+    );
 }
 
 // ── 10.2: Classifier tests with synthetic data ─────────────────────────
 
 #[test]
 fn test_classifier_train_and_predict() {
-    use candle_core::{DType, Device, Tensor};
+    use candle_core::{Device, Tensor};
 
     let device = Device::Cpu;
     let num_labels = 3;
@@ -289,34 +408,68 @@ fn test_classifier_weight_serialization_roundtrip() {
 }
 
 #[test]
-fn test_build_feature_vector() {
-    let embedding = vec![0.5f32; 512];
-    let features = curria::classifier::build_feature_vector(&embedding, Some(140.0), Some("Am"));
+fn test_build_feature_vector_is_audio_only() {
+    let embedding: Vec<f32> = (0..512).map(|i| (i as f32) / 512.0).collect();
+    let features = curria::classifier::build_feature_vector(&embedding);
+
+    // The feature space is exactly the CLAP embedding: no tag-derived
+    // dimensions (BPM, key, genre) are appended, so the classifier cannot
+    // read provenance.
+    assert_eq!(features.len(), curria::embeddings::EMBEDDING_DIM);
     assert_eq!(features.len(), curria::classifier::FEATURE_DIM);
-
-    // Check BPM normalization: (140 - 60) / 140 = 0.571...
-    let bpm_val = features[512];
-    assert!((bpm_val - 80.0 / 140.0).abs() < 1e-3);
-
-    // Check key encoding: Am should set index 512 + 1 + 9 + 12 = 534 (A=9, minor offset=12)
-    let key_start = 513;
-    let a_minor_idx = key_start + 9 + 12; // A is index 9, minor adds 12
-    assert_eq!(features[a_minor_idx], 1.0);
+    assert_eq!(features, embedding);
 }
 
+/// The leak test: tag *availability* alone must not predict labels.
+///
+/// If label membership could be recovered from nothing but `has_bpm` /
+/// `has_key` / `has_genre`, then availability is a shortcut, and any feature
+/// carrying it would let the classifier read provenance instead of audio.
+/// Audio-only features make that shortcut unreachable; this pins the property
+/// by measuring the best accuracy any availability-only rule can reach.
 #[test]
-fn test_build_feature_vector_defaults() {
-    let embedding = vec![0.0f32; 512];
-    let features = curria::classifier::build_feature_vector(&embedding, None, None);
-    assert_eq!(features.len(), curria::classifier::FEATURE_DIM);
+fn test_tag_availability_alone_cannot_beat_the_base_rate() {
+    use std::collections::HashMap;
 
-    // Default BPM should be 0.5
-    assert_eq!(features[512], 0.5);
+    // Every availability pattern carries both labels in equal measure, so the
+    // bits hold no label information.
+    let patterns = [
+        (Some(128.0), Some("Am"), Some("House")),
+        (None, None, None),
+        (Some(120.0), None, Some("Techno")),
+        (None, Some("C"), None),
+    ];
 
-    // All key dims should be 0
-    for i in 513..537 {
-        assert_eq!(features[i], 0.0);
+    // pattern -> per-label counts
+    let mut counts: HashMap<Vec<u8>, [usize; 2]> = HashMap::new();
+    let mut rows = 0usize;
+
+    for (bpm, key, genre) in patterns {
+        let bits: Vec<u8> = curria::eval::availability_bits(bpm, key, genre)
+            .iter()
+            .map(|v| *v as u8)
+            .collect();
+        for label in 0..2 {
+            for _ in 0..10 {
+                counts.entry(bits.clone()).or_default()[label] += 1;
+                rows += 1;
+            }
+        }
     }
+
+    // The strongest possible availability-only classifier predicts each
+    // pattern's most common label.
+    let correct: usize = counts
+        .values()
+        .map(|per_label| *per_label.iter().max().unwrap())
+        .sum();
+    let best_accuracy = correct as f64 / rows as f64;
+    let base_rate = 0.5;
+
+    assert!(
+        best_accuracy <= base_rate + 1e-9,
+        "tag availability leaked label information: {best_accuracy:.3} > base rate {base_rate:.3}"
+    );
 }
 
 // ── 10.3: Search ranking tests ──────────────────────────────────────────
@@ -375,9 +528,9 @@ fn test_search_ranking_by_similarity() {
         v
     };
 
-    store.upsert_embedding(id1, &emb1, 4).unwrap();
-    store.upsert_embedding(id2, &emb2, 4).unwrap();
-    store.upsert_embedding(id3, &emb3, 4).unwrap();
+    store_track_embedding(&store, id1, &emb1, 4);
+    store_track_embedding(&store, id2, &emb2, 4);
+    store_track_embedding(&store, id3, &emb3, 4);
 
     let track_embeddings = vec![
         (id1, emb1),
@@ -394,6 +547,57 @@ fn test_search_ranking_by_similarity() {
     assert!(results[1].score >= results[2].score);
     // Most similar track should be id1
     assert_eq!(results[0].track.id, id1);
+    assert!(
+        results.iter().all(|r| r.matched_offset_secs.is_none()),
+        "whole-track ranking has no single matching section to report"
+    );
+}
+
+#[test]
+fn test_search_max_pool_finds_a_matching_section() {
+    let store = test_store();
+
+    let quiet = store.upsert_track(&sample_metadata("/music/quiet.mp3")).unwrap();
+    let varied = store.upsert_track(&sample_metadata("/music/varied.mp3")).unwrap();
+
+    // Query points along +x.
+    let mut query = vec![0.0f32; 512];
+    query[0] = 1.0;
+
+    let along_x = |v: f32| {
+        let mut e = vec![0.0f32; 512];
+        e[0] = v;
+        e[1] = 1.0 - v;
+        e
+    };
+
+    // `quiet` is uniformly mid-similar; `varied` is mostly dissimilar but has
+    // one strongly matching section at 180s.
+    store_chunks(
+        &store,
+        quiet,
+        &[(0.0, along_x(0.5)), (60.0, along_x(0.5)), (120.0, along_x(0.5))],
+    );
+    store_chunks(
+        &store,
+        varied,
+        &[(0.0, along_x(0.05)), (60.0, along_x(0.05)), (180.0, along_x(1.0))],
+    );
+
+    let tracks = store.get_all_tracks(None).unwrap();
+    let chunks = store.load_all_chunk_embeddings().unwrap();
+    assert_eq!(chunks.len(), 6);
+
+    // Whole-track ranking prefers the uniformly mid-similar track...
+    let mean_results =
+        curria::search::rank_by_similarity(&query, &store.load_all_embeddings().unwrap(), &tracks, 10);
+    assert_eq!(mean_results[0].track.id, quiet);
+
+    // ...while section ranking surfaces the track containing the moment, and
+    // reports where it is.
+    let max_results = curria::search::rank_by_max_pool(&query, &chunks, &tracks, 10);
+    assert_eq!(max_results[0].track.id, varied);
+    assert_eq!(max_results[0].matched_offset_secs, Some(180.0));
 }
 
 #[test]
@@ -593,17 +797,69 @@ fn test_dedup_merge_groups() {
 #[test]
 fn test_audio_resample_identity() {
     let samples = vec![1.0f32, 0.5, -0.5, -1.0, 0.0];
-    let result = curria::audio::resample(&samples, 44100, 44100);
+    let result = curria::audio::resample(&samples, 44100, 44100).unwrap();
     assert_eq!(result, samples, "Identity resample should return same samples");
 }
 
 #[test]
 fn test_audio_resample_upsample() {
-    let samples = vec![0.0f32, 1.0];
-    let result = curria::audio::resample(&samples, 22050, 44100);
-    assert_eq!(result.len(), 4); // doubled length
-    assert_eq!(result[0], 0.0);
-    assert!((result[result.len() - 1] - 1.0).abs() < 0.1);
+    // A 1 kHz tone doubled in rate: the band-limited resampler returns the
+    // expected frame count and passes the tone through untouched, since
+    // 1 kHz is far below either Nyquist limit.
+    let src_rate = 22_050u32;
+    let samples: Vec<f32> = (0..src_rate as usize)
+        .map(|i| (2.0 * std::f64::consts::PI * 1_000.0 * i as f64 / src_rate as f64).sin() as f32)
+        .collect();
+
+    let result = curria::audio::resample(&samples, src_rate, 44_100).unwrap();
+    assert_eq!(result.len(), samples.len() * 2);
+
+    // Skip the filter's start-up transient before checking the amplitude.
+    let peak = result[2_000..result.len() - 2_000]
+        .iter()
+        .fold(0.0f32, |m, s| m.max(s.abs()));
+    assert!((peak - 1.0).abs() < 0.01, "tone amplitude drifted to {peak}");
+}
+
+#[test]
+fn test_audio_chunk_count_is_adaptive() {
+    use curria::audio::{MAX_CHUNKS, MIN_CHUNKS, chunk_count_for_duration};
+
+    // clamp(floor(duration / 45), 4, 16): short tracks keep the old floor of
+    // 4, long tracks get proportionally more coverage.
+    assert_eq!(chunk_count_for_duration(60.0), MIN_CHUNKS);
+    assert_eq!(chunk_count_for_duration(180.0), MIN_CHUNKS);
+    assert_eq!(chunk_count_for_duration(360.0), 8);
+    assert_eq!(chunk_count_for_duration(450.0), 10);
+    assert_eq!(chunk_count_for_duration(4294.0), MAX_CHUNKS);
+    assert_eq!(chunk_count_for_duration(0.0), MIN_CHUNKS);
+}
+
+#[test]
+fn test_audio_chunk_offsets_stay_inside_the_sampling_span() {
+    use curria::audio::{SPAN_END, SPAN_START, chunk_offsets};
+
+    let duration = 600.0;
+    let offsets = chunk_offsets(duration);
+
+    assert!(!offsets.is_empty());
+    // Intro and outro are excluded so that silence and applause do not
+    // dominate the embedding.
+    assert!(offsets[0] >= duration * SPAN_START - 1e-6);
+    let last_end = offsets[offsets.len() - 1] + curria::audio::CHUNK_DURATION_SECS;
+    assert!(last_end <= duration * SPAN_END + 1e-6);
+
+    // Offsets are strictly increasing, so no chunk is sampled twice.
+    for pair in offsets.windows(2) {
+        assert!(pair[1] > pair[0]);
+    }
+}
+
+#[test]
+fn test_audio_format_offset_is_human_readable() {
+    assert_eq!(curria::audio::format_offset(0.0), "0:00");
+    assert_eq!(curria::audio::format_offset(65.0), "1:05");
+    assert_eq!(curria::audio::format_offset(3725.0), "62:05");
 }
 
 #[test]
@@ -619,11 +875,33 @@ fn test_audio_extract_chunks() {
     assert_eq!(chunks.len(), 4, "Should extract 4 chunks from 60s track");
     for chunk in &chunks {
         assert_eq!(
-            chunk.len(),
+            chunk.samples.len(),
             (10.0 * sample_rate as f64) as usize,
             "Each chunk should be 10 seconds long"
         );
     }
+
+    // Offsets are recorded so section search can report where a match is.
+    for pair in chunks.windows(2) {
+        assert!(pair[1].offset_secs > pair[0].offset_secs);
+    }
+}
+
+#[test]
+fn test_audio_extract_chunks_long_track_gets_more_coverage() {
+    // 20 minutes at 48kHz: long enough to hit the adaptive upper range.
+    let sample_rate = 48000u32;
+    let total_samples = (1200.0 * sample_rate as f64) as usize;
+    let samples: Vec<f32> = vec![0.25; total_samples];
+
+    let chunks = curria::audio::extract_chunks(&samples, sample_rate);
+
+    assert_eq!(
+        chunks.len(),
+        curria::audio::chunk_count_for_duration(1200.0),
+        "long tracks must be sampled more densely than the old fixed 4 chunks"
+    );
+    assert!(chunks.len() > 4);
 }
 
 #[test]
@@ -638,7 +916,7 @@ fn test_audio_extract_chunks_short_track() {
     // Should still get at least one chunk (padded)
     assert!(!chunks.is_empty(), "Should extract at least one chunk from short track");
     assert_eq!(
-        chunks[0].len(),
+        chunks[0].samples.len(),
         (10.0 * sample_rate as f64) as usize,
         "Short chunk should be zero-padded to 10 seconds"
     );
@@ -661,6 +939,7 @@ fn test_import_merge_metadata() {
         duration_secs: None,
         color_label: None,
         play_count: None,
+        ..Default::default()
     };
 
     let incoming = curria::import::TrackMetadata {
@@ -676,6 +955,7 @@ fn test_import_merge_metadata() {
         duration_secs: Some(300.0),
         color_label: None,
         play_count: None,
+        ..Default::default()
     };
 
     let merged = curria::import::merge_metadata(&existing, &incoming);
@@ -709,9 +989,14 @@ fn test_end_to_end_import_label_classify_workflow() {
         let emb: Vec<f32> = (0..512)
             .map(|j| ((track.id * 7 + j) as f32 % 13.0) / 13.0)
             .collect();
-        store.upsert_embedding(track.id, &emb, 4).unwrap();
+        store_track_embedding(&store, track.id, &emb, 4);
     }
-    assert!(store.get_tracks_without_embeddings().unwrap().is_empty());
+    assert!(
+        store
+            .get_tracks_needing_embeddings(ANALYZER_VERSION)
+            .unwrap()
+            .is_empty()
+    );
 
     // 3. Add manual labels to some tracks
     store.upsert_label(tracks[0].id, "house", "manual", 1.0).unwrap();
@@ -724,11 +1009,14 @@ fn test_end_to_end_import_label_classify_workflow() {
     // 4. Save a model
     let label_map = serde_json::json!(["house", "techno"]);
     let weights: Vec<u8> = vec![0; (curria::classifier::FEATURE_DIM * 2 + 2) * 4];
-    store.save_model(&label_map, &weights).unwrap();
+    store
+        .save_model(&label_map, &weights, ANALYZER_VERSION)
+        .unwrap();
 
     // 5. Verify model loads
-    let (loaded_map, _) = store.get_latest_model().unwrap().unwrap();
-    assert_eq!(loaded_map, label_map);
+    let model = store.get_latest_model().unwrap().unwrap();
+    assert_eq!(model.label_map, label_map);
+    assert_eq!(model.analyzer_version, Some(ANALYZER_VERSION));
 
     // 6. Store predicted labels
     store.upsert_label(tracks[3].id, "house", "predicted", 0.75).unwrap();
@@ -743,3 +1031,249 @@ fn test_end_to_end_import_label_classify_workflow() {
     let labels = store.get_labels_for_track(tracks[3].id).unwrap();
     assert!(labels.is_empty());
 }
+
+// ── Schema migration ────────────────────────────────────────────────────
+
+/// A unique on-disk path for tests that need a real file (in-memory databases
+/// cannot be reopened).
+fn temp_db_path(name: &str) -> std::path::PathBuf {
+    let unique = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    std::env::temp_dir().join(format!("curria-test-{name}-{unique}.db"))
+}
+
+/// Opening a database written by the previous schema must preserve tracks,
+/// labels and models, and clear embeddings — a stored mean vector cannot be
+/// decomposed back into the per-chunk rows the new schema requires.
+#[test]
+fn test_migration_preserves_tracks_and_labels_but_clears_embeddings() {
+    let path = temp_db_path("migration");
+
+    // Build a database in the *old* shape: no extended tag columns, no
+    // analyzer_version, and one mean embedding per track.
+    {
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.execute_batch(
+            "
+            CREATE TABLE tracks (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                path        TEXT NOT NULL UNIQUE,
+                title       TEXT,
+                artist      TEXT,
+                album       TEXT,
+                genre       TEXT,
+                bpm         REAL,
+                key         TEXT,
+                rating      INTEGER,
+                custom_tags TEXT,
+                color_label TEXT,
+                play_count  INTEGER,
+                duration_secs REAL,
+                file_hash   TEXT,
+                created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+                updated_at  TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+            CREATE TABLE labels (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                track_id    INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+                label       TEXT NOT NULL,
+                source      TEXT NOT NULL CHECK(source IN ('manual', 'predicted')),
+                confidence  REAL NOT NULL DEFAULT 1.0,
+                created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+                UNIQUE(track_id, label, source)
+            );
+            CREATE TABLE models (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                label_map   TEXT NOT NULL,
+                weights     BLOB NOT NULL,
+                trained_at  TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+            CREATE TABLE embeddings (
+                track_id    INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
+                embedding   BLOB NOT NULL,
+                chunk_count INTEGER NOT NULL,
+                created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+            INSERT INTO tracks (path, title, artist, bpm) VALUES ('/music/legacy.mp3', 'Legacy', 'DJ Old', 124.0);
+            INSERT INTO labels (track_id, label, source, confidence) VALUES (1, 'house', 'manual', 1.0);
+            INSERT INTO models (label_map, weights) VALUES ('[\"house\"]', x'00');
+            INSERT INTO embeddings (track_id, embedding, chunk_count) VALUES (1, x'0000803f', 4);
+            ",
+        )
+        .unwrap();
+    }
+
+    // Opening through `Store` runs the migration.
+    let store = Store::open(&path).unwrap();
+
+    let tracks = store.get_all_tracks(None).unwrap();
+    assert_eq!(tracks.len(), 1, "tracks must survive migration");
+    assert_eq!(tracks[0].title.as_deref(), Some("Legacy"));
+    assert_eq!(tracks[0].bpm, Some(124.0));
+    // New tag columns exist and are absent, not imputed.
+    assert!(tracks[0].album_artist.is_none());
+    assert!(tracks[0].year.is_none());
+
+    let labels = store.get_labels_for_track(tracks[0].id).unwrap();
+    assert_eq!(labels.len(), 1, "labels must survive migration");
+
+    let model = store.get_latest_model().unwrap().unwrap();
+    assert_eq!(
+        model.analyzer_version, None,
+        "a pre-versioning model must report an unknown analyzer version rather than claiming the current one"
+    );
+
+    // Embeddings are cleared, so the track reappears as needing ingest.
+    assert!(store.get_embedding(tracks[0].id).unwrap().is_none());
+    assert!(store.get_chunk_embeddings(tracks[0].id).unwrap().is_empty());
+    let needing = store.get_tracks_needing_embeddings(ANALYZER_VERSION).unwrap();
+    assert_eq!(needing.len(), 1);
+
+    // Per-chunk writes work against the migrated schema.
+    store_chunks(&store, tracks[0].id, &[(0.0, vec![0.5; 512]), (45.0, vec![0.4; 512])]);
+    assert_eq!(store.get_chunk_embeddings(tracks[0].id).unwrap().len(), 2);
+
+    let _ = std::fs::remove_file(&path);
+}
+
+/// Re-importing richer tags must not disturb an existing classification: tags
+/// are not features, so nothing about the audio-derived state can change.
+#[test]
+fn test_richer_tags_do_not_change_classification() {
+    let store = test_store();
+
+    let mut sparse = curria::import::TrackMetadata {
+        path: "/music/sparse.mp3".to_string(),
+        title: Some("Sparse".to_string()),
+        ..Default::default()
+    };
+    let id = store.upsert_track(&sparse).unwrap();
+
+    let embedding: Vec<f32> = (0..512).map(|i| (i as f32) / 512.0).collect();
+    store_chunks(&store, id, &[(0.0, embedding.clone()), (45.0, embedding.clone())]);
+    store.upsert_label(id, "house", "predicted", 0.82).unwrap();
+
+    let before_features = curria::classifier::build_feature_vector(
+        &store.get_embedding(id).unwrap().unwrap(),
+    );
+    let before_labels = store.get_labels_for_track(id).unwrap();
+
+    // Re-import with a full tag set, without re-ingesting audio.
+    sparse.artist = Some("DJ Test".to_string());
+    sparse.album_artist = Some("Various".to_string());
+    sparse.composer = Some("Someone".to_string());
+    sparse.year = Some(2019);
+    sparse.track_number = Some(3);
+    sparse.disc_number = Some(1);
+    sparse.bpm = Some(126.0);
+    sparse.key = Some("Am".to_string());
+    sparse.genre = Some("House".to_string());
+    let same_id = store.upsert_track(&sparse).unwrap();
+    assert_eq!(same_id, id);
+
+    let after = store.get_all_tracks(None).unwrap();
+    assert_eq!(after[0].year, Some(2019), "new tags must be stored");
+
+    let after_features = curria::classifier::build_feature_vector(
+        &store.get_embedding(id).unwrap().unwrap(),
+    );
+    assert_eq!(
+        before_features, after_features,
+        "feature vectors must be unaffected by tag changes"
+    );
+
+    let after_labels = store.get_labels_for_track(id).unwrap();
+    assert_eq!(before_labels.len(), after_labels.len());
+    assert_eq!(after_labels[0].label, "house");
+    assert!((after_labels[0].confidence - 0.82).abs() < 1e-9);
+}
+
+/// Chunk placement must be reproducible: identical durations yield identical
+/// offsets, so re-ingesting the same file cannot silently shift the audio a
+/// stored embedding was derived from.
+#[test]
+fn test_chunk_placement_is_deterministic() {
+    for duration in [150.0, 369.0, 720.0, 4294.0] {
+        let first = curria::audio::chunk_offsets(duration);
+        for _ in 0..5 {
+            assert_eq!(
+                first,
+                curria::audio::chunk_offsets(duration),
+                "offsets for a {duration}s track must be stable across calls"
+            );
+        }
+    }
+}
+
+/// Ranking latency at 10k-track scale: mean-pool under 1s, section search
+/// under 2s.
+///
+/// Ignored by default because it allocates ~10k (and ~80k) 512-d vectors and
+/// the budgets only describe an optimized build. Run with:
+///
+/// ```text
+/// cargo test --release -- --ignored latency
+/// ```
+#[test]
+#[ignore = "scale benchmark; run explicitly in release mode"]
+fn test_ranking_latency_at_10k_tracks() {
+    use curria::store::TrackChunkEmbedding;
+    use std::time::Instant;
+
+    let track_count = 10_000;
+    let chunks_per_track = 8;
+    let dim = curria::embeddings::EMBEDDING_DIM;
+
+    let synthetic = |seed: usize| -> Vec<f32> {
+        (0..dim)
+            .map(|i| (((seed * 31 + i * 7) % 1000) as f32) / 1000.0)
+            .collect()
+    };
+
+    let query = synthetic(42);
+
+    // Tracks carry no embeddings themselves; ranking only needs the records.
+    let store = test_store();
+    let mut track_embeddings: Vec<(i64, Vec<f32>)> = Vec::with_capacity(track_count);
+    let mut chunk_embeddings: Vec<TrackChunkEmbedding> =
+        Vec::with_capacity(track_count * chunks_per_track);
+
+    for t in 0..track_count {
+        let id = store
+            .upsert_track(&sample_metadata(&format!("/music/scale_{t}.mp3")))
+            .unwrap();
+        track_embeddings.push((id, synthetic(t)));
+        for c in 0..chunks_per_track {
+            chunk_embeddings.push(TrackChunkEmbedding {
+                track_id: id,
+                chunk_index: c,
+                offset_secs: 45.0 * c as f64,
+                embedding: synthetic(t * chunks_per_track + c),
+            });
+        }
+    }
+    let tracks = store.get_all_tracks(None).unwrap();
+
+    let started = Instant::now();
+    let mean_results =
+        curria::search::rank_by_similarity(&query, &track_embeddings, &tracks, 10);
+    let mean_elapsed = started.elapsed();
+    assert_eq!(mean_results.len(), 10);
+    assert!(
+        mean_elapsed.as_secs_f64() < 1.0,
+        "mean-pool ranking took {mean_elapsed:?}, budget is 1s"
+    );
+
+    let started = Instant::now();
+    let max_results = curria::search::rank_by_max_pool(&query, &chunk_embeddings, &tracks, 10);
+    let max_elapsed = started.elapsed();
+    assert_eq!(max_results.len(), 10);
+    assert!(
+        max_elapsed.as_secs_f64() < 2.0,
+        "section ranking took {max_elapsed:?}, budget is 2s"
+    );
+}
+
+

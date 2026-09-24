@@ -12,7 +12,8 @@ use ort::value::Tensor;
 use std::cell::RefCell;
 use std::path::PathBuf;
 
-use crate::mel::{MelExtractor, N_MELS, fit_waveform};
+use crate::mel::{MelExtractor, MelScratch, N_FRAMES, N_MELS, fit_waveform};
+use rayon::prelude::*;
 
 /// HuggingFace repo holding the ONNX CLAP exports.
 const CLAP_REPO_OWNER: &str = "Xenova";
@@ -30,11 +31,19 @@ pub const EMBEDDING_DIM: usize = 512;
 pub const CHUNK_SAMPLES: usize = 480_000;
 
 /// Detect the best available compute device for the classifier head (candle).
+///
+/// This governs only the 512→N linear layer used by `train` and `classify`.
+/// The CLAP encoders run on ONNX Runtime (see [`build_session`]), which does
+/// not consult this device and currently registers no GPU execution provider —
+/// so ingest is CPU-bound regardless of what this returns. The messages below
+/// say so, to avoid implying that a `metal` build accelerates embedding.
 pub fn detect_device() -> Result<Device> {
     #[cfg(feature = "metal")]
     {
         if let Ok(device) = Device::new_metal(0) {
-            eprintln!("Using Metal backend for GPU acceleration");
+            eprintln!(
+                "Classifier head: Metal. CLAP encoding stays on CPU (ONNX Runtime)."
+            );
             return Ok(device);
         }
     }
@@ -42,12 +51,14 @@ pub fn detect_device() -> Result<Device> {
     #[cfg(feature = "cuda")]
     {
         if let Ok(device) = Device::new_cuda(0) {
-            eprintln!("Using CUDA backend for GPU acceleration");
+            eprintln!(
+                "Classifier head: CUDA. CLAP encoding stays on CPU (ONNX Runtime)."
+            );
             return Ok(device);
         }
     }
 
-    eprintln!("Using CPU backend");
+    eprintln!("Classifier head: CPU. CLAP encoding also on CPU (ONNX Runtime).");
     Ok(Device::Cpu)
 }
 
@@ -62,16 +73,185 @@ fn download(filename: &str) -> Result<PathBuf> {
 }
 
 /// Build an ONNX Runtime session for a model file.
+///
+/// CPU by default. The `coreml` feature offers the CLAP encoders to Apple's
+/// CoreML execution provider, which **measured slower** on this model and is
+/// therefore opt-in rather than the default:
+///
+/// | configuration | 48 tracks / 373 chunks |
+/// |---|---|
+/// | CPU | **33.3 s** |
+/// | CoreML, variable batch | 43.7 s |
+/// | CoreML, static shapes only | 37.2 s |
+/// | CoreML, batch 1, warm cache | 39.6 s |
+///
+/// CoreML takes few enough HTSAT nodes that graph partitioning and the
+/// resulting CPU/ANE tensor copies cost more than they save; the compiled-model
+/// cache and a pinned batch size (tried, to stop it recompiling per input
+/// shape) both narrow the loss without closing it. Keep the feature off unless
+/// re-measuring on different hardware or a different CLAP export.
+///
+/// Note this is the only device knob that affects ingest cost. The candle
+/// device from [`detect_device`] drives the classifier head, not these
+/// sessions.
 fn build_session(path: &PathBuf) -> Result<Session> {
-    let threads = std::thread::available_parallelism()
-        .map(|n| n.get())
-        .unwrap_or(4);
-    Session::builder()
+    #[cfg(feature = "coreml")]
+    {
+        // A CoreML session can fail at *commit* time, not just registration:
+        // the model is handed to CoreML to compile, and an export it cannot
+        // plan is a hard error. Try it, then fall back to a plain CPU session.
+        match commit_session(path, true) {
+            Ok(session) => return Ok(session),
+            Err(e) => eprintln!(
+                "CLAP encoding: falling back to CPU, CoreML could not compile this model.\n  {}",
+                first_line(&e)
+            ),
+        }
+    }
+
+    commit_session(path, false)
+}
+
+/// First line of an error chain, for a one-line diagnostic.
+#[cfg(feature = "coreml")]
+fn first_line(error: &anyhow::Error) -> String {
+    error
+        .chain()
+        .last()
+        .map(|c| c.to_string())
+        .unwrap_or_else(|| error.to_string())
+        .lines()
+        .next()
+        .unwrap_or_default()
+        .to_string()
+}
+
+fn commit_session(path: &PathBuf, use_coreml: bool) -> Result<Session> {
+    let builder = Session::builder()
         .context("Failed to create ONNX session builder")?
-        .with_intra_threads(threads)
-        .map_err(|e| anyhow::anyhow!("Failed to configure ONNX thread pool: {e}"))?
+        .with_intra_threads(onnx_threads())
+        .map_err(|e| anyhow::anyhow!("Failed to configure ONNX thread pool: {e}"))?;
+
+    let mut builder = if use_coreml {
+        with_coreml(builder)?
+    } else {
+        builder
+    };
+
+    builder
         .commit_from_file(path)
         .with_context(|| format!("Failed to load ONNX model: {}", path.display()))
+}
+
+/// Register the CoreML execution provider, when compiled and permitted.
+///
+/// Measured slower than CPU on the CLAP HTSAT export (see [`build_session`]),
+/// so this is opt-in and off by default.
+#[cfg(feature = "coreml")]
+fn with_coreml(builder: ort::session::builder::SessionBuilder) -> Result<ort::session::builder::SessionBuilder> {
+    use ort::ep::coreml::ComputeUnits;
+
+    if std::env::var_os("CURRIA_NO_COREML").is_some() {
+        eprintln!("CLAP encoding: CPU (CoreML disabled by CURRIA_NO_COREML).");
+        return Ok(builder);
+    }
+
+    // Left on the default `NeuralNetwork` model format: `MLProgram` cannot
+    // compile this export at all, failing with "Invalid tensor rank 0 inferred
+    // from ios18.squeeze". Compiled models are cached so that the compile cost
+    // is paid once across runs rather than on every session load.
+    let mut provider = ort::ep::CoreML::default().with_compute_units(ComputeUnits::All);
+    if let Some(dir) = coreml_cache_dir() {
+        provider = provider.with_model_cache_dir(dir.to_string_lossy().as_ref());
+    }
+
+    // `fail_silently` is the default: ONNX Runtime keeps unsupported nodes on
+    // the CPU provider instead of erroring. If registration itself fails
+    // (older macOS, no CoreML), recover the builder and carry on CPU-only —
+    // an ingest that is merely slow beats one that refuses to run.
+    match builder.with_execution_providers([provider.build().fail_silently()]) {
+        Ok(builder) => {
+            eprintln!("CLAP encoding: CoreML (unsupported ops stay on CPU).");
+            Ok(builder)
+        }
+        Err(e) => {
+            eprintln!("CLAP encoding: CPU (CoreML registration failed: {e}).");
+            Ok(e.recover())
+        }
+    }
+}
+
+/// Directory for CoreML's compiled-model cache, created on demand.
+#[cfg(feature = "coreml")]
+fn coreml_cache_dir() -> Option<PathBuf> {
+    let dir = crate::store::default_db_path()
+        .ok()?
+        .parent()?
+        .join("coreml-cache");
+    std::fs::create_dir_all(&dir).ok()?;
+    Some(dir)
+}
+
+#[cfg(not(feature = "coreml"))]
+fn with_coreml(builder: ort::session::builder::SessionBuilder) -> Result<ort::session::builder::SessionBuilder> {
+    Ok(builder)
+}
+
+/// Upper bound on ONNX Runtime's intra-op thread pool.
+///
+/// Measured, not assumed. Sweeping 4/6/8/10 intra-op threads on a 10-core
+/// Apple Silicon machine, all four sessions live in one process and timed
+/// round-robin so background load perturbed every candidate equally
+/// (`examples/sweep_onnx_threads.rs`, best of 7 rounds after a warm-up round,
+/// ms per chunk):
+///
+/// | chunks/batch | 4 threads | 6 | **8** | 10 |
+/// |---|---|---|---|---|
+/// | 4 | 25.51 | 24.82 | **24.72** | 25.77 |
+/// | 8 | 26.93 | 25.28 | **25.15** | 26.19 |
+/// | 16 | 27.55 | 26.69 | **25.90** | 26.97 |
+///
+/// 8 wins at every batch size, and the ordering 8 < 6 < 10 < 4 reproduced
+/// exactly across two independent runs that agreed to within 1%, so the
+/// margin — though only 4% — is a real effect rather than noise. Using every
+/// core is *worse* than using 8: past that, the HTSAT graph's parallel
+/// sections are short enough that synchronisation costs more than the
+/// added width returns.
+///
+/// Capped rather than hardcoded, so a machine with fewer than 8 cores is not
+/// oversubscribed.
+const MAX_ONNX_THREADS: usize = 8;
+
+/// ONNX Runtime intra-op thread count for both CLAP sessions.
+///
+/// `CURRIA_ONNX_THREADS` overrides it, which is how [`MAX_ONNX_THREADS`] was
+/// measured; unset or unparseable falls back to the pinned default.
+fn onnx_threads() -> usize {
+    std::env::var_os("CURRIA_ONNX_THREADS")
+        .and_then(|v| v.to_str().and_then(|s| s.trim().parse::<usize>().ok()))
+        .filter(|n| *n > 0)
+        .unwrap_or_else(|| {
+            std::thread::available_parallelism()
+                .map(|n| n.get())
+                .unwrap_or(4)
+                .min(MAX_ONNX_THREADS)
+        })
+}
+
+/// Fixed encoder batch size, or `None` to submit every chunk of a track in one
+/// variable-width pass (the default).
+///
+/// A track contributes 4-16 chunks, so the unbatched path presents ONNX Runtime
+/// with a different batch dimension for nearly every track. That costs nothing
+/// on the CPU provider, and pinning the batch to 1 measured no faster
+/// (33.8 s vs 33.3 s over 373 chunks), so there is no reason to pin it by
+/// default. `CURRIA_CHUNK_BATCH` exists to re-test this against a shape-
+/// sensitive execution provider; `0` or unset means unbatched.
+fn batch_size() -> Option<usize> {
+    std::env::var_os("CURRIA_CHUNK_BATCH")?
+        .to_str()
+        .and_then(|s| s.trim().parse::<usize>().ok())
+        .filter(|n| *n > 0)
 }
 
 /// Pick an output by preferred name, falling back to the first output.
@@ -129,49 +309,58 @@ impl ClapAudioEncoder {
         })
     }
 
-    /// Embed a single 10 s audio chunk (48 kHz mono f32 samples).
-    pub fn encode_audio_chunk(&self, samples: &[f32]) -> Result<Vec<f32>> {
-        let mut embeddings = self.encode_batch(std::slice::from_ref(&samples.to_vec()))?;
-        Ok(embeddings.pop().unwrap_or_default())
-    }
-
-    /// Embed several chunks and return their L2-normalized mean embedding.
-    pub fn encode_chunks(&self, chunks: &[Vec<f32>]) -> Result<Vec<f32>> {
+    /// Embed several chunks and return one L2-normalized embedding per chunk.
+    ///
+    /// This is the only encoding entry point: the track-level mean is derived
+    /// from these per-chunk vectors by the caller, never computed here, so the
+    /// chunk embeddings that `--match-section` needs are always retained.
+    ///
+    /// Generic over the chunk container so callers may pass whatever they
+    /// already hold — `Vec<f32>`, `&[f32]`, or a slice into a larger decode.
+    /// A chunk is 480,000 samples (1.9 MB), so requiring owned `Vec`s forced
+    /// every caller to clone the whole batch just to call this.
+    pub fn encode_chunks_individually<C: AsRef<[f32]> + Sync>(
+        &self,
+        chunks: &[C],
+    ) -> Result<Vec<Vec<f32>>> {
         if chunks.is_empty() {
             bail!("No audio chunks to encode");
         }
+        self.encode_in_batches(chunks)
+    }
 
-        let embeddings = self.encode_batch(chunks)?;
-
-        let mut mean = vec![0.0f32; EMBEDDING_DIM];
-        for emb in &embeddings {
-            for (m, e) in mean.iter_mut().zip(emb.iter()) {
-                *m += e;
+    /// Encode in fixed-size groups when a batch size is pinned, otherwise in
+    /// one variable-width pass. See [`batch_size`].
+    fn encode_in_batches<C: AsRef<[f32]> + Sync>(&self, chunks: &[C]) -> Result<Vec<Vec<f32>>> {
+        match batch_size() {
+            Some(n) => {
+                let mut out = Vec::with_capacity(chunks.len());
+                for group in chunks.chunks(n) {
+                    out.extend(self.encode_batch(group)?);
+                }
+                Ok(out)
             }
+            None => self.encode_batch(chunks),
         }
-        let n = embeddings.len() as f32;
-        for m in &mut mean {
-            *m /= n;
-        }
-
-        Ok(l2_normalize(mean))
     }
 
     /// Run the audio branch over a batch of chunks, one embedding per chunk.
-    fn encode_batch(&self, chunks: &[Vec<f32>]) -> Result<Vec<Vec<f32>>> {
+    ///
+    /// The mel stage runs in parallel (see [`mel_batch`]); inference stays
+    /// serial, so the returned embeddings are in chunk order.
+    fn encode_batch<C: AsRef<[f32]> + Sync>(&self, chunks: &[C]) -> Result<Vec<Vec<f32>>> {
         let batch = chunks.len();
-        let mut features: Vec<f32> = Vec::new();
-        let mut frames = 0usize;
+        let mels = mel_batch(&self.mel, chunks);
 
-        for chunk in chunks {
-            let waveform = fit_waveform(chunk, CHUNK_SAMPLES);
-            let (mel, chunk_frames) = self.mel.log_mel(&waveform);
+        let mut features: Vec<f32> = Vec::with_capacity(batch * N_FRAMES * N_MELS);
+        let mut frames = 0usize;
+        for (mel, chunk_frames) in &mels {
             if frames == 0 {
-                frames = chunk_frames;
-            } else if chunk_frames != frames {
+                frames = *chunk_frames;
+            } else if *chunk_frames != frames {
                 bail!("Inconsistent mel frame counts within a batch");
             }
-            features.extend_from_slice(&mel);
+            features.extend_from_slice(mel);
         }
 
         // CLAP expects [batch, 1, frames, n_mels].
@@ -201,6 +390,35 @@ impl ClapAudioEncoder {
             .map(|c| l2_normalize(c.to_vec()))
             .collect())
     }
+}
+
+/// Log-mel spectrograms for a batch of chunks, in chunk order.
+///
+/// Chunks are independent and [`MelExtractor`] is immutable and `Sync`, so
+/// this is the one part of encoding that parallelises cleanly. The ONNX
+/// session cannot: it has its own thread pool and sits behind a `RefCell`.
+///
+/// `map_init` gives each rayon worker one [`MelScratch`], reused across every
+/// chunk that worker handles, rather than one per chunk — the padded buffer
+/// alone is ~1.9 MB. Collecting into a `Vec` restores input order, so row `i`
+/// is chunk `i`; `mel_batch_matches_serial` tests that rather than trusting
+/// it, because a mis-ordered batch would silently attach each embedding to
+/// the wrong offset.
+///
+/// Public so `examples/profile_ingest.rs` can time the mel phase the way
+/// ingest actually runs it, rather than timing a serial loop that no longer
+/// corresponds to anything.
+pub fn mel_batch<C: AsRef<[f32]> + Sync>(
+    extractor: &MelExtractor,
+    chunks: &[C],
+) -> Vec<(Vec<f32>, usize)> {
+    chunks
+        .par_iter()
+        .map_init(MelScratch::new, |scratch, chunk| {
+            let waveform = fit_waveform(chunk.as_ref(), CHUNK_SAMPLES);
+            extractor.log_mel_into(scratch, &waveform)
+        })
+        .collect()
 }
 
 /// CLAP text encoder: RoBERTa tower → 512-d projection.
@@ -307,5 +525,136 @@ pub fn cosine_similarity(a: &[f32], b: &[f32]) -> f32 {
         dot / (norm_a * norm_b)
     } else {
         0.0
+    }
+}
+
+/// L2-normalized mean of a set of chunk embeddings.
+///
+/// This is the derived track-level vector: the classifier and mean-pool search
+/// read it exactly as they read the old single stored vector.
+pub fn mean_embedding(embeddings: &[Vec<f32>]) -> Vec<f32> {
+    if embeddings.is_empty() {
+        return Vec::new();
+    }
+
+    let dim = embeddings[0].len();
+    let mut mean = vec![0.0f32; dim];
+    for emb in embeddings {
+        for (m, e) in mean.iter_mut().zip(emb.iter()) {
+            *m += e;
+        }
+    }
+    let n = embeddings.len() as f32;
+    for m in &mut mean {
+        *m /= n;
+    }
+
+    l2_normalize(mean)
+}
+
+/// Mean pairwise cosine similarity between a track's own chunk embeddings.
+///
+/// A high score means the track holds one character throughout; a low score
+/// means it travels, and that its mean vector is a poor summary of it.
+/// Undefined (`None`) for fewer than two chunks.
+pub fn homogeneity(embeddings: &[Vec<f32>]) -> Option<f32> {
+    if embeddings.len() < 2 {
+        return None;
+    }
+
+    let mut total = 0.0f32;
+    let mut pairs = 0usize;
+    for i in 0..embeddings.len() {
+        for j in (i + 1)..embeddings.len() {
+            total += cosine_similarity(&embeddings[i], &embeddings[j]);
+            pairs += 1;
+        }
+    }
+
+    Some(total / pairs as f32)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn homogeneity_is_undefined_below_two_chunks() {
+        assert_eq!(homogeneity(&[]), None);
+        assert_eq!(homogeneity(&[vec![1.0, 0.0]]), None);
+    }
+
+    #[test]
+    fn homogeneity_averages_all_pairs() {
+        // Three mutually orthogonal chunks: every pair scores 0.
+        let chunks = vec![
+            vec![1.0, 0.0, 0.0],
+            vec![0.0, 1.0, 0.0],
+            vec![0.0, 0.0, 1.0],
+        ];
+        assert!(homogeneity(&chunks).unwrap().abs() < 1e-6);
+
+        // Identical chunks score 1.
+        let same = vec![vec![0.6, 0.8], vec![0.6, 0.8], vec![0.6, 0.8]];
+        assert!((homogeneity(&same).unwrap() - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn mean_embedding_is_unit_length() {
+        let chunks = vec![vec![1.0, 0.0, 0.0], vec![0.0, 1.0, 0.0]];
+        let mean = mean_embedding(&chunks);
+        let norm: f32 = mean.iter().map(|x| x * x).sum::<f32>().sqrt();
+        assert!((norm - 1.0).abs() < 1e-6);
+    }
+
+    /// Parallel mel must agree with serial mel, chunk for chunk and bit for
+    /// bit.
+    ///
+    /// This stands in for "per-chunk embeddings are identical under parallel
+    /// and serial execution" without needing the 118 MB ONNX model: inference
+    /// is a pure function of the feature tensor, so an identical tensor gives
+    /// identical embeddings. The tensor is exactly these rows concatenated.
+    ///
+    /// Ordering is the real risk. Each chunk here is a different tone, so
+    /// every row differs from every other — a permutation would be caught,
+    /// which the final distinctness loop insists on rather than assumes.
+    #[test]
+    fn mel_batch_matches_serial() {
+        let extractor = MelExtractor::new();
+        let chunks: Vec<Vec<f32>> = (0..8)
+            .map(|k| {
+                let freq = 220.0 * (k + 1) as f32;
+                (0..CHUNK_SAMPLES)
+                    .map(|i| {
+                        let t = i as f32 / 48_000.0;
+                        0.5 * (2.0 * std::f32::consts::PI * freq * t).sin()
+                    })
+                    .collect()
+            })
+            .collect();
+
+        let parallel = mel_batch(&extractor, &chunks);
+        assert_eq!(parallel.len(), chunks.len());
+
+        for (index, chunk) in chunks.iter().enumerate() {
+            let (want, want_frames) = extractor.log_mel(chunk);
+            let (got, got_frames) = &parallel[index];
+            assert_eq!(*got_frames, want_frames, "frame count differs at chunk {index}");
+            assert_eq!(got.len(), want.len(), "mel length differs at chunk {index}");
+            let differing = got
+                .iter()
+                .zip(&want)
+                .filter(|(a, b)| a.to_bits() != b.to_bits())
+                .count();
+            assert_eq!(differing, 0, "chunk {index} differs from serial mel");
+        }
+
+        // Without this, the ordering check above would pass vacuously if every
+        // chunk happened to produce the same spectrogram.
+        for i in 0..parallel.len() {
+            for j in (i + 1)..parallel.len() {
+                assert_ne!(parallel[i].0, parallel[j].0, "rows {i} and {j} are identical");
+            }
+        }
     }
 }

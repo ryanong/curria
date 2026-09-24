@@ -7,6 +7,10 @@ edition = "2024"
 default = []
 metal = ["candle-core/metal", "candle-nn/metal", "candle-transformers/metal"]
 cuda = ["candle-core/cuda", "candle-nn/cuda", "candle-transformers/cuda"]
+# Run the CLAP encoders through Apple's CoreML execution provider. This is the
+# only feature that affects ingest throughput; `metal`/`cuda` above apply to the
+# classifier head, which is negligible work. See `src/embeddings.rs`.
+coreml = ["ort/coreml"]
 
 [dependencies]
 clap = { version = "4.6", features = ["derive"] }
@@ -27,3 +31,14 @@ anyhow = "1"
 thiserror = "2"
 sha2 = "0.11"
 tokenizers = { version = "0.23", default-features = false, features = ["onig"] }
+rubato = "5.0.0"
+audioadapter-buffers = "5.2.0"
+rayon = "1.12.0"
+
+[dev-dependencies]
+# Used by the schema-migration test to create a database in the *previous*
+# schema shape before opening it through `Store`.
+rusqlite = { version = "0.40", features = ["bundled"] }
+# `getrusage`, so `examples/profile_ingest.rs` can report CPU time next to
+# wall time and make each phase's average parallelism visible.
+libc = "0.2"

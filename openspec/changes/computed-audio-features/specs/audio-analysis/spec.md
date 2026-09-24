@@ -1,0 +1,102 @@
+## ADDED Requirements
+
+### Requirement: Single shared analysis pass
+The system MUST compute all audio features for a track in a single analysis pass over that track's decoded audio, sharing one short-time Fourier transform across all estimators. The pass MUST reuse the decode performed during ingest rather than decoding the file a second time where the two run together. Every track with decodable audio MUST receive a feature record, so that feature coverage is complete by construction.
+
+#### Scenario: Features computed for every track
+- **WHEN** the analysis pass completes over a library
+- **THEN** every track with decodable audio has exactly one `audio_features` record, regardless of which tags its file carried
+
+#### Scenario: Shared transform
+- **WHEN** tempo, key, articulation, dynamics and spectral features are computed for one track
+- **THEN** a single STFT is computed and shared by all estimators
+
+#### Scenario: Analysis is resumable and version-gated
+- **WHEN** the analysis pass is interrupted and re-run
+- **THEN** tracks already analysed at the current analyzer version are skipped, and tracks analysed at an older version are recomputed without requiring a flag
+
+### Requirement: Tempo as ranked candidates
+The system MUST produce tempo as an ordered list of candidate hypotheses, each with a BPM value and a strength, rather than a single value. Candidates MUST make octave relationships explicit rather than silently resolving them. The system MUST also produce `beat_confidence`, `tempo_stability` and `onset_rate`.
+
+#### Scenario: Multiple tempo candidates reported
+- **WHEN** a track has a pulse that is ambiguous between half and double time
+- **THEN** both tempo hypotheses are stored as candidates with their respective strengths, and neither is silently discarded
+
+#### Scenario: Polyrhythmic content
+- **WHEN** a track carries simultaneously valid distinct tempos
+- **THEN** multiple candidates are stored rather than one being chosen arbitrarily
+
+#### Scenario: Grid-locked content
+- **WHEN** a track has a strong, stable, unambiguous pulse
+- **THEN** a single dominant candidate is stored with high strength, high `beat_confidence` and high `tempo_stability`
+
+### Requirement: Pulse absence represented without imputation
+Tracks with no detectable pulse MUST report a low `beat_confidence` and MUST have an empty tempo candidate list. The system MUST NOT assign a default, fallback, cohort-mean or otherwise fabricated tempo value to a track with no detectable pulse. No constant sentinel value may stand in for an absent tempo anywhere in the feature record or the classifier feature vector.
+
+#### Scenario: Pulseless track
+- **WHEN** a track consisting of sustained drone with no rhythmic onsets is analysed
+- **THEN** its tempo candidate list is empty and its `beat_confidence` is low
+
+#### Scenario: No sentinel imputation
+- **WHEN** the classifier feature vector is constructed for a track with no detectable pulse
+- **THEN** the vector contains no constant magic value standing in for tempo, and absence is conveyed through `beat_confidence` instead
+
+#### Scenario: Consumers handle absent tempo
+- **WHEN** a tempo filter is applied to a library containing pulseless tracks
+- **THEN** pulseless tracks are excluded from tempo-filtered results rather than matching against a fabricated value
+
+### Requirement: Key analysis with confidence
+The system MUST compute a per-window chroma representation matched against the 24 major and minor key profiles, producing `key_sequence` (key over time), `key_confidence`, `mode`, and `modulation_count`. A Camelot/Open Key representation MUST be derivable for harmonic mixing. Tracks with no clear tonal centre MUST report low `key_confidence` rather than asserting a key.
+
+#### Scenario: Stable single-key track
+- **WHEN** a track remains in one key throughout
+- **THEN** `key_sequence` reports that key, `modulation_count` is zero, and `key_confidence` is high
+
+#### Scenario: Modulating track
+- **WHEN** a track changes key partway through
+- **THEN** `key_sequence` records both keys with their time positions and `modulation_count` reflects the change
+
+#### Scenario: Atonal or percussion-only track
+- **WHEN** a percussion-only or noise-based track is analysed
+- **THEN** `key_confidence` is low and no key is asserted with high confidence
+
+#### Scenario: Camelot representation
+- **WHEN** a track has a confidently detected key
+- **THEN** its Camelot/Open Key value is derivable for harmonic mixing
+
+### Requirement: Articulation and dynamics features
+The system MUST compute `hpss_ratio` (harmonic versus percussive energy balance), `attack_sharpness`, `lufs`, `crest_factor` and `dynamic_range` for every track.
+
+#### Scenario: Percussive track
+- **WHEN** a track dominated by sharp drum attacks is analysed
+- **THEN** its `hpss_ratio` reflects percussive dominance and its `attack_sharpness` is high
+
+#### Scenario: Sustained track
+- **WHEN** a track of sustained tones with no attacks is analysed
+- **THEN** its `hpss_ratio` reflects harmonic dominance and its `attack_sharpness` is low
+
+#### Scenario: Dynamics independent of tags
+- **WHEN** loudness and crest factor are computed for an m4a file carrying an `iTunNORM` tag
+- **THEN** the values are measured from the audio and the tag value is not consulted
+
+### Requirement: Spectral features
+The system MUST compute `spectral_centroid`, `spectral_rolloff`, `spectral_flatness`, `spectral_bandwidth`, `stereo_width` and `low_end_energy` for every track.
+
+#### Scenario: Spectral features computed
+- **WHEN** a track is analysed
+- **THEN** all spectral features are stored, with mono files reporting a stereo width of zero rather than null
+
+### Requirement: Estimator validation against retained reference data
+Before any computed tempo feature is used as a classifier input, the system MUST report tempo estimator agreement against the retained tag-derived reference values. The report MUST include octave-corrected agreement, raw agreement, octave error rate, and a per-label breakdown. The report MUST state that the reference set is provenance-skewed and content-skewed, so that strong agreement is treated as necessary but not sufficient evidence of estimator quality.
+
+#### Scenario: Validation report produced
+- **WHEN** the tempo estimator is run against tracks carrying reference BPM values
+- **THEN** octave-corrected agreement, raw agreement, octave error rate and a per-label breakdown are reported
+
+#### Scenario: Reference set limitations stated
+- **WHEN** the validation report is produced
+- **THEN** it states that the reference set contains no m4a files and is weighted toward grid-locked material, and that agreement therefore does not demonstrate correctness on drone or polyrhythmic content
+
+#### Scenario: Weak agreement blocks integration
+- **WHEN** octave-corrected agreement on the reference set falls below the documented acceptance threshold
+- **THEN** the tempo feature is not integrated into the classifier feature vector, and the feature remains available for search and display only

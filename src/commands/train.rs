@@ -3,8 +3,10 @@ use candle_core::Tensor;
 use std::collections::HashMap;
 use std::path::Path;
 
+use crate::analyzer::ANALYZER_VERSION;
 use crate::classifier::{MultiLabelClassifier, build_feature_vector};
 use crate::embeddings::{ClapTextEncoder, cosine_similarity, detect_device};
+use crate::eval::{self, EvalSample};
 use crate::store::Store;
 
 /// Run the train command.
@@ -84,6 +86,9 @@ pub fn run(
     let mut missing_embeddings = 0;
     let mut features_list: Vec<Vec<f32>> = Vec::new();
     let mut labels_matrix: Vec<Vec<f32>> = Vec::new();
+    // Held-out evaluation needs the confounding variables alongside each
+    // sample, so they are collected here rather than re-derived later.
+    let mut eval_samples: Vec<EvalSample> = Vec::new();
 
     for (track, track_labels) in &labeled_tracks {
         let embedding = match store.get_embedding(track.id)? {
@@ -94,12 +99,9 @@ pub fn run(
             }
         };
 
-        let feature_vec = build_feature_vector(
-            &embedding,
-            track.bpm,
-            track.key.as_deref(),
-        );
-        features_list.push(feature_vec);
+        // Audio only: no tag-derived values enter the feature vector.
+        let feature_vec = build_feature_vector(&embedding);
+        features_list.push(feature_vec.clone());
 
         // Build multi-hot label vector
         let mut label_vec = vec![0.0f32; num_labels];
@@ -110,7 +112,14 @@ pub fn run(
                 }
             }
         }
-        labels_matrix.push(label_vec);
+        labels_matrix.push(label_vec.clone());
+
+        eval_samples.push(EvalSample {
+            features: feature_vec,
+            labels: label_vec,
+            format: eval::format_of_path(&track.path),
+            duration_secs: track.duration_secs,
+        });
     }
 
     if missing_embeddings > 0 {
@@ -133,6 +142,23 @@ pub fn run(
 
     // Step 5: Train classifier
     let device = detect_device()?;
+
+    // Held-out, stratified evaluation on a fixed split. Reported before the
+    // production model is fit on all data, because the number that matters is
+    // the one measured on data the model never saw.
+    match eval::train_and_evaluate(&eval_samples, num_labels, epochs, learning_rate, &device) {
+        Ok(report) => {
+            report.print("Held-out evaluation (audio-only features):");
+            println!(
+                "\n  Note: this is a held-out number, not the in-sample training\n  \
+                 accuracy reported below. A lower value than a previous\n  \
+                 in-sample figure is not a regression — it is the first\n  \
+                 measurement that excludes provenance shortcuts."
+            );
+        }
+        Err(e) => eprintln!("\nSkipping held-out evaluation: {e}"),
+    }
+
     let classifier = MultiLabelClassifier::new(num_labels, &device)?;
 
     let features_flat: Vec<f32> = features_list.into_iter().flatten().collect();
@@ -149,7 +175,7 @@ pub fn run(
     // Step 6: Save model
     let weights = classifier.serialize_weights()?;
     let label_map = serde_json::json!(label_names);
-    store.save_model(&label_map, &weights)?;
+    store.save_model(&label_map, &weights, ANALYZER_VERSION)?;
 
     // Step 7: Print summary
     println!("\nTraining Summary:");
@@ -161,7 +187,12 @@ pub fn run(
         println!("{:<20} {:>10} {:>11.1}%", name, count, acc * 100.0);
     }
 
-    println!("\nModel saved to database.");
+    println!(
+        "\nNote: the accuracies above are in-sample (measured on the training\n\
+         data itself). Use the held-out evaluation for real performance."
+    );
+
+    println!("\nModel saved to database (analyzer version {ANALYZER_VERSION}).");
 
     Ok(())
 }

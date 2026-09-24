@@ -25,19 +25,44 @@ The system MUST parse an iTunes library XML file and extract track metadata into
 - **WHEN** `curria import --itunes "/path/to/iTunes Music Library.xml"` is run
 - **THEN** all tracks are added to the database with available metadata
 
-### Requirement: Raw ID3 directory scan
-The system MUST scan a directory recursively, reading ID3 tags from all supported audio files, as a fallback import method.
+### Requirement: Raw tag directory scan
+The system MUST scan a directory recursively, reading tags from all supported audio files, as a fallback import method. Tag reading MUST be format-aware, supporting ID3v2, MP4/iTunes atoms, Vorbis comments and RIFF INFO.
 
 #### Scenario: Directory scan import
 - **WHEN** `curria import --scan /path/to/music` is run
-- **THEN** all audio files in the directory tree are scanned, ID3 metadata is extracted, and tracks are added to the database
+- **THEN** all audio files in the directory tree are scanned, tag metadata is extracted, and tracks are added to the database
+
+#### Scenario: MP4 atom coverage
+- **WHEN** an `.m4a` file is scanned
+- **THEN** its MP4 metadata atoms are read and title, artist, album, album artist, composer, genre, year, track number and key are populated where present
 
 ### Requirement: Normalized TrackMetadata schema
-All import sources MUST produce a unified `TrackMetadata` struct with the following fields: `path` (required), `title`, `artist`, `album`, `genre`, `bpm`, `key`, `rating`, `custom_tags`, `duration_secs`, `color_label`, `play_count`. All fields except `path` MUST be optional.
+All import sources MUST produce a unified `TrackMetadata` struct with the following fields: `path` (required), `title`, `artist`, `album`, `album_artist`, `composer`, `genre`, `year`, `track_number`, `disc_number`, `bpm`, `key`, `rating`, `custom_tags`, `duration_secs`, `color_label`, `play_count`. All fields except `path` MUST be optional.
+
+All fields in this struct are tag-derived and MUST be treated as display and filtering data only. They MUST NOT be used as inputs to the classifier.
 
 #### Scenario: Cross-source consistency
-- **WHEN** the same track is present in both a Rekordbox export and via ID3 scan
+- **WHEN** the same track is present in both a Rekordbox export and via a tag scan
 - **THEN** the Rekordbox metadata takes precedence (richer source wins on conflict)
+
+#### Scenario: Extended tag extraction
+- **WHEN** `curria import --scan` reads a file carrying album artist, composer, year, track number and disc number tags
+- **THEN** all five values are extracted and stored
+
+#### Scenario: Partial tag coverage tolerated
+- **WHEN** a file carries no composer or year tag
+- **THEN** those fields are stored as `NULL`, the track is imported successfully, and no imputed or placeholder value is substituted
+
+### Requirement: Tag-derived values excluded from model inputs
+The system MUST NOT pass any tag-derived field into the classifier feature vector, and MUST NOT derive model features from the presence or absence of a tag. This includes derived indicator values, sentinel imputations, and cohort-mean imputations of tag-derived fields.
+
+#### Scenario: No missingness indicator
+- **WHEN** the classifier feature vector is constructed
+- **THEN** it contains no value that encodes whether any tag was present for that track
+
+#### Scenario: Import does not affect classification
+- **WHEN** a track is re-imported with richer tag metadata than before, without re-ingesting its audio
+- **THEN** its classification result is unchanged
 
 ### Requirement: Upsert on re-import
 Re-importing a library source MUST update existing track metadata without creating duplicate database records. Track identity SHALL be determined by normalized file path.
