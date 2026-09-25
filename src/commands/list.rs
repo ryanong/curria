@@ -55,12 +55,16 @@ pub fn run(
             .unwrap_or_else(|| "-".to_string());
         let key = track.key.as_deref().unwrap_or("-");
 
-        // Get labels
+        // Get labels. Provisional predictions — those assigned for a label the
+        // model has not proved itself ready for — are excluded from the default
+        // listing (task 6.3/8.3): they must not be presented alongside a ready
+        // label's verdict as though the two carried the same authority.
         let labels = store
             .get_labels_for_track(track.id)
             .unwrap_or_default();
         let label_str: String = labels
             .iter()
+            .filter(|l| !l.provisional)
             .map(|l| {
                 if l.source == "predicted" {
                     format!("{}({:.0}%)", l.label, l.confidence * 100.0)

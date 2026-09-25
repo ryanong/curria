@@ -3,12 +3,14 @@ mod analyzer;
 mod audio;
 mod classifier;
 mod commands;
+mod config;
 mod dedup;
 mod embeddings;
 mod eval;
 mod featurization;
 mod import;
 mod mel;
+mod readiness;
 mod search;
 mod store;
 
@@ -26,6 +28,10 @@ struct Cli {
     /// Path to the SQLite database (default: ~/.curria/library.db)
     #[arg(long, global = true)]
     db: Option<PathBuf>,
+
+    /// Path to a TOML config file (default: ~/.curria/config.toml)
+    #[arg(long, global = true)]
+    config: Option<PathBuf>,
 
     #[command(subcommand)]
     command: Commands,
@@ -102,9 +108,10 @@ enum Commands {
 
     /// Classify unlabeled tracks using the trained model
     Classify {
-        /// Confidence threshold for label assignment (0.0-1.0)
-        #[arg(long, default_value = "0.5")]
-        threshold: f64,
+        /// Confidence threshold override applied to every label (diagnostic).
+        /// When absent, each label uses its own calibrated threshold.
+        #[arg(long)]
+        threshold: Option<f64>,
 
         /// Re-classify all tracks, including those with existing predictions
         #[arg(long)]
@@ -113,6 +120,19 @@ enum Commands {
         /// Print per-label feature attribution for each classified track
         #[arg(long)]
         explain: bool,
+
+        /// Disable the readiness gate, storing every prediction with ordinary
+        /// provenance
+        #[arg(long)]
+        no_gate: bool,
+    },
+
+    /// Report per-label readiness and suggest tracks to label next
+    Readiness {
+        /// Suggest unlabeled candidates for this label (embedding similarity
+        /// to its existing labeled examples; needs no trained model)
+        #[arg(long)]
+        label: Option<String>,
     },
 
     /// Semantic search over the library using natural language
@@ -195,6 +215,7 @@ enum Commands {
 fn main() -> Result<()> {
     let cli = Cli::parse();
 
+    let config = crate::config::load(cli.config.as_deref())?;
     let db_path = cli.db.map(Ok).unwrap_or_else(store::default_db_path)?;
     let store = Store::open(&db_path)?;
 
@@ -230,6 +251,7 @@ fn main() -> Result<()> {
             lr,
             zero_shot_baseline,
         } => {
+            let bar = config.readiness.bar();
             commands::train::run(
                 &store,
                 labels.as_deref(),
@@ -237,11 +259,21 @@ fn main() -> Result<()> {
                 epochs,
                 lr,
                 zero_shot_baseline,
+                &bar,
             )?;
         }
 
-        Commands::Classify { threshold, all, explain } => {
-            commands::classify::run(&store, threshold, all, explain)?;
+        Commands::Classify {
+            threshold,
+            all,
+            explain,
+            no_gate,
+        } => {
+            commands::classify::run(&store, threshold, all, explain, no_gate)?;
+        }
+
+        Commands::Readiness { label } => {
+            commands::readiness::run(&store, label.as_deref())?;
         }
 
         Commands::Search {

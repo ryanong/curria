@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use crate::analysis::AudioFeatures;
 use crate::import::TrackMetadata;
+use crate::readiness::{LearningCurve, ReadinessVerdict};
 
 /// Default database path.
 const DEFAULT_DB_DIR: &str = ".curria";
@@ -76,6 +77,9 @@ pub struct LabelRecord {
     pub label: String,
     pub source: String,
     pub confidence: f64,
+    /// Whether this predicted label was assigned before the model had proved
+    /// itself ready for it: the gate's "provisional" provenance marker.
+    pub provisional: bool,
 }
 
 /// One chunk embedding belonging to a track.
@@ -121,6 +125,7 @@ pub struct TempoReference {
 /// A stored model and the analyzer version its embeddings were computed under.
 #[derive(Debug, Clone)]
 pub struct ModelRecord {
+    pub id: i64,
     pub label_map: serde_json::Value,
     pub weights: Vec<u8>,
     /// `None` for models saved before analyzer versions were tracked.
@@ -134,6 +139,14 @@ pub struct ModelRecord {
     /// reproduce the transform it was trained under, so it is stored with the
     /// weights rather than recomputed.
     pub feature_stats: Option<String>,
+    /// Serialized `Vec<f64>` of per-label calibrated decision thresholds, in
+    /// label-map order. `None` for a model trained before calibration existed,
+    /// in which case every label falls back to the 0.5 default.
+    pub thresholds: Option<String>,
+    /// The feature-layout descriptor the weights were trained under
+    /// (task 5.2). `None` for a pre-layout model; the classifier recognizes
+    /// the legacy embedding-only layout in its place.
+    pub feature_layout: Option<String>,
 }
 
 /// The SQLite-backed store for all application state.
@@ -222,6 +235,17 @@ impl Store {
         // feature transform their weights assume.
         self.add_column_if_missing("models", "analyzer_version", "INTEGER")?;
         self.add_column_if_missing("models", "feature_stats", "TEXT")?;
+
+        // Predicted labels carry the readiness gate's provenance marker:
+        // provisional predictions are recorded as such rather than presented as
+        // a ready model's verdict.
+        self.add_column_if_missing("labels", "provisional", "INTEGER NOT NULL DEFAULT 0")?;
+
+        // Models store their calibrated per-label thresholds and the feature
+        // layout their weights assume, so classification applies the trained
+        // decision rule and rejects a layout drift rather than misreading it.
+        self.add_column_if_missing("models", "thresholds", "TEXT")?;
+        self.add_column_if_missing("models", "feature_layout", "TEXT")?;
 
         // Legacy `embeddings` held one mean vector per track. A mean vector
         // cannot be decomposed back into chunks, so old rows are dropped
@@ -341,6 +365,45 @@ impl Store {
         for (column, decl) in [("decay_time", "REAL"), ("timbre_jitter", "REAL")] {
             self.add_column_if_missing("audio_features", column, decl)?;
         }
+
+        // Per-label readiness verdicts, keyed by the model they were measured
+        // for (task 6.1). The verdict JSON is the authoritative record; `label`
+        // and `ready` are duplicated as columns so a caller can key on them
+        // without parsing every row. The learning-curve evidence travels with
+        // its verdict so the "why not ready" story survives a retrain.
+        self.conn
+            .execute_batch(
+                "
+            CREATE TABLE IF NOT EXISTS label_readiness (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                model_id    INTEGER NOT NULL REFERENCES models(id) ON DELETE CASCADE,
+                label       TEXT NOT NULL,
+                ready       INTEGER NOT NULL,
+                verdict     TEXT NOT NULL,  -- JSON: ReadinessVerdict
+                curve       TEXT NOT NULL,  -- JSON: LearningCurve
+                measured_at TEXT NOT NULL DEFAULT (datetime('now')),
+                UNIQUE(model_id, label)
+            );
+            ",
+            )
+            .context("Failed to create label readiness table")?;
+
+        // The reserved audit subset (task 9.4): a deterministic, uniformly
+        // random slice of the labeled pool that guided selection must never
+        // offer. Persisted so it stays stable across runs, and so a validation
+        // pass can report accuracy on it separately from overall held-out
+        // accuracy — the only way label narrowing under guided selection is
+        // detectable rather than assumed away.
+        self.conn
+            .execute_batch(
+                "
+            CREATE TABLE IF NOT EXISTS audit_subset (
+                track_id    INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
+                reserved_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+            ",
+            )
+            .context("Failed to create audit subset table")?;
 
         Ok(())
     }
@@ -597,6 +660,30 @@ impl Store {
         Ok(())
     }
 
+    /// Store a predicted label with the readiness gate's provenance marker.
+    ///
+    /// `provisional` records whether this prediction was assigned by a model
+    /// that has not proved itself ready for the label. Manual labels are never
+    /// provisional: a person's annotation is the ground truth, not a guess.
+    pub fn upsert_prediction(
+        &self,
+        track_id: i64,
+        label: &str,
+        confidence: f64,
+        provisional: bool,
+    ) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO labels (track_id, label, source, confidence, provisional)
+             VALUES (?1, ?2, 'predicted', ?3, ?4)
+             ON CONFLICT(track_id, label, source) DO UPDATE SET
+                confidence = excluded.confidence,
+                provisional = excluded.provisional,
+                created_at = datetime('now')",
+            params![track_id, label, confidence, provisional as i64],
+        )?;
+        Ok(())
+    }
+
     /// Save a trained model, recording the analyzer version it was trained on
     /// and the standardization statistics its weights assume.
     ///
@@ -610,13 +697,128 @@ impl Store {
         analyzer_version: i64,
         feature_stats: Option<&str>,
     ) -> Result<i64> {
+        self.save_model_full(label_map, weights, analyzer_version, feature_stats, None, None)
+    }
+
+    /// As [`Self::save_model`], but also persisting the calibrated per-label
+    /// thresholds and the feature-layout descriptor (tasks 5.2, 7.1).
+    pub fn save_model_full(
+        &self,
+        label_map: &serde_json::Value,
+        weights: &[u8],
+        analyzer_version: i64,
+        feature_stats: Option<&str>,
+        thresholds: Option<&str>,
+        feature_layout: Option<&str>,
+    ) -> Result<i64> {
         let label_map_str = serde_json::to_string(label_map)?;
         self.conn.execute(
-            "INSERT INTO models (label_map, weights, analyzer_version, feature_stats)
-             VALUES (?1, ?2, ?3, ?4)",
-            params![label_map_str, weights, analyzer_version, feature_stats],
+            "INSERT INTO models (label_map, weights, analyzer_version, feature_stats, thresholds, feature_layout)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                label_map_str,
+                weights,
+                analyzer_version,
+                feature_stats,
+                thresholds,
+                feature_layout
+            ],
         )?;
         Ok(self.conn.last_insert_rowid())
+    }
+
+    /// Persist per-label readiness verdicts and their learning-curve evidence
+    /// for a model (task 6.1). Re-running for the same model overwrites the
+    /// previous measurement, so a retrain leaves one current verdict per label.
+    pub fn save_readiness(
+        &self,
+        model_id: i64,
+        verdicts: &[ReadinessVerdict],
+        curves: &[LearningCurve],
+    ) -> Result<()> {
+        use std::collections::HashMap;
+        let curve_by_label: HashMap<&str, &LearningCurve> =
+            curves.iter().map(|c| (c.label.as_str(), c)).collect();
+
+        let tx = self.conn.unchecked_transaction()?;
+        {
+            let mut stmt = tx.prepare(
+                "INSERT INTO label_readiness (model_id, label, ready, verdict, curve)
+                 VALUES (?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT(model_id, label) DO UPDATE SET
+                    ready = excluded.ready,
+                    verdict = excluded.verdict,
+                    curve = excluded.curve,
+                    measured_at = datetime('now')",
+            )?;
+            for v in verdicts {
+                let verdict_json = serde_json::to_string(v)
+                    .with_context(|| format!("Failed to serialize readiness verdict for {}", v.label))?;
+                let curve_json = curve_by_label
+                    .get(v.label.as_str())
+                    .map(|c| serde_json::to_string(*c))
+                    .transpose()
+                    .with_context(|| format!("Failed to serialize learning curve for {}", v.label))?
+                    .unwrap_or_else(|| "null".to_string());
+                stmt.execute(params![
+                    model_id,
+                    v.label,
+                    v.ready as i64,
+                    verdict_json,
+                    curve_json,
+                ])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Load the readiness verdicts measured for a model, in label order.
+    pub fn load_readiness(&self, model_id: i64) -> Result<Vec<ReadinessVerdict>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT verdict FROM label_readiness WHERE model_id = ?1 ORDER BY label",
+        )?;
+        let rows = stmt.query_map(params![model_id], |row| row.get::<_, String>(0))?;
+        let mut out = Vec::new();
+        for row in rows {
+            let json = row?;
+            out.push(
+                serde_json::from_str(&json)
+                    .context("Stored readiness verdict could not be parsed")?,
+            );
+        }
+        Ok(out)
+    }
+
+    /// Replace the reserved audit subset with the given track ids (task 9.4).
+    ///
+    /// The ids must already have been drawn uniformly at random from the
+    /// labeled pool by the caller (see
+    /// [`crate::readiness::audit_subset_indices`]); this method only persists
+    /// them so the reservation survives across runs. Re-reserving replaces the
+    /// previous subset outright.
+    pub fn reserve_audit_subset(&self, track_ids: &[i64]) -> Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute("DELETE FROM audit_subset", [])?;
+        {
+            let mut stmt = tx.prepare("INSERT INTO audit_subset (track_id) VALUES (?1)")?;
+            for id in track_ids {
+                stmt.execute(params![id])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Load the reserved audit subset's track ids (task 9.4).
+    pub fn load_audit_subset(&self) -> Result<Vec<i64>> {
+        let mut stmt = self.conn.prepare("SELECT track_id FROM audit_subset")?;
+        let rows = stmt.query_map([], |row| row.get::<_, i64>(0))?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
     }
 
     // ── Computed features ───────────────────────────────────────────────
@@ -985,28 +1187,48 @@ impl Store {
         let row = self
             .conn
             .query_row(
-                "SELECT label_map, weights, analyzer_version, feature_stats
+                "SELECT id, label_map, weights, analyzer_version, feature_stats, thresholds, feature_layout
                  FROM models ORDER BY trained_at DESC, id DESC LIMIT 1",
                 [],
                 |row| {
-                    let label_map_str: String = row.get(0)?;
-                    let weights: Vec<u8> = row.get(1)?;
-                    let analyzer_version: Option<i64> = row.get(2)?;
-                    let feature_stats: Option<String> = row.get(3)?;
-                    Ok((label_map_str, weights, analyzer_version, feature_stats))
+                    let id: i64 = row.get(0)?;
+                    let label_map_str: String = row.get(1)?;
+                    let weights: Vec<u8> = row.get(2)?;
+                    let analyzer_version: Option<i64> = row.get(3)?;
+                    let feature_stats: Option<String> = row.get(4)?;
+                    let thresholds: Option<String> = row.get(5)?;
+                    let feature_layout: Option<String> = row.get(6)?;
+                    Ok((
+                        id,
+                        label_map_str,
+                        weights,
+                        analyzer_version,
+                        feature_stats,
+                        thresholds,
+                        feature_layout,
+                    ))
                 },
             )
             .optional()?;
 
         match row {
-            Some((label_map_str, weights, analyzer_version, feature_stats)) => {
-                Ok(Some(ModelRecord {
-                    label_map: serde_json::from_str(&label_map_str)?,
-                    weights,
-                    analyzer_version,
-                    feature_stats,
-                }))
-            }
+            Some((
+                id,
+                label_map_str,
+                weights,
+                analyzer_version,
+                feature_stats,
+                thresholds,
+                feature_layout,
+            )) => Ok(Some(ModelRecord {
+                id,
+                label_map: serde_json::from_str(&label_map_str)?,
+                weights,
+                analyzer_version,
+                feature_stats,
+                thresholds,
+                feature_layout,
+            })),
             None => Ok(None),
         }
     }
@@ -1045,7 +1267,7 @@ impl Store {
     /// Get labels for a specific track.
     pub fn get_labels_for_track(&self, track_id: i64) -> Result<Vec<LabelRecord>> {
         let mut stmt = self.conn.prepare(
-            "SELECT track_id, label, source, confidence FROM labels WHERE track_id = ?1",
+            "SELECT track_id, label, source, confidence, provisional FROM labels WHERE track_id = ?1",
         )?;
         let rows = stmt.query_map(params![track_id], |row| {
             Ok(LabelRecord {
@@ -1053,6 +1275,7 @@ impl Store {
                 label: row.get(1)?,
                 source: row.get(2)?,
                 confidence: row.get(3)?,
+                provisional: row.get(4)?,
             })
         })?;
 

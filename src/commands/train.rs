@@ -7,7 +7,10 @@ use crate::analyzer::ANALYZER_VERSION;
 use crate::classifier::{DEFAULT_WEIGHT_DECAY, MultiLabelClassifier};
 use crate::embeddings::{ClapTextEncoder, cosine_similarity, detect_device};
 use crate::eval::{self, EvalSample};
-use crate::featurization::{FeatureStandardizer, RETAINED_GROUPS, build_feature_vector};
+use crate::featurization::{
+    RETAINED_GROUPS, FeatureStandardizer, build_feature_vector, feature_layout_descriptor,
+};
+use crate::readiness::{self, ReadinessBar, Trend};
 use crate::store::Store;
 
 /// Run the train command.
@@ -18,6 +21,7 @@ pub fn run(
     epochs: usize,
     learning_rate: f64,
     zero_shot_baseline: bool,
+    bar: &ReadinessBar,
 ) -> Result<()> {
     // Step 1: Discover labels
     let label_assignments = if let Some(csv_path) = labels_csv {
@@ -50,16 +54,6 @@ pub fn run(
     for labels in label_assignments.values() {
         for label in labels {
             *label_counts.entry(label.as_str()).or_default() += 1;
-        }
-    }
-
-    for name in &label_names {
-        let count = label_counts.get(name.as_str()).unwrap_or(&0);
-        if *count < 20 {
-            eprintln!(
-                "Warning: label '{}' has only {} examples. Consider labeling more tracks for better accuracy.",
-                name, count
-            );
         }
     }
 
@@ -158,32 +152,51 @@ pub fn run(
         run_zero_shot_baseline(store, &label_names)?;
     }
 
-    // Step 5: Train classifier
+    // Step 5: Readiness measurement — held-out evaluation, per-label calibrated
+    // thresholds, separability and learning curves in one pass (tasks 7.1/7.2).
+    // Reported before the production model is fit on all data, because the
+    // number that matters is the one measured on data the model never saw.
     let device = detect_device()?;
+    eprintln!(
+        "Readiness bar: recall >= prevalence + {:.0}pp, precision >= {:.0}%, \
+         >= {} examples, separability >= {:.2}",
+        bar.accuracy_margin * 100.0,
+        bar.min_precision * 100.0,
+        bar.min_examples,
+        bar.separability_floor,
+    );
 
-    // Held-out, stratified evaluation on a fixed split. Reported before the
-    // production model is fit on all data, because the number that matters is
-    // the one measured on data the model never saw.
-    match eval::train_and_evaluate(
+    let readiness_report = match readiness::evaluate_readiness(
         &eval_samples,
         num_labels,
         &label_names,
         RETAINED_GROUPS,
         epochs,
         learning_rate,
+        DEFAULT_WEIGHT_DECAY,
         &device,
+        eval::SPLIT_SEED,
+        bar,
+        readiness::DEFAULT_SCHEDULE_FRACTIONS,
+        readiness::DEFAULT_CURVE_DRAWS,
     ) {
         Ok(report) => {
-            report.print("Held-out evaluation (audio-only features):");
+            report
+                .report
+                .print("Held-out evaluation (audio-only features):");
             println!(
                 "\n  Note: this is a held-out number, not the in-sample training\n  \
                  accuracy reported below. A lower value than a previous\n  \
                  in-sample figure is not a regression — it is the first\n  \
                  measurement that excludes provenance shortcuts."
             );
+            Some(report)
         }
-        Err(e) => eprintln!("\nSkipping held-out evaluation: {e}"),
-    }
+        Err(e) => {
+            eprintln!("\nSkipping readiness measurement: {e}");
+            None
+        }
+    };
 
     // The shipped model is fit on every labeled track, so its standardization
     // statistics are fit on every labeled track too: the two must describe the
@@ -217,7 +230,26 @@ pub fn run(
     // weights are one artefact, and reuniting them at load time is the only
     // way `classify` can reproduce what training measured.
     let feature_stats = serde_json::to_string(&standardizer)?;
-    store.save_model(&label_map, &weights, ANALYZER_VERSION, Some(&feature_stats))?;
+    // The calibrated thresholds (task 7.1) and the feature layout (task 5.2)
+    // travel with the weights; a readiness run that failed leaves the model
+    // unverified rather than unready, so classification still works.
+    let thresholds_json = readiness_report
+        .as_ref()
+        .map(|r| serde_json::to_string(&r.thresholds))
+        .transpose()?;
+    let feature_layout = feature_layout_descriptor(RETAINED_GROUPS);
+    let model_id = store.save_model_full(
+        &label_map,
+        &weights,
+        ANALYZER_VERSION,
+        Some(&feature_stats),
+        thresholds_json.as_deref(),
+        Some(&feature_layout),
+    )?;
+
+    if let Some(report) = &readiness_report {
+        store.save_readiness(model_id, &report.verdicts, &report.curves)?;
+    }
 
     // Step 7: Print summary
     println!("\nTraining Summary:");
@@ -233,6 +265,66 @@ pub fn run(
         "\nNote: the accuracies above are in-sample (measured on the training\n\
          data itself). Use the held-out evaluation for real performance."
     );
+
+    // Per-label calibrated thresholds and the performance each achieves at its
+    // own threshold (task 7.4), plus the measured readiness verdict and — for
+    // an unready label — what the learning curve implies about labeling more
+    // (task 7.3).
+    if let Some(report) = &readiness_report {
+        println!("\nCalibrated thresholds:");
+        println!(
+            "{:<20} {:>10} {:>10} {:>10} {:>10}",
+            "Label", "Threshold", "Recall", "Precision", "Verdict"
+        );
+        println!("{:-<62}", "");
+        for v in &report.verdicts {
+            println!(
+                "{:<20} {:>10.2} {:>9.1}% {:>9.1}% {:>10}",
+                v.label,
+                v.threshold,
+                v.recall * 100.0,
+                v.precision * 100.0,
+                if v.ready { "ready" } else { "NOT READY" }
+            );
+        }
+
+        for v in &report.verdicts {
+            if v.ready {
+                if let Some(c) = v.sufficient_count {
+                    eprintln!(
+                        "Note: label '{}' met the readiness bar at {} examples (has {}).",
+                        v.label, c, v.n_examples
+                    );
+                }
+                continue;
+            }
+            match v.trend {
+                Trend::StillClimbing => match v.sufficient_count {
+                    Some(c) => eprintln!(
+                        "Warning: label '{}' has {} examples but needs {} to be ready; \
+                         more examples are expected to help.",
+                        v.label, v.n_examples, c
+                    ),
+                    None => eprintln!(
+                        "Warning: label '{}' has {} examples and has not reached the \
+                         readiness bar at any measured count; more examples are expected to help.",
+                        v.label, v.n_examples
+                    ),
+                },
+                Trend::Plateaued => eprintln!(
+                    "Warning: label '{}' has {} examples and has plateaued below the \
+                     readiness bar; more examples are not expected to help — the feature \
+                     space is the limitation.",
+                    v.label, v.n_examples
+                ),
+                Trend::Inconclusive => eprintln!(
+                    "Warning: label '{}' has {} examples and the learning curve is \
+                     inconclusive about whether more examples help.",
+                    v.label, v.n_examples
+                ),
+            }
+        }
+    }
 
     println!(
         "\nModel saved to database (analyzer version {ANALYZER_VERSION}, \

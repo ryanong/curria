@@ -145,6 +145,19 @@ impl FeatureGroup {
         FeatureGroup::Stillness,
     ];
 
+    /// A stable identifier for this group, used in the feature-layout
+    /// descriptor persisted with the model (task 5.1).
+    pub fn name(&self) -> &'static str {
+        match self {
+            FeatureGroup::Tempo => "tempo",
+            FeatureGroup::Articulation => "articulation",
+            FeatureGroup::Dynamics => "dynamics",
+            FeatureGroup::Key => "key",
+            FeatureGroup::Spectral => "spectral",
+            FeatureGroup::Stillness => "stillness",
+        }
+    }
+
     /// The columns this group contributes, in order.
     pub fn columns(&self) -> Vec<Column> {
         match self {
@@ -419,6 +432,24 @@ impl FeatureStandardizer {
 /// Columns for a set of groups, in order.
 pub fn columns_of(groups: &[FeatureGroup]) -> Vec<Column> {
     groups.iter().flat_map(|g| g.columns()).collect()
+}
+
+/// A human- and machine-readable descriptor of the exact feature layout a
+/// model was trained on (task 5.1/5.2).
+///
+/// Persisted alongside the weights so a model reloaded after the layout has
+/// changed — embedding dimensionality, enabled groups, or their column order —
+/// can be detected and rejected rather than silently fed a vector it was not
+/// trained to interpret. The legacy 512-d embedding-only layout is recognized
+/// by [`classify`](crate::commands::classify) as `embedding:512` and mapped
+/// onto this format rather than treated as a mismatch.
+pub fn feature_layout_descriptor(groups: &[FeatureGroup]) -> String {
+    let mut parts = vec![format!("embedding:{}", crate::embeddings::EMBEDDING_DIM)];
+    for group in groups {
+        let columns: Vec<&str> = group.columns().iter().map(|c| c.name).collect();
+        parts.push(format!("{}[{}]", group.name(), columns.join(",")));
+    }
+    parts.join("+")
 }
 
 /// Raw, unstandardized values for a set of groups, in column order.

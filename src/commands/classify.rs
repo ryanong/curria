@@ -1,15 +1,28 @@
-use anyhow::Result;
+use anyhow::{Result, bail};
 use candle_core::Tensor;
 use std::collections::HashMap;
 
 use crate::analyzer::ANALYZER_VERSION;
 use crate::classifier::MultiLabelClassifier;
 use crate::embeddings::{EMBEDDING_DIM, detect_device};
-use crate::featurization::{FeatureStandardizer, build_feature_vector};
+use crate::featurization::{
+    RETAINED_GROUPS, FeatureStandardizer, build_feature_vector, feature_layout_descriptor,
+};
+use crate::readiness::ReadinessVerdict;
 use crate::store::Store;
 
 /// Run the classify command.
-pub fn run(store: &Store, threshold: f64, all: bool, explain: bool) -> Result<()> {
+///
+/// `threshold` is the diagnostic override: when `Some`, it replaces every
+/// label's calibrated threshold with a single value. `disable_gate` turns the
+/// readiness gate off entirely, restoring unconditional classification.
+pub fn run(
+    store: &Store,
+    threshold: Option<f64>,
+    all: bool,
+    explain: bool,
+    disable_gate: bool,
+) -> Result<()> {
     // Load the latest trained model
     let model = store
         .get_latest_model()?
@@ -20,7 +33,7 @@ pub fn run(store: &Store, threshold: f64, all: bool, explain: bool) -> Result<()
     match model.analyzer_version {
         Some(v) if v == ANALYZER_VERSION => {}
         other => {
-            anyhow::bail!(
+            bail!(
                 "The stored model was trained under analyzer version {} but this build uses {}. \
                  Re-run 'curria ingest' then 'curria train'.",
                 other
@@ -43,6 +56,47 @@ pub fn run(store: &Store, threshold: f64, all: bool, explain: bool) -> Result<()
         None => FeatureStandardizer::fit(&[], &[]),
     };
     let feature_dim = EMBEDDING_DIM + standardizer.dim();
+
+    // Feature-layout versioning (tasks 5.3/5.4): refuse to feed a model a
+    // vector layout it was not trained to interpret, exactly as the analyzer
+    // version check above refuses a changed embedding space. A model stored
+    // before layouts existed is the legacy embedding-mean-512 layout and keeps
+    // loading.
+    let current_layout = feature_layout_descriptor(RETAINED_GROUPS);
+    match &model.feature_layout {
+        Some(stored) if stored == &current_layout => {}
+        Some(stored) => {
+            bail!(
+                "The stored model was trained under feature layout {stored:?} but this build \
+                 produces {current_layout:?}. Re-run 'curria train'."
+            );
+        }
+        None => {
+            eprintln!(
+                "Note: model predates feature-layout versioning; treating its layout as the \
+                 legacy embedding-mean-512 layout."
+            );
+        }
+    }
+
+    // Per-label calibrated thresholds (task 8.1). `threshold` is the diagnostic
+    // override; absent both, every label falls back to the 0.5 default.
+    let calibrated: Option<Vec<f64>> = match &model.thresholds {
+        Some(json) => Some(serde_json::from_str(json)?),
+        None => None,
+    };
+    if threshold.is_none() && calibrated.is_none() {
+        eprintln!(
+            "Note: this model has no calibrated per-label thresholds; applying the 0.5 default \
+             to every label."
+        );
+    }
+
+    // Readiness verdicts, keyed by label. An empty set means the model was
+    // never measured: unverified, not unready (task 8.6).
+    let verdicts = store.load_readiness(model.id)?;
+    let verdict_by_label: HashMap<&str, &ReadinessVerdict> =
+        verdicts.iter().map(|v| (v.label.as_str(), v)).collect();
 
     let device = detect_device()?;
     let classifier =
@@ -101,15 +155,34 @@ pub fn run(store: &Store, threshold: f64, all: bool, explain: bool) -> Result<()
             store.delete_predicted_labels(track.id)?;
         }
 
-        // Assign labels above threshold
+        // Assign labels above their (calibrated or overridden) threshold, with
+        // the readiness gate's provenance marker on any gated label.
         let mut assigned: Vec<(usize, f32)> = Vec::new();
         for (idx, &conf) in probs_vec.iter().enumerate() {
-            if (conf as f64) >= threshold {
-                let label = &label_names[idx];
-                store.upsert_label(track.id, label, "predicted", conf as f64)?;
-                *label_counts.entry(label.clone()).or_default() += 1;
-                assigned.push((idx, conf));
+            let effective = threshold.unwrap_or_else(|| {
+                calibrated
+                    .as_ref()
+                    .and_then(|ts| ts.get(idx).copied())
+                    .unwrap_or(0.5)
+            });
+            if (conf as f64) < effective {
+                continue;
             }
+
+            let label = &label_names[idx];
+            // Provisional when the gate is on, the model is verified, and this
+            // label failed its readiness bar. Disabled gate and unverified
+            // models both write ordinary provenance (tasks 8.5/8.6).
+            let provisional = !disable_gate
+                && !verdicts.is_empty()
+                && verdict_by_label
+                    .get(label.as_str())
+                    .map(|v| !v.ready)
+                    .unwrap_or(false);
+
+            store.upsert_prediction(track.id, label, conf as f64, provisional)?;
+            *label_counts.entry(label.clone()).or_default() += 1;
+            assigned.push((idx, conf));
         }
 
         // Feature attribution (9.7): why did this track get each label? For a
@@ -165,6 +238,30 @@ pub fn run(store: &Store, threshold: f64, all: bool, explain: bool) -> Result<()
 
     for (name, count) in sorted_labels {
         println!("{:<20} {:>10}", name, count);
+    }
+
+    // Gate report (tasks 8.4/8.5/8.6).
+    if disable_gate {
+        println!(
+            "\nReadiness gate disabled: predictions for every label were stored with \
+             ordinary provenance."
+        );
+    } else if verdicts.is_empty() {
+        println!(
+            "\nLabel readiness is unverified for this model; predictions were stored with \
+             ordinary provenance."
+        );
+    } else {
+        let gated: Vec<&ReadinessVerdict> = verdicts.iter().filter(|v| !v.ready).collect();
+        if gated.is_empty() {
+            println!("\nNo labels were gated.");
+        } else {
+            println!("\nGated labels (stored as provisional, excluded from default listings):");
+            for v in &gated {
+                let criteria = v.failed_criteria.join("; ");
+                println!("  {}: failed {}", v.label, criteria);
+            }
+        }
     }
 
     Ok(())
