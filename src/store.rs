@@ -1,14 +1,11 @@
 use anyhow::{Context, Result};
-use rusqlite::{Connection, OptionalExtension, params};
-use std::path::{Path, PathBuf};
+use rusqlite::{OptionalExtension, params};
+use std::path::Path;
 
 use crate::analysis::AudioFeatures;
 use crate::import::TrackMetadata;
+use crate::infra::db::Db;
 use crate::readiness::{LearningCurve, ReadinessVerdict};
-
-/// Default database path.
-const DEFAULT_DB_DIR: &str = ".curria";
-const DEFAULT_DB_NAME: &str = "library.db";
 
 /// Columns of `tracks`, in the order [`row_to_track`] expects them.
 const TRACK_COLUMNS: &[&str] = &[
@@ -152,291 +149,18 @@ pub struct ModelRecord {
 
 /// The SQLite-backed store for all application state.
 pub struct Store {
-    conn: Connection,
+    db: Db,
 }
 
 impl Store {
     /// Open (or create) the database at the given path.
     pub fn open(path: &Path) -> Result<Self> {
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)
-                .with_context(|| format!("Failed to create database directory: {}", parent.display()))?;
-        }
-
-        let conn = Connection::open(path)
-            .with_context(|| format!("Failed to open database: {}", path.display()))?;
-
-        conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")?;
-
-        let store = Self { conn };
-        store.run_migrations()?;
-        Ok(store)
+        Ok(Self { db: Db::open(path)? })
     }
 
-    fn run_migrations(&self) -> Result<()> {
-        self.conn
-            .execute_batch(
-                "
-            CREATE TABLE IF NOT EXISTS tracks (
-                id          INTEGER PRIMARY KEY AUTOINCREMENT,
-                path        TEXT NOT NULL UNIQUE,
-                title       TEXT,
-                artist      TEXT,
-                album       TEXT,
-                genre       TEXT,
-                bpm         REAL,
-                key         TEXT,
-                rating      INTEGER,
-                custom_tags TEXT,  -- JSON
-                color_label TEXT,
-                play_count  INTEGER,
-                duration_secs REAL,
-                file_hash   TEXT,
-                created_at  TEXT NOT NULL DEFAULT (datetime('now')),
-                updated_at  TEXT NOT NULL DEFAULT (datetime('now'))
-            );
-
-            CREATE TABLE IF NOT EXISTS labels (
-                id          INTEGER PRIMARY KEY AUTOINCREMENT,
-                track_id    INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
-                label       TEXT NOT NULL,
-                source      TEXT NOT NULL CHECK(source IN ('manual', 'predicted')),
-                confidence  REAL NOT NULL DEFAULT 1.0,
-                created_at  TEXT NOT NULL DEFAULT (datetime('now')),
-                UNIQUE(track_id, label, source)
-            );
-
-            CREATE TABLE IF NOT EXISTS models (
-                id          INTEGER PRIMARY KEY AUTOINCREMENT,
-                label_map   TEXT NOT NULL,  -- JSON
-                weights     BLOB NOT NULL,
-                trained_at  TEXT NOT NULL DEFAULT (datetime('now'))
-            );
-            ",
-            )
-            .context("Failed to run database migrations")?;
-
-        // Extended tag fields. Tag-derived, display/filtering only.
-        for (column, decl) in [
-            ("album_artist", "TEXT"),
-            ("composer", "TEXT"),
-            ("year", "INTEGER"),
-            ("track_number", "INTEGER"),
-            ("disc_number", "INTEGER"),
-        ] {
-            self.add_column_if_missing("tracks", column, decl)?;
-        }
-
-        // Models record the analyzer version they were trained under, and the
-        // feature transform their weights assume.
-        self.add_column_if_missing("models", "analyzer_version", "INTEGER")?;
-        self.add_column_if_missing("models", "feature_stats", "TEXT")?;
-
-        // Predicted labels carry the readiness gate's provenance marker:
-        // provisional predictions are recorded as such rather than presented as
-        // a ready model's verdict.
-        self.add_column_if_missing("labels", "provisional", "INTEGER NOT NULL DEFAULT 0")?;
-
-        // Models store their calibrated per-label thresholds and the feature
-        // layout their weights assume, so classification applies the trained
-        // decision rule and rejects a layout drift rather than misreading it.
-        self.add_column_if_missing("models", "thresholds", "TEXT")?;
-        self.add_column_if_missing("models", "feature_layout", "TEXT")?;
-
-        // Legacy `embeddings` held one mean vector per track. A mean vector
-        // cannot be decomposed back into chunks, so old rows are dropped
-        // rather than migrated.
-        if self.table_exists("embeddings")? && !self.column_exists("embeddings", "chunk_index")? {
-            eprintln!(
-                "Migrating embedding storage to per-chunk rows.\n  \
-                 Existing embeddings cannot be converted (a mean vector cannot be decomposed \
-                 into chunks) and are being cleared.\n  \
-                 Tracks, labels and models are preserved. Run `curria ingest` to recompute \
-                 embeddings."
-            );
-            self.conn
-                .execute_batch("DROP TABLE embeddings;")
-                .context("Failed to drop legacy embeddings table")?;
-        }
-
-        self.conn
-            .execute_batch(
-                "
-            CREATE TABLE IF NOT EXISTS embeddings (
-                track_id         INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
-                chunk_index      INTEGER NOT NULL,
-                offset_secs      REAL NOT NULL,
-                embedding        BLOB NOT NULL,
-                analyzer_version INTEGER NOT NULL,
-                created_at       TEXT NOT NULL DEFAULT (datetime('now')),
-                PRIMARY KEY (track_id, chunk_index)
-            );
-
-            CREATE TABLE IF NOT EXISTS track_embeddings (
-                track_id         INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
-                mean_embedding   BLOB NOT NULL,
-                homogeneity      REAL,
-                chunk_count      INTEGER NOT NULL,
-                analyzer_version INTEGER NOT NULL,
-                created_at       TEXT NOT NULL DEFAULT (datetime('now'))
-            );
-            ",
-            )
-            .context("Failed to create per-chunk embedding tables")?;
-
-        // Computed features, keyed by track. A separate table from `tracks`
-        // because these are derived values with a version and a recomputation
-        // story, whereas `tracks` holds imported facts.
-        //
-        // Every nullable column here means "undefined", never "zero". See
-        // `crate::analysis::features` for why that distinction is load-bearing.
-        self.conn
-            .execute_batch(
-                "
-            CREATE TABLE IF NOT EXISTS audio_features (
-                track_id           INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
-                analyzer_version   INTEGER NOT NULL,
-                analyzed_secs      REAL NOT NULL,
-                features           TEXT NOT NULL,  -- JSON: the full AudioFeatures record
-                -- Columns duplicated out of the JSON so search can filter on
-                -- them in SQL. NULL where the feature is undefined, which is
-                -- what excludes a track from a filter rather than matching it
-                -- against a substituted value.
-                primary_bpm        REAL,
-                beat_confidence    REAL NOT NULL,
-                tempo_stability    REAL,
-                onset_rate         REAL NOT NULL,
-                hpss_ratio         REAL NOT NULL,
-                attack_sharpness   REAL NOT NULL,
-                decay_time         REAL,
-                lufs               REAL NOT NULL,
-                crest_factor       REAL NOT NULL,
-                dynamic_range      REAL NOT NULL,
-                key_confidence     REAL NOT NULL,
-                camelot            TEXT,
-                mode               TEXT,
-                modulation_count   INTEGER NOT NULL,
-                spectral_centroid  REAL NOT NULL,
-                spectral_rolloff   REAL NOT NULL,
-                spectral_flatness  REAL NOT NULL,
-                spectral_bandwidth REAL NOT NULL,
-                stereo_width       REAL NOT NULL,
-                low_end_energy     REAL NOT NULL,
-                -- Mean frame-to-frame centroid change. Nullable only because a
-                -- row written by an older analyzer predates the column; every
-                -- row at the current version carries a measured value.
-                timbre_jitter      REAL,
-                created_at         TEXT NOT NULL DEFAULT (datetime('now'))
-            );
-
-            CREATE INDEX IF NOT EXISTS idx_audio_features_bpm
-                ON audio_features(primary_bpm) WHERE primary_bpm IS NOT NULL;
-
-            CREATE INDEX IF NOT EXISTS idx_audio_features_camelot
-                ON audio_features(camelot) WHERE camelot IS NOT NULL;
-
-            -- Tempo values other analysers committed to, kept only to score
-            -- ours against. Validation data, never a classifier input and
-            -- never a fallback for a track we failed to analyse.
-            CREATE TABLE IF NOT EXISTS tempo_reference (
-                track_id     INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
-                -- `TBPM` and friends, as imported into `tracks.bpm`. Written as
-                -- a rounded integer in this library, so an agreement tolerance
-                -- against it must allow at least ±0.5 BPM before any estimator
-                -- error is counted.
-                tag_bpm      REAL,
-                -- Traktor's beatgrid tempo, a full f32 and therefore the
-                -- stronger reference of the two.
-                traktor_bpm  REAL,
-                updated_at   TEXT NOT NULL DEFAULT (datetime('now'))
-            );
-            ",
-            )
-            .context("Failed to create computed feature tables")?;
-
-        // Columns added after the table first shipped. Nullable, because an
-        // existing row was written before the feature was measured and there is
-        // no value that would be true of it — the `analyzer_version` bump is
-        // what causes those rows to be recomputed and filled in.
-        for (column, decl) in [("decay_time", "REAL"), ("timbre_jitter", "REAL")] {
-            self.add_column_if_missing("audio_features", column, decl)?;
-        }
-
-        // Per-label readiness verdicts, keyed by the model they were measured
-        // for (task 6.1). The verdict JSON is the authoritative record; `label`
-        // and `ready` are duplicated as columns so a caller can key on them
-        // without parsing every row. The learning-curve evidence travels with
-        // its verdict so the "why not ready" story survives a retrain.
-        self.conn
-            .execute_batch(
-                "
-            CREATE TABLE IF NOT EXISTS label_readiness (
-                id          INTEGER PRIMARY KEY AUTOINCREMENT,
-                model_id    INTEGER NOT NULL REFERENCES models(id) ON DELETE CASCADE,
-                label       TEXT NOT NULL,
-                ready       INTEGER NOT NULL,
-                verdict     TEXT NOT NULL,  -- JSON: ReadinessVerdict
-                curve       TEXT NOT NULL,  -- JSON: LearningCurve
-                measured_at TEXT NOT NULL DEFAULT (datetime('now')),
-                UNIQUE(model_id, label)
-            );
-            ",
-            )
-            .context("Failed to create label readiness table")?;
-
-        // The reserved audit subset (task 9.4): a deterministic, uniformly
-        // random slice of the labeled pool that guided selection must never
-        // offer. Persisted so it stays stable across runs, and so a validation
-        // pass can report accuracy on it separately from overall held-out
-        // accuracy — the only way label narrowing under guided selection is
-        // detectable rather than assumed away.
-        self.conn
-            .execute_batch(
-                "
-            CREATE TABLE IF NOT EXISTS audit_subset (
-                track_id    INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
-                reserved_at TEXT NOT NULL DEFAULT (datetime('now'))
-            );
-            ",
-            )
-            .context("Failed to create audit subset table")?;
-
-        Ok(())
-    }
-
-    fn table_exists(&self, table: &str) -> Result<bool> {
-        let found: Option<i64> = self
-            .conn
-            .query_row(
-                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1",
-                params![table],
-                |row| row.get(0),
-            )
-            .optional()?;
-        Ok(found.is_some())
-    }
-
-    fn column_exists(&self, table: &str, column: &str) -> Result<bool> {
-        let mut stmt = self
-            .conn
-            .prepare(&format!("PRAGMA table_info({table})"))?;
-        let mut rows = stmt.query([])?;
-        while let Some(row) = rows.next()? {
-            let name: String = row.get(1)?;
-            if name == column {
-                return Ok(true);
-            }
-        }
-        Ok(false)
-    }
-
-    fn add_column_if_missing(&self, table: &str, column: &str, decl: &str) -> Result<()> {
-        if !self.column_exists(table, column)? {
-            self.conn
-                .execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} {decl};"))
-                .with_context(|| format!("Failed to add {table}.{column}"))?;
-        }
-        Ok(())
+    /// Messages a migration produced while opening, for the caller to show.
+    pub fn migration_notices(&self) -> &[String] {
+        self.db.migration_notices()
     }
 
     // ── Upsert methods ──────────────────────────────────────────────────
@@ -446,7 +170,7 @@ impl Store {
     /// Absent values are left absent: `COALESCE` keeps whatever is already
     /// stored, and nothing is imputed for a missing tag.
     pub fn upsert_track(&self, meta: &TrackMetadata) -> Result<i64> {
-        self.conn.execute(
+        self.db.conn().execute(
             "INSERT INTO tracks (path, title, artist, album, album_artist, composer, genre, year,
                                  track_number, disc_number, bpm, key, rating, custom_tags,
                                  color_label, play_count, duration_secs)
@@ -490,7 +214,7 @@ impl Store {
             ],
         )?;
 
-        let id = self.conn.query_row(
+        let id = self.db.conn().query_row(
             "SELECT id FROM tracks WHERE path = ?1",
             params![meta.path],
             |row| row.get(0),
@@ -512,7 +236,7 @@ impl Store {
         chunks: &[ChunkEmbedding],
         analyzer_version: i64,
     ) -> Result<()> {
-        let tx = self.conn.unchecked_transaction()?;
+        let tx = self.db.transaction()?;
         tx.execute("DELETE FROM embeddings WHERE track_id = ?1", params![track_id])?;
         {
             let mut stmt = tx.prepare(
@@ -556,7 +280,7 @@ impl Store {
         chunk_count: usize,
         analyzer_version: i64,
     ) -> Result<()> {
-        let tx = self.conn.unchecked_transaction()?;
+        let tx = self.db.transaction()?;
 
         tx.execute(
             "UPDATE tracks SET file_hash = ?1, updated_at = datetime('now') WHERE id = ?2",
@@ -617,7 +341,7 @@ impl Store {
         chunk_count: usize,
         analyzer_version: i64,
     ) -> Result<()> {
-        self.conn.execute(
+        self.db.conn().execute(
             "INSERT INTO track_embeddings (track_id, mean_embedding, homogeneity, chunk_count, analyzer_version)
              VALUES (?1, ?2, ?3, ?4, ?5)
              ON CONFLICT(track_id) DO UPDATE SET
@@ -645,7 +369,7 @@ impl Store {
         source: &str,
         confidence: f64,
     ) -> Result<()> {
-        self.conn.execute(
+        self.db.conn().execute(
             "INSERT INTO labels (track_id, label, source, confidence)
              VALUES (?1, ?2, ?3, ?4)
              ON CONFLICT(track_id, label, source) DO UPDATE SET
@@ -673,7 +397,7 @@ impl Store {
         confidence: f64,
         provisional: bool,
     ) -> Result<bool> {
-        let inserted = self.conn.execute(
+        let inserted = self.db.conn().execute(
             "INSERT INTO labels (track_id, label, source, confidence, provisional)
              SELECT ?1, ?2, 'predicted', ?3, ?4
              WHERE NOT EXISTS (SELECT 1 FROM labels WHERE track_id = ?1 AND label = ?2)",
@@ -699,7 +423,7 @@ impl Store {
         feature_layout: Option<&str>,
     ) -> Result<i64> {
         let label_map_str = serde_json::to_string(label_map)?;
-        self.conn.execute(
+        self.db.conn().execute(
             "INSERT INTO models (label_map, weights, analyzer_version, feature_stats, thresholds, feature_layout)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             params![
@@ -711,7 +435,7 @@ impl Store {
                 feature_layout
             ],
         )?;
-        Ok(self.conn.last_insert_rowid())
+        Ok(self.db.conn().last_insert_rowid())
     }
 
     /// Persist per-label readiness verdicts and their learning-curve evidence
@@ -727,7 +451,7 @@ impl Store {
         let curve_by_label: HashMap<&str, &LearningCurve> =
             curves.iter().map(|c| (c.label.as_str(), c)).collect();
 
-        let tx = self.conn.unchecked_transaction()?;
+        let tx = self.db.transaction()?;
         {
             let mut stmt = tx.prepare(
                 "INSERT INTO label_readiness (model_id, label, ready, verdict, curve)
@@ -762,7 +486,7 @@ impl Store {
 
     /// Load the readiness verdicts measured for a model, in label order.
     pub fn load_readiness(&self, model_id: i64) -> Result<Vec<ReadinessVerdict>> {
-        let mut stmt = self.conn.prepare(
+        let mut stmt = self.db.conn().prepare(
             "SELECT verdict FROM label_readiness WHERE model_id = ?1 ORDER BY label",
         )?;
         let rows = stmt.query_map(params![model_id], |row| row.get::<_, String>(0))?;
@@ -786,7 +510,7 @@ impl Store {
     /// them so the reservation survives across runs. Re-reserving replaces the
     /// previous subset outright.
     pub fn reserve_audit_subset(&self, track_ids: &[i64]) -> Result<()> {
-        let tx = self.conn.unchecked_transaction()?;
+        let tx = self.db.transaction()?;
         tx.execute("DELETE FROM audit_subset", [])?;
         {
             let mut stmt = tx.prepare("INSERT INTO audit_subset (track_id) VALUES (?1)")?;
@@ -801,7 +525,7 @@ impl Store {
     #[cfg(feature = "lab")]
     /// Load the reserved audit subset's track ids (task 9.4).
     pub fn load_audit_subset(&self) -> Result<Vec<i64>> {
-        let mut stmt = self.conn.prepare("SELECT track_id FROM audit_subset")?;
+        let mut stmt = self.db.conn().prepare("SELECT track_id FROM audit_subset")?;
         let rows = stmt.query_map([], |row| row.get::<_, i64>(0))?;
         let mut out = Vec::new();
         for row in rows {
@@ -836,7 +560,7 @@ impl Store {
             crate::analysis::Mode::Minor => "minor",
         });
 
-        self.conn.execute(
+        self.db.conn().execute(
             "INSERT INTO audio_features (
                 track_id, analyzer_version, analyzed_secs, features,
                 primary_bpm, beat_confidence, tempo_stability, onset_rate,
@@ -907,7 +631,8 @@ impl Store {
     /// Read one track's computed features.
     pub fn get_audio_features(&self, track_id: i64) -> Result<Option<AudioFeatures>> {
         let json: Option<String> = self
-            .conn
+            .db
+            .conn()
             .query_row(
                 "SELECT features FROM audio_features WHERE track_id = ?1",
                 params![track_id],
@@ -928,7 +653,8 @@ impl Store {
     /// a measurement, and callers that care about the version filter on it.
     pub fn load_all_audio_features(&self) -> Result<Vec<(i64, i64, AudioFeatures)>> {
         let mut stmt = self
-            .conn
+            .db
+            .conn()
             .prepare("SELECT track_id, analyzer_version, features FROM audio_features")?;
         let mut rows = stmt.query([])?;
         let mut out = Vec::new();
@@ -957,7 +683,7 @@ impl Store {
              ORDER BY t.duration_secs DESC NULLS LAST",
             track_columns("t.")
         );
-        let mut stmt = self.conn.prepare(&sql)?;
+        let mut stmt = self.db.conn().prepare(&sql)?;
         self.query_tracks(&mut stmt, params![feature_version])
     }
 
@@ -974,7 +700,7 @@ impl Store {
         tag_bpm: Option<f64>,
         traktor_bpm: Option<f64>,
     ) -> Result<()> {
-        self.conn.execute(
+        self.db.conn().execute(
             "INSERT INTO tempo_reference (track_id, tag_bpm, traktor_bpm)
              VALUES (?1, ?2, ?3)
              ON CONFLICT(track_id) DO UPDATE SET
@@ -989,7 +715,7 @@ impl Store {
     #[cfg(feature = "lab")]
     /// Every track with at least one reference tempo.
     pub fn load_tempo_reference(&self) -> Result<Vec<TempoReference>> {
-        let mut stmt = self.conn.prepare(
+        let mut stmt = self.db.conn().prepare(
             "SELECT track_id, tag_bpm, traktor_bpm
              FROM tempo_reference
              WHERE tag_bpm IS NOT NULL OR traktor_bpm IS NOT NULL",
@@ -1018,7 +744,7 @@ impl Store {
              WHERE e.track_id IS NULL OR e.analyzer_version < ?1",
             track_columns("t.")
         );
-        let mut stmt = self.conn.prepare(&sql)?;
+        let mut stmt = self.db.conn().prepare(&sql)?;
         self.query_tracks(&mut stmt, params![analyzer_version])
     }
 
@@ -1034,7 +760,7 @@ impl Store {
              WHERE e.analyzer_version < ?1",
             track_columns("t.")
         );
-        let mut stmt = self.conn.prepare(&sql)?;
+        let mut stmt = self.db.conn().prepare(&sql)?;
         self.query_tracks(&mut stmt, params![analyzer_version])
     }
 
@@ -1048,7 +774,7 @@ impl Store {
                  WHERE l.source = 'manual'",
                 track_columns("t.")
             );
-            let mut stmt = self.conn.prepare(&sql)?;
+            let mut stmt = self.db.conn().prepare(&sql)?;
             self.query_tracks(&mut stmt, [])?
         };
 
@@ -1072,7 +798,7 @@ impl Store {
              )",
             track_columns("t.")
         );
-        let mut stmt = self.conn.prepare(&sql)?;
+        let mut stmt = self.db.conn().prepare(&sql)?;
         self.query_tracks(&mut stmt, [label])
     }
 
@@ -1082,7 +808,8 @@ impl Store {
     /// the (much larger) per-chunk rows.
     pub fn load_all_embeddings(&self) -> Result<Vec<(i64, Vec<f32>)>> {
         let mut stmt = self
-            .conn
+            .db
+            .conn()
             .prepare("SELECT track_id, mean_embedding FROM track_embeddings")?;
         let rows = stmt.query_map([], |row| {
             let track_id: i64 = row.get(0)?;
@@ -1100,7 +827,7 @@ impl Store {
 
     /// Load every per-chunk embedding in the library (section-level search).
     pub fn load_all_chunk_embeddings(&self) -> Result<Vec<TrackChunkEmbedding>> {
-        let mut stmt = self.conn.prepare(
+        let mut stmt = self.db.conn().prepare(
             "SELECT track_id, chunk_index, offset_secs, embedding
              FROM embeddings ORDER BY track_id, chunk_index",
         )?;
@@ -1124,7 +851,7 @@ impl Store {
 
     /// Chunk embeddings for a single track, ordered by chunk index.
     pub fn get_chunk_embeddings(&self, track_id: i64) -> Result<Vec<ChunkEmbedding>> {
-        let mut stmt = self.conn.prepare(
+        let mut stmt = self.db.conn().prepare(
             "SELECT chunk_index, offset_secs, embedding
              FROM embeddings WHERE track_id = ?1 ORDER BY chunk_index",
         )?;
@@ -1148,7 +875,8 @@ impl Store {
     /// Derived track-level embedding summary for one track.
     pub fn get_track_embedding_info(&self, track_id: i64) -> Result<Option<TrackEmbeddingInfo>> {
         let info = self
-            .conn
+            .db
+            .conn()
             .query_row(
                 "SELECT track_id, homogeneity, chunk_count, analyzer_version
                  FROM track_embeddings WHERE track_id = ?1",
@@ -1170,7 +898,8 @@ impl Store {
     /// Get the most recently trained model.
     pub fn get_latest_model(&self) -> Result<Option<ModelRecord>> {
         let row = self
-            .conn
+            .db
+            .conn()
             .query_row(
                 "SELECT id, label_map, weights, analyzer_version, feature_stats, thresholds, feature_layout
                  FROM models ORDER BY trained_at DESC, id DESC LIMIT 1",
@@ -1222,7 +951,7 @@ impl Store {
     /// Get a track by its ID.
     pub fn get_track(&self, id: i64) -> Result<Option<TrackRecord>> {
         let sql = format!("SELECT {} FROM tracks t WHERE t.id = ?1", track_columns("t."));
-        let mut stmt = self.conn.prepare(&sql)?;
+        let mut stmt = self.db.conn().prepare(&sql)?;
         let mut rows = stmt.query(params![id])?;
         if let Some(row) = rows.next()? {
             Ok(Some(row_to_track(row)?))
@@ -1241,18 +970,18 @@ impl Store {
                  WHERE l.label = ?1",
                 track_columns("t.")
             );
-            let mut stmt = self.conn.prepare(&sql)?;
+            let mut stmt = self.db.conn().prepare(&sql)?;
             self.query_tracks(&mut stmt, [label])
         } else {
             let sql = format!("SELECT {} FROM tracks t", track_columns("t."));
-            let mut stmt = self.conn.prepare(&sql)?;
+            let mut stmt = self.db.conn().prepare(&sql)?;
             self.query_tracks(&mut stmt, [])
         }
     }
 
     /// Get labels for a specific track.
     pub fn get_labels_for_track(&self, track_id: i64) -> Result<Vec<LabelRecord>> {
-        let mut stmt = self.conn.prepare(
+        let mut stmt = self.db.conn().prepare(
             "SELECT track_id, label, source, confidence, provisional FROM labels WHERE track_id = ?1",
         )?;
         let rows = stmt.query_map(params![track_id], |row| {
@@ -1275,7 +1004,8 @@ impl Store {
     /// Get the derived track-level mean embedding for a specific track.
     pub fn get_embedding(&self, track_id: i64) -> Result<Option<Vec<f32>>> {
         let blob: Option<Vec<u8>> = self
-            .conn
+            .db
+            .conn()
             .query_row(
                 "SELECT mean_embedding FROM track_embeddings WHERE track_id = ?1",
                 params![track_id],
@@ -1290,10 +1020,10 @@ impl Store {
     /// database has one. Returns an empty vector when the `holdout` table does
     /// not exist, so callers can fall back to a deterministic split.
     pub fn load_holdout_paths(&self) -> Result<Vec<String>> {
-        if !self.table_exists("holdout")? {
+        if !crate::infra::migrations::table_exists(self.db.conn(), "holdout")? {
             return Ok(Vec::new());
         }
-        let mut stmt = self.conn.prepare("SELECT path FROM holdout")?;
+        let mut stmt = self.db.conn().prepare("SELECT path FROM holdout")?;
         let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
         let mut paths = Vec::new();
         for row in rows {
@@ -1306,7 +1036,7 @@ impl Store {
     // Kept for tests; ingest folds this into `write_track_embedding`.
     #[allow(dead_code)]
     pub fn update_file_hash(&self, track_id: i64, hash: &str) -> Result<()> {
-        self.conn.execute(
+        self.db.conn().execute(
             "UPDATE tracks SET file_hash = ?1, updated_at = datetime('now') WHERE id = ?2",
             params![hash, track_id],
         )?;
@@ -1315,7 +1045,7 @@ impl Store {
 
     /// Delete predicted labels for a track.
     pub fn delete_predicted_labels(&self, track_id: i64) -> Result<()> {
-        self.conn.execute(
+        self.db.conn().execute(
             "DELETE FROM labels WHERE track_id = ?1 AND source = 'predicted'",
             params![track_id],
         )?;
@@ -1324,7 +1054,7 @@ impl Store {
 
     /// Remove a track from the database (but NOT from disk).
     pub fn remove_track(&self, track_id: i64) -> Result<()> {
-        self.conn.execute(
+        self.db.conn().execute(
             "DELETE FROM tracks WHERE id = ?1",
             params![track_id],
         )?;
@@ -1374,11 +1104,6 @@ fn row_to_track(row: &rusqlite::Row) -> rusqlite::Result<TrackRecord> {
     })
 }
 
-/// Get the default database path.
-pub fn default_db_path() -> Result<PathBuf> {
-    let home = std::env::var("HOME").context("HOME environment variable not set")?;
-    Ok(PathBuf::from(home).join(DEFAULT_DB_DIR).join(DEFAULT_DB_NAME))
-}
 
 /// Convert f32 embedding slice to bytes for SQLite BLOB storage.
 fn embedding_to_blob(embedding: &[f32]) -> Vec<u8> {

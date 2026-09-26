@@ -33,6 +33,7 @@ use crate::eval::{
     EvalReport, EvalSample, HOLDOUT_FRACTION, deterministic_split, train_and_evaluate_split,
 };
 use crate::featurization::FeatureGroup;
+use crate::infra::config::ReadinessConfig;
 
 /// Default learning-curve schedule, as fractions of the label's example count.
 ///
@@ -79,6 +80,26 @@ impl Default for ReadinessBar {
             min_precision: 0.50,
             min_examples: 50,
             separability_floor: 0.50,
+        }
+    }
+}
+
+impl From<&ReadinessConfig> for ReadinessBar {
+    /// The effective bar: configured values layered over the defaults, with
+    /// the config's percentage units converted to fractions.
+    fn from(config: &ReadinessConfig) -> Self {
+        let d = ReadinessBar::default();
+        ReadinessBar {
+            accuracy_margin: config
+                .accuracy_margin_pp
+                .map(|pp| pp / 100.0)
+                .unwrap_or(d.accuracy_margin),
+            min_precision: config
+                .min_precision
+                .map(|p| p / 100.0)
+                .unwrap_or(d.min_precision),
+            min_examples: config.min_examples.unwrap_or(d.min_examples),
+            separability_floor: config.separability_floor.unwrap_or(d.separability_floor),
         }
     }
 }
@@ -849,6 +870,31 @@ pub fn audit_accuracy(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn empty_config_uses_the_default_bar() {
+        let bar = ReadinessBar::from(&ReadinessConfig::default());
+        let d = ReadinessBar::default();
+        assert_eq!(bar.accuracy_margin, d.accuracy_margin);
+        assert_eq!(bar.min_precision, d.min_precision);
+        assert_eq!(bar.min_examples, d.min_examples);
+        assert_eq!(bar.separability_floor, d.separability_floor);
+    }
+
+    #[test]
+    fn configured_percentages_are_scaled_to_fractions() {
+        let config = ReadinessConfig {
+            accuracy_margin_pp: Some(10.0),
+            min_precision: Some(75.0),
+            min_examples: Some(3),
+            separability_floor: Some(0.4),
+        };
+        let bar = ReadinessBar::from(&config);
+        assert!((bar.accuracy_margin - 0.10).abs() < 1e-9);
+        assert!((bar.min_precision - 0.75).abs() < 1e-9);
+        assert_eq!(bar.min_examples, 3);
+        assert_eq!(bar.separability_floor, 0.4);
+    }
 
     fn point(n: usize, mean_recall: f64, dispersion: f64) -> CurvePoint {
         CurvePoint {

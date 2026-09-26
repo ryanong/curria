@@ -199,10 +199,7 @@ fn with_coreml(builder: ort::session::builder::SessionBuilder) -> Result<ort::se
 /// Directory for CoreML's compiled-model cache, created on demand.
 #[cfg(feature = "coreml")]
 fn coreml_cache_dir() -> Option<PathBuf> {
-    let dir = crate::store::default_db_path()
-        .ok()?
-        .parent()?
-        .join("coreml-cache");
+    let dir = crate::infra::paths::coreml_cache_dir().ok()?;
     std::fs::create_dir_all(&dir).ok()?;
     Some(dir)
 }

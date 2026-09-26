@@ -5,7 +5,9 @@ use std::path::PathBuf;
 use curria::commands;
 use curria::embeddings::detect_device;
 use curria::search::{RankMode, SearchFilters, parse_tempo_range};
-use curria::store::{self, Store};
+use curria::infra::paths::Paths;
+use curria::readiness::ReadinessBar;
+use curria::store::Store;
 
 #[derive(Parser)]
 #[command(name = "curria", version, about = "DJ music classifier and semantic search")]
@@ -200,9 +202,12 @@ enum Commands {
 fn main() -> Result<()> {
     let cli = Cli::parse();
 
-    let config = curria::config::load(cli.config.as_deref())?;
-    let db_path = cli.db.map(Ok).unwrap_or_else(store::default_db_path)?;
-    let store = Store::open(&db_path)?;
+    let paths = Paths::resolve(cli.db, cli.config)?;
+    let config = curria::infra::config::load(&paths.config)?;
+    let store = Store::open(&paths.db)?;
+    for notice in store.migration_notices() {
+        eprintln!("{notice}");
+    }
 
     match cli.command {
         Commands::Import {
@@ -236,7 +241,7 @@ fn main() -> Result<()> {
             lr,
             zero_shot_baseline,
         } => {
-            let bar = config.readiness.bar();
+            let bar = ReadinessBar::from(&config.readiness);
             commands::train::run(
                 &store,
                 labels.as_deref(),

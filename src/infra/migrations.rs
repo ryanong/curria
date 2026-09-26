@@ -1,0 +1,391 @@
+//! The schema, as one ordered list of idempotent steps.
+//!
+//! Every step is safe to re-run (`CREATE TABLE IF NOT EXISTS`, add a column
+//! only if it is missing), so opening an existing database applies exactly the
+//! steps it has not seen. Steps run in foreign-key order — `tracks` first —
+//! and each names the context that owns the tables it touches. New steps are
+//! appended; existing ones are never edited, since a database in the field may
+//! already have run them.
+
+use anyhow::{Context, Result};
+use rusqlite::{Connection, OptionalExtension, params};
+
+/// The context that owns a step's tables.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Owner {
+    Catalog,
+    Embedding,
+    Features,
+    Modeling,
+    Lab,
+}
+
+/// One idempotent schema step.
+pub struct Step {
+    pub owner: Owner,
+    pub description: &'static str,
+    run: fn(&Connection, &mut Vec<String>) -> Result<()>,
+}
+
+/// Every step, in the order it runs.
+pub const STEPS: &[Step] = &[
+    Step {
+        owner: Owner::Catalog,
+        description: "tracks, labels and models tables",
+        run: create_core_tables,
+    },
+    Step {
+        owner: Owner::Catalog,
+        description: "extended tag columns on tracks",
+        run: add_extended_tag_columns,
+    },
+    Step {
+        owner: Owner::Modeling,
+        description: "analyzer version and feature statistics on models",
+        run: add_model_provenance_columns,
+    },
+    Step {
+        owner: Owner::Catalog,
+        description: "provisional marker on labels",
+        run: add_provisional_label_column,
+    },
+    Step {
+        owner: Owner::Modeling,
+        description: "thresholds and feature layout on models",
+        run: add_model_decision_columns,
+    },
+    Step {
+        owner: Owner::Embedding,
+        description: "drop the legacy one-vector-per-track embeddings table",
+        run: drop_legacy_embeddings,
+    },
+    Step {
+        owner: Owner::Embedding,
+        description: "per-chunk and track-level embedding tables",
+        run: create_embedding_tables,
+    },
+    Step {
+        owner: Owner::Features,
+        description: "computed audio features table",
+        run: create_audio_features_table,
+    },
+    Step {
+        owner: Owner::Lab,
+        description: "reference tempo table",
+        run: create_tempo_reference_table,
+    },
+    Step {
+        owner: Owner::Features,
+        description: "stillness columns on audio features",
+        run: add_stillness_columns,
+    },
+    Step {
+        owner: Owner::Modeling,
+        description: "per-label readiness verdicts table",
+        run: create_label_readiness_table,
+    },
+    Step {
+        owner: Owner::Lab,
+        description: "reserved audit subset table",
+        run: create_audit_subset_table,
+    },
+];
+
+/// Run every step. Returns any notices a step produced for the user.
+pub fn run(conn: &Connection) -> Result<Vec<String>> {
+    let mut notices = Vec::new();
+    for step in STEPS {
+        (step.run)(conn, &mut notices)
+            .with_context(|| format!("Migration failed: {}", step.description))?;
+    }
+    Ok(notices)
+}
+
+fn create_core_tables(conn: &Connection, _: &mut Vec<String>) -> Result<()> {
+    conn.execute_batch(
+        "
+            CREATE TABLE IF NOT EXISTS tracks (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                path        TEXT NOT NULL UNIQUE,
+                title       TEXT,
+                artist      TEXT,
+                album       TEXT,
+                genre       TEXT,
+                bpm         REAL,
+                key         TEXT,
+                rating      INTEGER,
+                custom_tags TEXT,  -- JSON
+                color_label TEXT,
+                play_count  INTEGER,
+                duration_secs REAL,
+                file_hash   TEXT,
+                created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+                updated_at  TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+
+            CREATE TABLE IF NOT EXISTS labels (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                track_id    INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+                label       TEXT NOT NULL,
+                source      TEXT NOT NULL CHECK(source IN ('manual', 'predicted')),
+                confidence  REAL NOT NULL DEFAULT 1.0,
+                created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+                UNIQUE(track_id, label, source)
+            );
+
+            CREATE TABLE IF NOT EXISTS models (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                label_map   TEXT NOT NULL,  -- JSON
+                weights     BLOB NOT NULL,
+                trained_at  TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+            ",
+    )
+    .context("Failed to run database migrations")?;
+    Ok(())
+}
+
+/// Extended tag fields. Tag-derived, display/filtering only.
+fn add_extended_tag_columns(conn: &Connection, _: &mut Vec<String>) -> Result<()> {
+    for (column, decl) in [
+        ("album_artist", "TEXT"),
+        ("composer", "TEXT"),
+        ("year", "INTEGER"),
+        ("track_number", "INTEGER"),
+        ("disc_number", "INTEGER"),
+    ] {
+        add_column_if_missing(conn, "tracks", column, decl)?;
+    }
+    Ok(())
+}
+
+/// Models record the analyzer version they were trained under, and the
+/// feature transform their weights assume.
+fn add_model_provenance_columns(conn: &Connection, _: &mut Vec<String>) -> Result<()> {
+    add_column_if_missing(conn, "models", "analyzer_version", "INTEGER")?;
+    add_column_if_missing(conn, "models", "feature_stats", "TEXT")
+}
+
+/// Predicted labels carry the readiness gate's provenance marker: provisional
+/// predictions are recorded as such rather than presented as a ready model's
+/// verdict.
+fn add_provisional_label_column(conn: &Connection, _: &mut Vec<String>) -> Result<()> {
+    add_column_if_missing(conn, "labels", "provisional", "INTEGER NOT NULL DEFAULT 0")
+}
+
+/// Models store their calibrated per-label thresholds and the feature layout
+/// their weights assume, so classification applies the trained decision rule
+/// and rejects a layout drift rather than misreading it.
+fn add_model_decision_columns(conn: &Connection, _: &mut Vec<String>) -> Result<()> {
+    add_column_if_missing(conn, "models", "thresholds", "TEXT")?;
+    add_column_if_missing(conn, "models", "feature_layout", "TEXT")
+}
+
+/// Legacy `embeddings` held one mean vector per track. A mean vector cannot be
+/// decomposed back into chunks, so old rows are dropped rather than migrated.
+fn drop_legacy_embeddings(conn: &Connection, notices: &mut Vec<String>) -> Result<()> {
+    if table_exists(conn, "embeddings")? && !column_exists(conn, "embeddings", "chunk_index")? {
+        notices.push(
+            "Migrating embedding storage to per-chunk rows.\n  \
+             Existing embeddings cannot be converted (a mean vector cannot be decomposed \
+             into chunks) and are being cleared.\n  \
+             Tracks, labels and models are preserved. Run `curria ingest` to recompute \
+             embeddings."
+                .to_string(),
+        );
+        conn.execute_batch("DROP TABLE embeddings;")
+            .context("Failed to drop legacy embeddings table")?;
+    }
+    Ok(())
+}
+
+fn create_embedding_tables(conn: &Connection, _: &mut Vec<String>) -> Result<()> {
+    conn.execute_batch(
+        "
+            CREATE TABLE IF NOT EXISTS embeddings (
+                track_id         INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+                chunk_index      INTEGER NOT NULL,
+                offset_secs      REAL NOT NULL,
+                embedding        BLOB NOT NULL,
+                analyzer_version INTEGER NOT NULL,
+                created_at       TEXT NOT NULL DEFAULT (datetime('now')),
+                PRIMARY KEY (track_id, chunk_index)
+            );
+
+            CREATE TABLE IF NOT EXISTS track_embeddings (
+                track_id         INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
+                mean_embedding   BLOB NOT NULL,
+                homogeneity      REAL,
+                chunk_count      INTEGER NOT NULL,
+                analyzer_version INTEGER NOT NULL,
+                created_at       TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+            ",
+    )
+    .context("Failed to create per-chunk embedding tables")?;
+    Ok(())
+}
+
+/// Computed features, keyed by track. A separate table from `tracks` because
+/// these are derived values with a version and a recomputation story, whereas
+/// `tracks` holds imported facts.
+///
+/// Every nullable column here means "undefined", never "zero". See
+/// `crate::analysis::features` for why that distinction is load-bearing.
+fn create_audio_features_table(conn: &Connection, _: &mut Vec<String>) -> Result<()> {
+    conn.execute_batch(
+        "
+            CREATE TABLE IF NOT EXISTS audio_features (
+                track_id           INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
+                analyzer_version   INTEGER NOT NULL,
+                analyzed_secs      REAL NOT NULL,
+                features           TEXT NOT NULL,  -- JSON: the full AudioFeatures record
+                -- Columns duplicated out of the JSON so search can filter on
+                -- them in SQL. NULL where the feature is undefined, which is
+                -- what excludes a track from a filter rather than matching it
+                -- against a substituted value.
+                primary_bpm        REAL,
+                beat_confidence    REAL NOT NULL,
+                tempo_stability    REAL,
+                onset_rate         REAL NOT NULL,
+                hpss_ratio         REAL NOT NULL,
+                attack_sharpness   REAL NOT NULL,
+                decay_time         REAL,
+                lufs               REAL NOT NULL,
+                crest_factor       REAL NOT NULL,
+                dynamic_range      REAL NOT NULL,
+                key_confidence     REAL NOT NULL,
+                camelot            TEXT,
+                mode               TEXT,
+                modulation_count   INTEGER NOT NULL,
+                spectral_centroid  REAL NOT NULL,
+                spectral_rolloff   REAL NOT NULL,
+                spectral_flatness  REAL NOT NULL,
+                spectral_bandwidth REAL NOT NULL,
+                stereo_width       REAL NOT NULL,
+                low_end_energy     REAL NOT NULL,
+                -- Mean frame-to-frame centroid change. Nullable only because a
+                -- row written by an older analyzer predates the column; every
+                -- row at the current version carries a measured value.
+                timbre_jitter      REAL,
+                created_at         TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_audio_features_bpm
+                ON audio_features(primary_bpm) WHERE primary_bpm IS NOT NULL;
+
+            CREATE INDEX IF NOT EXISTS idx_audio_features_camelot
+                ON audio_features(camelot) WHERE camelot IS NOT NULL;
+            ",
+    )
+    .context("Failed to create computed feature tables")?;
+    Ok(())
+}
+
+/// Tempo values other analysers committed to, kept only to score ours against.
+/// Validation data, never a classifier input and never a fallback for a track
+/// we failed to analyse.
+fn create_tempo_reference_table(conn: &Connection, _: &mut Vec<String>) -> Result<()> {
+    conn.execute_batch(
+        "
+            CREATE TABLE IF NOT EXISTS tempo_reference (
+                track_id     INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
+                -- `TBPM` and friends, as imported into `tracks.bpm`. Written as
+                -- a rounded integer in this library, so an agreement tolerance
+                -- against it must allow at least ±0.5 BPM before any estimator
+                -- error is counted.
+                tag_bpm      REAL,
+                -- Traktor's beatgrid tempo, a full f32 and therefore the
+                -- stronger reference of the two.
+                traktor_bpm  REAL,
+                updated_at   TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+            ",
+    )
+    .context("Failed to create reference tempo table")?;
+    Ok(())
+}
+
+/// Columns added after the table first shipped. Nullable, because an existing
+/// row was written before the feature was measured and there is no value that
+/// would be true of it — the `analyzer_version` bump is what causes those rows
+/// to be recomputed and filled in.
+fn add_stillness_columns(conn: &Connection, _: &mut Vec<String>) -> Result<()> {
+    for (column, decl) in [("decay_time", "REAL"), ("timbre_jitter", "REAL")] {
+        add_column_if_missing(conn, "audio_features", column, decl)?;
+    }
+    Ok(())
+}
+
+/// Per-label readiness verdicts, keyed by the model they were measured for.
+/// The verdict JSON is the authoritative record; `label` and `ready` are
+/// duplicated as columns so a caller can key on them without parsing every
+/// row. The learning-curve evidence travels with its verdict so the "why not
+/// ready" story survives a retrain.
+fn create_label_readiness_table(conn: &Connection, _: &mut Vec<String>) -> Result<()> {
+    conn.execute_batch(
+        "
+            CREATE TABLE IF NOT EXISTS label_readiness (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                model_id    INTEGER NOT NULL REFERENCES models(id) ON DELETE CASCADE,
+                label       TEXT NOT NULL,
+                ready       INTEGER NOT NULL,
+                verdict     TEXT NOT NULL,  -- JSON: ReadinessVerdict
+                curve       TEXT NOT NULL,  -- JSON: LearningCurve
+                measured_at TEXT NOT NULL DEFAULT (datetime('now')),
+                UNIQUE(model_id, label)
+            );
+            ",
+    )
+    .context("Failed to create label readiness table")?;
+    Ok(())
+}
+
+/// The reserved audit subset: a deterministic, uniformly random slice of the
+/// labeled pool that guided selection must never offer. Persisted so it stays
+/// stable across runs, and so a validation pass can report accuracy on it
+/// separately from overall held-out accuracy — the only way label narrowing
+/// under guided selection is detectable rather than assumed away.
+fn create_audit_subset_table(conn: &Connection, _: &mut Vec<String>) -> Result<()> {
+    conn.execute_batch(
+        "
+            CREATE TABLE IF NOT EXISTS audit_subset (
+                track_id    INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
+                reserved_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+            ",
+    )
+    .context("Failed to create audit subset table")?;
+    Ok(())
+}
+
+pub fn table_exists(conn: &Connection, table: &str) -> Result<bool> {
+    let found: Option<i64> = conn
+        .query_row(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1",
+            params![table],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(found.is_some())
+}
+
+fn column_exists(conn: &Connection, table: &str, column: &str) -> Result<bool> {
+    let mut stmt = conn.prepare(&format!("PRAGMA table_info({table})"))?;
+    let mut rows = stmt.query([])?;
+    while let Some(row) = rows.next()? {
+        let name: String = row.get(1)?;
+        if name == column {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn add_column_if_missing(conn: &Connection, table: &str, column: &str, decl: &str) -> Result<()> {
+    if !column_exists(conn, table, column)? {
+        conn.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} {decl};"))
+            .with_context(|| format!("Failed to add {table}.{column}"))?;
+    }
+    Ok(())
+}

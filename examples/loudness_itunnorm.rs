@@ -35,7 +35,7 @@ fn main() -> anyhow::Result<()> {
     let db = std::env::args()
         .nth(1)
         .map(PathBuf::from)
-        .unwrap_or(curria::store::default_db_path()?);
+        .unwrap_or(curria::infra::paths::default_db_path()?);
     let store = Store::open(&db)?;
 
     let mut pairs: Vec<(String, f64, f64)> = Vec::new();
