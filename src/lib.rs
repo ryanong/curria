@@ -1,6 +1,7 @@
 pub mod analysis;
 pub mod analyzer;
 pub mod audio;
+pub mod catalog;
 pub mod classifier;
 pub mod commands;
 pub mod dedup;
