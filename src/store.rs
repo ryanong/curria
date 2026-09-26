@@ -660,28 +660,30 @@ impl Store {
         Ok(())
     }
 
-    /// Store a predicted label with the readiness gate's provenance marker.
+    /// Propose a predicted label with the readiness gate's provenance marker.
+    ///
+    /// Declined when the track already carries `label`, manually or as a
+    /// prediction: a label the user assigned is already the answer, and an
+    /// existing prediction is kept rather than overwritten. Returns whether
+    /// the prediction was stored.
     ///
     /// `provisional` records whether this prediction was assigned by a model
     /// that has not proved itself ready for the label. Manual labels are never
     /// provisional: a person's annotation is the ground truth, not a guess.
-    pub fn upsert_prediction(
+    pub fn propose_prediction(
         &self,
         track_id: i64,
         label: &str,
         confidence: f64,
         provisional: bool,
-    ) -> Result<()> {
-        self.conn.execute(
+    ) -> Result<bool> {
+        let inserted = self.conn.execute(
             "INSERT INTO labels (track_id, label, source, confidence, provisional)
-             VALUES (?1, ?2, 'predicted', ?3, ?4)
-             ON CONFLICT(track_id, label, source) DO UPDATE SET
-                confidence = excluded.confidence,
-                provisional = excluded.provisional,
-                created_at = datetime('now')",
+             SELECT ?1, ?2, 'predicted', ?3, ?4
+             WHERE NOT EXISTS (SELECT 1 FROM labels WHERE track_id = ?1 AND label = ?2)",
             params![track_id, label, confidence, provisional as i64],
         )?;
-        Ok(())
+        Ok(inserted > 0)
     }
 
     /// Save a trained model, recording the analyzer version it was trained on
@@ -1079,16 +1081,20 @@ impl Store {
         Ok(result)
     }
 
-    /// Get all tracks that do not have predicted labels.
-    pub fn get_unlabeled_tracks(&self) -> Result<Vec<TrackRecord>> {
+    /// Tracks that do not carry `label` manually: the candidates for labeling
+    /// it next. Other manual labels and any predictions are irrelevant, since
+    /// a track may carry several labels and a prediction is not an answer.
+    pub fn tracks_without_manual_label(&self, label: &str) -> Result<Vec<TrackRecord>> {
         let sql = format!(
             "SELECT {}
              FROM tracks t
-             WHERE t.id NOT IN (SELECT track_id FROM labels WHERE source = 'predicted')",
+             WHERE t.id NOT IN (
+                 SELECT track_id FROM labels WHERE source = 'manual' AND label = ?1
+             )",
             track_columns("t.")
         );
         let mut stmt = self.conn.prepare(&sql)?;
-        self.query_tracks(&mut stmt, [])
+        self.query_tracks(&mut stmt, [label])
     }
 
     /// Load track-level mean embeddings for every track that has one.

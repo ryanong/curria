@@ -359,7 +359,7 @@ fn test_store_labels() {
 }
 
 #[test]
-fn test_store_labeled_and_unlabeled_tracks() {
+fn test_store_labeled_tracks() {
     let store = test_store();
     let id1 = store.upsert_track(&sample_metadata("/music/labeled.mp3")).unwrap();
     let _id2 = store.upsert_track(&sample_metadata("/music/unlabeled.mp3")).unwrap();
@@ -369,9 +369,6 @@ fn test_store_labeled_and_unlabeled_tracks() {
     let labeled = store.get_labeled_tracks().unwrap();
     assert_eq!(labeled.len(), 1);
     assert_eq!(labeled[0].0.id, id1);
-
-    let unlabeled = store.get_unlabeled_tracks().unwrap();
-    assert_eq!(unlabeled.len(), 2); // id2 has no predicted labels, id1 also has no predicted
 }
 
 #[test]
@@ -449,6 +446,142 @@ fn test_store_remove_track_cascades() {
     assert!(
         store.get_chunk_embeddings(id).unwrap().is_empty(),
         "chunk embeddings must cascade with the track"
+    );
+}
+
+// ── Candidate selection and classification targets ─────────────────────
+
+/// Save a model whose all-zero weights score every label at exactly 0.5, so
+/// with the default 0.5 threshold it predicts every label for every track.
+fn save_model_predicting_every_label(store: &Store, labels: &[&str]) {
+    let weights = vec![0u8; (curria::classifier::EMBEDDING_ONLY_DIM * labels.len() + labels.len()) * 4];
+    store
+        .save_model(&serde_json::json!(labels), &weights, ANALYZER_VERSION, None)
+        .unwrap();
+}
+
+/// A track with an embedding, so classification and suggestion can see it.
+fn embedded_track(store: &Store, path: &str) -> i64 {
+    let id = store.upsert_track(&sample_metadata(path)).unwrap();
+    store_track_embedding(store, id, &vec![0.1; 512], 4);
+    id
+}
+
+/// A track's labels as sorted `(label, source, confidence)` triples.
+fn labels_of(store: &Store, track_id: i64) -> Vec<(String, String, f64)> {
+    let mut labels: Vec<_> = store
+        .get_labels_for_track(track_id)
+        .unwrap()
+        .into_iter()
+        .map(|l| (l.label, l.source, l.confidence))
+        .collect();
+    labels.sort_by(|a, b| (&a.0, &a.1).cmp(&(&b.0, &b.1)));
+    labels
+}
+
+fn manual(label: &str) -> (String, String, f64) {
+    (label.to_string(), "manual".to_string(), 1.0)
+}
+
+fn predicted(label: &str, confidence: f64) -> (String, String, f64) {
+    (label.to_string(), "predicted".to_string(), confidence)
+}
+
+#[test]
+fn suggestion_candidates_exclude_tracks_already_manually_carrying_the_label() {
+    let store = test_store();
+    let lyrical = store.upsert_track(&sample_metadata("/music/lyrical.mp3")).unwrap();
+    store.upsert_label(lyrical, "LYRICAL", "manual", 1.0).unwrap();
+
+    let candidates = store.tracks_without_manual_label("LYRICAL").unwrap();
+
+    assert!(candidates.iter().all(|t| t.id != lyrical));
+}
+
+#[test]
+fn suggestion_candidates_include_tracks_manually_labeled_only_with_other_labels() {
+    let store = test_store();
+    let flowing = store.upsert_track(&sample_metadata("/music/flowing.mp3")).unwrap();
+    store.upsert_label(flowing, "FLOWING", "manual", 1.0).unwrap();
+
+    let candidates = store.tracks_without_manual_label("LYRICAL").unwrap();
+
+    assert!(candidates.iter().any(|t| t.id == flowing));
+}
+
+#[test]
+fn suggestion_candidates_include_tracks_with_a_predicted_label() {
+    let store = test_store();
+    let guessed = store.upsert_track(&sample_metadata("/music/guessed.mp3")).unwrap();
+    store.upsert_label(guessed, "LYRICAL", "predicted", 0.9).unwrap();
+
+    let candidates = store.tracks_without_manual_label("LYRICAL").unwrap();
+
+    assert!(candidates.iter().any(|t| t.id == guessed));
+}
+
+#[test]
+fn classify_predicts_other_labels_for_a_manually_labeled_track() {
+    let store = test_store();
+    let flowing = embedded_track(&store, "/music/flowing.mp3");
+    store.upsert_label(flowing, "FLOWING", "manual", 1.0).unwrap();
+    save_model_predicting_every_label(&store, &["FLOWING", "LYRICAL"]);
+
+    curria::commands::classify::run(&store, None, false, false, true).unwrap();
+
+    assert_eq!(
+        labels_of(&store, flowing),
+        vec![manual("FLOWING"), predicted("LYRICAL", 0.5)]
+    );
+}
+
+#[test]
+fn classify_keeps_existing_predictions_and_adds_only_missing_labels() {
+    let store = test_store();
+    let guessed = embedded_track(&store, "/music/guessed.mp3");
+    store.upsert_label(guessed, "FLOWING", "predicted", 0.9).unwrap();
+    save_model_predicting_every_label(&store, &["FLOWING", "LYRICAL"]);
+
+    curria::commands::classify::run(&store, None, false, false, true).unwrap();
+
+    assert_eq!(
+        labels_of(&store, guessed),
+        vec![predicted("FLOWING", 0.9), predicted("LYRICAL", 0.5)]
+    );
+}
+
+#[test]
+fn classify_a_second_time_leaves_first_run_predictions_unchanged() {
+    let store = test_store();
+    let track = embedded_track(&store, "/music/track.mp3");
+    save_model_predicting_every_label(&store, &["FLOWING", "LYRICAL"]);
+    curria::commands::classify::run(&store, None, false, false, true).unwrap();
+    let after_first_run = labels_of(&store, track);
+
+    curria::commands::classify::run(&store, None, false, false, true).unwrap();
+
+    assert_eq!(labels_of(&store, track), after_first_run);
+}
+
+#[test]
+fn classify_all_replaces_predictions_but_never_predicts_a_manual_label() {
+    let store = test_store();
+    let still = embedded_track(&store, "/music/still.mp3");
+    store.upsert_label(still, "STILL", "manual", 1.0).unwrap();
+    store.upsert_label(still, "FLOWING", "predicted", 0.9).unwrap();
+    let other = embedded_track(&store, "/music/other.mp3");
+    store.upsert_label(other, "STILL", "predicted", 0.9).unwrap();
+    save_model_predicting_every_label(&store, &["FLOWING", "STILL"]);
+
+    curria::commands::classify::run(&store, None, true, false, true).unwrap();
+
+    assert_eq!(
+        labels_of(&store, still),
+        vec![predicted("FLOWING", 0.5), manual("STILL")]
+    );
+    assert_eq!(
+        labels_of(&store, other),
+        vec![predicted("FLOWING", 0.5), predicted("STILL", 0.5)]
     );
 }
 

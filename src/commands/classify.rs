@@ -112,13 +112,12 @@ pub fn run(
     };
     let computed_columns = standardizer.columns();
 
-    // Get tracks to classify
-    let tracks = if all {
+    // Every track is classified; which labels get stored is decided per label
+    // by `propose_prediction`, which declines any label the track carries.
+    if all {
         eprintln!("Re-classifying all tracks...");
-        store.get_all_tracks(None)?
-    } else {
-        store.get_unlabeled_tracks()?
-    };
+    }
+    let tracks = store.get_all_tracks(None)?;
 
     if tracks.is_empty() {
         println!("No tracks to classify.");
@@ -180,7 +179,9 @@ pub fn run(
                     .map(|v| !v.ready)
                     .unwrap_or(false);
 
-            store.upsert_prediction(track.id, label, conf as f64, provisional)?;
+            if !store.propose_prediction(track.id, label, conf as f64, provisional)? {
+                continue;
+            }
             *label_counts.entry(label.clone()).or_default() += 1;
             assigned.push((idx, conf));
         }

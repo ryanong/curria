@@ -129,7 +129,7 @@ fn suggest(store: &Store, label: &str) -> Result<()> {
         );
     }
 
-    let candidates_tracks = store.get_unlabeled_tracks()?;
+    let candidates_tracks = store.tracks_without_manual_label(label)?;
     let mut candidates: Vec<(i64, Vec<f32>)> = Vec::new();
     for track in &candidates_tracks {
         if let Some(e) = store.get_embedding(track.id)? {
