@@ -2,10 +2,10 @@ use anyhow::{Context, Result};
 use rusqlite::{OptionalExtension, params};
 use std::path::Path;
 
-use crate::analysis::AudioFeatures;
-use crate::import::TrackMetadata;
+use crate::features::AudioFeatures;
+use crate::catalog::import::TrackMetadata;
 use crate::infra::db::Db;
-use crate::readiness::{LearningCurve, ReadinessVerdict};
+use crate::modeling::readiness::{LearningCurve, ReadinessVerdict};
 
 /// Columns of `tracks`, in the order [`row_to_track`] expects them.
 const TRACK_COLUMNS: &[&str] = &[
@@ -128,7 +128,7 @@ pub struct ModelRecord {
     pub weights: Vec<u8>,
     /// `None` for models saved before analyzer versions were tracked.
     pub analyzer_version: Option<i64>,
-    /// Serialized [`crate::featurization::FeatureStandardizer`]: which feature
+    /// Serialized [`crate::modeling::featurization::FeatureStandardizer`]: which feature
     /// groups the weights were trained over, and the centre and scale of each
     /// column, fit on the training split.
     ///
@@ -506,7 +506,7 @@ impl Store {
     ///
     /// The ids must already have been drawn uniformly at random from the
     /// labeled pool by the caller (see
-    /// [`crate::readiness::audit_subset_indices`]); this method only persists
+    /// [`crate::modeling::readiness::audit_subset_indices`]); this method only persists
     /// them so the reservation survives across runs. Re-reserving replaces the
     /// previous subset outright.
     pub fn reserve_audit_subset(&self, track_ids: &[i64]) -> Result<()> {
@@ -556,8 +556,8 @@ impl Store {
         // be matching against a number we do not believe.
         let primary_bpm = features.has_pulse().then(|| features.primary_tempo()).flatten();
         let mode = features.mode.map(|m| match m {
-            crate::analysis::Mode::Major => "major",
-            crate::analysis::Mode::Minor => "minor",
+            crate::features::Mode::Major => "major",
+            crate::features::Mode::Minor => "minor",
         });
 
         self.db.conn().execute(

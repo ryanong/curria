@@ -3,7 +3,7 @@ use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::path::Path;
 
-use crate::embeddings::cosine_similarity;
+use crate::embedding::encoder::cosine_similarity;
 use crate::store::TrackRecord;
 
 /// The method used to detect a duplicate group.

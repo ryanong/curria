@@ -42,9 +42,9 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 use rayon::prelude::*;
 
-use curria::analysis::frames::{ANALYSIS_SAMPLE_RATE, FRAME_RATE, FRAME_SECS, FrameCollector, FrameSeries};
-use curria::analysis::tempo;
-use curria::audio::{StreamResampler, WindowedDecoder};
+use curria::features::frames::{ANALYSIS_SAMPLE_RATE, FRAME_RATE, FRAME_SECS, FrameCollector, FrameSeries};
+use curria::features::tempo;
+use curria::signal::{StreamResampler, WindowedDecoder};
 use curria::store::{Store, TrackRecord};
 
 /// Frames quieter than this, relative to the track's 95th-percentile frame
@@ -99,7 +99,7 @@ fn main() -> Result<()> {
         .into_iter()
         .map(|t| (t.id, t))
         .collect();
-    let stored: HashMap<i64, curria::analysis::AudioFeatures> = store
+    let stored: HashMap<i64, curria::features::AudioFeatures> = store
         .load_all_audio_features()?
         .into_iter()
         .map(|(id, _v, f)| (id, f))

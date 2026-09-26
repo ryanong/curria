@@ -188,7 +188,7 @@ impl MultiLabelClassifier {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::embeddings::EMBEDDING_DIM;
+    use crate::embedding::encoder::EMBEDDING_DIM;
 
     /// Build a trivially separable two-label dataset: label 0 fires when the
     /// first embedding dimension is positive, label 1 when it is negative.

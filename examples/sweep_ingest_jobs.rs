@@ -33,9 +33,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use anyhow::{Context, Result};
-use curria::audio::extract_chunks_from_file;
-use curria::dedup::compute_file_hash;
-use curria::embeddings::{ClapAudioEncoder, detect_device};
+use curria::signal::extract_chunks_from_file;
+use curria::catalog::dedup::compute_file_hash;
+use curria::embedding::encoder::{ClapAudioEncoder, detect_device};
 use curria::store::{Store, TrackRecord};
 
 /// Peak resident set size so far, in bytes, for this process.

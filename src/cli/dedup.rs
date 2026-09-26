@@ -1,7 +1,7 @@
 use anyhow::Result;
 use std::io::{self, Write};
 
-use crate::dedup::{
+use crate::catalog::dedup::{
     find_embedding_duplicates, find_hash_duplicates, find_metadata_duplicates,
     merge_duplicate_groups,
 };

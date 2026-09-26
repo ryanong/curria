@@ -2,9 +2,9 @@ use std::collections::HashMap;
 
 use anyhow::Result;
 
-use crate::analysis::AudioFeatures;
-use crate::audio::format_offset;
-use crate::embeddings::{ClapTextEncoder, detect_device};
+use crate::features::AudioFeatures;
+use crate::signal::format_offset;
+use crate::embedding::encoder::{ClapTextEncoder, detect_device};
 use crate::search::{
     RankMode, SearchFilters, explain_track, rank_by_max_pool, rank_by_similarity,
 };
@@ -138,7 +138,7 @@ pub fn run(
                 features
                     .and_then(|f| f.overall_key())
                     .map(|(tonic, major)| {
-                        format!("{camelot} {}", crate::analysis::features::key_name(tonic, major))
+                        format!("{camelot} {}", crate::features::audio_features::key_name(tonic, major))
                     })
             })
             .unwrap_or_else(|| "-".to_string());

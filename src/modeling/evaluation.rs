@@ -12,9 +12,9 @@ use anyhow::{Result, bail};
 use candle_core::{Device, Tensor};
 use std::collections::HashMap;
 
-use crate::analysis::AudioFeatures;
-use crate::classifier::MultiLabelClassifier;
-use crate::featurization::{FeatureGroup, FeatureStandardizer, build_feature_vector};
+use crate::features::AudioFeatures;
+use crate::modeling::classifier::MultiLabelClassifier;
+use crate::modeling::featurization::{FeatureGroup, FeatureStandardizer, build_feature_vector};
 
 /// Fraction of labeled samples held out from training for evaluation.
 pub const HOLDOUT_FRACTION: f64 = 0.2;
@@ -464,7 +464,7 @@ pub fn train_and_evaluate_seeded(
         learning_rate,
         device,
         split_seed,
-        crate::classifier::DEFAULT_WEIGHT_DECAY,
+        crate::modeling::classifier::DEFAULT_WEIGHT_DECAY,
     )?;
     Ok(report)
 }

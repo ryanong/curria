@@ -39,9 +39,9 @@
 //! periodicity" on material with no pulse, which is the case that matters most
 //! for this library.
 
-use crate::analysis::features::{PULSE_THRESHOLD, TempoCandidate};
-use crate::analysis::frames::{FRAME_RATE, FrameSeries};
-use crate::analysis::stats::median;
+use crate::features::audio_features::{PULSE_THRESHOLD, TempoCandidate};
+use crate::features::frames::{FRAME_RATE, FrameSeries};
+use crate::features::stats::median;
 use rustfft::num_complex::Complex32;
 use rustfft::{Fft, FftPlanner};
 use std::sync::Arc;
@@ -611,7 +611,7 @@ impl Autocorrelator {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::analysis::frames::{ANALYSIS_SAMPLE_RATE, FrameCollector};
+    use crate::features::frames::{ANALYSIS_SAMPLE_RATE, FrameCollector};
 
     /// Render a click track at a steady tempo: a decaying noise burst per beat.
     fn clicks(bpm: f64, secs: f64) -> Vec<f32> {

@@ -29,7 +29,7 @@
 
 use std::f64::consts::PI;
 
-use crate::analysis::stats::quantile;
+use crate::features::stats::quantile;
 
 /// Length of one gating block, in seconds (BS.1770-4).
 const BLOCK_SECS: f64 = 0.4;
@@ -317,7 +317,7 @@ fn mean(values: &[f64]) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::analysis::frames::ANALYSIS_SAMPLE_RATE;
+    use crate::features::frames::ANALYSIS_SAMPLE_RATE;
 
     fn measure(samples: &[f32]) -> Dynamics {
         let mut c = DynamicsCollector::new(ANALYSIS_SAMPLE_RATE);

@@ -14,8 +14,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::sync_channel;
 
-use crate::analysis::{AudioFeatures, analyze_file};
-use crate::analyzer::FEATURE_VERSION;
+use crate::features::{AudioFeatures, analyze_file};
+use crate::features;
 use crate::store::{Store, TrackRecord};
 
 /// Duration assumed for a track whose length is unknown, used only to weight
@@ -53,7 +53,7 @@ struct Job {
 /// Run the analysis pass over every track that needs one.
 ///
 /// A track needs work when it has no feature row, or when its row was computed
-/// under an older [`FEATURE_VERSION`]. Both cases are handled without a flag,
+/// under an older [`features::VERSION`]. Both cases are handled without a flag,
 /// which is what makes an interrupted run resumable: re-running picks up
 /// exactly the tracks that did not commit. `--reprocess` forces every track
 /// regardless of version.
@@ -62,12 +62,13 @@ pub fn run(store: &Store, reprocess: bool, jobs: usize) -> Result<()> {
         eprintln!("Recomputing features for all tracks...");
         store.get_all_tracks(None)?
     } else {
-        store.get_tracks_needing_features(FEATURE_VERSION)?
+        store.get_tracks_needing_features(features::VERSION)?
     };
 
     if tracks.is_empty() {
         println!(
-            "All tracks already have computed features at version {FEATURE_VERSION}. Nothing to do."
+            "All tracks already have computed features at version {feature_version}. Nothing to do.",
+            feature_version = features::VERSION
         );
         return Ok(());
     }
@@ -122,10 +123,11 @@ pub fn run(store: &Store, reprocess: bool, jobs: usize) -> Result<()> {
     write_result?;
     pb.finish_with_message("Analysis complete");
     println!(
-        "\nAnalysis summary: {} succeeded, {} failed, {} total (feature version {FEATURE_VERSION})",
+        "\nAnalysis summary: {} succeeded, {} failed, {} total (feature version {feature_version})",
         summary.success,
         summary.errors,
-        tracks.len()
+        tracks.len(),
+        feature_version = features::VERSION
     );
     Ok(())
 }
@@ -166,7 +168,7 @@ fn apply(
 ) -> Result<()> {
     match outcome {
         TrackOutcome::Success { track_id, features } => {
-            store.upsert_audio_features(track_id, &features, FEATURE_VERSION)?;
+            store.upsert_audio_features(track_id, &features, features::VERSION)?;
             summary.success += 1;
         }
         TrackOutcome::Missing { path } => {

@@ -16,7 +16,7 @@
 //! harmonic/percussive separation. That is ~81 floats per frame — 59 MB for
 //! the longest track in the library, 5 MB for a typical one.
 
-use crate::mel::{Stft, StftScratch};
+use crate::embedding::mel::{Stft, StftScratch};
 
 /// Sample rate the analysis runs at.
 ///

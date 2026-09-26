@@ -231,7 +231,7 @@ fn create_embedding_tables(conn: &Connection, _: &mut Vec<String>) -> Result<()>
 /// `tracks` holds imported facts.
 ///
 /// Every nullable column here means "undefined", never "zero". See
-/// `crate::analysis::features` for why that distinction is load-bearing.
+/// `crate::features::features` for why that distinction is load-bearing.
 fn create_audio_features_table(conn: &Connection, _: &mut Vec<String>) -> Result<()> {
     conn.execute_batch(
         "

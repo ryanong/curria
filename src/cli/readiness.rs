@@ -1,6 +1,6 @@
 use anyhow::{Result, bail};
 
-use crate::readiness::{ReadinessVerdict, Trend, suggest_candidates};
+use crate::modeling::readiness::{ReadinessVerdict, Trend, suggest_candidates};
 use crate::store::Store;
 
 /// Run the readiness command: report every label's measured verdict, and —

@@ -23,8 +23,8 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::analysis::stats::quantile;
-use crate::analysis::{AudioFeatures, Mode};
+use crate::features::stats::quantile;
+use crate::features::{AudioFeatures, Mode};
 
 /// Number of overlapping tempo bands.
 ///
@@ -443,10 +443,10 @@ pub fn columns_of(groups: &[FeatureGroup]) -> Vec<Column> {
 /// changed — embedding dimensionality, enabled groups, or their column order —
 /// can be detected and rejected rather than silently fed a vector it was not
 /// trained to interpret. The legacy 512-d embedding-only layout is recognized
-/// by [`classify`](crate::commands::classify) as `embedding:512` and mapped
+/// by [`classify`](crate::cli::classify) as `embedding:512` and mapped
 /// onto this format rather than treated as a mismatch.
 pub fn feature_layout_descriptor(groups: &[FeatureGroup]) -> String {
-    let mut parts = vec![format!("embedding:{}", crate::embeddings::EMBEDDING_DIM)];
+    let mut parts = vec![format!("embedding:{}", crate::embedding::encoder::EMBEDDING_DIM)];
     for group in groups {
         let columns: Vec<&str> = group.columns().iter().map(|c| c.name).collect();
         parts.push(format!("{}[{}]", group.name(), columns.join(",")));
@@ -487,7 +487,7 @@ pub fn build_feature_vector(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::analysis::{KeySegment, TempoCandidate};
+    use crate::features::{KeySegment, TempoCandidate};
 
     fn features(bpm: Option<f32>, beat_confidence: f32) -> AudioFeatures {
         AudioFeatures {

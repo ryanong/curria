@@ -1,7 +1,7 @@
 use anyhow::{Result, bail};
 use std::path::Path;
 
-use crate::import::{
+use crate::catalog::import::{
     parse_itunes_xml, parse_rekordbox_xml, parse_traktor_nml, scan_directory_id3,
 };
 use crate::store::Store;

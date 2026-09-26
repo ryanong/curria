@@ -17,7 +17,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use curria::analysis::traktor;
+use curria::lab::traktor;
 use curria::store::{Store, TempoReference, TrackRecord};
 
 /// Relative tolerance for calling an estimate and a reference the same tempo
@@ -52,7 +52,7 @@ fn main() -> anyhow::Result<()> {
         return Ok(());
     }
 
-    let features: HashMap<i64, curria::analysis::AudioFeatures> = store
+    let features: HashMap<i64, curria::features::AudioFeatures> = store
         .load_all_audio_features()?
         .into_iter()
         .map(|(id, _version, f)| (id, f))
@@ -181,11 +181,11 @@ fn main() -> anyhow::Result<()> {
 /// would buy and what it would cost.
 fn report_abstentions(
     reference: &[TempoReference],
-    features: &HashMap<i64, curria::analysis::AudioFeatures>,
+    features: &HashMap<i64, curria::features::AudioFeatures>,
     tracks: &HashMap<i64, TrackRecord>,
     labels: &HashMap<i64, String>,
 ) {
-    use curria::analysis::features::PULSE_THRESHOLD;
+    use curria::features::audio_features::PULSE_THRESHOLD;
 
     let mut rows: Vec<(f64, String, String, f64)> = Vec::new();
     for r in reference {
@@ -282,10 +282,10 @@ fn report_abstentions(
 /// most plainly. Reported over the whole library rather than the reference
 /// subset, since only 15 STILL tracks carry a beatgrid.
 fn report_still_pulselessness(
-    features: &HashMap<i64, curria::analysis::AudioFeatures>,
+    features: &HashMap<i64, curria::features::AudioFeatures>,
     labels: &HashMap<i64, String>,
 ) {
-    let mut by_label: HashMap<&str, Vec<&curria::analysis::AudioFeatures>> = HashMap::new();
+    let mut by_label: HashMap<&str, Vec<&curria::features::AudioFeatures>> = HashMap::new();
     for (id, f) in features {
         if let Some(label) = labels.get(id) {
             by_label.entry(label.as_str()).or_default().push(f);
@@ -326,7 +326,7 @@ fn report_still_pulselessness(
 /// scored. Selected by filename keyword, so the set is reproducible; the
 /// judgement is not automatable.
 fn report_hard_cases(
-    features: &HashMap<i64, curria::analysis::AudioFeatures>,
+    features: &HashMap<i64, curria::features::AudioFeatures>,
     tracks: &HashMap<i64, TrackRecord>,
     labels: &HashMap<i64, String>,
 ) {
@@ -371,7 +371,7 @@ fn report_hard_cases(
 }
 
 /// The estimator's tempo for a track, or `None` where it declined to report one.
-fn pulsed_tempo(features: &curria::analysis::AudioFeatures) -> Option<f64> {
+fn pulsed_tempo(features: &curria::features::AudioFeatures) -> Option<f64> {
     features
         .has_pulse()
         .then(|| features.primary_tempo())
@@ -543,7 +543,7 @@ impl Score {
 /// Score the estimator against one reference source.
 fn score(
     reference: &[TempoReference],
-    features: &HashMap<i64, curria::analysis::AudioFeatures>,
+    features: &HashMap<i64, curria::features::AudioFeatures>,
     pick: impl Fn(&TempoReference) -> Option<f64>,
 ) -> Score {
     let mut score = Score::default();

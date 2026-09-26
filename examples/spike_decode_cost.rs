@@ -39,7 +39,7 @@ use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::MetadataOptions;
 use symphonia::core::units::Time;
 
-use curria::audio::{CHUNK_DURATION_SECS, chunk_offsets};
+use curria::signal::{CHUNK_DURATION_SECS, chunk_offsets};
 
 /// Repetitions per measurement; the minimum is reported, since the thing being
 /// measured is a cost floor and every source of noise only adds.

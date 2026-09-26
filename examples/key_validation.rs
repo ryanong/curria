@@ -22,8 +22,8 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use curria::analysis::AudioFeatures;
-use curria::analysis::features::{KEY_THRESHOLD, camelot_of, key_name};
+use curria::features::AudioFeatures;
+use curria::features::audio_features::{KEY_THRESHOLD, camelot_of, key_name};
 use curria::store::{Store, TrackRecord};
 
 /// Chance rates for the three agreement classes, over 24 keys.

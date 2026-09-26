@@ -17,7 +17,7 @@
 //! carrying provenance.
 //!
 //! The linear model here is a local copy rather than
-//! `curria::classifier::MultiLabelClassifier`, because the production
+//! `curria::modeling::classifier::MultiLabelClassifier`, because the production
 //! classifier is hardwired to the audio-only feature width by design; this
 //! script needs an arbitrary input dimension to fit the confounded variant.
 //!
@@ -33,7 +33,7 @@ use candle_nn::{Linear, Module, Optimizer, VarBuilder, VarMap, linear, ops};
 use rusqlite::{Connection, OptionalExtension};
 use std::collections::{HashMap, HashSet};
 
-use curria::eval::{duration_bucket, format_of_path};
+use curria::modeling::evaluation::{duration_bucket, format_of_path};
 
 /// Training length and step size, overridable with `--epochs` / `--lr`.
 ///

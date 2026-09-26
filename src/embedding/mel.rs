@@ -172,7 +172,7 @@ fn hann_window(n_fft: usize) -> Vec<f64> {
 /// one-sided power spectrum in `f64`.
 ///
 /// This is the transform the CLAP front-end below is built on, factored out so
-/// that the feature estimators in [`crate::analysis`] consume the *same*
+/// that the feature estimators in [`crate::features`] consume the *same*
 /// implementation rather than a second, subtly different one. They run it at
 /// their own `n_fft`/`hop` — a tempogram and a CLAP mel want different time
 /// resolutions — but every frame any estimator sees is windowed, padded and
@@ -441,7 +441,7 @@ pub fn fit_waveform(samples: &[f32], target: usize) -> Cow<'_, [f32]> {
 mod fixture {
     //! The bit-identity reference for the mel front-end.
     //!
-    //! `ANALYZER_VERSION` covers the mel front-end, so a change here
+    //! `embedding::VERSION` covers the mel front-end, so a change here
     //! invalidates every stored embedding. Performance work on it must
     //! therefore be provably output-preserving, and "provably" means compared
     //! against output captured from the implementation being replaced — not
@@ -699,7 +699,7 @@ mod tests {
     /// real drift through while every stored embedding silently changed
     /// meaning. Regenerate deliberately with `CURRIA_BLESS_MEL=1` when — and
     /// only when — the front-end is *meant* to change, alongside an
-    /// `ANALYZER_VERSION` bump.
+    /// `embedding::VERSION` bump.
     #[test]
     fn log_mel_matches_committed_fixture() {
         let extractor = MelExtractor::new();

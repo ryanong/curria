@@ -28,11 +28,11 @@ use anyhow::Result;
 use candle_core::Device;
 use serde::{Deserialize, Serialize};
 
-use crate::embeddings::{centroid, cosine_similarity};
-use crate::eval::{
+use crate::embedding::encoder::{centroid, cosine_similarity};
+use crate::modeling::evaluation::{
     EvalReport, EvalSample, HOLDOUT_FRACTION, deterministic_split, train_and_evaluate_split,
 };
-use crate::featurization::FeatureGroup;
+use crate::modeling::featurization::FeatureGroup;
 use crate::infra::config::ReadinessConfig;
 
 /// Default learning-curve schedule, as fractions of the label's example count.
@@ -780,7 +780,7 @@ pub struct AuditAccuracy {
     /// prevalence baseline is copied in from the whole-library verdicts, so the
     /// audit figures are judged against the same yardstick as the overall ones
     /// rather than the subset's own (noisier) composition.
-    pub per_label: Vec<crate::eval::LabelMetrics>,
+    pub per_label: Vec<crate::modeling::evaluation::LabelMetrics>,
 }
 
 #[cfg(any(test, feature = "lab"))]
@@ -833,7 +833,7 @@ pub fn audit_accuracy(
     }
 
     let per_label = (0..num_labels)
-        .map(|l| crate::eval::LabelMetrics {
+        .map(|l| crate::modeling::evaluation::LabelMetrics {
             name: label_names[l].clone(),
             n_train_positive: 0,
             n_test_positive: tp[l] + fn_count[l],

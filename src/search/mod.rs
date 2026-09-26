@@ -2,9 +2,9 @@ use std::collections::HashMap;
 
 use anyhow::Context;
 
-use crate::analysis::features::key_name;
-use crate::analysis::AudioFeatures;
-use crate::embeddings::cosine_similarity;
+use crate::features::audio_features::key_name;
+use crate::features::AudioFeatures;
+use crate::embedding::encoder::cosine_similarity;
 use crate::store::{TrackChunkEmbedding, TrackRecord};
 
 /// A search result containing a track and its similarity score.

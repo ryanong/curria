@@ -39,12 +39,12 @@
 use anyhow::{Context, Result, bail};
 use std::path::Path;
 
-use curria::analyzer::ANALYZER_VERSION;
-use curria::audio::{
+use curria::embedding;
+use curria::signal::{
     CHUNK_DURATION_SECS, MAX_CHUNKS, MIN_CHUNKS, SPAN_END, SPAN_START, TARGET_SAMPLE_RATE,
     load_audio, resample,
 };
-use curria::embeddings::{ClapAudioEncoder, detect_device, homogeneity, mean_embedding};
+use curria::embedding::encoder::{ClapAudioEncoder, detect_device, homogeneity, mean_embedding};
 use curria::store::{ChunkEmbedding, Store};
 
 /// A chunk placement rule: how many chunks, and over what fraction of the track.
@@ -285,13 +285,13 @@ fn rechunk(
         })
         .collect();
 
-    store.replace_chunk_embeddings(track_id, &rows, ANALYZER_VERSION)?;
+    store.replace_chunk_embeddings(track_id, &rows, embedding::VERSION)?;
     store.upsert_track_embedding(
         track_id,
         &mean_embedding(&embeddings),
         homogeneity(&embeddings),
         rows.len(),
-        ANALYZER_VERSION,
+        embedding::VERSION,
     )?;
     Ok(rows.len())
 }

@@ -2,13 +2,13 @@ use anyhow::{Result, bail};
 use candle_core::Tensor;
 use std::collections::HashMap;
 
-use crate::analyzer::ANALYZER_VERSION;
-use crate::classifier::MultiLabelClassifier;
-use crate::embeddings::{EMBEDDING_DIM, detect_device};
-use crate::featurization::{
+use crate::embedding;
+use crate::modeling::classifier::MultiLabelClassifier;
+use crate::embedding::encoder::{EMBEDDING_DIM, detect_device};
+use crate::modeling::featurization::{
     RETAINED_GROUPS, FeatureStandardizer, build_feature_vector, feature_layout_descriptor,
 };
-use crate::readiness::ReadinessVerdict;
+use crate::modeling::readiness::ReadinessVerdict;
 use crate::store::Store;
 
 /// Run the classify command.
@@ -31,7 +31,7 @@ pub fn run(
     // A model trained on embeddings from an older analyzer cannot be applied
     // to embeddings from the current one: the feature space changed.
     match model.analyzer_version {
-        Some(v) if v == ANALYZER_VERSION => {}
+        Some(v) if v == embedding::VERSION => {}
         other => {
             bail!(
                 "The stored model was trained under analyzer version {} but this build uses {}. \
@@ -39,7 +39,7 @@ pub fn run(
                 other
                     .map(|v| v.to_string())
                     .unwrap_or_else(|| "unknown (pre-versioning)".to_string()),
-                ANALYZER_VERSION
+                embedding::VERSION
             );
         }
     }

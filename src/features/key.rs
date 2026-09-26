@@ -27,8 +27,8 @@
 //! scale degrees, which trades a little precision on clean single-key pop for
 //! robustness on everything else.
 
-use crate::analysis::features::{KEY_THRESHOLD, KeySegment, Mode};
-use crate::analysis::frames::{FRAME_RATE, FRAME_SECS, FrameSeries};
+use crate::features::audio_features::{KEY_THRESHOLD, KeySegment, Mode};
+use crate::features::frames::{FRAME_RATE, FRAME_SECS, FrameSeries};
 
 /// Resolution at which a key change can be placed, in seconds.
 ///
@@ -405,8 +405,8 @@ fn fuse(last: &mut KeySegment, next: &KeySegment) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::analysis::features::key_name;
-    use crate::analysis::frames::{ANALYSIS_SAMPLE_RATE, FrameCollector};
+    use crate::features::audio_features::key_name;
+    use crate::features::frames::{ANALYSIS_SAMPLE_RATE, FrameCollector};
 
     /// Frequency of a MIDI note.
     fn hz(midi: f64) -> f64 {

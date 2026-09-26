@@ -27,7 +27,7 @@ fn chunks(n: usize) -> Vec<Vec<f32>> {
 }
 
 fn main() -> anyhow::Result<()> {
-    let device = curria::embeddings::detect_device()?;
+    let device = curria::embedding::encoder::detect_device()?;
 
     // One session per candidate, all live at once. `CURRIA_ONNX_THREADS` is
     // read when the session is committed, so it is set immediately before each
@@ -35,7 +35,7 @@ fn main() -> anyhow::Result<()> {
     let mut encoders = Vec::new();
     for threads in THREAD_COUNTS {
         unsafe { std::env::set_var("CURRIA_ONNX_THREADS", threads.to_string()) };
-        encoders.push((threads, curria::embeddings::ClapAudioEncoder::new(&device)?));
+        encoders.push((threads, curria::embedding::encoder::ClapAudioEncoder::new(&device)?));
     }
 
     for n in CHUNK_COUNTS {

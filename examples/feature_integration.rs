@@ -25,9 +25,9 @@ use anyhow::{Context, Result};
 use candle_core::Device;
 use std::path::PathBuf;
 
-use curria::embeddings::EMBEDDING_DIM;
-use curria::eval::{self, EvalReport, EvalSample, SPLIT_SEED};
-use curria::featurization::{FeatureGroup, RETAINED_GROUPS, columns_of};
+use curria::embedding::encoder::EMBEDDING_DIM;
+use curria::modeling::evaluation::{self, EvalReport, EvalSample, SPLIT_SEED};
+use curria::modeling::featurization::{FeatureGroup, RETAINED_GROUPS, columns_of};
 use curria::store::Store;
 
 /// Training length and step size. The production defaults (100 epochs at
@@ -202,7 +202,7 @@ fn main() -> Result<()> {
     println!("\nThe two ends of the ladder, on the primary split seed:");
     let primary = seeds[0];
     for (name, groups) in [&ladder[0], &ladder[ladder.len() - 1]] {
-        let (report, probs, test) = eval::train_and_evaluate_detailed(
+        let (report, probs, test) = evaluation::train_and_evaluate_detailed(
             &samples,
             num_labels,
             &label_names,
@@ -249,7 +249,7 @@ fn average_over_seeds(
     let mut duration_gaps: Vec<f64> = Vec::new();
 
     for seed in seeds {
-        let (report, probs, test) = eval::train_and_evaluate_detailed(
+        let (report, probs, test) = evaluation::train_and_evaluate_detailed(
             samples,
             num_labels,
             label_names,
@@ -349,7 +349,7 @@ fn run_holdout_comparison(
     // Fall back to the deterministic split when the database records no holdout
     // table (e.g. a fresh library with no prior change run).
     if test.is_empty() || train.is_empty() {
-        let (t, e) = eval::deterministic_split(samples, eval::HOLDOUT_FRACTION, eval::SPLIT_SEED);
+        let (t, e) = evaluation::deterministic_split(samples, evaluation::HOLDOUT_FRACTION, evaluation::SPLIT_SEED);
         train = t;
         test = e;
     }
@@ -374,7 +374,7 @@ fn run_holdout_comparison(
     // cleared the bar and the other five were dropped. Measuring ALL here
     // would report a feature set the shipped classifier never uses.
     let groups = RETAINED_GROUPS;
-    let (report, probs, test_samples) = eval::train_and_evaluate_split(
+    let (report, probs, test_samples) = evaluation::train_and_evaluate_split(
         &train,
         &test,
         num_labels,
@@ -441,7 +441,7 @@ fn load_samples(store: &Store) -> Result<(Vec<EvalSample>, Vec<String>, Vec<Stri
             embedding,
             computed,
             labels: multi_hot,
-            format: eval::format_of_path(&track.path),
+            format: evaluation::format_of_path(&track.path),
             duration_secs: track.duration_secs,
         });
         paths.push(track.path.clone());

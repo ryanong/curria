@@ -6,10 +6,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::sync_channel;
 use std::sync::Arc;
 
-use crate::analyzer::ANALYZER_VERSION;
-use crate::audio::{chunk_count_for_duration, extract_chunks_from_file};
-use crate::dedup::compute_file_hash;
-use crate::embeddings::{ClapAudioEncoder, homogeneity, mean_embedding};
+use crate::embedding;
+use crate::signal::{chunk_count_for_duration, extract_chunks_from_file};
+use crate::catalog::dedup::compute_file_hash;
+use crate::embedding::encoder::{ClapAudioEncoder, homogeneity, mean_embedding};
 use crate::store::{ChunkEmbedding, Store, TrackRecord};
 
 /// Duration assumed for a track whose length is unknown, used only to weight
@@ -50,7 +50,7 @@ struct Job {
 /// Run the ingest command: compute embeddings for all tracks that need them.
 ///
 /// A track needs work when it has no stored embedding, or when its stored
-/// embedding was computed under an older [`ANALYZER_VERSION`]. Version
+/// embedding was computed under an older [`embedding::VERSION`]. Version
 /// mismatches are recomputed without requiring a flag; `--reprocess` forces
 /// every track regardless of version.
 ///
@@ -63,18 +63,18 @@ pub fn run(store: &Store, device: &Device, reprocess: bool, jobs: usize) -> Resu
         eprintln!("Reprocessing all tracks...");
         store.get_all_tracks(None)?
     } else {
-        store.get_tracks_needing_embeddings(ANALYZER_VERSION)?
+        store.get_tracks_needing_embeddings(embedding::VERSION)?
     };
 
     if tracks.is_empty() {
         println!(
             "All tracks already have embeddings at analyzer version {}. Nothing to do.",
-            ANALYZER_VERSION
+            embedding::VERSION
         );
         return Ok(());
     }
 
-    let stale = store.get_tracks_with_stale_embeddings(ANALYZER_VERSION)?;
+    let stale = store.get_tracks_with_stale_embeddings(embedding::VERSION)?;
     if !stale.is_empty() {
         report_recomputation_cost(&stale);
     }
@@ -210,7 +210,7 @@ fn apply(
                 &mean,
                 homogeneity,
                 chunk_count,
-                ANALYZER_VERSION,
+                embedding::VERSION,
             )?;
             summary.success += 1;
             summary.chunks_written += chunk_count;
@@ -232,7 +232,7 @@ fn finish(pb: &ProgressBar, summary: &Summary, total: usize) {
     pb.finish_with_message("Ingestion complete");
     println!(
         "\nIngestion summary: {} succeeded, {} failed, {} total, {} chunk embeddings written (analyzer version {})",
-        summary.success, summary.errors, total, summary.chunks_written, ANALYZER_VERSION
+        summary.success, summary.errors, total, summary.chunks_written, embedding::VERSION
     );
 }
 
@@ -253,7 +253,7 @@ fn report_recomputation_cost(stale: &[TrackRecord]) {
         .sum();
 
     eprintln!(
-        "\nAnalyzer version upgrade detected (now version {ANALYZER_VERSION}).\n  \
+        "\nAnalyzer version upgrade detected (now version {analyzer_version}).\n  \
          {} track(s) were embedded under an older analyzer and will be recomputed.\n  \
          One-time cost: {:.1} hours of audio, {} CLAP passes.\n  \
          This run is resumable — an interruption loses only the track in flight.\n  \
@@ -262,7 +262,8 @@ fn report_recomputation_cost(stale: &[TrackRecord]) {
          means restoring that copy.\n",
         stale.len(),
         audio_secs / 3600.0,
-        passes
+        passes,
+        analyzer_version = embedding::VERSION
     );
 }
 

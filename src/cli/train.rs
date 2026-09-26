@@ -3,14 +3,14 @@ use candle_core::Tensor;
 use std::collections::HashMap;
 use std::path::Path;
 
-use crate::analyzer::ANALYZER_VERSION;
-use crate::classifier::{DEFAULT_WEIGHT_DECAY, MultiLabelClassifier};
-use crate::embeddings::{ClapTextEncoder, cosine_similarity, detect_device};
-use crate::eval::{self, EvalSample};
-use crate::featurization::{
+use crate::embedding;
+use crate::modeling::classifier::{DEFAULT_WEIGHT_DECAY, MultiLabelClassifier};
+use crate::embedding::encoder::{ClapTextEncoder, cosine_similarity, detect_device};
+use crate::modeling::evaluation::{self, EvalSample};
+use crate::modeling::featurization::{
     RETAINED_GROUPS, FeatureStandardizer, build_feature_vector, feature_layout_descriptor,
 };
-use crate::readiness::{self, ReadinessBar, Trend};
+use crate::modeling::readiness::{self, ReadinessBar, Trend};
 use crate::store::Store;
 
 /// Run the train command.
@@ -118,7 +118,7 @@ pub fn run(
             embedding,
             computed,
             labels: label_vec,
-            format: eval::format_of_path(&track.path),
+            format: evaluation::format_of_path(&track.path),
             duration_secs: track.duration_secs,
         });
     }
@@ -175,7 +175,7 @@ pub fn run(
         learning_rate,
         DEFAULT_WEIGHT_DECAY,
         &device,
-        eval::SPLIT_SEED,
+        evaluation::SPLIT_SEED,
         bar,
         readiness::DEFAULT_SCHEDULE_FRACTIONS,
         readiness::DEFAULT_CURVE_DRAWS,
@@ -202,7 +202,7 @@ pub fn run(
     // statistics are fit on every labeled track too: the two must describe the
     // same data. The held-out numbers above come from the split fit, which is
     // where leakage would matter and where it is prevented.
-    let training: Vec<crate::analysis::AudioFeatures> = eval_samples
+    let training: Vec<crate::features::AudioFeatures> = eval_samples
         .iter()
         .filter_map(|s| s.computed.clone())
         .collect();
@@ -241,7 +241,7 @@ pub fn run(
     let model_id = store.save_model(
         &label_map,
         &weights,
-        ANALYZER_VERSION,
+        embedding::VERSION,
         Some(&feature_stats),
         thresholds_json.as_deref(),
         Some(&feature_layout),
@@ -327,11 +327,12 @@ pub fn run(
     }
 
     println!(
-        "\nModel saved to database (analyzer version {ANALYZER_VERSION}, \
+        "\nModel saved to database (analyzer version {analyzer_version}, \
          {} embedding + {} computed feature dimensions over {} tracks with analysis).",
-        crate::embeddings::EMBEDDING_DIM,
+        crate::embedding::encoder::EMBEDDING_DIM,
         standardizer.dim(),
         standardizer.fit_n,
+        analyzer_version = embedding::VERSION
     );
 
     Ok(())

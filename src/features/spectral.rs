@@ -15,7 +15,7 @@
 //! reports how much the centroid changes from one frame to the next, which is
 //! the thing every other summary in this module deliberately averages away.
 
-use crate::analysis::frames::FrameSeries;
+use crate::features::frames::FrameSeries;
 
 /// Frames quieter than this, relative to the track's 95th-percentile frame, are
 /// left out of [`Spectral::timbre_jitter`].
@@ -109,7 +109,7 @@ fn audible_frames(series: &FrameSeries) -> Vec<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::analysis::frames::{ANALYSIS_SAMPLE_RATE, FrameCollector};
+    use crate::features::frames::{ANALYSIS_SAMPLE_RATE, FrameCollector};
 
     fn analyse(samples: &[f32]) -> Spectral {
         let mut c = FrameCollector::new();

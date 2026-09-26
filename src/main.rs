@@ -2,11 +2,11 @@ use anyhow::Result;
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 
-use curria::commands;
-use curria::embeddings::detect_device;
+use curria::cli;
+use curria::embedding::encoder::detect_device;
 use curria::search::{RankMode, SearchFilters, parse_tempo_range};
 use curria::infra::paths::Paths;
-use curria::readiness::ReadinessBar;
+use curria::modeling::readiness::ReadinessBar;
 use curria::store::Store;
 
 #[derive(Parser)]
@@ -54,7 +54,7 @@ enum Commands {
         /// Number of tracks to process concurrently (default: one per 8 cores,
         /// so 2 on a 10-core machine). Each worker adds roughly 1 GB of
         /// resident memory — the first ~1 GB is the base CLAP session.
-        #[arg(long, default_value_t = curria::embeddings::default_ingest_jobs())]
+        #[arg(long, default_value_t = curria::embedding::encoder::default_ingest_jobs())]
         jobs: usize,
     },
 
@@ -66,7 +66,7 @@ enum Commands {
         reprocess: bool,
 
         /// Number of tracks to analyse concurrently (default: one per core)
-        #[arg(long, default_value_t = curria::commands::analyze::default_analyze_jobs())]
+        #[arg(long, default_value_t = curria::cli::analyze::default_analyze_jobs())]
         jobs: usize,
     },
 
@@ -216,7 +216,7 @@ fn main() -> Result<()> {
             itunes,
             scan,
         } => {
-            commands::import::run(
+            cli::import::run(
                 &store,
                 rekordbox.as_deref(),
                 traktor.as_deref(),
@@ -227,11 +227,11 @@ fn main() -> Result<()> {
 
         Commands::Ingest { reprocess, jobs } => {
             let device = detect_device()?;
-            commands::ingest::run(&store, &device, reprocess, jobs)?;
+            cli::ingest::run(&store, &device, reprocess, jobs)?;
         }
 
         Commands::Analyze { reprocess, jobs } => {
-            commands::analyze::run(&store, reprocess, jobs)?;
+            cli::analyze::run(&store, reprocess, jobs)?;
         }
 
         Commands::Train {
@@ -242,7 +242,7 @@ fn main() -> Result<()> {
             zero_shot_baseline,
         } => {
             let bar = ReadinessBar::from(&config.readiness);
-            commands::train::run(
+            cli::train::run(
                 &store,
                 labels.as_deref(),
                 label_dir.as_deref(),
@@ -259,11 +259,11 @@ fn main() -> Result<()> {
             explain,
             no_gate,
         } => {
-            commands::classify::run(&store, threshold, all, explain, no_gate)?;
+            cli::classify::run(&store, threshold, all, explain, no_gate)?;
         }
 
         Commands::Readiness { label } => {
-            commands::readiness::run(&store, label.as_deref())?;
+            cli::readiness::run(&store, label.as_deref())?;
         }
 
         Commands::Search {
@@ -301,18 +301,18 @@ fn main() -> Result<()> {
             } else {
                 RankMode::MeanPool
             };
-            commands::search::run(&store, &query, limit, filters, mode, explain)?;
+            cli::search::run(&store, &query, limit, filters, mode, explain)?;
         }
 
         Commands::List { label, sort } => {
-            commands::list::run(&store, label.as_deref(), sort.as_deref())?;
+            cli::list::run(&store, label.as_deref(), sort.as_deref())?;
         }
 
         Commands::Dedup {
             similarity_threshold,
             confirm,
         } => {
-            commands::dedup::run(&store, similarity_threshold, confirm)?;
+            cli::dedup::run(&store, similarity_threshold, confirm)?;
         }
     }
 

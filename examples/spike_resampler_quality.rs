@@ -7,7 +7,7 @@
 //! than merely a performance question.
 //!
 //! Replacing it means choosing a profile, and the choice is baked into
-//! `ANALYZER_VERSION` — so it wants measuring on both axes rather than picking
+//! `embedding::VERSION` — so it wants measuring on both axes rather than picking
 //! by reputation. This answers design Open Question 2 (task 1.5).
 //!
 //! Three measurements per candidate:

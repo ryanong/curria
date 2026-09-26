@@ -21,8 +21,8 @@
 //! resolution, and the ratio only needs the two to be distinguishable, not
 //! reconstructable.
 
-use crate::analysis::frames::{FRAME_RATE, FRAME_SECS, FrameSeries, N_BANDS};
-use crate::analysis::stats::median;
+use crate::features::frames::{FRAME_RATE, FRAME_SECS, FrameSeries, N_BANDS};
+use crate::features::stats::median;
 
 /// Span of the median filter that estimates the harmonic part, in seconds.
 ///
@@ -299,8 +299,8 @@ fn odd_span(span: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::analysis::frames::{ANALYSIS_SAMPLE_RATE, FrameCollector};
-    use crate::analysis::tempo;
+    use crate::features::frames::{ANALYSIS_SAMPLE_RATE, FrameCollector};
+    use crate::features::tempo;
 
     fn analyse(samples: &[f32]) -> Articulation {
         let mut c = FrameCollector::new();

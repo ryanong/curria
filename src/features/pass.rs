@@ -27,11 +27,11 @@
 use anyhow::{Context, Result, bail};
 use std::path::Path;
 
-use crate::analysis::dynamics::DynamicsCollector;
-use crate::analysis::frames::{ANALYSIS_SAMPLE_RATE, FrameCollector, FrameSeries};
-use crate::analysis::stereo::StereoCollector;
-use crate::analysis::{AudioFeatures, articulation, key, spectral, tempo};
-use crate::audio::{StreamResampler, WindowedDecoder};
+use crate::features::dynamics::DynamicsCollector;
+use crate::features::frames::{ANALYSIS_SAMPLE_RATE, FrameCollector, FrameSeries};
+use crate::features::stereo::StereoCollector;
+use crate::features::{AudioFeatures, articulation, key, spectral, tempo};
+use crate::signal::{StreamResampler, WindowedDecoder};
 
 /// Analyse one audio file, end to end.
 ///
@@ -57,7 +57,7 @@ pub fn analyze_file(path: &Path) -> Result<AudioFeatures> {
 /// function of the series.
 fn collect(
     path: &Path,
-) -> Result<(FrameSeries, StereoCollector, crate::analysis::dynamics::Dynamics)> {
+) -> Result<(FrameSeries, StereoCollector, crate::features::dynamics::Dynamics)> {
     let mut decoder = WindowedDecoder::open(path)?;
     let info = decoder.info();
     let channels = info.channels.max(1);
@@ -101,7 +101,7 @@ fn collect(
 pub fn assemble(
     series: &FrameSeries,
     stereo_width: f32,
-    dynamics: crate::analysis::dynamics::Dynamics,
+    dynamics: crate::features::dynamics::Dynamics,
 ) -> AudioFeatures {
     let tempo = tempo::estimate(series);
     // The articulation stage reads the tempo stage's onsets rather than

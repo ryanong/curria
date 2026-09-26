@@ -39,7 +39,7 @@ pub const CHUNK_SAMPLES: usize = (CHUNK_DURATION_SECS * TARGET_SAMPLE_RATE as f6
 /// Frames handed to the resampler per internal step.
 ///
 /// The next three constants are the resampler's quality profile. They are part
-/// of what `ANALYZER_VERSION` covers: they determine the audio the encoder
+/// of what `embedding::VERSION` covers: they determine the audio the encoder
 /// sees, so they are written out explicitly rather than inherited from
 /// `Fft::new`'s defaults, which a future rubato release could change without
 /// the version noticing.

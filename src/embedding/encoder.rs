@@ -12,8 +12,8 @@ use ort::value::Tensor;
 use std::cell::RefCell;
 use std::path::PathBuf;
 
-use crate::audio::CHUNK_SAMPLES;
-use crate::mel::{MelExtractor, N_FRAMES, N_MELS, fit_waveform};
+use crate::signal::CHUNK_SAMPLES;
+use crate::embedding::mel::{MelExtractor, N_FRAMES, N_MELS, fit_waveform};
 use rayon::prelude::*;
 
 /// HuggingFace repo holding the ONNX CLAP exports.

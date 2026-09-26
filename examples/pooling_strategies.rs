@@ -41,7 +41,7 @@
 //! that spread is a split being hard for every strategy alike.
 //!
 //! The linear model here is a local copy rather than
-//! `curria::classifier::MultiLabelClassifier`, which is hardwired to the
+//! `curria::modeling::classifier::MultiLabelClassifier`, which is hardwired to the
 //! 512-d audio-only width by design; the `concat-*` strategies need an
 //! arbitrary input dimension. `--calibrate` checks the local model reproduces
 //! the production evaluator on a 512-d strategy, so the two are comparable.
@@ -58,8 +58,8 @@ use candle_nn::{Linear, Module, Optimizer, VarBuilder, VarMap, linear, ops};
 use std::collections::HashMap;
 use std::path::Path;
 
-use curria::embeddings::{EMBEDDING_DIM, detect_device};
-use curria::eval::{self, EvalSample, HOLDOUT_FRACTION, SPLIT_SEED, deterministic_split};
+use curria::embedding::encoder::{EMBEDDING_DIM, detect_device};
+use curria::modeling::evaluation::{self, EvalSample, HOLDOUT_FRACTION, SPLIT_SEED, deterministic_split};
 use curria::store::{ChunkEmbedding, Store};
 
 /// Hyperparameters the recorded baseline was measured under, held fixed across
@@ -493,7 +493,7 @@ fn load_tracks(store: &Store) -> Result<(Vec<Track>, Vec<String>)> {
         tracks.push(Track {
             chunks,
             labels: label_vec,
-            format: eval::format_of_path(&record.path),
+            format: evaluation::format_of_path(&record.path),
             duration_secs: record.duration_secs,
         });
     }
@@ -601,7 +601,7 @@ fn evaluate(
         overall: top1(&rows, &test),
         per_label,
         format_gap: gap(&rows, &test, |s| s.format.clone()),
-        duration_gap: gap(&rows, &test, |s| eval::duration_bucket(s.duration_secs).to_string()),
+        duration_gap: gap(&rows, &test, |s| evaluation::duration_bucket(s.duration_secs).to_string()),
     })
 }
 
@@ -668,12 +668,12 @@ fn calibrate(
     let samples = build_samples(tracks, &strategy, label_names.len());
 
     println!("\n{:=<72}", "");
-    println!("Calibration: local model vs production `eval::train_and_evaluate_seeded`");
+    println!("Calibration: local model vs production `evaluation::train_and_evaluate_seeded`");
     println!("{:=<72}", "");
     println!("{:<14} {:>10} {:>12} {:>10}", "seed", "local", "production", "diff");
     for &seed in seeds {
         let local = evaluate(&samples, label_names, device, config, seed)?.overall;
-        let production = eval::train_and_evaluate_seeded(
+        let production = evaluation::train_and_evaluate_seeded(
             &samples,
             label_names.len(),
             label_names,
