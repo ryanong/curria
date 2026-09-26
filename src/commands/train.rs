@@ -238,7 +238,7 @@ pub fn run(
         .map(|r| serde_json::to_string(&r.thresholds))
         .transpose()?;
     let feature_layout = feature_layout_descriptor(RETAINED_GROUPS);
-    let model_id = store.save_model_full(
+    let model_id = store.save_model(
         &label_map,
         &weights,
         ANALYZER_VERSION,

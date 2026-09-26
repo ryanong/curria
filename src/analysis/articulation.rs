@@ -22,6 +22,7 @@
 //! reconstructable.
 
 use crate::analysis::frames::{FRAME_RATE, FRAME_SECS, FrameSeries, N_BANDS};
+use crate::analysis::stats::median;
 
 /// Span of the median filter that estimates the harmonic part, in seconds.
 ///
@@ -295,20 +296,6 @@ fn odd_span(span: usize) -> usize {
     if span < 1 { 1 } else { span | 1 }
 }
 
-/// Median of a slice, which it reorders.
-fn median(values: &mut [f32]) -> f32 {
-    if values.is_empty() {
-        return 0.0;
-    }
-    let mid = values.len() / 2;
-    values.sort_unstable_by(f32::total_cmp);
-    if values.len() % 2 == 1 {
-        values[mid]
-    } else {
-        0.5 * (values[mid - 1] + values[mid])
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -504,12 +491,6 @@ mod tests {
         assert_eq!(a.decay_time, None);
     }
 
-    #[test]
-    fn the_median_handles_both_parities() {
-        assert_eq!(median(&mut [3.0, 1.0, 2.0]), 2.0);
-        assert_eq!(median(&mut [4.0, 1.0, 3.0, 2.0]), 2.5);
-        assert_eq!(median(&mut []), 0.0);
-    }
 
     #[test]
     fn filter_spans_are_odd_so_they_can_be_centred() {

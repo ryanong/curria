@@ -2,18 +2,6 @@ use anyhow::{Context, Result, bail};
 use candle_core::{DType, Device, Tensor};
 use candle_nn::{Linear, Module, Optimizer, VarBuilder, VarMap, linear, ops};
 
-use crate::embeddings::EMBEDDING_DIM;
-
-/// Feature dimension when the vector is the bare CLAP embedding.
-///
-/// The classifier consumes audio-derived values only. A feature may enter the
-/// model only if it is available for every file by construction; tag-derived
-/// fields have coverage determined by file provenance, so they can never
-/// satisfy that and are excluded entirely (see `design.md` D1). Computed audio
-/// features do satisfy it, so the vector is this plus whatever
-/// [`crate::featurization::FeatureStandardizer`] contributes — which is why the
-/// width is a constructor argument rather than a constant.
-pub const EMBEDDING_ONLY_DIM: usize = EMBEDDING_DIM;
 
 /// Weight decay applied to the linear head by default.
 ///
@@ -27,7 +15,6 @@ pub const DEFAULT_WEIGHT_DECAY: f64 = 0.01;
 pub struct MultiLabelClassifier {
     linear: Linear,
     var_map: VarMap,
-    feature_dim: usize,
     num_labels: usize,
     device: Device,
 }
@@ -42,7 +29,6 @@ impl MultiLabelClassifier {
         Ok(Self {
             linear,
             var_map,
-            feature_dim,
             num_labels,
             device: device.clone(),
         })
@@ -90,15 +76,9 @@ impl MultiLabelClassifier {
         Ok(Self {
             linear,
             var_map,
-            feature_dim,
             num_labels,
             device: device.clone(),
         })
-    }
-
-    /// Input width this classifier was built for.
-    pub fn feature_dim(&self) -> usize {
-        self.feature_dim
     }
 
     /// Run forward pass: linear → sigmoid, returning per-label confidence scores.
@@ -208,24 +188,25 @@ impl MultiLabelClassifier {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::embeddings::EMBEDDING_DIM;
 
     /// Build a trivially separable two-label dataset: label 0 fires when the
     /// first embedding dimension is positive, label 1 when it is negative.
     fn synthetic_dataset(device: &Device) -> Result<(Tensor, Tensor)> {
         let samples = 40;
-        let mut features = Vec::with_capacity(samples * EMBEDDING_ONLY_DIM);
+        let mut features = Vec::with_capacity(samples * EMBEDDING_DIM);
         let mut labels: Vec<f32> = Vec::with_capacity(samples * 2);
 
         for i in 0..samples {
             let positive = i % 2 == 0;
-            let mut row = vec![0.0f32; EMBEDDING_ONLY_DIM];
+            let mut row = vec![0.0f32; EMBEDDING_DIM];
             row[0] = if positive { 1.0 } else { -1.0 };
             features.extend_from_slice(&row);
             labels.extend_from_slice(if positive { &[1.0f32, 0.0] } else { &[0.0f32, 1.0] });
         }
 
         Ok((
-            Tensor::from_vec(features, &[samples, EMBEDDING_ONLY_DIM], device)?,
+            Tensor::from_vec(features, &[samples, EMBEDDING_DIM], device)?,
             Tensor::from_vec(labels, &[samples, 2], device)?,
         ))
     }
@@ -239,7 +220,7 @@ mod tests {
         let device = Device::Cpu;
         let (features, labels) = synthetic_dataset(&device)?;
 
-        let classifier = MultiLabelClassifier::new(EMBEDDING_ONLY_DIM, 2, &device)?;
+        let classifier = MultiLabelClassifier::new(EMBEDDING_DIM, 2, &device)?;
         let before = classifier.serialize_weights()?;
         let accuracies = classifier.train(&features, &labels, 300, 0.05, 0.0)?;
         let after = classifier.serialize_weights()?;
@@ -251,7 +232,7 @@ mod tests {
 
         // Reloading the saved weights must reproduce the trained predictions.
         let reloaded =
-            MultiLabelClassifier::from_weights(&after, EMBEDDING_ONLY_DIM, 2, &device)?;
+            MultiLabelClassifier::from_weights(&after, EMBEDDING_DIM, 2, &device)?;
         let original = classifier.predict(&features)?.flatten_all()?.to_vec1::<f32>()?;
         let restored = reloaded.predict(&features)?.flatten_all()?.to_vec1::<f32>()?;
         for (a, b) in original.iter().zip(restored.iter()) {

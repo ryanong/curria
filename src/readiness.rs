@@ -28,7 +28,7 @@ use anyhow::Result;
 use candle_core::Device;
 use serde::{Deserialize, Serialize};
 
-use crate::embeddings::cosine_similarity;
+use crate::embeddings::{centroid, cosine_similarity};
 use crate::eval::{
     EvalReport, EvalSample, HOLDOUT_FRACTION, deterministic_split, train_and_evaluate_split,
 };
@@ -218,22 +218,6 @@ fn sample_without_replacement(seed: u64, total: usize, k: usize) -> Vec<usize> {
     indices
 }
 
-/// Arithmetic mean of a set of equal-length vectors.
-fn mean_embedding(embeddings: &[Vec<f32>]) -> Vec<f32> {
-    let dim = embeddings[0].len();
-    let mut mean = vec![0.0f32; dim];
-    for e in embeddings {
-        for (m, v) in mean.iter_mut().zip(e.iter()) {
-            *m += v;
-        }
-    }
-    let n = embeddings.len() as f32;
-    for m in &mut mean {
-        *m /= n;
-    }
-    mean
-}
-
 /// Per-label separability over the stored embeddings.
 ///
 /// `labels` is the multi-hot label matrix in label order; returns one
@@ -278,7 +262,7 @@ pub fn separability(embeddings: &[Vec<f32>], labels: &[Vec<f32>]) -> Vec<Separab
         }
         let loo_agreement = agreement as f64 / positives.len() as f64;
 
-        let centroid = mean_embedding(
+        let label_centroid = centroid(
             &positives
                 .iter()
                 .map(|&p| embeddings[p].clone())
@@ -288,7 +272,7 @@ pub fn separability(embeddings: &[Vec<f32>], labels: &[Vec<f32>]) -> Vec<Separab
         // Within-label spread: mean cosine distance from the centroid.
         let within_spread = positives
             .iter()
-            .map(|&p| 1.0 - cosine_similarity(&centroid, &embeddings[p]) as f64)
+            .map(|&p| 1.0 - cosine_similarity(&label_centroid, &embeddings[p]) as f64)
             .sum::<f64>()
             / positives.len() as f64;
 
@@ -304,13 +288,13 @@ pub fn separability(embeddings: &[Vec<f32>], labels: &[Vec<f32>]) -> Vec<Separab
             if other_positives.is_empty() {
                 continue;
             }
-            let other_centroid = mean_embedding(
+            let other_centroid = centroid(
                 &other_positives
                     .iter()
                     .map(|&p| embeddings[p].clone())
                     .collect::<Vec<_>>(),
             );
-            let distance = 1.0 - cosine_similarity(&centroid, &other_centroid) as f64;
+            let distance = 1.0 - cosine_similarity(&label_centroid, &other_centroid) as f64;
             min_other = min_other.min(distance);
         }
 
@@ -733,16 +717,17 @@ pub fn suggest_candidates(
     if labeled_embeddings.is_empty() || candidates.is_empty() {
         return Vec::new();
     }
-    let centroid = mean_embedding(labeled_embeddings);
+    let label_centroid = centroid(labeled_embeddings);
     let mut scored: Vec<(i64, f32)> = candidates
         .iter()
-        .map(|(id, e)| (*id, cosine_similarity(&centroid, e)))
+        .map(|(id, e)| (*id, cosine_similarity(&label_centroid, e)))
         .collect();
     scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
     scored.truncate(limit.min(scored.len()));
     scored
 }
 
+#[cfg(any(test, feature = "lab"))]
 /// Draw the reserved audit subset: a deterministic, uniformly random slice of
 /// the labeled tracks that guided selection must never offer.
 ///
@@ -756,6 +741,7 @@ pub fn audit_subset_indices(total: usize, fraction: f64, seed: u64) -> Vec<usize
     sample_without_replacement(seed, total, k)
 }
 
+#[cfg(any(test, feature = "lab"))]
 /// Accuracy measured on the reserved audit subset, reported separately from the
 /// overall held-out figure (task 9.4).
 ///
@@ -776,6 +762,7 @@ pub struct AuditAccuracy {
     pub per_label: Vec<crate::eval::LabelMetrics>,
 }
 
+#[cfg(any(test, feature = "lab"))]
 /// Compute accuracy over a reserved subset of labeled tracks.
 ///
 /// `subset_indices` name positions within `probs` / `samples`; `prevalence`

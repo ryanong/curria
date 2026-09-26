@@ -13,9 +13,11 @@ pub mod frames;
 pub mod key;
 pub mod pass;
 pub mod spectral;
+pub mod stats;
 pub mod stereo;
 pub mod tempo;
 /// Reference tempo data, read from other analysers' tags to score ours against.
+#[cfg(feature = "lab")]
 pub mod traktor;
 
 pub use features::{AudioFeatures, KeySegment, Mode, TempoCandidate};

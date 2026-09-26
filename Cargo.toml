@@ -11,6 +11,10 @@ cuda = ["candle-core/cuda", "candle-nn/cuda", "candle-transformers/cuda"]
 # only feature that affects ingest throughput; `metal`/`cuda` above apply to the
 # classifier head, which is negligible work. See `src/embeddings.rs`.
 coreml = ["ort/coreml"]
+# Research-only code the `examples/` harnesses use: reference-tempo and
+# holdout access, Traktor beatgrid reading, the audit subset, and evaluation
+# variants the binary never calls.
+lab = []
 
 [dependencies]
 clap = { version = "4.6", features = ["derive"] }
@@ -43,3 +47,59 @@ rusqlite = { version = "0.40", features = ["bundled"] }
 # `getrusage`, so `examples/profile_ingest.rs` can report CPU time next to
 # wall time and make each phase's average parallelism visible.
 libc = "0.2"
+
+[[example]]
+name = "baseline_confounds"
+required-features = ["lab"]
+
+[[example]]
+name = "feature_integration"
+required-features = ["lab"]
+
+[[example]]
+name = "key_validation"
+required-features = ["lab"]
+
+[[example]]
+name = "loudness_itunnorm"
+required-features = ["lab"]
+
+[[example]]
+name = "pooling_strategies"
+required-features = ["lab"]
+
+[[example]]
+name = "probe_pts_alignment"
+required-features = ["lab"]
+
+[[example]]
+name = "profile_ingest"
+required-features = ["lab"]
+
+[[example]]
+name = "rechunk_variant"
+required-features = ["lab"]
+
+[[example]]
+name = "spike_decode_cost"
+required-features = ["lab"]
+
+[[example]]
+name = "spike_resampler_quality"
+required-features = ["lab"]
+
+[[example]]
+name = "stillness_probe"
+required-features = ["lab"]
+
+[[example]]
+name = "sweep_ingest_jobs"
+required-features = ["lab"]
+
+[[example]]
+name = "sweep_onnx_threads"
+required-features = ["lab"]
+
+[[example]]
+name = "tempo_validation"
+required-features = ["lab"]

@@ -12,6 +12,7 @@ use ort::value::Tensor;
 use std::cell::RefCell;
 use std::path::PathBuf;
 
+use crate::audio::CHUNK_SAMPLES;
 use crate::mel::{MelExtractor, N_FRAMES, N_MELS, fit_waveform};
 use rayon::prelude::*;
 
@@ -27,8 +28,6 @@ const TOKENIZER_FILE: &str = "tokenizer.json";
 /// Embedding dimensionality produced by the CLAP projection heads.
 pub const EMBEDDING_DIM: usize = 512;
 
-/// Number of samples the audio branch consumes per chunk (10 s at 48 kHz).
-pub const CHUNK_SAMPLES: usize = 480_000;
 
 /// Detect the best available compute device for the classifier head (candle).
 ///
@@ -610,9 +609,16 @@ pub fn mean_embedding(embeddings: &[Vec<f32>]) -> Vec<f32> {
     if embeddings.is_empty() {
         return Vec::new();
     }
+    l2_normalize(centroid(embeddings))
+}
 
-    let dim = embeddings[0].len();
-    let mut mean = vec![0.0f32; dim];
+/// Arithmetic mean of a set of equal-length vectors, left unnormalized.
+/// Empty for an empty set.
+pub fn centroid(embeddings: &[Vec<f32>]) -> Vec<f32> {
+    let Some(first) = embeddings.first() else {
+        return Vec::new();
+    };
+    let mut mean = vec![0.0f32; first.len()];
     for emb in embeddings {
         for (m, e) in mean.iter_mut().zip(emb.iter()) {
             *m += e;
@@ -622,8 +628,7 @@ pub fn mean_embedding(embeddings: &[Vec<f32>]) -> Vec<f32> {
     for m in &mut mean {
         *m /= n;
     }
-
-    l2_normalize(mean)
+    mean
 }
 
 /// Mean pairwise cosine similarity between a track's own chunk embeddings.

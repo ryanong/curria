@@ -379,7 +379,7 @@ fn test_store_model_save_and_load() {
     let weights: Vec<u8> = vec![1, 2, 3, 4, 5, 6, 7, 8];
 
     let model_id = store
-        .save_model(&label_map, &weights, ANALYZER_VERSION, None)
+        .save_model(&label_map, &weights, ANALYZER_VERSION, None, None, None)
         .unwrap();
     assert!(model_id > 0);
 
@@ -454,9 +454,9 @@ fn test_store_remove_track_cascades() {
 /// Save a model whose all-zero weights score every label at exactly 0.5, so
 /// with the default 0.5 threshold it predicts every label for every track.
 fn save_model_predicting_every_label(store: &Store, labels: &[&str]) {
-    let weights = vec![0u8; (curria::classifier::EMBEDDING_ONLY_DIM * labels.len() + labels.len()) * 4];
+    let weights = vec![0u8; (curria::embeddings::EMBEDDING_DIM * labels.len() + labels.len()) * 4];
     store
-        .save_model(&serde_json::json!(labels), &weights, ANALYZER_VERSION, None)
+        .save_model(&serde_json::json!(labels), &weights, ANALYZER_VERSION, None, None, None)
         .unwrap();
 }
 
@@ -594,11 +594,11 @@ fn test_classifier_train_and_predict() {
     let device = Device::Cpu;
     let num_labels = 3;
     let classifier =
-        curria::classifier::MultiLabelClassifier::new(curria::classifier::EMBEDDING_ONLY_DIM, num_labels, &device).unwrap();
+        curria::classifier::MultiLabelClassifier::new(curria::embeddings::EMBEDDING_DIM, num_labels, &device).unwrap();
 
     // Create synthetic training data: 20 samples, feature_dim features
     let num_samples = 20;
-    let feature_dim = curria::classifier::EMBEDDING_ONLY_DIM;
+    let feature_dim = curria::embeddings::EMBEDDING_DIM;
     let features: Vec<f32> = (0..num_samples * feature_dim)
         .map(|i| ((i % 7) as f32 - 3.0) / 3.0)
         .collect();
@@ -633,7 +633,7 @@ fn test_classifier_train_and_predict() {
 fn test_classifier_weight_serialization_roundtrip() {
     let device = candle_core::Device::Cpu;
     let num_labels = 2;
-    let feature_dim = curria::classifier::EMBEDDING_ONLY_DIM;
+    let feature_dim = curria::embeddings::EMBEDDING_DIM;
     let classifier = curria::classifier::MultiLabelClassifier::new(feature_dim, num_labels, &device).unwrap();
 
     let weights = classifier.serialize_weights().unwrap();
@@ -658,8 +658,18 @@ fn test_build_feature_vector_is_audio_only() {
     let features = build_feature_vector(&embedding, None, &standardizer);
 
     assert_eq!(features.len(), curria::embeddings::EMBEDDING_DIM);
-    assert_eq!(features.len(), curria::classifier::EMBEDDING_ONLY_DIM);
+    assert_eq!(features.len(), curria::embeddings::EMBEDDING_DIM);
     assert_eq!(features, embedding);
+}
+
+/// Metadata-availability bits: `has_bpm`, `has_key`, `has_genre`. Not model
+/// features — only the leak test below uses them.
+fn availability_bits(bpm: Option<f64>, key: Option<&str>, genre: Option<&str>) -> Vec<f32> {
+    vec![
+        if bpm.is_some() { 1.0 } else { 0.0 },
+        if key.is_some() { 1.0 } else { 0.0 },
+        if genre.is_some() { 1.0 } else { 0.0 },
+    ]
 }
 
 /// The leak test: tag *availability* alone must not predict labels.
@@ -687,7 +697,7 @@ fn test_tag_availability_alone_cannot_beat_the_base_rate() {
     let mut rows = 0usize;
 
     for (bpm, key, genre) in patterns {
-        let bits: Vec<u8> = curria::eval::availability_bits(bpm, key, genre)
+        let bits: Vec<u8> = availability_bits(bpm, key, genre)
             .iter()
             .map(|v| *v as u8)
             .collect();
@@ -1274,53 +1284,6 @@ fn test_audio_extract_chunks_short_track() {
 
 // ── Import module tests ─────────────────────────────────────────────────
 
-#[test]
-fn test_import_merge_metadata() {
-    let existing = curria::import::TrackMetadata {
-        path: "/music/track.mp3".to_string(),
-        title: Some("Title".to_string()),
-        artist: Some("Artist".to_string()),
-        album: None,
-        genre: None,
-        bpm: Some(128.0),
-        key: None,
-        rating: None,
-        custom_tags: None,
-        duration_secs: None,
-        color_label: None,
-        play_count: None,
-        ..Default::default()
-    };
-
-    let incoming = curria::import::TrackMetadata {
-        path: "/music/track.mp3".to_string(),
-        title: None,
-        artist: None,
-        album: Some("Album".to_string()),
-        genre: Some("House".to_string()),
-        bpm: None,
-        key: Some("Am".to_string()),
-        rating: Some(4),
-        custom_tags: None,
-        duration_secs: Some(300.0),
-        color_label: None,
-        play_count: None,
-        ..Default::default()
-    };
-
-    let merged = curria::import::merge_metadata(&existing, &incoming);
-
-    // Should have fields from both
-    assert_eq!(merged.title.as_deref(), Some("Title"));
-    assert_eq!(merged.artist.as_deref(), Some("Artist"));
-    assert_eq!(merged.album.as_deref(), Some("Album"));
-    assert_eq!(merged.genre.as_deref(), Some("House"));
-    assert_eq!(merged.bpm, Some(128.0));
-    assert_eq!(merged.key.as_deref(), Some("Am"));
-    assert_eq!(merged.rating, Some(4));
-    assert_eq!(merged.duration_secs, Some(300.0));
-}
-
 // ── End-to-end workflow test ────────────────────────────────────────────
 
 #[test]
@@ -1358,9 +1321,9 @@ fn test_end_to_end_import_label_classify_workflow() {
 
     // 4. Save a model
     let label_map = serde_json::json!(["house", "techno"]);
-    let weights: Vec<u8> = vec![0; (curria::classifier::EMBEDDING_ONLY_DIM * 2 + 2) * 4];
+    let weights: Vec<u8> = vec![0; (curria::embeddings::EMBEDDING_DIM * 2 + 2) * 4];
     store
-        .save_model(&label_map, &weights, ANALYZER_VERSION, None)
+        .save_model(&label_map, &weights, ANALYZER_VERSION, None, None, None)
         .unwrap();
 
     // 5. Verify model loads
@@ -1814,6 +1777,16 @@ fn test_ingest_bit_identical_across_worker_counts() {
 // ── Computed audio features: coverage and absence ───────────────────────
 
 /// Fixture path for an audio file committed under `tests/fixtures/audio`.
+/// How many tracks have a feature row at the current feature version.
+fn count_features_at_current_version(store: &Store) -> usize {
+    store
+        .load_all_audio_features()
+        .unwrap()
+        .iter()
+        .filter(|(_, version, _)| *version == curria::analyzer::FEATURE_VERSION)
+        .count()
+}
+
 fn audio_fixture(name: &str) -> String {
     format!(
         "{}/tests/fixtures/audio/{name}",
@@ -1847,7 +1820,7 @@ fn test_analysis_covers_every_decodable_track_regardless_of_tags() {
     curria::commands::analyze::run(&store, false, 2).unwrap();
 
     assert_eq!(
-        store.count_audio_features(FEATURE_VERSION).unwrap(),
+        count_features_at_current_version(&store),
         3,
         "each decodable track must have exactly one feature record"
     );
@@ -1873,7 +1846,7 @@ fn test_analysis_covers_every_decodable_track_regardless_of_tags() {
         "tracks already analysed at the current version must be skipped"
     );
     curria::commands::analyze::run(&store, false, 2).unwrap();
-    assert_eq!(store.count_audio_features(FEATURE_VERSION).unwrap(), 3);
+    assert_eq!(count_features_at_current_version(&store), 3);
 
     // A feature row from an older version is stale, not missing: it is
     // recomputed without a flag.

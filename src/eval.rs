@@ -13,7 +13,7 @@ use candle_core::{Device, Tensor};
 use std::collections::HashMap;
 
 use crate::analysis::AudioFeatures;
-use crate::classifier::{DEFAULT_WEIGHT_DECAY, MultiLabelClassifier};
+use crate::classifier::MultiLabelClassifier;
 use crate::featurization::{FeatureGroup, FeatureStandardizer, build_feature_vector};
 
 /// Fraction of labeled samples held out from training for evaluation.
@@ -409,6 +409,7 @@ fn per_label_metrics(
     (label_names.to_vec(), metrics)
 }
 
+#[cfg(feature = "lab")]
 /// Train on a deterministic split of `samples` and evaluate on the held-out
 /// remainder, overall and stratified by format and duration.
 ///
@@ -438,6 +439,7 @@ pub fn train_and_evaluate(
     )
 }
 
+#[cfg(feature = "lab")]
 /// As [`train_and_evaluate`], but over an explicit split seed.
 ///
 /// Two calls sharing a seed evaluate on exactly the same held-out tracks, so
@@ -462,11 +464,12 @@ pub fn train_and_evaluate_seeded(
         learning_rate,
         device,
         split_seed,
-        DEFAULT_WEIGHT_DECAY,
+        crate::classifier::DEFAULT_WEIGHT_DECAY,
     )?;
     Ok(report)
 }
 
+#[cfg(feature = "lab")]
 /// As [`train_and_evaluate_seeded`], but also returns the held-out predictions
 /// and the samples they were made on.
 ///
@@ -588,20 +591,6 @@ pub fn train_and_evaluate_split<'a>(
     ))
 }
 
-/// Metadata-availability bits: `has_bpm`, `has_key`, `has_genre`.
-///
-/// These are *not* model features. They exist so the leak test can train a
-/// classifier on nothing but tag availability and check that such a model
-/// cannot beat the base rate — if it can, availability is label-correlated in
-/// the library, and any feature carrying it would be a shortcut.
-pub fn availability_bits(bpm: Option<f64>, key: Option<&str>, genre: Option<&str>) -> Vec<f32> {
-    vec![
-        if bpm.is_some() { 1.0 } else { 0.0 },
-        if key.is_some() { 1.0 } else { 0.0 },
-        if genre.is_some() { 1.0 } else { 0.0 },
-    ]
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -669,11 +658,6 @@ mod tests {
         assert_eq!(format_of_path("/music/none"), "unknown");
     }
 
-    #[test]
-    fn availability_bits_track_presence_only() {
-        assert_eq!(availability_bits(Some(128.0), Some("Am"), Some("House")), vec![1.0, 1.0, 1.0]);
-        assert_eq!(availability_bits(None, None, None), vec![0.0, 0.0, 0.0]);
-    }
 
     /// The chance baseline must be the label's prevalence over the whole
     /// labeled set (task 2.1): LYRICAL on 81 of 917 tracks reads 8.8%, not the

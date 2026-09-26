@@ -29,6 +29,8 @@
 
 use std::f64::consts::PI;
 
+use crate::analysis::stats::quantile;
+
 /// Length of one gating block, in seconds (BS.1770-4).
 const BLOCK_SECS: f64 = 0.4;
 
@@ -54,9 +56,10 @@ const RELATIVE_GATE: f64 = -10.0;
 /// because the range is *about* the quiet parts, which a 10 LU gate would cut.
 const RANGE_GATE: f64 = -20.0;
 
-/// Percentiles of the gated block distribution that bound the loudness range.
-const RANGE_LOW_PERCENTILE: f64 = 10.0;
-const RANGE_HIGH_PERCENTILE: f64 = 95.0;
+/// Quantiles of the gated block distribution that bound the loudness range
+/// (the 10th and 95th percentiles).
+const RANGE_LOW_QUANTILE: f64 = 0.10;
+const RANGE_HIGH_QUANTILE: f64 = 0.95;
 
 /// Reported loudness for a track with nothing above the absolute gate.
 ///
@@ -264,7 +267,7 @@ impl DynamicsCollector {
 
         let mut levels: Vec<f64> = gated.iter().map(|&p| loudness(p)).collect();
         levels.sort_by(f64::total_cmp);
-        (percentile(&levels, RANGE_HIGH_PERCENTILE) - percentile(&levels, RANGE_LOW_PERCENTILE))
+        (quantile(&levels, RANGE_HIGH_QUANTILE) - quantile(&levels, RANGE_LOW_QUANTILE))
             as f32
     }
 
@@ -309,21 +312,6 @@ fn mean(values: &[f64]) -> f64 {
         return 0.0;
     }
     values.iter().sum::<f64>() / values.len() as f64
-}
-
-/// Linearly interpolated percentile of a sorted slice.
-fn percentile(sorted: &[f64], percent: f64) -> f64 {
-    if sorted.is_empty() {
-        return 0.0;
-    }
-    if sorted.len() == 1 {
-        return sorted[0];
-    }
-    let position = percent / 100.0 * (sorted.len() - 1) as f64;
-    let lower = position.floor() as usize;
-    let upper = (lower + 1).min(sorted.len() - 1);
-    let fraction = position - lower as f64;
-    sorted[lower] * (1.0 - fraction) + sorted[upper] * fraction
 }
 
 #[cfg(test)]
@@ -463,17 +451,6 @@ mod tests {
             (gated - loud_only).abs() < 1.0,
             "gated {gated} LUFS against {loud_only} LUFS for the loud part alone"
         );
-    }
-
-    #[test]
-    fn percentiles_interpolate_between_samples() {
-        let sorted = [0.0, 1.0, 2.0, 3.0, 4.0];
-        assert_eq!(percentile(&sorted, 0.0), 0.0);
-        assert_eq!(percentile(&sorted, 100.0), 4.0);
-        assert_eq!(percentile(&sorted, 50.0), 2.0);
-        assert!((percentile(&sorted, 10.0) - 0.4).abs() < 1e-12);
-        assert_eq!(percentile(&[], 50.0), 0.0);
-        assert_eq!(percentile(&[7.0], 90.0), 7.0);
     }
 
     #[test]

@@ -108,6 +108,7 @@ pub struct TrackEmbeddingInfo {
     pub analyzer_version: i64,
 }
 
+#[cfg(feature = "lab")]
 /// Tempo values a different analyser committed to, for scoring ours against.
 ///
 /// Validation data, held separately from computed features so there is no path
@@ -170,11 +171,6 @@ impl Store {
         let store = Self { conn };
         store.run_migrations()?;
         Ok(store)
-    }
-
-    /// Open the database at the default location (~/.curria/library.db).
-    pub fn open_default() -> Result<Self> {
-        Self::open(&default_db_path()?)
     }
 
     fn run_migrations(&self) -> Result<()> {
@@ -686,25 +682,14 @@ impl Store {
         Ok(inserted > 0)
     }
 
-    /// Save a trained model, recording the analyzer version it was trained on
-    /// and the standardization statistics its weights assume.
+    /// Save a trained model, recording the analyzer version it was trained on,
+    /// the standardization statistics its weights assume, its calibrated
+    /// per-label thresholds and its feature-layout descriptor.
     ///
     /// The statistics travel with the weights because they are part of the
     /// model: applying the same weights under a transform fit on different
     /// data is a different classifier, and one nothing downstream could detect.
     pub fn save_model(
-        &self,
-        label_map: &serde_json::Value,
-        weights: &[u8],
-        analyzer_version: i64,
-        feature_stats: Option<&str>,
-    ) -> Result<i64> {
-        self.save_model_full(label_map, weights, analyzer_version, feature_stats, None, None)
-    }
-
-    /// As [`Self::save_model`], but also persisting the calibrated per-label
-    /// thresholds and the feature-layout descriptor (tasks 5.2, 7.1).
-    pub fn save_model_full(
         &self,
         label_map: &serde_json::Value,
         weights: &[u8],
@@ -792,6 +777,7 @@ impl Store {
         Ok(out)
     }
 
+    #[cfg(feature = "lab")]
     /// Replace the reserved audit subset with the given track ids (task 9.4).
     ///
     /// The ids must already have been drawn uniformly at random from the
@@ -812,6 +798,7 @@ impl Store {
         Ok(())
     }
 
+    #[cfg(feature = "lab")]
     /// Load the reserved audit subset's track ids (task 9.4).
     pub fn load_audit_subset(&self) -> Result<Vec<i64>> {
         let mut stmt = self.conn.prepare("SELECT track_id FROM audit_subset")?;
@@ -974,18 +961,9 @@ impl Store {
         self.query_tracks(&mut stmt, params![feature_version])
     }
 
-    /// How many tracks have a feature row at exactly `feature_version`.
-    pub fn count_audio_features(&self, feature_version: i64) -> Result<usize> {
-        let n: i64 = self.conn.query_row(
-            "SELECT COUNT(*) FROM audio_features WHERE analyzer_version = ?1",
-            params![feature_version],
-            |row| row.get(0),
-        )?;
-        Ok(n as usize)
-    }
+    // ── Tempo reference data (lab) ────────────────────────────────────────────
 
-    // ── Tempo reference data ────────────────────────────────────────────
-
+    #[cfg(feature = "lab")]
     /// Record the reference tempos available for a track.
     ///
     /// Validation data only. Nothing in the classifier or the search path
@@ -1008,6 +986,7 @@ impl Store {
         Ok(())
     }
 
+    #[cfg(feature = "lab")]
     /// Every track with at least one reference tempo.
     pub fn load_tempo_reference(&self) -> Result<Vec<TempoReference>> {
         let mut stmt = self.conn.prepare(
@@ -1239,6 +1218,7 @@ impl Store {
         }
     }
 
+    #[cfg(feature = "lab")]
     /// Get a track by its ID.
     pub fn get_track(&self, id: i64) -> Result<Option<TrackRecord>> {
         let sql = format!("SELECT {} FROM tracks t WHERE t.id = ?1", track_columns("t."));
@@ -1305,6 +1285,7 @@ impl Store {
         Ok(blob.map(|b| blob_to_embedding(&b)))
     }
 
+    #[cfg(feature = "lab")]
     /// The held-out split recorded by `eliminate-feature-confounds`, when the
     /// database has one. Returns an empty vector when the `holdout` table does
     /// not exist, so callers can fall back to a deterministic split.

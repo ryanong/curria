@@ -41,6 +41,7 @@
 
 use crate::analysis::features::{PULSE_THRESHOLD, TempoCandidate};
 use crate::analysis::frames::{FRAME_RATE, FrameSeries};
+use crate::analysis::stats::median;
 use rustfft::num_complex::Complex32;
 use rustfft::{Fft, FftPlanner};
 use std::sync::Arc;
@@ -545,20 +546,6 @@ fn pick_onsets(envelope: &[f32]) -> Vec<usize> {
         last = Some(i);
     }
     onsets
-}
-
-/// Median of a slice, which it sorts in place.
-fn median(values: &mut [f64]) -> f64 {
-    if values.is_empty() {
-        return 0.0;
-    }
-    values.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-    let mid = values.len() / 2;
-    if values.len() % 2 == 0 {
-        (values[mid - 1] + values[mid]) / 2.0
-    } else {
-        values[mid]
-    }
 }
 
 /// FFT-based autocorrelation, reusing one set of buffers across windows.

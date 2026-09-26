@@ -23,6 +23,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::analysis::stats::quantile;
 use crate::analysis::{AudioFeatures, Mode};
 
 /// Number of overlapping tempo bands.
@@ -136,6 +137,7 @@ const TEMPO_BASIS_COLUMNS: [Column; TEMPO_BASES] = [
 
 impl FeatureGroup {
     /// Every group, in integration order.
+    #[cfg(any(test, feature = "lab"))]
     pub const ALL: [FeatureGroup; 6] = [
         FeatureGroup::Tempo,
         FeatureGroup::Articulation,
@@ -455,21 +457,6 @@ pub fn feature_layout_descriptor(groups: &[FeatureGroup]) -> String {
 /// Raw, unstandardized values for a set of groups, in column order.
 fn raw_values(groups: &[FeatureGroup], features: &AudioFeatures) -> Vec<Option<f32>> {
     groups.iter().flat_map(|g| g.values(features)).collect()
-}
-
-/// Linearly interpolated quantile of a sorted slice.
-fn quantile(sorted: &[f32], q: f32) -> f32 {
-    if sorted.is_empty() {
-        return 0.0;
-    }
-    let position = q * (sorted.len() - 1) as f32;
-    let low = position.floor() as usize;
-    let high = position.ceil() as usize;
-    if low == high {
-        return sorted[low];
-    }
-    let weight = position - low as f32;
-    sorted[low] * (1.0 - weight) + sorted[high] * weight
 }
 
 /// Build the full classifier feature vector: embedding ++ standardized

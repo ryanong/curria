@@ -1,26 +1,11 @@
-mod analysis;
-mod analyzer;
-mod audio;
-mod classifier;
-mod commands;
-mod config;
-mod dedup;
-mod embeddings;
-mod eval;
-mod featurization;
-mod import;
-mod mel;
-mod readiness;
-mod search;
-mod store;
-
 use anyhow::Result;
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 
-use crate::embeddings::detect_device;
-use crate::search::{RankMode, SearchFilters, parse_tempo_range};
-use crate::store::Store;
+use curria::commands;
+use curria::embeddings::detect_device;
+use curria::search::{RankMode, SearchFilters, parse_tempo_range};
+use curria::store::{self, Store};
 
 #[derive(Parser)]
 #[command(name = "curria", version, about = "DJ music classifier and semantic search")]
@@ -67,7 +52,7 @@ enum Commands {
         /// Number of tracks to process concurrently (default: one per 8 cores,
         /// so 2 on a 10-core machine). Each worker adds roughly 1 GB of
         /// resident memory — the first ~1 GB is the base CLAP session.
-        #[arg(long, default_value_t = crate::embeddings::default_ingest_jobs())]
+        #[arg(long, default_value_t = curria::embeddings::default_ingest_jobs())]
         jobs: usize,
     },
 
@@ -79,7 +64,7 @@ enum Commands {
         reprocess: bool,
 
         /// Number of tracks to analyse concurrently (default: one per core)
-        #[arg(long, default_value_t = crate::commands::analyze::default_analyze_jobs())]
+        #[arg(long, default_value_t = curria::commands::analyze::default_analyze_jobs())]
         jobs: usize,
     },
 
@@ -215,7 +200,7 @@ enum Commands {
 fn main() -> Result<()> {
     let cli = Cli::parse();
 
-    let config = crate::config::load(cli.config.as_deref())?;
+    let config = curria::config::load(cli.config.as_deref())?;
     let db_path = cli.db.map(Ok).unwrap_or_else(store::default_db_path)?;
     let store = Store::open(&db_path)?;
 

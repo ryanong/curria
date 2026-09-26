@@ -465,6 +465,7 @@ fn open_stream(path: &Path) -> Result<OpenStream> {
     ))
 }
 
+#[cfg(any(test, feature = "lab"))]
 /// Load an audio file and decode it to mono f32 PCM samples.
 ///
 /// Returns the decoded samples and the original sample rate. This decodes the

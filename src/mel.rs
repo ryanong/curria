@@ -229,11 +229,6 @@ impl Stft {
         sample_rate * bin as f64 / self.n_fft as f64
     }
 
-    /// Seconds of audio advanced per frame at `sample_rate`.
-    pub fn frame_secs(&self, sample_rate: f64) -> f64 {
-        self.hop as f64 / sample_rate
-    }
-
     /// Reflect-pad `samples` into `scratch` and report how many frames the
     /// padded signal yields. Must be called before [`Self::power_frame`].
     ///
@@ -359,6 +354,7 @@ impl MelExtractor {
     ///
     /// Allocates fresh scratch on every call. Use [`Self::log_mel_into`] when
     /// transforming several chunks in a row.
+    #[cfg(test)]
     pub fn log_mel(&self, samples: &[f32]) -> (Vec<f32>, usize) {
         self.log_mel_into(&mut MelScratch::new(N_FFT), samples)
     }

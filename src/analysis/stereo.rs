@@ -71,6 +71,7 @@ impl StereoCollector {
     }
 
     /// Whether the stream carried more than one channel.
+    #[cfg(test)]
     pub fn is_stereo(&self) -> bool {
         self.stereo
     }
