@@ -6,17 +6,17 @@
 //! estimator then reads the projection of that series it needs, so the FFT is
 //! paid for once per frame rather than once per feature.
 
-pub mod articulation;
-pub mod dynamics;
+pub(crate) mod articulation;
+pub(crate) mod dynamics;
 pub mod analyze_tracks;
 pub mod audio_features;
 pub mod frames;
-pub mod key;
-pub mod pass;
+pub(crate) mod key;
+pub(crate) mod pass;
 pub mod repository;
-pub mod spectral;
-pub mod stats;
-pub mod stereo;
+pub(crate) mod spectral;
+pub(crate) mod stats;
+pub(crate) mod stereo;
 pub mod tempo;
 
 pub use audio_features::{AudioFeatures, KeySegment, Mode, TempoCandidate};

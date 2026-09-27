@@ -3,6 +3,6 @@
 
 pub mod config;
 pub mod db;
-pub mod migrations;
+pub(crate) mod migrations;
 pub mod paths;
 pub mod progress;
