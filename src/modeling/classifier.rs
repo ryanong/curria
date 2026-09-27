@@ -2,6 +2,8 @@ use anyhow::{Context, Result, bail};
 use candle_core::{DType, Device, Tensor};
 use candle_nn::{Linear, Module, Optimizer, VarBuilder, VarMap, linear, ops};
 
+use crate::infra::progress::Progress;
+
 
 /// Weight decay applied to the linear head by default.
 ///
@@ -99,6 +101,7 @@ impl MultiLabelClassifier {
         epochs: usize,
         learning_rate: f64,
         weight_decay: f64,
+        progress: &dyn Progress,
     ) -> Result<Vec<f64>> {
         let mut optimizer =
             candle_nn::AdamW::new(self.var_map.all_vars(), candle_nn::ParamsAdamW {
@@ -108,8 +111,10 @@ impl MultiLabelClassifier {
             })?;
 
         let num_samples = features.dims()[0];
-        eprintln!("Training classifier: {} samples, {} labels, {} epochs",
-            num_samples, self.num_labels, epochs);
+        progress.note(&format!(
+            "Training classifier: {} samples, {} labels, {} epochs",
+            num_samples, self.num_labels, epochs
+        ));
 
         for epoch in 0..epochs {
             let logits = self.linear.forward(features)?;
@@ -129,7 +134,7 @@ impl MultiLabelClassifier {
 
             if (epoch + 1) % 10 == 0 || epoch == 0 {
                 let loss_val: f32 = loss.to_scalar()?;
-                eprintln!("  Epoch {}/{}: loss = {:.4}", epoch + 1, epochs, loss_val);
+                progress.note(&format!("  Epoch {}/{}: loss = {:.4}", epoch + 1, epochs, loss_val));
             }
         }
 
@@ -166,6 +171,11 @@ impl MultiLabelClassifier {
             .flatten_all()?
             .to_vec1::<f32>()?;
         Ok((weights, bias))
+    }
+
+    /// The device the weights live on.
+    pub fn device(&self) -> &Device {
+        &self.device
     }
 
     /// Serialize the classifier weights to bytes.
@@ -222,7 +232,7 @@ mod tests {
 
         let classifier = MultiLabelClassifier::new(EMBEDDING_DIM, 2, &device)?;
         let before = classifier.serialize_weights()?;
-        let accuracies = classifier.train(&features, &labels, 300, 0.05, 0.0)?;
+        let accuracies = classifier.train(&features, &labels, 300, 0.05, 0.0, &crate::infra::progress::NoProgress)?;
         let after = classifier.serialize_weights()?;
 
         assert_ne!(before, after, "serialized weights did not change after training");

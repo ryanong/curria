@@ -1,53 +1,32 @@
 use anyhow::Result;
 use std::io::{self, Write};
 
-use crate::catalog::dedup::{
-    find_embedding_duplicates, find_hash_duplicates, find_metadata_duplicates,
-    merge_duplicate_groups,
-};
-use crate::store::Store;
+use crate::library::Library;
 
-/// Run the dedup command.
-pub fn run(store: &Store, similarity_threshold: f32, confirm: bool) -> Result<()> {
-    let tracks = store.get_all_tracks_for_dedup()?;
+pub fn run(library: &Library, similarity_threshold: f32, confirm: bool) -> Result<()> {
+    let report = library.find_duplicates().run(similarity_threshold)?;
 
-    if tracks.is_empty() {
+    if report.tracks.is_empty() {
         println!("No tracks in database.");
         return Ok(());
     }
 
-    eprintln!("Scanning {} tracks for duplicates...", tracks.len());
-
-    // Layer 1: File hash duplicates
+    eprintln!("Scanning {} tracks for duplicates...", report.tracks.len());
     eprintln!("Layer 1: Checking file hashes...");
-    let hash_dupes = find_hash_duplicates(&tracks);
-
-    // Layer 2: Metadata duplicates
     eprintln!("Layer 2: Checking metadata fingerprints...");
-    let meta_dupes = find_metadata_duplicates(&tracks);
-
-    // Layer 3: Embedding similarity
     eprintln!("Layer 3: Checking embedding similarity (threshold: {})...", similarity_threshold);
-    let embeddings = store.load_all_embeddings()?;
-    let emb_dupes = find_embedding_duplicates(&embeddings, similarity_threshold);
 
-    // Merge all groups
-    let mut all_groups = Vec::new();
-    all_groups.extend(hash_dupes);
-    all_groups.extend(meta_dupes);
-    all_groups.extend(emb_dupes);
-    let groups = merge_duplicate_groups(all_groups);
-
-    if groups.is_empty() {
+    if report.groups.is_empty() {
         println!("\nNo duplicates found.");
         return Ok(());
     }
 
+    let catalog = library.catalog();
     // Print report
-    println!("\nDuplicate Report ({} groups found):", groups.len());
+    println!("\nDuplicate Report ({} groups found):", report.groups.len());
     println!("{:-<80}", "");
 
-    for (group_idx, group) in groups.iter().enumerate() {
+    for (group_idx, group) in report.groups.iter().enumerate() {
         println!(
             "\nGroup {} [{}]{}",
             group_idx + 1,
@@ -59,10 +38,11 @@ pub fn run(store: &Store, similarity_threshold: f32, confirm: bool) -> Result<()
         );
 
         for (i, &track_id) in group.track_ids.iter().enumerate() {
-            if let Some(track) = tracks.iter().find(|t| t.id == track_id) {
-                let title = track.title.as_deref().unwrap_or("(unknown)");
-                let artist = track.artist.as_deref().unwrap_or("(unknown)");
+            if let Some(track) = report.track(track_id) {
+                let title = track.tags.title.as_deref().unwrap_or("(unknown)");
+                let artist = track.tags.artist.as_deref().unwrap_or("(unknown)");
                 let bpm = track
+                    .tags
                     .bpm
                     .map(|b| format!("{:.0} BPM", b))
                     .unwrap_or_default();
@@ -75,7 +55,7 @@ pub fn run(store: &Store, similarity_threshold: f32, confirm: bool) -> Result<()
                     title,
                     bpm
                 );
-                println!("     Path: {}", track.path);
+                println!("     Path: {}", track.path());
             }
         }
     }
@@ -86,7 +66,7 @@ pub fn run(store: &Store, similarity_threshold: f32, confirm: bool) -> Result<()
         println!("Interactive dedup mode. For each group, select which copy to KEEP.");
         println!("All other copies will be removed from the database (files on disk are NOT deleted).\n");
 
-        for (group_idx, group) in groups.iter().enumerate() {
+        for (group_idx, group) in report.groups.iter().enumerate() {
             println!(
                 "Group {} [{}]:",
                 group_idx + 1,
@@ -94,10 +74,10 @@ pub fn run(store: &Store, similarity_threshold: f32, confirm: bool) -> Result<()
             );
 
             for (i, &track_id) in group.track_ids.iter().enumerate() {
-                if let Some(track) = tracks.iter().find(|t| t.id == track_id) {
-                    let title = track.title.as_deref().unwrap_or("(unknown)");
-                    let artist = track.artist.as_deref().unwrap_or("(unknown)");
-                    println!("  {}. {} - {} ({})", i + 1, artist, title, track.path);
+                if let Some(track) = report.track(track_id) {
+                    let title = track.tags.title.as_deref().unwrap_or("(unknown)");
+                    let artist = track.tags.artist.as_deref().unwrap_or("(unknown)");
+                    println!("  {}. {} - {} ({})", i + 1, artist, title, track.path());
                 }
             }
 
@@ -118,7 +98,7 @@ pub fn run(store: &Store, similarity_threshold: f32, confirm: bool) -> Result<()
                     let keep_id = group.track_ids[choice - 1];
                     for &track_id in &group.track_ids {
                         if track_id != keep_id {
-                            store.remove_track(track_id)?;
+                            catalog.remove_track(track_id)?;
                             println!("  Removed track ID {} from database.", track_id);
                         }
                     }

@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use crate::embedding::encoder::cosine_similarity;
-use crate::store::TrackRecord;
+use crate::catalog::{Track, TrackId};
 
 /// The method used to detect a duplicate group.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -28,7 +28,7 @@ impl std::fmt::Display for DedupMethod {
 #[derive(Debug)]
 pub struct DuplicateGroup {
     pub method: DedupMethod,
-    pub track_ids: Vec<i64>,
+    pub track_ids: Vec<TrackId>,
     pub similarity: Option<f32>,
 }
 
@@ -42,12 +42,12 @@ pub fn compute_file_hash(path: &Path) -> Result<String> {
 }
 
 /// Layer 1: Group tracks by identical file hash.
-pub fn find_hash_duplicates(tracks: &[TrackRecord]) -> Vec<DuplicateGroup> {
-    let mut hash_groups: HashMap<String, Vec<i64>> = HashMap::new();
+pub fn find_hash_duplicates(tracks: &[Track]) -> Vec<DuplicateGroup> {
+    let mut hash_groups: HashMap<String, Vec<TrackId>> = HashMap::new();
 
     for track in tracks {
         if let Some(ref hash) = track.file_hash {
-            hash_groups.entry(hash.clone()).or_default().push(track.id);
+            hash_groups.entry(hash.clone()).or_default().push(track.id());
         }
     }
 
@@ -63,16 +63,16 @@ pub fn find_hash_duplicates(tracks: &[TrackRecord]) -> Vec<DuplicateGroup> {
 }
 
 /// Layer 2: Group tracks by normalized artist + title.
-pub fn find_metadata_duplicates(tracks: &[TrackRecord]) -> Vec<DuplicateGroup> {
-    let mut meta_groups: HashMap<String, Vec<i64>> = HashMap::new();
+pub fn find_metadata_duplicates(tracks: &[Track]) -> Vec<DuplicateGroup> {
+    let mut meta_groups: HashMap<String, Vec<TrackId>> = HashMap::new();
 
     for track in tracks {
         let key = normalize_metadata_key(
-            track.artist.as_deref().unwrap_or(""),
-            track.title.as_deref().unwrap_or(""),
+            track.tags.artist.as_deref().unwrap_or(""),
+            track.tags.title.as_deref().unwrap_or(""),
         );
         if !key.is_empty() {
-            meta_groups.entry(key).or_default().push(track.id);
+            meta_groups.entry(key).or_default().push(track.id());
         }
     }
 
@@ -111,10 +111,10 @@ fn normalize_metadata_key(artist: &str, title: &str) -> String {
 
 /// Layer 3: Find near-duplicates by embedding cosine similarity.
 pub fn find_embedding_duplicates(
-    embeddings: &[(i64, Vec<f32>)],
+    embeddings: &[(TrackId, Vec<f32>)],
     threshold: f32,
 ) -> Vec<DuplicateGroup> {
-    let mut pairs: Vec<(i64, i64, f32)> = Vec::new();
+    let mut pairs: Vec<(TrackId, TrackId, f32)> = Vec::new();
 
     for i in 0..embeddings.len() {
         for j in (i + 1)..embeddings.len() {

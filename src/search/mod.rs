@@ -1,3 +1,5 @@
+pub mod search_library;
+
 use std::collections::HashMap;
 
 use anyhow::Context;
@@ -5,12 +7,13 @@ use anyhow::Context;
 use crate::features::audio_features::key_name;
 use crate::features::AudioFeatures;
 use crate::embedding::encoder::cosine_similarity;
-use crate::store::{TrackChunkEmbedding, TrackRecord};
+use crate::catalog::{Track, TrackId};
+use crate::embedding::repository::TrackChunkEmbedding;
 
 /// A search result containing a track and its similarity score.
 #[derive(Debug)]
 pub struct SearchResult {
-    pub track: TrackRecord,
+    pub track: Track,
     pub score: f32,
     /// Offset of the best-matching chunk, for section-level ranking.
     pub matched_offset_secs: Option<f64>,
@@ -34,11 +37,11 @@ pub enum RankMode {
 /// Returns the top `limit` results sorted by descending similarity.
 pub fn rank_by_similarity(
     query_embedding: &[f32],
-    track_embeddings: &[(i64, Vec<f32>)],
-    tracks: &[TrackRecord],
+    track_embeddings: &[(TrackId, Vec<f32>)],
+    tracks: &[Track],
     limit: usize,
 ) -> Vec<SearchResult> {
-    let scored: Vec<(i64, f32, Option<f64>)> = track_embeddings
+    let scored: Vec<(TrackId, f32, Option<f64>)> = track_embeddings
         .iter()
         .map(|(id, emb)| (*id, cosine_similarity(query_embedding, emb), None))
         .collect();
@@ -51,10 +54,10 @@ pub fn rank_by_similarity(
 pub fn rank_by_max_pool(
     query_embedding: &[f32],
     chunk_embeddings: &[TrackChunkEmbedding],
-    tracks: &[TrackRecord],
+    tracks: &[Track],
     limit: usize,
 ) -> Vec<SearchResult> {
-    let mut best: HashMap<i64, (f32, f64)> = HashMap::new();
+    let mut best: HashMap<TrackId, (f32, f64)> = HashMap::new();
 
     for chunk in chunk_embeddings {
         let score = cosine_similarity(query_embedding, &chunk.embedding);
@@ -64,7 +67,7 @@ pub fn rank_by_max_pool(
         }
     }
 
-    let scored: Vec<(i64, f32, Option<f64>)> = best
+    let scored: Vec<(TrackId, f32, Option<f64>)> = best
         .into_iter()
         .map(|(id, (score, offset))| (id, score, Some(offset)))
         .collect();
@@ -73,8 +76,8 @@ pub fn rank_by_max_pool(
 }
 
 fn collect_top(
-    mut scored: Vec<(i64, f32, Option<f64>)>,
-    tracks: &[TrackRecord],
+    mut scored: Vec<(TrackId, f32, Option<f64>)>,
+    tracks: &[Track],
     limit: usize,
 ) -> Vec<SearchResult> {
     // Sort by similarity descending, breaking ties on id so ordering is stable.
@@ -88,7 +91,7 @@ fn collect_top(
         .into_iter()
         .take(limit)
         .filter_map(|(id, score, matched_offset_secs)| {
-            tracks.iter().find(|t| t.id == id).map(|track| SearchResult {
+            tracks.iter().find(|t| t.id() == id).map(|track| SearchResult {
                 track: track.clone(),
                 score,
                 matched_offset_secs,
@@ -168,7 +171,7 @@ pub struct SearchFilters {
 impl SearchFilters {
     /// Whether a track passes the filters, given its computed features (if it
     /// has an analysis row).
-    pub fn matches(&self, track: &TrackRecord, computed: Option<&AudioFeatures>) -> bool {
+    pub fn matches(&self, track: &Track, computed: Option<&AudioFeatures>) -> bool {
         // Computed tempo filters (9.1/9.2). `bpm_min`/`bpm_max` read the
         // computed tempo, withheld below the pulse threshold, so a pulseless
         // track is excluded rather than matched against a fabricated value.
@@ -229,7 +232,7 @@ impl SearchFilters {
         }
 
         if let Some(ref key_filter) = self.key {
-            if track.key.as_deref().is_none_or(|k| {
+            if track.tags.key.as_deref().is_none_or(|k| {
                 k.to_uppercase() != key_filter.to_uppercase()
             }) {
                 return false;
@@ -237,7 +240,7 @@ impl SearchFilters {
         }
 
         if let Some(ref genre_filter) = self.genre {
-            if track.genre.as_deref().is_none_or(|g| {
+            if track.tags.genre.as_deref().is_none_or(|g| {
                 !g.to_lowercase().contains(&genre_filter.to_lowercase())
             }) {
                 return false;

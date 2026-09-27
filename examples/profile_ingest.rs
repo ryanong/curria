@@ -36,10 +36,10 @@ use anyhow::{Context, Result};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use curria::signal::{AudioChunk, extract_chunks_from_file};
+use curria::signal::{ExtractedChunks, extract_chunks_from_file};
 use curria::embedding::encoder::{ClapAudioEncoder, detect_device, mel_batch};
 use curria::embedding::mel::MelExtractor;
-use curria::store::Store;
+use curria::Library;
 
 /// Process CPU time consumed so far (user + system, all threads).
 ///
@@ -114,8 +114,8 @@ fn main() -> Result<()> {
         .transpose()?
         .unwrap_or(20);
 
-    let store = Store::open(Path::new(&db))?;
-    let tracks = store.get_all_tracks(None)?;
+    let library = Library::open_with(Path::new(&db), Default::default())?;
+    let tracks = library.catalog().audio_sources()?;
     let device = detect_device()?;
     let mut encoder = ClapAudioEncoder::new(&device)?;
     let mel = MelExtractor::new();
@@ -124,7 +124,7 @@ fn main() -> Result<()> {
     // one-off allocation (and, under CoreML, model compilation) that would
     // otherwise be charged to whichever track happened to be first.
     if let Some(first) = tracks.first() {
-        let (chunks, _) = extract_chunks_from_file(Path::new(&first.path))?;
+        let chunks = extract_chunks_from_file(Path::new(&first.path))?.chunks;
         if let Some(chunk) = chunks.first() {
             encoder.encode_chunks_individually(std::slice::from_ref(&chunk.samples))?;
         }
@@ -143,10 +143,11 @@ fn main() -> Result<()> {
         // The decode phase now yields chunks directly: only the spans that
         // get embedded are decoded, so there is no whole-track buffer to
         // slice afterwards.
-        let (chunks, duration_secs) =
-            measure(&mut totals.decode, || -> Result<(Vec<AudioChunk>, f64)> {
-                extract_chunks_from_file(path)
-            })?;
+        let ExtractedChunks {
+            chunks,
+            duration_secs,
+            ..
+        } = measure(&mut totals.decode, || extract_chunks_from_file(path))?;
 
         if chunks.is_empty() {
             continue;

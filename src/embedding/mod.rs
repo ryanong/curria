@@ -2,7 +2,9 @@
 //! the vectors stored for every track.
 
 pub mod encoder;
+pub mod ingest_tracks;
 pub mod mel;
+pub mod repository;
 
 /// The analyzer version, recorded on every stored embedding.
 ///

@@ -24,7 +24,7 @@
 
 use std::path::{Path, PathBuf};
 
-use curria::store::Store;
+use curria::Library;
 use lofty::file::TaggedFileExt;
 use lofty::tag::ItemKey;
 
@@ -36,17 +36,17 @@ fn main() -> anyhow::Result<()> {
         .nth(1)
         .map(PathBuf::from)
         .unwrap_or(curria::infra::paths::default_db_path()?);
-    let store = Store::open(&db)?;
+    let library = Library::open_with(&db, Default::default())?;
 
     let mut pairs: Vec<(String, f64, f64)> = Vec::new();
     let mut without_tag = 0usize;
 
-    for (track_id, _version, features) in store.load_all_audio_features()? {
-        let Some(track) = store.get_track(track_id)? else {
+    for (track_id, _version, features) in library.features().all()? {
+        let Some(track) = library.catalog().track(track_id)? else {
             continue;
         };
-        match itunnorm_loudness(Path::new(&track.path)) {
-            Some(reference) => pairs.push((track.path, features.lufs as f64, reference)),
+        match itunnorm_loudness(Path::new(track.path())) {
+            Some(reference) => pairs.push((track.source.path, features.lufs as f64, reference)),
             None => without_tag += 1,
         }
     }

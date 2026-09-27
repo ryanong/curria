@@ -13,6 +13,7 @@ use candle_core::{Device, Tensor};
 use std::collections::HashMap;
 
 use crate::features::AudioFeatures;
+use crate::infra::progress::Progress;
 use crate::modeling::classifier::MultiLabelClassifier;
 use crate::modeling::featurization::{FeatureGroup, FeatureStandardizer, build_feature_vector};
 
@@ -120,71 +121,6 @@ impl EvalReport {
         Some(max - min)
     }
 
-    /// Print the report, always alongside its caveats, so a lower but
-    /// trustworthy number is not misread as a regression.
-    pub fn print(&self, heading: &str) {
-        println!("\n{heading}");
-        println!("  train / held-out: {} / {}", self.n_train, self.n_test);
-        println!("  in-sample top-1:       {:>6.1}%", self.in_sample * 100.0);
-        println!("  overall held-out top-1: {:>6.1}%", self.overall * 100.0);
-        println!(
-            "  train/held-out gap:    {:>6.1} pp",
-            (self.in_sample - self.overall) * 100.0
-        );
-        println!(
-            "  majority-label floor:   {:>6.1}%",
-            self.majority_baseline * 100.0
-        );
-
-        println!("\n  By file format (divergence ⇒ model is reading provenance):");
-        println!("  {:<12} {:>6} {:>10}", "Format", "n", "Accuracy");
-        for stratum in &self.by_format {
-            println!(
-                "  {:<12} {:>6} {:>9.1}%",
-                stratum.name,
-                stratum.n,
-                stratum.accuracy * 100.0
-            );
-        }
-        if let Some(gap) = Self::max_gap(&self.by_format, 10) {
-            println!("  max format gap: {:.1} pp", gap * 100.0);
-        }
-
-        println!("\n  By duration bucket (divergence ⇒ duration-dependent noise):");
-        println!("  {:<12} {:>6} {:>10}", "Duration", "n", "Accuracy");
-        for stratum in &self.by_duration {
-            println!(
-                "  {:<12} {:>6} {:>9.1}%",
-                stratum.name,
-                stratum.n,
-                stratum.accuracy * 100.0
-            );
-        }
-        if let Some(gap) = Self::max_gap(&self.by_duration, 10) {
-            println!("  max duration gap: {:.1} pp", gap * 100.0);
-        }
-
-        println!("\n  Per label (recall is the headline; precision and the label's");
-        println!("  chance baseline are shown so a weak label cannot hide):");
-        println!("  {:<16} {:>6} {:>10} {:>10} {:>11} {:>11}", "Label", "n", "Precision", "Recall", "Baseline", "vs base");
-        for m in &self.per_label {
-            let flag = if m.recall - m.prevalence_baseline < 0.25 {
-                "  <- weak"
-            } else {
-                ""
-            };
-            println!(
-                "  {:<16} {:>6} {:>9.1}% {:>9.1}% {:>10.1}% {:>+9.1} pp{}",
-                m.name,
-                m.n_test_positive,
-                m.precision * 100.0,
-                m.recall * 100.0,
-                m.prevalence_baseline * 100.0,
-                (m.recall - m.prevalence_baseline) * 100.0,
-                flag,
-            );
-        }
-    }
 }
 
 /// Container format of a track path, lowercased; `unknown` when absent.
@@ -426,6 +362,7 @@ pub fn train_and_evaluate(
     epochs: usize,
     learning_rate: f64,
     device: &Device,
+    progress: &dyn Progress,
 ) -> Result<EvalReport> {
     train_and_evaluate_seeded(
         samples,
@@ -436,6 +373,7 @@ pub fn train_and_evaluate(
         learning_rate,
         device,
         SPLIT_SEED,
+        progress,
     )
 }
 
@@ -454,6 +392,7 @@ pub fn train_and_evaluate_seeded(
     learning_rate: f64,
     device: &Device,
     split_seed: u64,
+    progress: &dyn Progress,
 ) -> Result<EvalReport> {
     let (report, _, _) = train_and_evaluate_detailed(
         samples,
@@ -465,6 +404,7 @@ pub fn train_and_evaluate_seeded(
         device,
         split_seed,
         crate::modeling::classifier::DEFAULT_WEIGHT_DECAY,
+        progress,
     )?;
     Ok(report)
 }
@@ -487,6 +427,7 @@ pub fn train_and_evaluate_detailed<'a>(
     device: &Device,
     split_seed: u64,
     weight_decay: f64,
+    progress: &dyn Progress,
 ) -> Result<(EvalReport, Vec<Vec<f32>>, Vec<&'a EvalSample>)> {
     if samples.len() < 5 {
         bail!(
@@ -498,6 +439,7 @@ pub fn train_and_evaluate_detailed<'a>(
     let (train, test) = deterministic_split(samples, HOLDOUT_FRACTION, split_seed);
     train_and_evaluate_split(
         &train, &test, num_labels, label_names, groups, epochs, learning_rate, weight_decay, device,
+        progress,
     )
 }
 
@@ -518,6 +460,7 @@ pub fn train_and_evaluate_split<'a>(
     learning_rate: f64,
     weight_decay: f64,
     device: &Device,
+    progress: &dyn Progress,
 ) -> Result<(EvalReport, Vec<Vec<f32>>, Vec<&'a EvalSample>)> {
     if train.len() < 5 {
         bail!(
@@ -537,7 +480,7 @@ pub fn train_and_evaluate_split<'a>(
     let (train_features, train_labels) = stack(train, num_labels, &standardizer, device)?;
     let classifier =
         MultiLabelClassifier::new(train_features.dims()[1], num_labels, device)?;
-    classifier.train(&train_features, &train_labels, epochs, learning_rate, weight_decay)?;
+    classifier.train(&train_features, &train_labels, epochs, learning_rate, weight_decay, progress)?;
 
     // In-sample top-1, so the train/held-out gap is visible and overfitting
     // (task 8.8) is not mistaken for a feature gain.

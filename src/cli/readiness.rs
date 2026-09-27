@@ -1,43 +1,29 @@
-use anyhow::{Result, bail};
+use anyhow::Result;
 
-use crate::modeling::readiness::{ReadinessVerdict, Trend, suggest_candidates};
-use crate::store::Store;
+use crate::library::Library;
+use crate::modeling::assess_readiness::ReadinessAssessment;
+use crate::modeling::readiness::{ReadinessVerdict, Trend};
 
-/// Run the readiness command: report every label's measured verdict, and —
-/// when `label` is given — rank unlabeled candidates for it by embedding
-/// similarity to its existing labeled examples.
-///
-/// The candidate path is deliberately independent of any trained model and of
-/// the label's own readiness: it is the escape route the gate must never
-/// block (design D5).
-pub fn run(store: &Store, label: Option<&str>) -> Result<()> {
+/// Report every label's measured verdict, or — when `label` is given — rank
+/// candidates to label next for it.
+pub fn run(library: &Library, label: Option<&str>) -> Result<()> {
     if let Some(label) = label {
-        return suggest(store, label);
+        return suggest(library, label);
     }
 
-    let model = store.get_latest_model()?;
-    match model {
-        Some(model) => {
-            let verdicts = store.load_readiness(model.id)?;
-            if verdicts.is_empty() {
-                println!(
-                    "No readiness verdicts are stored for the latest model (id {}).\n\
-                     Run 'curria train' to measure readiness.",
-                    model.id
-                );
-            } else {
-                print_report(&verdicts);
-            }
-        }
-        None => {
-            println!(
-                "No trained model found, so no readiness verdicts have been measured.\n\
-                 Use 'curria readiness --label <LABEL>' to suggest tracks to label next, or\n\
-                 run 'curria train' first."
-            );
-        }
+    match library.assess_readiness().run()? {
+        ReadinessAssessment::Measured { verdicts } => print_report(&verdicts),
+        ReadinessAssessment::Unmeasured { model_id } => println!(
+            "No readiness verdicts are stored for the latest model (id {}).\n\
+             Run 'curria train' to measure readiness.",
+            model_id
+        ),
+        ReadinessAssessment::NoModel => println!(
+            "No trained model found, so no readiness verdicts have been measured.\n\
+             Use 'curria readiness --label <LABEL>' to suggest tracks to label next, or\n\
+             run 'curria train' first."
+        ),
     }
-
     Ok(())
 }
 
@@ -105,41 +91,10 @@ fn print_report(verdicts: &[ReadinessVerdict]) {
     }
 }
 
-/// Rank unlabeled candidates for a label by embedding similarity to its
-/// existing labeled examples, and print them (tasks 9.1/9.2).
-fn suggest(store: &Store, label: &str) -> Result<()> {
-    // The label's labeled examples: manual ground truth only. A predicted
-    // label is a guess, and a guess must never seed the centroid the user is
-    // about to label against.
-    let labeled_tracks = store.get_labeled_tracks()?;
-    let mut labeled_embeddings: Vec<Vec<f32>> = Vec::new();
-    for (track, labels) in &labeled_tracks {
-        let has_label = labels.iter().any(|l| l.source == "manual" && l.label == label);
-        if !has_label {
-            continue;
-        }
-        if let Some(e) = store.get_embedding(track.id)? {
-            labeled_embeddings.push(e);
-        }
-    }
-    if labeled_embeddings.is_empty() {
-        bail!(
-            "No labeled examples of '{label}' have embeddings. Label some tracks (or run \
-             'curria ingest' on them) first."
-        );
-    }
-
-    let candidates_tracks = store.tracks_without_manual_label(label)?;
-    let mut candidates: Vec<(i64, Vec<f32>)> = Vec::new();
-    for track in &candidates_tracks {
-        if let Some(e) = store.get_embedding(track.id)? {
-            candidates.push((track.id, e));
-        }
-    }
-
-    let ranked = suggest_candidates(&labeled_embeddings, &candidates, 20);
-
-    if ranked.is_empty() {
+/// Print the ranked candidates for a label.
+fn suggest(library: &Library, label: &str) -> Result<()> {
+    let suggestions = library.suggest_candidates().run(label)?;
+    if suggestions.candidates.is_empty() {
         println!("No unlabeled candidates with embeddings found.");
         return Ok(());
     }
@@ -147,16 +102,16 @@ fn suggest(store: &Store, label: &str) -> Result<()> {
     println!(
         "\nSuggested tracks to label next for '{label}' ({} labeled examples, ranked by\n\
          embedding similarity):",
-        labeled_embeddings.len()
+        suggestions.labeled_examples
     );
     println!("{:<8} {:<40} {:>10}", "Rank", "Title", "Similarity");
     println!("{:-<60}", "");
-    for (rank, (track_id, similarity)) in ranked.iter().enumerate() {
-        let title = candidates_tracks
-            .iter()
-            .find(|t| t.id == *track_id)
-            .map(|t| t.title.as_deref().unwrap_or(&t.path))
-            .unwrap_or("(unknown)");
+    let catalog = library.catalog();
+    for (rank, (track_id, similarity)) in suggestions.candidates.iter().enumerate() {
+        let title = catalog
+            .track(*track_id)?
+            .map(|t| t.display_title().to_string())
+            .unwrap_or_else(|| "(unknown)".to_string());
         println!(
             "{:<8} {:<40} {:>10.3}",
             rank + 1,
@@ -169,6 +124,5 @@ fn suggest(store: &Store, label: &str) -> Result<()> {
         "\nThese are candidates to consider, not predictions: the readiness gate restricts\n\
          what is published as a prediction, never what you can be shown to label next."
     );
-
     Ok(())
 }

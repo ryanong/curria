@@ -44,8 +44,10 @@ use curria::signal::{
     CHUNK_DURATION_SECS, MAX_CHUNKS, MIN_CHUNKS, SPAN_END, SPAN_START, TARGET_SAMPLE_RATE,
     load_audio, resample,
 };
-use curria::embedding::encoder::{ClapAudioEncoder, detect_device, homogeneity, mean_embedding};
-use curria::store::{ChunkEmbedding, Store};
+use curria::embedding::encoder::{ClapAudioEncoder, detect_device};
+use curria::Library;
+use curria::catalog::TrackId;
+use curria::embedding::repository::{ChunkEmbedding, TrackEmbedding};
 
 /// A chunk placement rule: how many chunks, and over what fraction of the track.
 struct Variant {
@@ -153,12 +155,13 @@ fn main() -> Result<()> {
         );
     }
 
-    let store = Store::open(Path::new(&db))?;
+    let library = Library::open_with(Path::new(&db), Default::default())?;
     let device = detect_device()?;
     let mut encoder = ClapAudioEncoder::new(&device)?;
 
-    let mut tracks: Vec<_> = store
-        .get_labeled_tracks()?
+    let mut tracks: Vec<_> = library
+        .catalog()
+        .manual_training_set()?
         .into_iter()
         .map(|(record, _)| record)
         .collect();
@@ -177,11 +180,11 @@ fn main() -> Result<()> {
 
     let (mut done, mut skipped, mut failed, mut chunks_written) = (0usize, 0usize, 0usize, 0usize);
     for (i, track) in tracks.iter().enumerate() {
-        if already_at_variant(&store, track.id, &variant, track.duration_secs)? {
+        if already_at_variant(&library, track.id, &variant, track.duration_secs)? {
             skipped += 1;
             continue;
         }
-        match rechunk(&store, &mut encoder, track.id, Path::new(&track.path), &variant) {
+        match rechunk(&library, &mut encoder, track.id, Path::new(&track.path), &variant) {
             Ok(n) => {
                 done += 1;
                 chunks_written += n;
@@ -216,15 +219,15 @@ fn main() -> Result<()> {
 /// work can be skipped. Compared on offsets rather than count because two
 /// variants can agree on count while sampling entirely different audio.
 fn already_at_variant(
-    store: &Store,
-    track_id: i64,
+    library: &Library,
+    track_id: TrackId,
     variant: &Variant,
     duration_secs: Option<f64>,
 ) -> Result<bool> {
     let Some(duration) = duration_secs else {
         return Ok(false);
     };
-    let stored = store.get_chunk_embeddings(track_id)?;
+    let stored = library.embeddings().chunk_embeddings(track_id)?;
     let expected = variant.offsets(duration);
     if stored.len() != expected.len() || stored.is_empty() {
         return Ok(false);
@@ -236,9 +239,9 @@ fn already_at_variant(
 }
 
 fn rechunk(
-    store: &Store,
+    library: &Library,
     encoder: &mut ClapAudioEncoder,
-    track_id: i64,
+    track_id: TrackId,
     path: &Path,
     variant: &Variant,
 ) -> Result<usize> {
@@ -276,22 +279,18 @@ fn rechunk(
 
     let rows: Vec<ChunkEmbedding> = placed
         .iter()
-        .zip(embeddings.iter())
+        .zip(embeddings)
         .enumerate()
         .map(|(index, ((offset, _), embedding))| ChunkEmbedding {
             chunk_index: index,
             offset_secs: *offset,
-            embedding: embedding.clone(),
+            embedding,
         })
         .collect();
+    let written = rows.len();
 
-    store.replace_chunk_embeddings(track_id, &rows, embedding::VERSION)?;
-    store.upsert_track_embedding(
-        track_id,
-        &mean_embedding(&embeddings),
-        homogeneity(&embeddings),
-        rows.len(),
-        embedding::VERSION,
-    )?;
-    Ok(rows.len())
+    let tx = library.db().transaction()?;
+    curria::embedding::repository::EmbeddingRepository::new(&tx).write(track_id, &TrackEmbedding::from_chunks(rows), embedding::VERSION)?;
+    tx.commit()?;
+    Ok(written)
 }

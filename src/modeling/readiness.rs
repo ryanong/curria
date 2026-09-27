@@ -28,12 +28,14 @@ use anyhow::Result;
 use candle_core::Device;
 use serde::{Deserialize, Serialize};
 
+use crate::catalog::TrackId;
 use crate::embedding::encoder::{centroid, cosine_similarity};
 use crate::modeling::evaluation::{
     EvalReport, EvalSample, HOLDOUT_FRACTION, deterministic_split, train_and_evaluate_split,
 };
 use crate::modeling::featurization::FeatureGroup;
 use crate::infra::config::ReadinessConfig;
+use crate::infra::progress::Progress;
 
 /// Default learning-curve schedule, as fractions of the label's example count.
 ///
@@ -365,6 +367,7 @@ pub fn learning_curve(
     split_seed: u64,
     schedule: &[usize],
     draws: usize,
+    progress: &dyn Progress,
 ) -> Result<LearningCurve> {
     let (train, test) = deterministic_split(samples, HOLDOUT_FRACTION, split_seed);
 
@@ -420,6 +423,7 @@ pub fn learning_curve(
                 learning_rate,
                 weight_decay,
                 device,
+                progress,
             )?;
 
             match report.per_label.get(label_index) {
@@ -632,6 +636,7 @@ pub fn evaluate_readiness(
     bar: &ReadinessBar,
     schedule_fractions: &[f64],
     draws: usize,
+    progress: &dyn Progress,
 ) -> Result<ReadinessReport> {
     let (train, test) = deterministic_split(samples, HOLDOUT_FRACTION, split_seed);
     let (report, probs, _) = train_and_evaluate_split(
@@ -644,6 +649,7 @@ pub fn evaluate_readiness(
         learning_rate,
         weight_decay,
         device,
+        progress,
     )?;
 
     let thresholds = calibrate_thresholds(&probs, &test, num_labels);
@@ -675,6 +681,7 @@ pub fn evaluate_readiness(
             split_seed,
             &schedule,
             draws,
+            progress,
         )?;
 
         let trend = detect_trend(&curve.points);
@@ -732,14 +739,14 @@ pub fn evaluate_readiness(
 /// label to be ready — it is the escape route the gate must never block.
 pub fn suggest_candidates(
     labeled_embeddings: &[Vec<f32>],
-    candidates: &[(i64, Vec<f32>)],
+    candidates: &[(TrackId, Vec<f32>)],
     limit: usize,
-) -> Vec<(i64, f32)> {
+) -> Vec<(TrackId, f32)> {
     if labeled_embeddings.is_empty() || candidates.is_empty() {
         return Vec::new();
     }
     let label_centroid = centroid(labeled_embeddings);
-    let mut scored: Vec<(i64, f32)> = candidates
+    let mut scored: Vec<(TrackId, f32)> = candidates
         .iter()
         .map(|(id, e)| (*id, cosine_similarity(&label_centroid, e)))
         .collect();
@@ -1087,16 +1094,16 @@ mod tests {
         // embedding similarity — no classifier is involved (task 9.2).
         let labeled = vec![vec![0.99f32, 0.01]];
         let candidates = vec![
-            (2i64, vec![-0.99f32, 0.01]),
-            (1i64, vec![0.01f32, 0.99]),
-            (3i64, vec![0.98f32, 0.02]),
+            (TrackId(2), vec![-0.99f32, 0.01]),
+            (TrackId(1), vec![0.01f32, 0.99]),
+            (TrackId(3), vec![0.98f32, 0.02]),
         ];
 
         let ranked = suggest_candidates(&labeled, &candidates, 10);
         assert_eq!(ranked.len(), 3);
-        assert_eq!(ranked[0].0, 3, "nearest candidate first");
-        assert_eq!(ranked[1].0, 1);
-        assert_eq!(ranked[2].0, 2);
+        assert_eq!(ranked[0].0, TrackId(3), "nearest candidate first");
+        assert_eq!(ranked[1].0, TrackId(1));
+        assert_eq!(ranked[2].0, TrackId(2));
         assert!(ranked[0].1 > ranked[2].1, "similarity must fall with distance");
 
         // An empty side degrades to nothing rather than panicking.
@@ -1203,6 +1210,7 @@ mod tests {
             1,
             &[4, 8, 16],
             2,
+            &crate::infra::progress::NoProgress,
         )
         .unwrap();
 

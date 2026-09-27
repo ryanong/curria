@@ -18,7 +18,9 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use curria::lab::traktor;
-use curria::store::{Store, TempoReference, TrackRecord};
+use curria::Library;
+use curria::catalog::{Track, TrackId};
+use curria::lab::repository::{LabRepository, TempoReference};
 
 /// Relative tolerance for calling an estimate and a reference the same tempo
 /// (D14). Wide enough to absorb the ±0.5 BPM rounding in tag values.
@@ -38,27 +40,29 @@ fn main() -> anyhow::Result<()> {
         .nth(1)
         .map(PathBuf::from)
         .unwrap_or(curria::infra::paths::default_db_path()?);
-    let store = Store::open(&db)?;
+    let library = Library::open_with(&db, Default::default())?;
 
-    let tracks: HashMap<i64, TrackRecord> = store
-        .get_all_tracks(None)?
+    let tracks: HashMap<TrackId, Track> = library
+        .catalog()
+        .tracks()?
         .into_iter()
-        .map(|t| (t.id, t))
+        .map(|t| (t.id(), t))
         .collect();
 
-    let reference = ensure_reference(&store, &tracks)?;
+    let reference = ensure_reference(&library, &tracks)?;
     if reference.is_empty() {
         println!("No reference tempos available; nothing to validate against.");
         return Ok(());
     }
 
-    let features: HashMap<i64, curria::features::AudioFeatures> = store
-        .load_all_audio_features()?
+    let features: HashMap<TrackId, curria::features::AudioFeatures> = library
+        .features()
+        .all()?
         .into_iter()
         .map(|(id, _version, f)| (id, f))
         .collect();
 
-    let labels = label_map(&store, &tracks)?;
+    let labels = label_map(&library, &tracks)?;
 
     println!("# Tempo validation report\n");
     describe_skew(&reference, &tracks, &labels);
@@ -144,7 +148,7 @@ fn main() -> anyhow::Result<()> {
     for (error, r, est) in misses.iter().take(10) {
         let name = tracks
             .get(&r.track_id)
-            .map(|t| t.path.rsplit('/').next().unwrap_or(&t.path).to_string())
+            .map(|t| t.path().rsplit('/').next().unwrap_or(&t.path()).to_string())
             .unwrap_or_default();
         println!(
             "  ours {:>7.1}, Traktor {:>7.2}, off by {:>5.1}%  {}",
@@ -181,9 +185,9 @@ fn main() -> anyhow::Result<()> {
 /// would buy and what it would cost.
 fn report_abstentions(
     reference: &[TempoReference],
-    features: &HashMap<i64, curria::features::AudioFeatures>,
-    tracks: &HashMap<i64, TrackRecord>,
-    labels: &HashMap<i64, String>,
+    features: &HashMap<TrackId, curria::features::AudioFeatures>,
+    tracks: &HashMap<TrackId, Track>,
+    labels: &HashMap<TrackId, String>,
 ) {
     use curria::features::audio_features::PULSE_THRESHOLD;
 
@@ -197,7 +201,7 @@ fn report_abstentions(
         }
         let name = tracks
             .get(&r.track_id)
-            .map(|t| t.path.rsplit('/').next().unwrap_or(&t.path).to_string())
+            .map(|t| t.path().rsplit('/').next().unwrap_or(&t.path()).to_string())
             .unwrap_or_default();
         rows.push((
             f.beat_confidence as f64,
@@ -282,8 +286,8 @@ fn report_abstentions(
 /// most plainly. Reported over the whole library rather than the reference
 /// subset, since only 15 STILL tracks carry a beatgrid.
 fn report_still_pulselessness(
-    features: &HashMap<i64, curria::features::AudioFeatures>,
-    labels: &HashMap<i64, String>,
+    features: &HashMap<TrackId, curria::features::AudioFeatures>,
+    labels: &HashMap<TrackId, String>,
 ) {
     let mut by_label: HashMap<&str, Vec<&curria::features::AudioFeatures>> = HashMap::new();
     for (id, f) in features {
@@ -326,9 +330,9 @@ fn report_still_pulselessness(
 /// scored. Selected by filename keyword, so the set is reproducible; the
 /// judgement is not automatable.
 fn report_hard_cases(
-    features: &HashMap<i64, curria::features::AudioFeatures>,
-    tracks: &HashMap<i64, TrackRecord>,
-    labels: &HashMap<i64, String>,
+    features: &HashMap<TrackId, curria::features::AudioFeatures>,
+    tracks: &HashMap<TrackId, Track>,
+    labels: &HashMap<TrackId, String>,
 ) {
     /// Keywords naming traditions the tempogram has no right to handle well:
     /// syllabic vocal percussion, un-gridded hand drumming, and sustained
@@ -341,14 +345,14 @@ fn report_hard_cases(
     let mut rows: Vec<(f64, String, String, String, f32)> = Vec::new();
     for (id, f) in features {
         let Some(track) = tracks.get(id) else { continue };
-        let haystack = track.path.to_lowercase();
+        let haystack = track.path().to_lowercase();
         if !KEYWORDS.iter().any(|k| haystack.contains(k)) {
             continue;
         }
         rows.push((
             f.beat_confidence as f64,
             labels.get(id).cloned().unwrap_or_else(|| "-".into()),
-            track.path.rsplit('/').next().unwrap_or(&track.path).to_string(),
+            track.path().rsplit('/').next().unwrap_or(&track.path()).to_string(),
             f.primary_tempo()
                 .map(|b| format!("{b:.1}"))
                 .unwrap_or_else(|| "none".into()),
@@ -382,40 +386,42 @@ fn pulsed_tempo(features: &curria::features::AudioFeatures) -> Option<f64> {
 /// Load the reference tempos, building the table from tags and Traktor frames
 /// the first time.
 fn ensure_reference(
-    store: &Store,
-    tracks: &HashMap<i64, TrackRecord>,
+    library: &Library,
+    tracks: &HashMap<TrackId, Track>,
 ) -> anyhow::Result<Vec<TempoReference>> {
-    let existing = store.load_tempo_reference()?;
+    let lab = LabRepository::new(library.db().conn());
+    let existing = lab.tempo_reference()?;
     if !existing.is_empty() {
         return Ok(existing);
     }
 
     eprintln!("Building the tempo reference table from tags and Traktor frames...");
     for track in tracks.values() {
-        let traktor_bpm = traktor::beatgrid_bpm(Path::new(&track.path))
+        let traktor_bpm = traktor::beatgrid_bpm(Path::new(track.path()))
             .unwrap_or(None)
             .map(|b| b as f64);
-        if track.bpm.is_none() && traktor_bpm.is_none() {
+        if track.tags.bpm.is_none() && traktor_bpm.is_none() {
             continue;
         }
-        store.upsert_tempo_reference(track.id, track.bpm, traktor_bpm)?;
+        lab.upsert_tempo_reference(track.id(), track.tags.bpm, traktor_bpm)?;
     }
-    store.load_tempo_reference()
+    lab.tempo_reference()
 }
 
 /// Manual label per track, for the per-label breakdown.
 fn label_map(
-    store: &Store,
-    tracks: &HashMap<i64, TrackRecord>,
-) -> anyhow::Result<HashMap<i64, String>> {
+    library: &Library,
+    tracks: &HashMap<TrackId, Track>,
+) -> anyhow::Result<HashMap<TrackId, String>> {
     let mut map = HashMap::new();
     for id in tracks.keys() {
-        if let Some(label) = store
-            .get_labels_for_track(*id)?
+        if let Some(label) = library
+            .catalog()
+            .labels_for(*id)?
             .into_iter()
-            .find(|l| l.source == "manual")
+            .find(|l| l.is_manual())
         {
-            map.insert(*id, label.label);
+            map.insert(*id, label.name);
         }
     }
     Ok(map)
@@ -424,8 +430,8 @@ fn label_map(
 /// State the reference set's composition, so its agreement is not over-read.
 fn describe_skew(
     reference: &[TempoReference],
-    tracks: &HashMap<i64, TrackRecord>,
-    labels: &HashMap<i64, String>,
+    tracks: &HashMap<TrackId, Track>,
+    labels: &HashMap<TrackId, String>,
 ) {
     let with_tag = reference.iter().filter(|r| r.tag_bpm.is_some()).count();
     let with_traktor = reference.iter().filter(|r| r.traktor_bpm.is_some()).count();
@@ -438,7 +444,7 @@ fn describe_skew(
     let mut by_label: HashMap<String, usize> = HashMap::new();
     for r in reference {
         if let Some(track) = tracks.get(&r.track_id) {
-            let ext = Path::new(&track.path)
+            let ext = Path::new(&track.path())
                 .extension()
                 .and_then(|e| e.to_str())
                 .unwrap_or("none")
@@ -543,7 +549,7 @@ impl Score {
 /// Score the estimator against one reference source.
 fn score(
     reference: &[TempoReference],
-    features: &HashMap<i64, curria::features::AudioFeatures>,
+    features: &HashMap<TrackId, curria::features::AudioFeatures>,
     pick: impl Fn(&TempoReference) -> Option<f64>,
 ) -> Score {
     let mut score = Score::default();

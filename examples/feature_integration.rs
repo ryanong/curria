@@ -28,7 +28,10 @@ use std::path::PathBuf;
 use curria::embedding::encoder::EMBEDDING_DIM;
 use curria::modeling::evaluation::{self, EvalReport, EvalSample, SPLIT_SEED};
 use curria::modeling::featurization::{FeatureGroup, RETAINED_GROUPS, columns_of};
-use curria::store::Store;
+use curria::Library;
+use curria::cli::presenters::print_eval_report;
+use curria::lab::StderrProgress;
+use curria::lab::repository::LabRepository;
 
 /// Training length and step size. The production defaults (100 epochs at
 /// 0.001) barely move a 512-dim linear layer on this library; these are large
@@ -88,9 +91,9 @@ fn main() -> Result<()> {
         holdout: args.iter().any(|a| a == "--holdout"),
     };
 
-    let store = Store::open(&config.db)?;
+    let library = Library::open_with(&config.db, Default::default())?;
 
-    let (samples, paths, label_names) = load_samples(&store)?;
+    let (samples, paths, label_names) = load_samples(&library)?;
     if samples.is_empty() {
         anyhow::bail!("no labeled tracks with embeddings found in {}", config.db.display());
     }
@@ -100,7 +103,7 @@ fn main() -> Result<()> {
     // as the reference baseline — the stored `holdout` table — so it is
     // comparable to the 80.2% figure rather than to a freshly hashed split.
     if config.holdout {
-        let holdout_paths = store.load_holdout_paths()?;
+        let holdout_paths = LabRepository::new(library.db().conn()).holdout_paths()?;
         return run_holdout_comparison(&samples, &paths, &label_names, &config, &holdout_paths);
     }
 
@@ -212,8 +215,9 @@ fn main() -> Result<()> {
             &device,
             primary,
             config.weight_decay,
+            &StderrProgress,
         )?;
-        report.print(&format!("{name} (seed {primary})"));
+        print_eval_report(&report, &format!("{name} (seed {primary})"));
         let in_scope_acc = in_scope_top1(&probs, &test, &in_scope);
         println!("  in-scope held-out top-1 (excluding LYRICAL): {:>6.1}%", in_scope_acc * 100.0);
     }
@@ -259,6 +263,7 @@ fn average_over_seeds(
             device,
             *seed,
             config.weight_decay,
+            &StderrProgress,
         )?;
         in_sample += report.in_sample;
         overall += report.overall;
@@ -384,8 +389,9 @@ fn run_holdout_comparison(
         config.learning_rate,
         config.weight_decay,
         &device,
+        &StderrProgress,
     )?;
-    report.print("Retained computed feature groups (the post-change feature set)");
+    print_eval_report(&report, "Retained computed feature groups (the post-change feature set)");
     let in_scope_acc = in_scope_top1(&probs, &test_samples, &in_scope);
     println!(
         "  in-scope held-out top-1 (excluding LYRICAL): {:>6.1}%",
@@ -395,16 +401,16 @@ fn run_holdout_comparison(
     Ok(())
 }
 
-/// Load labeled samples through the production store, in stable path order so
-/// the split is reproducible across runs.
-fn load_samples(store: &Store) -> Result<(Vec<EvalSample>, Vec<String>, Vec<String>)> {
-    let mut labeled = store.get_labeled_tracks()?;
+/// Load labeled samples through the production repositories, in stable path
+/// order so the split is reproducible across runs.
+fn load_samples(library: &Library) -> Result<(Vec<EvalSample>, Vec<String>, Vec<String>)> {
+    let mut labeled = library.catalog().manual_training_set()?;
     // Stable order so the index-based split is reproducible across runs.
     labeled.sort_by(|a, b| a.0.path.cmp(&b.0.path));
 
     let mut label_names: Vec<String> = labeled
         .iter()
-        .flat_map(|(_, labels)| labels.iter().map(|l| l.label.clone()))
+        .flat_map(|(_, labels)| labels.iter().cloned())
         .collect::<std::collections::HashSet<_>>()
         .into_iter()
         .collect();
@@ -416,24 +422,22 @@ fn load_samples(store: &Store) -> Result<(Vec<EvalSample>, Vec<String>, Vec<Stri
     let mut missing_features = 0;
 
     for (track, labels) in &labeled {
-        let embedding = match store.get_embedding(track.id)? {
+        let embedding = match library.embeddings().mean_embedding(track.id)? {
             Some(e) => e,
             None => {
                 missing_embeddings += 1;
                 continue;
             }
         };
-        let computed = store.get_audio_features(track.id)?;
+        let computed = library.features().get(track.id)?;
         if computed.is_none() {
             missing_features += 1;
         }
 
         let mut multi_hot = vec![0.0f32; label_names.len()];
         for label in labels {
-            if label.source == "manual" {
-                if let Some(i) = label_names.iter().position(|n| *n == label.label) {
-                    multi_hot[i] = 1.0;
-                }
+            if let Some(i) = label_names.iter().position(|n| n == label) {
+                multi_hot[i] = 1.0;
             }
         }
 

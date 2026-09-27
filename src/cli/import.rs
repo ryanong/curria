@@ -1,44 +1,37 @@
 use anyhow::{Result, bail};
-use std::path::Path;
+use std::path::PathBuf;
 
-use crate::catalog::import::{
-    parse_itunes_xml, parse_rekordbox_xml, parse_traktor_nml, scan_directory_id3,
-};
-use crate::store::Store;
+use crate::catalog::import_library::ImportSource;
+use crate::library::Library;
 
-/// Run the import command.
 pub fn run(
-    store: &Store,
-    rekordbox: Option<&Path>,
-    traktor: Option<&Path>,
-    itunes: Option<&Path>,
-    scan: Option<&Path>,
+    library: &Library,
+    rekordbox: Option<PathBuf>,
+    traktor: Option<PathBuf>,
+    itunes: Option<PathBuf>,
+    scan: Option<PathBuf>,
 ) -> Result<()> {
-    let tracks = if let Some(path) = rekordbox {
+    let source = if let Some(path) = rekordbox {
         eprintln!("Importing from Rekordbox XML: {}", path.display());
-        parse_rekordbox_xml(path)?
+        ImportSource::Rekordbox(path)
     } else if let Some(path) = traktor {
         eprintln!("Importing from Traktor NML: {}", path.display());
-        parse_traktor_nml(path)?
+        ImportSource::Traktor(path)
     } else if let Some(path) = itunes {
         eprintln!("Importing from iTunes XML: {}", path.display());
-        parse_itunes_xml(path)?
+        ImportSource::Itunes(path)
     } else if let Some(path) = scan {
         eprintln!("Scanning directory for ID3 tags: {}", path.display());
-        scan_directory_id3(path)?
+        ImportSource::Scan(path)
     } else {
         bail!("No import source specified. Use --rekordbox, --traktor, --itunes, or --scan.");
     };
 
-    eprintln!("Found {} tracks to import", tracks.len());
-
-    let mut imported = 0;
-    for track in &tracks {
-        store.upsert_track(track)?;
-        imported += 1;
+    let report = library.import().run(&source)?;
+    for warning in &report.warnings {
+        eprintln!("Warning: {warning}");
     }
-
-    println!("Import complete: {imported} tracks imported/updated");
-
+    eprintln!("Found {} tracks to import", report.found);
+    println!("Import complete: {} tracks imported/updated", report.imported);
     Ok(())
 }

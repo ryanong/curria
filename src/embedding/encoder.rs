@@ -34,15 +34,12 @@ pub const EMBEDDING_DIM: usize = 512;
 /// This governs only the 512→N linear layer used by `train` and `classify`.
 /// The CLAP encoders run on ONNX Runtime (see [`build_session`]), which does
 /// not consult this device and currently registers no GPU execution provider —
-/// so ingest is CPU-bound regardless of what this returns. The messages below
-/// say so, to avoid implying that a `metal` build accelerates embedding.
+/// so ingest is CPU-bound regardless of what this returns. [`describe_device`]
+/// says so, to avoid implying that a `metal` build accelerates embedding.
 pub fn detect_device() -> Result<Device> {
     #[cfg(feature = "metal")]
     {
         if let Ok(device) = Device::new_metal(0) {
-            eprintln!(
-                "Classifier head: Metal. CLAP encoding stays on CPU (ONNX Runtime)."
-            );
             return Ok(device);
         }
     }
@@ -50,15 +47,22 @@ pub fn detect_device() -> Result<Device> {
     #[cfg(feature = "cuda")]
     {
         if let Ok(device) = Device::new_cuda(0) {
-            eprintln!(
-                "Classifier head: CUDA. CLAP encoding stays on CPU (ONNX Runtime)."
-            );
             return Ok(device);
         }
     }
 
-    eprintln!("Classifier head: CPU. CLAP encoding also on CPU (ONNX Runtime).");
     Ok(Device::Cpu)
+}
+
+/// Where the classifier head runs on `device`, and where CLAP encoding runs.
+pub fn describe_device(device: &Device) -> &'static str {
+    if device.is_metal() {
+        "Classifier head: Metal. CLAP encoding stays on CPU (ONNX Runtime)."
+    } else if device.is_cuda() {
+        "Classifier head: CUDA. CLAP encoding stays on CPU (ONNX Runtime)."
+    } else {
+        "Classifier head: CPU. CLAP encoding also on CPU (ONNX Runtime)."
+    }
 }
 
 /// Download a file from the CLAP ONNX repo, using the local HF cache.
@@ -93,22 +97,22 @@ fn download(filename: &str) -> Result<PathBuf> {
 /// Note this is the only device knob that affects ingest cost. The candle
 /// device from [`detect_device`] drives the classifier head, not these
 /// sessions.
-fn build_session(path: &PathBuf) -> Result<Session> {
+fn build_session(path: &PathBuf, notes: &mut Vec<String>) -> Result<Session> {
     #[cfg(feature = "coreml")]
     {
         // A CoreML session can fail at *commit* time, not just registration:
         // the model is handed to CoreML to compile, and an export it cannot
         // plan is a hard error. Try it, then fall back to a plain CPU session.
-        match commit_session(path, true) {
+        match commit_session(path, true, notes) {
             Ok(session) => return Ok(session),
-            Err(e) => eprintln!(
+            Err(e) => notes.push(format!(
                 "CLAP encoding: falling back to CPU, CoreML could not compile this model.\n  {}",
                 first_line(&e)
-            ),
+            )),
         }
     }
 
-    commit_session(path, false)
+    commit_session(path, false, notes)
 }
 
 /// First line of an error chain, for a one-line diagnostic.
@@ -125,7 +129,7 @@ fn first_line(error: &anyhow::Error) -> String {
         .to_string()
 }
 
-fn commit_session(path: &PathBuf, use_coreml: bool) -> Result<Session> {
+fn commit_session(path: &PathBuf, use_coreml: bool, notes: &mut Vec<String>) -> Result<Session> {
     let builder = Session::builder()
         .context("Failed to create ONNX session builder")?
         .with_intra_threads(onnx_threads())
@@ -134,7 +138,7 @@ fn commit_session(path: &PathBuf, use_coreml: bool) -> Result<Session> {
         .map_err(|e| anyhow::anyhow!("Failed to configure ONNX intra-op spinning: {e}"))?;
 
     let mut builder = if use_coreml {
-        with_coreml(builder)?
+        with_coreml(builder, notes)?
     } else {
         builder
     };
@@ -163,11 +167,14 @@ fn allow_spinning() -> bool {
 /// Measured slower than CPU on the CLAP HTSAT export (see [`build_session`]),
 /// so this is opt-in and off by default.
 #[cfg(feature = "coreml")]
-fn with_coreml(builder: ort::session::builder::SessionBuilder) -> Result<ort::session::builder::SessionBuilder> {
+fn with_coreml(
+    builder: ort::session::builder::SessionBuilder,
+    notes: &mut Vec<String>,
+) -> Result<ort::session::builder::SessionBuilder> {
     use ort::ep::coreml::ComputeUnits;
 
     if std::env::var_os("CURRIA_NO_COREML").is_some() {
-        eprintln!("CLAP encoding: CPU (CoreML disabled by CURRIA_NO_COREML).");
+        notes.push("CLAP encoding: CPU (CoreML disabled by CURRIA_NO_COREML).".to_string());
         return Ok(builder);
     }
 
@@ -186,11 +193,11 @@ fn with_coreml(builder: ort::session::builder::SessionBuilder) -> Result<ort::se
     // an ingest that is merely slow beats one that refuses to run.
     match builder.with_execution_providers([provider.build().fail_silently()]) {
         Ok(builder) => {
-            eprintln!("CLAP encoding: CoreML (unsupported ops stay on CPU).");
+            notes.push("CLAP encoding: CoreML (unsupported ops stay on CPU).".to_string());
             Ok(builder)
         }
         Err(e) => {
-            eprintln!("CLAP encoding: CPU (CoreML registration failed: {e}).");
+            notes.push(format!("CLAP encoding: CPU (CoreML registration failed: {e})."));
             Ok(e.recover())
         }
     }
@@ -205,7 +212,10 @@ fn coreml_cache_dir() -> Option<PathBuf> {
 }
 
 #[cfg(not(feature = "coreml"))]
-fn with_coreml(builder: ort::session::builder::SessionBuilder) -> Result<ort::session::builder::SessionBuilder> {
+fn with_coreml(
+    builder: ort::session::builder::SessionBuilder,
+    _notes: &mut Vec<String>,
+) -> Result<ort::session::builder::SessionBuilder> {
     Ok(builder)
 }
 
@@ -311,14 +321,14 @@ fn has_input(session: &Session, name: &str) -> bool {
     session.inputs().iter().any(|i| i.name() == name)
 }
 
-/// Log a model's declared inputs/outputs when `CURRIA_DEBUG` is set.
-fn debug_io(label: &str, session: &Session) {
+/// Note a model's declared inputs/outputs when `CURRIA_DEBUG` is set.
+fn debug_io(label: &str, session: &Session, notes: &mut Vec<String>) {
     if std::env::var_os("CURRIA_DEBUG").is_none() {
         return;
     }
     let inputs: Vec<&str> = session.inputs().iter().map(|i| i.name()).collect();
     let outputs: Vec<&str> = session.outputs().iter().map(|o| o.name()).collect();
-    eprintln!("{label} model inputs: {inputs:?}, outputs: {outputs:?}");
+    notes.push(format!("{label} model inputs: {inputs:?}, outputs: {outputs:?}"));
 }
 
 /// CLAP audio encoder: log-mel spectrogram → HTSAT → 512-d projection.
@@ -336,14 +346,18 @@ pub struct ClapAudioEncoder {
     mel: MelExtractor,
     output_name: String,
     wants_is_longer: bool,
+    /// How the session was set up (execution provider, fallbacks), for the
+    /// caller to report.
+    notes: Vec<String>,
 }
 
 impl ClapAudioEncoder {
     /// Load the audio branch (downloads ~118 MB on first use).
     pub fn new(_device: &Device) -> Result<Self> {
         let path = download(AUDIO_MODEL_FILE)?;
-        let session = build_session(&path)?;
-        debug_io("CLAP audio", &session);
+        let mut notes = Vec::new();
+        let session = build_session(&path, &mut notes)?;
+        debug_io("CLAP audio", &session, &mut notes);
         let output_name = resolve_output(&session, "audio_embeds")?;
         let wants_is_longer = has_input(&session, "is_longer");
 
@@ -352,7 +366,13 @@ impl ClapAudioEncoder {
             mel: MelExtractor::new(),
             output_name,
             wants_is_longer,
+            notes,
         })
+    }
+
+    /// How the session was set up, for the caller to report.
+    pub fn notes(&self) -> &[String] {
+        &self.notes
     }
 
     /// Embed several chunks and return one L2-normalized embedding per chunk.
@@ -498,6 +518,8 @@ pub struct ClapTextEncoder {
     output_name: String,
     wants_attention_mask: bool,
     wants_token_type_ids: bool,
+    /// How the session was set up, for the caller to report.
+    notes: Vec<String>,
 }
 
 impl ClapTextEncoder {
@@ -507,8 +529,9 @@ impl ClapTextEncoder {
         let tokenizer_path = download(TOKENIZER_FILE)?;
         let tokenizer = tokenizers::Tokenizer::from_file(&tokenizer_path)
             .map_err(|e| anyhow::anyhow!("Failed to load CLAP tokenizer: {e}"))?;
-        let session = build_session(&path)?;
-        debug_io("CLAP text", &session);
+        let mut notes = Vec::new();
+        let session = build_session(&path, &mut notes)?;
+        debug_io("CLAP text", &session, &mut notes);
         if !has_input(&session, "input_ids") {
             bail!("CLAP text model does not expose an `input_ids` input");
         }
@@ -522,7 +545,13 @@ impl ClapTextEncoder {
             output_name,
             wants_attention_mask,
             wants_token_type_ids,
+            notes,
         })
+    }
+
+    /// How the session was set up, for the caller to report.
+    pub fn notes(&self) -> &[String] {
+        &self.notes
     }
 
     /// Embed a natural-language query into the shared 512-d CLAP space.

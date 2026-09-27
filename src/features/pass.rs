@@ -39,15 +39,17 @@ use crate::signal::{StreamResampler, WindowedDecoder};
 /// Every track that does decode gets a record, which is what makes feature
 /// coverage complete by construction rather than by luck of which tags a file
 /// happens to carry.
-pub fn analyze_file(path: &Path) -> Result<AudioFeatures> {
-    let (series, stereo, dynamics) = collect(path)?;
+///
+/// Returns the features and any decode warnings raised along the way.
+pub fn analyze_file(path: &Path) -> Result<(AudioFeatures, Vec<String>)> {
+    let (series, stereo, dynamics, warnings) = collect(path)?;
     if series.frames == 0 {
         bail!(
             "{} decoded to less than one analysis frame",
             path.display()
         );
     }
-    Ok(assemble(&series, stereo.width(), dynamics))
+    Ok((assemble(&series, stereo.width(), dynamics), warnings))
 }
 
 /// Stream the file through the three accumulators.
@@ -57,7 +59,12 @@ pub fn analyze_file(path: &Path) -> Result<AudioFeatures> {
 /// function of the series.
 fn collect(
     path: &Path,
-) -> Result<(FrameSeries, StereoCollector, crate::features::dynamics::Dynamics)> {
+) -> Result<(
+    FrameSeries,
+    StereoCollector,
+    crate::features::dynamics::Dynamics,
+    Vec<String>,
+)> {
     let mut decoder = WindowedDecoder::open(path)?;
     let info = decoder.info();
     let channels = info.channels.max(1);
@@ -94,7 +101,7 @@ fn collect(
     frames.push(&converted);
     dynamics.push(&converted);
 
-    Ok((frames.finish(), stereo, dynamics.finish()))
+    Ok((frames.finish(), stereo, dynamics.finish(), decoder.take_warnings()))
 }
 
 /// Run every estimator over one track's reduced series.
@@ -158,7 +165,7 @@ mod tests {
         // of that reaches the pass, which reads audio only.
         for name in ["tone.mp3", "tone.m4a", "tone.flac", "tone_noxing.mp3"] {
             let path = fixture(name);
-            let features = analyze_file(&path).unwrap_or_else(|e| panic!("{name}: {e:#}"));
+            let (features, _) = analyze_file(&path).unwrap_or_else(|e| panic!("{name}: {e:#}"));
             assert!(
                 features.analyzed_secs > 0.0,
                 "{name} analysed zero seconds"
@@ -171,7 +178,7 @@ mod tests {
     fn a_pure_tone_is_reported_as_pulseless_with_no_tempo() {
         // The fixtures are steady tones: no transients, so nothing to lock a
         // pulse to, and the record must say so rather than guess a tempo.
-        let features = analyze_file(&fixture("tone.flac")).unwrap();
+        let (features, _) = analyze_file(&fixture("tone.flac")).unwrap();
         assert!(!features.has_pulse(), "a steady tone has no pulse");
         assert_eq!(features.primary_tempo(), None);
         assert_eq!(features.tempo_stability, None);

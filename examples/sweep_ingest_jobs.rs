@@ -36,7 +36,8 @@ use anyhow::{Context, Result};
 use curria::signal::extract_chunks_from_file;
 use curria::catalog::dedup::compute_file_hash;
 use curria::embedding::encoder::{ClapAudioEncoder, detect_device};
-use curria::store::{Store, TrackRecord};
+use curria::Library;
+use curria::catalog::AudioSource;
 
 /// Peak resident set size so far, in bytes, for this process.
 ///
@@ -73,7 +74,7 @@ fn warm_chunk() -> Vec<f32> {
 /// Run the real per-track pipeline for one track. Returns the chunk count
 /// processed, or 0 if the track failed (the harness ignores failures; the
 /// production path is what isolates them).
-fn process_track(track: &TrackRecord, encoder: &mut ClapAudioEncoder) -> usize {
+fn process_track(track: &AudioSource, encoder: &mut ClapAudioEncoder) -> usize {
     let path = Path::new(&track.path);
     if !path.exists() {
         return 0;
@@ -81,9 +82,10 @@ fn process_track(track: &TrackRecord, encoder: &mut ClapAudioEncoder) -> usize {
     if compute_file_hash(path).is_err() {
         return 0;
     }
-    let Ok((chunks, _)) = extract_chunks_from_file(path) else {
+    let Ok(extracted) = extract_chunks_from_file(path) else {
         return 0;
     };
+    let chunks = extracted.chunks;
     if chunks.is_empty() {
         return 0;
     }
@@ -114,10 +116,11 @@ fn main() -> Result<()> {
         .transpose()?
         .unwrap_or(80);
 
-    let store = Store::open(Path::new(&db))?;
-    let tracks: Arc<Vec<TrackRecord>> = Arc::new(
-        store
-            .get_all_tracks(None)?
+    let library = Library::open_with(Path::new(&db), Default::default())?;
+    let tracks: Arc<Vec<AudioSource>> = Arc::new(
+        library
+            .catalog()
+            .audio_sources()?
             .into_iter()
             .take(limit)
             .collect(),

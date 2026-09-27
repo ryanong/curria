@@ -1,9 +1,285 @@
-pub mod analyze;
-pub mod import;
-pub mod ingest;
-pub mod train;
-pub mod classify;
-pub mod search;
-pub mod list;
-pub mod dedup;
-pub mod readiness;
+//! The command-line client: argument parsing, one module per command that
+//! invokes its use case and presents the result, and a terminal progress bar.
+//! Everything printed by curria is printed from here.
+
+mod analyze;
+mod classify;
+mod dedup;
+mod import;
+mod ingest;
+mod list;
+pub mod presenters;
+mod progress;
+mod readiness;
+mod search;
+mod train;
+
+use anyhow::Result;
+use clap::{Parser, Subcommand};
+use std::path::PathBuf;
+
+use crate::infra::paths::Paths;
+use crate::library::Library;
+use crate::search::{RankMode, SearchFilters, parse_tempo_range};
+
+#[derive(Parser)]
+#[command(name = "curria", version, about = "DJ music classifier and semantic search")]
+pub struct Cli {
+    /// Path to the SQLite database (default: ~/.curria/library.db)
+    #[arg(long, global = true)]
+    pub db: Option<PathBuf>,
+
+    /// Path to a TOML config file (default: ~/.curria/config.toml)
+    #[arg(long, global = true)]
+    pub config: Option<PathBuf>,
+
+    #[command(subcommand)]
+    pub command: Commands,
+}
+
+#[derive(Subcommand)]
+pub enum Commands {
+    /// Import tracks from a DJ library or directory
+    Import {
+        /// Path to Rekordbox XML export
+        #[arg(long)]
+        rekordbox: Option<PathBuf>,
+
+        /// Path to Traktor NML collection
+        #[arg(long)]
+        traktor: Option<PathBuf>,
+
+        /// Path to iTunes Music Library XML
+        #[arg(long)]
+        itunes: Option<PathBuf>,
+
+        /// Directory to scan for audio files (ID3 tags)
+        #[arg(long)]
+        scan: Option<PathBuf>,
+    },
+
+    /// Ingest audio files and compute CLAP embeddings
+    Ingest {
+        /// Re-embed all tracks, even those with existing embeddings
+        #[arg(long)]
+        reprocess: bool,
+
+        /// Number of tracks to process concurrently (default: one per 8 cores,
+        /// so 2 on a 10-core machine). Each worker adds roughly 1 GB of
+        /// resident memory — the first ~1 GB is the base CLAP session.
+        #[arg(long, default_value_t = crate::embedding::encoder::default_ingest_jobs())]
+        jobs: usize,
+    },
+
+    /// Compute audio features (tempo, key, dynamics, spectral shape)
+    Analyze {
+        /// Recompute features for all tracks, even those already at the
+        /// current feature version
+        #[arg(long)]
+        reprocess: bool,
+
+        /// Number of tracks to analyse concurrently (default: one per core)
+        #[arg(long, default_value_t = crate::features::analyze_tracks::default_analyze_jobs())]
+        jobs: usize,
+    },
+
+    /// Train a multi-label classifier on labeled tracks
+    Train {
+        /// Directory with subdirectories as label names
+        #[arg(value_name = "LABEL_DIR")]
+        label_dir: Option<PathBuf>,
+
+        /// Path to CSV file mapping track paths to labels
+        #[arg(long)]
+        labels: Option<PathBuf>,
+
+        /// Number of training epochs
+        #[arg(long, default_value = "100")]
+        epochs: usize,
+
+        /// Learning rate
+        #[arg(long, default_value = "0.001")]
+        lr: f64,
+
+        /// Compute zero-shot baseline before training
+        #[arg(long)]
+        zero_shot_baseline: bool,
+    },
+
+    /// Classify unlabeled tracks using the trained model
+    Classify {
+        /// Confidence threshold override applied to every label (diagnostic).
+        /// When absent, each label uses its own calibrated threshold.
+        #[arg(long)]
+        threshold: Option<f64>,
+
+        /// Re-classify all tracks, including those with existing predictions
+        #[arg(long)]
+        all: bool,
+
+        /// Print per-label feature attribution for each classified track
+        #[arg(long)]
+        explain: bool,
+
+        /// Disable the readiness gate, storing every prediction with ordinary
+        /// provenance
+        #[arg(long)]
+        no_gate: bool,
+    },
+
+    /// Report per-label readiness and suggest tracks to label next
+    Readiness {
+        /// Suggest unlabeled candidates for this label (embedding similarity
+        /// to its existing labeled examples; needs no trained model)
+        #[arg(long)]
+        label: Option<String>,
+    },
+
+    /// Semantic search over the library using natural language
+    Search {
+        /// Natural language search query
+        query: String,
+
+        /// Maximum number of results to return
+        #[arg(long, default_value = "10")]
+        limit: usize,
+
+        /// Filter by label
+        #[arg(long)]
+        label: Option<String>,
+
+        /// Minimum BPM filter
+        #[arg(long)]
+        bpm_min: Option<f64>,
+
+        /// Maximum BPM filter
+        #[arg(long)]
+        bpm_max: Option<f64>,
+
+        /// Filter by musical key (tag-derived)
+        #[arg(long)]
+        key: Option<String>,
+
+        /// Filter by genre (tag-derived)
+        #[arg(long)]
+        genre: Option<String>,
+
+        /// Filter by computed tempo: a BPM value (±2%) or MIN-MAX range
+        #[arg(long)]
+        tempo: Option<String>,
+
+        /// Filter by computed Camelot key (e.g. "8A")
+        #[arg(long)]
+        camelot: Option<String>,
+
+        /// Minimum computed dynamic range in dB
+        #[arg(long)]
+        min_dynamics: Option<f64>,
+
+        /// Only tracks with (true) or without (false) a detectable pulse
+        #[arg(long)]
+        has_pulse: Option<bool>,
+
+        /// Print a grounded explanation of each match's computed features
+        #[arg(long)]
+        explain: bool,
+
+        /// Rank by the best-matching 10s section instead of the whole track
+        #[arg(long)]
+        match_section: bool,
+    },
+
+    /// List tracks in the library
+    List {
+        /// Filter by label
+        #[arg(long)]
+        label: Option<String>,
+
+        /// Sort by field: title, artist, bpm
+        #[arg(long)]
+        sort: Option<String>,
+    },
+
+    /// Detect and report duplicate tracks
+    Dedup {
+        /// Cosine similarity threshold for near-duplicate detection
+        #[arg(long, default_value = "0.97")]
+        similarity_threshold: f32,
+
+        /// Interactively confirm which duplicates to remove from DB
+        #[arg(long)]
+        confirm: bool,
+    },
+}
+
+/// Run one parsed command line.
+pub fn run(cli: Cli) -> Result<()> {
+    let library = Library::open(&Paths::resolve(cli.db, cli.config)?)?;
+    for notice in library.migration_notices() {
+        eprintln!("{notice}");
+    }
+
+    match cli.command {
+        Commands::Import {
+            rekordbox,
+            traktor,
+            itunes,
+            scan,
+        } => import::run(&library, rekordbox, traktor, itunes, scan),
+        Commands::Ingest { reprocess, jobs } => ingest::run(&library, reprocess, jobs),
+        Commands::Analyze { reprocess, jobs } => analyze::run(&library, reprocess, jobs),
+        Commands::Train {
+            label_dir,
+            labels,
+            epochs,
+            lr,
+            zero_shot_baseline,
+        } => train::run(&library, labels, label_dir, epochs, lr, zero_shot_baseline),
+        Commands::Classify {
+            threshold,
+            all,
+            explain,
+            no_gate,
+        } => classify::run(&library, threshold, all, explain, no_gate),
+        Commands::Readiness { label } => readiness::run(&library, label.as_deref()),
+        Commands::Search {
+            query,
+            limit,
+            label,
+            bpm_min,
+            bpm_max,
+            key,
+            genre,
+            tempo,
+            camelot,
+            min_dynamics,
+            has_pulse,
+            explain,
+            match_section,
+        } => {
+            let tempo = tempo.as_deref().map(parse_tempo_range).transpose()?;
+            let filters = SearchFilters {
+                label,
+                bpm_min,
+                bpm_max,
+                tempo,
+                camelot,
+                min_dynamics,
+                has_pulse,
+                key,
+                genre,
+            };
+            let mode = if match_section {
+                RankMode::MaxPool
+            } else {
+                RankMode::MeanPool
+            };
+            search::run(&library, &query, limit, &filters, mode, explain)
+        }
+        Commands::List { label, sort } => list::run(&library, label.as_deref(), sort.as_deref()),
+        Commands::Dedup {
+            similarity_threshold,
+            confirm,
+        } => dedup::run(&library, similarity_threshold, confirm),
+    }
+}

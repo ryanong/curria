@@ -8,10 +8,12 @@
 
 pub mod articulation;
 pub mod dynamics;
+pub mod analyze_tracks;
 pub mod audio_features;
 pub mod frames;
 pub mod key;
 pub mod pass;
+pub mod repository;
 pub mod spectral;
 pub mod stats;
 pub mod stereo;

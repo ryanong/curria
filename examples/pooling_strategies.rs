@@ -60,7 +60,9 @@ use std::path::Path;
 
 use curria::embedding::encoder::{EMBEDDING_DIM, detect_device};
 use curria::modeling::evaluation::{self, EvalSample, HOLDOUT_FRACTION, SPLIT_SEED, deterministic_split};
-use curria::store::{ChunkEmbedding, Store};
+use curria::Library;
+use curria::embedding::repository::ChunkEmbedding;
+use curria::lab::StderrProgress;
 
 /// Hyperparameters the recorded baseline was measured under, held fixed across
 /// every strategy so a per-strategy tuning budget cannot confound the result.
@@ -123,8 +125,8 @@ fn main() -> Result<()> {
             .unwrap_or(DEFAULT_LEARNING_RATE),
     };
 
-    let store = Store::open(Path::new(&db))?;
-    let (tracks, label_names) = load_tracks(&store)?;
+    let library = Library::open_with(Path::new(&db), Default::default())?;
+    let (tracks, label_names) = load_tracks(&library)?;
     if tracks.len() < 5 {
         bail!("Need at least 5 labeled tracks with chunk embeddings, found {}", tracks.len());
     }
@@ -452,14 +454,12 @@ fn mean_chunks_used(tracks: &[Track], strategy: &Strategy) -> f64 {
 /// Order matters: `deterministic_split` partitions by position, so every
 /// strategy must present its samples identically or they would be compared on
 /// different held-out sets.
-fn load_tracks(store: &Store) -> Result<(Vec<Track>, Vec<String>)> {
-    let labeled = store.get_labeled_tracks()?;
+fn load_tracks(library: &Library) -> Result<(Vec<Track>, Vec<String>)> {
+    let labeled = library.catalog().manual_training_set()?;
 
     let mut label_names: Vec<String> = labeled
         .iter()
-        .flat_map(|(_, labels)| {
-            labels.iter().filter(|l| l.source == "manual").map(|l| l.label.clone())
-        })
+        .flat_map(|(_, labels)| labels.iter().cloned())
         .collect::<std::collections::HashSet<_>>()
         .into_iter()
         .collect();
@@ -474,7 +474,7 @@ fn load_tracks(store: &Store) -> Result<(Vec<Track>, Vec<String>)> {
     let mut tracks = Vec::new();
     let mut without_chunks = 0usize;
     for (record, labels) in ordered {
-        let chunks = store.get_chunk_embeddings(record.id)?;
+        let chunks = library.embeddings().chunk_embeddings(record.id)?;
         if chunks.is_empty() {
             without_chunks += 1;
             continue;
@@ -484,8 +484,8 @@ fn load_tracks(store: &Store) -> Result<(Vec<Track>, Vec<String>)> {
         }
 
         let mut label_vec = vec![0.0f32; label_names.len()];
-        for label in labels.iter().filter(|l| l.source == "manual") {
-            if let Some(idx) = label_names.iter().position(|n| *n == label.label) {
+        for label in &labels {
+            if let Some(idx) = label_names.iter().position(|n| n == label) {
                 label_vec[idx] = 1.0;
             }
         }
@@ -682,6 +682,7 @@ fn calibrate(
             config.learning_rate,
             device,
             seed,
+            &StderrProgress,
         )?
         .overall;
         println!(

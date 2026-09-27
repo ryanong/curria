@@ -45,7 +45,9 @@ use rayon::prelude::*;
 use curria::features::frames::{ANALYSIS_SAMPLE_RATE, FRAME_RATE, FRAME_SECS, FrameCollector, FrameSeries};
 use curria::features::tempo;
 use curria::signal::{StreamResampler, WindowedDecoder};
-use curria::store::{Store, TrackRecord};
+use curria::Library;
+use curria::catalog::{Track, TrackId};
+use curria::lab::repository::LabRepository;
 
 /// Frames quieter than this, relative to the track's 95th-percentile frame
 /// energy, are treated as not sounding and excluded from every time-varying
@@ -92,20 +94,22 @@ fn main() -> Result<()> {
         .next()
         .map(PathBuf::from)
         .unwrap_or(curria::infra::paths::default_db_path()?);
-    let store = Store::open(&db)?;
+    let library = Library::open_with(&db, Default::default())?;
 
-    let tracks: HashMap<i64, TrackRecord> = store
-        .get_all_tracks(None)?
+    let tracks: HashMap<TrackId, Track> = library
+        .catalog()
+        .tracks()?
         .into_iter()
-        .map(|t| (t.id, t))
+        .map(|t| (t.id(), t))
         .collect();
-    let stored: HashMap<i64, curria::features::AudioFeatures> = store
-        .load_all_audio_features()?
+    let stored: HashMap<TrackId, curria::features::AudioFeatures> = library
+        .features()
+        .all()?
         .into_iter()
         .map(|(id, _v, f)| (id, f))
         .collect();
-    let with_human_tempo: Vec<i64> = store
-        .load_tempo_reference()?
+    let with_human_tempo: Vec<TrackId> = LabRepository::new(library.db().conn())
+        .tempo_reference()?
         .into_iter()
         .map(|r| r.track_id)
         .collect();
@@ -113,17 +117,18 @@ fn main() -> Result<()> {
     // The population: labelled, analysed, and reported pulseless. This is the
     // subset the stored features cannot separate, so it is the only subset on
     // which a new feature's claim can be tested.
-    let mut population: Vec<(i64, Group)> = Vec::new();
+    let mut population: Vec<(TrackId, Group)> = Vec::new();
     for (id, features) in &stored {
         if features.has_pulse() {
             continue;
         }
         let Some(track) = tracks.get(id) else { continue };
-        let Some(label) = store
-            .get_labels_for_track(*id)?
+        let Some(label) = library
+            .catalog()
+            .labels_for(*id)?
             .into_iter()
-            .find(|l| l.source == "manual")
-            .map(|l| l.label)
+            .find(|l| l.is_manual())
+            .map(|l| l.name)
         else {
             continue;
         };
@@ -133,7 +138,7 @@ fn main() -> Result<()> {
             "FLOWING" => Group::Flowing,
             _ => continue,
         };
-        population.push((track.id, group));
+        population.push((track.id(), group));
     }
     // Sorted so a re-run measures the same tracks in the same order.
     population.sort_by_key(|(id, _)| *id);
@@ -158,7 +163,7 @@ fn main() -> Result<()> {
     let measured: Vec<(Group, Vec<Option<f64>>)> = population
         .par_iter()
         .filter_map(|(id, group)| {
-            let path = &tracks[id].path;
+            let path = tracks[id].path();
             match measure(Path::new(path)) {
                 Ok(mut values) => {
                     // The incumbents come from the database rather than being

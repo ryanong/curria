@@ -188,6 +188,9 @@ pub struct WindowedDecoder {
     /// Frames to decode and discard ahead of a window, so the codec's state
     /// has converged on what a front-to-back decode would produce.
     preroll_frames: u64,
+    /// Packets that failed to decode and were skipped, for the caller to
+    /// report.
+    warnings: Vec<String>,
 }
 
 impl WindowedDecoder {
@@ -204,7 +207,14 @@ impl WindowedDecoder {
             position: Some(0),
             interleaved: Vec::new(),
             preroll_frames: (SEEK_PREROLL_SECS * info.sample_rate as f64) as u64,
+            warnings: Vec::new(),
         })
+    }
+
+    /// Warnings collected since the last call: packets that failed to decode
+    /// and were skipped.
+    pub fn take_warnings(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.warnings)
     }
 
     /// Stream properties, as reported by the container.
@@ -254,7 +264,7 @@ impl WindowedDecoder {
             let decoded = match self.decoder.decode(&packet) {
                 Ok(buf) => buf,
                 Err(symphonia::core::errors::Error::DecodeError(msg)) => {
-                    eprintln!("Warning: decode error (skipping packet): {msg}");
+                    self.warnings.push(format!("decode error (skipping packet): {msg}"));
                     continue;
                 }
                 Err(e) => return Err(e).context("Fatal decode error"),
@@ -317,7 +327,7 @@ impl WindowedDecoder {
             let decoded = match self.decoder.decode(&packet) {
                 Ok(buf) => buf,
                 Err(symphonia::core::errors::Error::DecodeError(msg)) => {
-                    eprintln!("Warning: decode error (skipping packet): {msg}");
+                    self.warnings.push(format!("decode error (skipping packet): {msg}"));
                     continue;
                 }
                 Err(e) => return Err(e).context("Fatal decode error"),
@@ -691,8 +701,16 @@ pub fn extract_chunks(samples: &[f32], sample_rate: u32) -> Vec<AudioChunk> {
 /// reports no frame count, the file is decoded in full to learn its duration
 /// instead — slower for those files, never wrong.
 ///
-/// Returns the chunks and the duration they were placed from.
-pub fn extract_chunks_from_file(path: &Path) -> Result<(Vec<AudioChunk>, f64)> {
+/// The chunks and the duration they were placed from, plus any decode
+/// warnings raised along the way.
+#[derive(Debug, Clone)]
+pub struct ExtractedChunks {
+    pub chunks: Vec<AudioChunk>,
+    pub duration_secs: f64,
+    pub warnings: Vec<String>,
+}
+
+pub fn extract_chunks_from_file(path: &Path) -> Result<ExtractedChunks> {
     let mut reader = WindowedDecoder::open(path)?;
     let info = reader.info();
 
@@ -727,7 +745,11 @@ pub fn extract_chunks_from_file(path: &Path) -> Result<(Vec<AudioChunk>, f64)> {
         bail!("No audio samples decoded from {}", path.display());
     }
 
-    Ok((chunks, duration_secs))
+    Ok(ExtractedChunks {
+        chunks,
+        duration_secs,
+        warnings: reader.take_warnings(),
+    })
 }
 
 /// Fallback for a container that reports no frame count: decode everything,
@@ -735,7 +757,7 @@ pub fn extract_chunks_from_file(path: &Path) -> Result<(Vec<AudioChunk>, f64)> {
 fn extract_chunks_by_full_decode(
     reader: &mut WindowedDecoder,
     path: &Path,
-) -> Result<(Vec<AudioChunk>, f64)> {
+) -> Result<ExtractedChunks> {
     let src_rate = reader.info().sample_rate;
     let samples = reader.read_all()?;
     if samples.is_empty() {
@@ -749,7 +771,11 @@ fn extract_chunks_by_full_decode(
     };
     let duration_secs = samples.len() as f64 / TARGET_SAMPLE_RATE as f64;
 
-    Ok((extract_chunks(&samples, TARGET_SAMPLE_RATE), duration_secs))
+    Ok(ExtractedChunks {
+        chunks: extract_chunks(&samples, TARGET_SAMPLE_RATE),
+        duration_secs,
+        warnings: reader.take_warnings(),
+    })
 }
 
 /// Resample one decoded window to the model's rate, discard the leading
@@ -996,7 +1022,11 @@ mod tests {
     fn windowed_extraction_yields_exact_length_chunks() {
         for name in FIXTURES {
             let path = fixture(name);
-            let (chunks, duration) = extract_chunks_from_file(&path).unwrap();
+            let ExtractedChunks {
+                chunks,
+                duration_secs: duration,
+                ..
+            } = extract_chunks_from_file(&path).unwrap();
 
             // The 6 s fixture cannot hold a 10 s chunk in its 5%-95% span, so
             // one zero-padded chunk is taken from the head of the track.
@@ -1020,7 +1050,11 @@ mod tests {
         // exercised directly because every fixture container does report one.
         let path = fixture("tone.flac");
         let mut reader = WindowedDecoder::open(&path).unwrap();
-        let (chunks, duration) = extract_chunks_by_full_decode(&mut reader, &path).unwrap();
+        let ExtractedChunks {
+            chunks,
+            duration_secs: duration,
+            ..
+        } = extract_chunks_by_full_decode(&mut reader, &path).unwrap();
 
         assert_eq!(chunks.len(), 1);
         assert_eq!(
@@ -1241,16 +1275,16 @@ mod tests {
         let first = extract_chunks_from_file(&path).unwrap();
         let second = extract_chunks_from_file(&path).unwrap();
 
-        assert_eq!(first.1, second.1);
+        assert_eq!(first.duration_secs, second.duration_secs);
         assert_eq!(
-            first.0.iter().map(|c| c.offset_secs).collect::<Vec<_>>(),
-            second.0.iter().map(|c| c.offset_secs).collect::<Vec<_>>()
+            first.chunks.iter().map(|c| c.offset_secs).collect::<Vec<_>>(),
+            second.chunks.iter().map(|c| c.offset_secs).collect::<Vec<_>>()
         );
         assert!(
-            first.0[0]
+            first.chunks[0]
                 .samples
                 .iter()
-                .zip(&second.0[0].samples)
+                .zip(&second.chunks[0].samples)
                 .all(|(a, b)| a.to_bits() == b.to_bits()),
             "the same file produced different chunk audio on a second run"
         );

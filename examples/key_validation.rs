@@ -24,7 +24,8 @@ use std::path::{Path, PathBuf};
 
 use curria::features::AudioFeatures;
 use curria::features::audio_features::{KEY_THRESHOLD, camelot_of, key_name};
-use curria::store::{Store, TrackRecord};
+use curria::Library;
+use curria::catalog::{Track, TrackId};
 
 /// Chance rates for the three agreement classes, over 24 keys.
 ///
@@ -40,25 +41,27 @@ fn main() -> anyhow::Result<()> {
         .nth(1)
         .map(PathBuf::from)
         .unwrap_or(curria::infra::paths::default_db_path()?);
-    let store = Store::open(&db)?;
+    let library = Library::open_with(&db, Default::default())?;
 
-    let tracks: HashMap<i64, TrackRecord> = store
-        .get_all_tracks(None)?
+    let tracks: HashMap<TrackId, Track> = library
+        .catalog()
+        .tracks()?
         .into_iter()
-        .map(|t| (t.id, t))
+        .map(|t| (t.id(), t))
         .collect();
-    let features: HashMap<i64, AudioFeatures> = store
-        .load_all_audio_features()?
+    let features: HashMap<TrackId, AudioFeatures> = library
+        .features()
+        .all()?
         .into_iter()
         .map(|(id, _version, f)| (id, f))
         .collect();
-    let labels = label_map(&store, &tracks)?;
+    let labels = label_map(&library, &tracks)?;
 
     // The comparison set: a parseable key tag and a computed feature row.
     let mut pairs: Vec<Pair> = Vec::new();
     let mut unparseable = 0usize;
     for (id, track) in &tracks {
-        let Some(raw) = track.key.as_deref().map(str::trim).filter(|k| !k.is_empty()) else {
+        let Some(raw) = track.tags.key.as_deref().map(str::trim).filter(|k| !k.is_empty()) else {
             continue;
         };
         let Some(f) = features.get(id) else { continue };
@@ -88,7 +91,7 @@ fn main() -> anyhow::Result<()> {
     println!(
         "  Formats: {}",
         histogram(pairs.iter().map(|p| {
-            Path::new(&tracks[&p.track_id].path)
+            Path::new(&tracks[&p.track_id].path())
                 .extension()
                 .and_then(|e| e.to_str())
                 .unwrap_or("none")
@@ -196,7 +199,7 @@ fn main() -> anyhow::Result<()> {
                 p.confidence,
                 key_name(p.tag.0, p.tag.1),
                 format!("{} ({})", key_name(tonic, major), camelot_of(tonic, major)),
-                file_name(&tracks[&p.track_id].path),
+                file_name(&tracks[&p.track_id].path()),
             ))
         })
         .collect();
@@ -221,7 +224,7 @@ fn main() -> anyhow::Result<()> {
 
 /// One track's computed key set against its tag.
 struct Pair {
-    track_id: i64,
+    track_id: TrackId,
     /// Tonic pitch class and `true` for major, from the tag.
     tag: (u8, bool),
     /// The same from the estimator, `None` where it found no key at all.
@@ -389,17 +392,18 @@ fn histogram(values: impl Iterator<Item = String>) -> String {
 
 /// Manual label per track, for the composition summary.
 fn label_map(
-    store: &Store,
-    tracks: &HashMap<i64, TrackRecord>,
-) -> anyhow::Result<HashMap<i64, String>> {
+    library: &Library,
+    tracks: &HashMap<TrackId, Track>,
+) -> anyhow::Result<HashMap<TrackId, String>> {
     let mut map = HashMap::new();
     for id in tracks.keys() {
-        if let Some(label) = store
-            .get_labels_for_track(*id)?
+        if let Some(label) = library
+            .catalog()
+            .labels_for(*id)?
             .into_iter()
-            .find(|l| l.source == "manual")
+            .find(|l| l.is_manual())
         {
-            map.insert(*id, label.label);
+            map.insert(*id, label.name);
         }
     }
     Ok(map)

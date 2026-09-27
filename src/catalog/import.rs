@@ -29,14 +29,23 @@ pub struct TrackMetadata {
     pub play_count: Option<i32>,
 }
 
+/// The tracks an import source describes, plus any parse warnings raised
+/// while reading it.
+#[derive(Debug, Default)]
+pub struct ParsedLibrary {
+    pub tracks: Vec<TrackMetadata>,
+    pub warnings: Vec<String>,
+}
+
 // ── Rekordbox XML Parser ────────────────────────────────────────────────
 
 /// Parse a Rekordbox XML library export file.
-pub fn parse_rekordbox_xml(path: &Path) -> Result<Vec<TrackMetadata>> {
+pub fn parse_rekordbox_xml(path: &Path) -> Result<ParsedLibrary> {
     let content = std::fs::read_to_string(path)
         .with_context(|| format!("Failed to read Rekordbox XML: {}", path.display()))?;
 
     let mut tracks = Vec::new();
+    let mut warnings = Vec::new();
     let mut reader = quick_xml::Reader::from_str(&content);
     let mut buf = Vec::new();
 
@@ -70,13 +79,13 @@ pub fn parse_rekordbox_xml(path: &Path) -> Result<Vec<TrackMetadata>> {
                 }
             }
             Ok(quick_xml::events::Event::Eof) => break,
-            Err(e) => eprintln!("Warning: XML parse error: {e}"),
+            Err(e) => warnings.push(format!("XML parse error: {e}")),
             _ => {}
         }
         buf.clear();
     }
 
-    Ok(tracks)
+    Ok(ParsedLibrary { tracks, warnings })
 }
 
 /// Decode Rekordbox URL-encoded file paths (file://localhost/...).
@@ -106,11 +115,12 @@ fn decode_rekordbox_path(raw: &str) -> String {
 // ── Traktor NML Parser ──────────────────────────────────────────────────
 
 /// Parse a Traktor NML collection file.
-pub fn parse_traktor_nml(path: &Path) -> Result<Vec<TrackMetadata>> {
+pub fn parse_traktor_nml(path: &Path) -> Result<ParsedLibrary> {
     let content = std::fs::read_to_string(path)
         .with_context(|| format!("Failed to read Traktor NML: {}", path.display()))?;
 
     let mut tracks = Vec::new();
+    let mut warnings = Vec::new();
     let mut reader = quick_xml::Reader::from_str(&content);
     let mut buf = Vec::new();
 
@@ -187,23 +197,24 @@ pub fn parse_traktor_nml(path: &Path) -> Result<Vec<TrackMetadata>> {
                 }
             }
             Ok(quick_xml::events::Event::Eof) => break,
-            Err(e) => eprintln!("Warning: NML parse error: {e}"),
+            Err(e) => warnings.push(format!("NML parse error: {e}")),
             _ => {}
         }
         buf.clear();
     }
 
-    Ok(tracks)
+    Ok(ParsedLibrary { tracks, warnings })
 }
 
 // ── iTunes XML Parser ───────────────────────────────────────────────────
 
 /// Parse an iTunes Music Library XML file (plist format).
-pub fn parse_itunes_xml(path: &Path) -> Result<Vec<TrackMetadata>> {
+pub fn parse_itunes_xml(path: &Path) -> Result<ParsedLibrary> {
     let content = std::fs::read_to_string(path)
         .with_context(|| format!("Failed to read iTunes XML: {}", path.display()))?;
 
     let mut tracks = Vec::new();
+    let mut warnings = Vec::new();
     let mut reader = quick_xml::Reader::from_str(&content);
     let mut buf = Vec::new();
 
@@ -293,13 +304,13 @@ pub fn parse_itunes_xml(path: &Path) -> Result<Vec<TrackMetadata>> {
                 }
             }
             Ok(quick_xml::events::Event::Eof) => break,
-            Err(e) => eprintln!("Warning: iTunes XML parse error: {e}"),
+            Err(e) => warnings.push(format!("iTunes XML parse error: {e}")),
             _ => {}
         }
         buf.clear();
     }
 
-    Ok(tracks)
+    Ok(ParsedLibrary { tracks, warnings })
 }
 
 /// Decode iTunes URL-encoded file paths.
@@ -332,10 +343,13 @@ fn decode_itunes_path(raw: &str) -> String {
 const AUDIO_EXTENSIONS: &[&str] = &["mp3", "wav", "aiff", "aif", "flac", "m4a", "aac"];
 
 /// Recursively scan a directory for audio files and read their embedded tags.
-pub fn scan_directory_id3(dir: &Path) -> Result<Vec<TrackMetadata>> {
+pub fn scan_directory_id3(dir: &Path) -> Result<ParsedLibrary> {
     let mut tracks = Vec::new();
     scan_dir_recursive(dir, &mut tracks)?;
-    Ok(tracks)
+    Ok(ParsedLibrary {
+        tracks,
+        warnings: Vec::new(),
+    })
 }
 
 fn scan_dir_recursive(dir: &Path, tracks: &mut Vec<TrackMetadata>) -> Result<()> {
