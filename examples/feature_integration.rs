@@ -404,7 +404,13 @@ fn run_holdout_comparison(
 /// Load labeled samples through the production repositories, in stable path
 /// order so the split is reproducible across runs.
 fn load_samples(library: &Library) -> Result<(Vec<EvalSample>, Vec<String>, Vec<String>)> {
-    let mut labeled = library.catalog().manual_training_set()?;
+    let mut labeled = library
+        .catalog()
+        .training_set(None)?
+        .into_iter()
+        .filter(|(_, examples)| !examples.positives.is_empty())
+        .map(|(source, examples)| (source, examples.positives))
+        .collect::<Vec<_>>();
     // Stable order so the index-based split is reproducible across runs.
     labeled.sort_by(|a, b| a.0.path.cmp(&b.0.path));
 

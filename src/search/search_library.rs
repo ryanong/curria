@@ -116,7 +116,7 @@ impl<'a> SearchLibrary<'a> {
             .map(|result| {
                 let id = result.track.id();
                 Ok(SearchHit {
-                    labels: distinct_label_names(&catalog, id)?,
+                    labels: belonging_label_names(&catalog, id)?,
                     homogeneity: embeddings.info(id)?.and_then(|info| info.homogeneity),
                     computed: computed.remove(&id),
                     result,
@@ -138,14 +138,13 @@ fn no_embeddings(notes: Vec<String>) -> SearchReport {
     }
 }
 
-/// A track's label names, de-duplicating a label carried both manually and as
-/// a prediction.
-fn distinct_label_names(catalog: &CatalogRepository, id: TrackId) -> Result<Vec<String>> {
-    let mut names: Vec<String> = Vec::new();
-    for label in catalog.labels_for(id)? {
-        if !names.contains(&label.name) {
-            names.push(label.name);
-        }
-    }
-    Ok(names)
+/// The names of the labels a track belongs to: positive fits and unrated
+/// suggestions, never a label the user judged it not to fit.
+fn belonging_label_names(catalog: &CatalogRepository, id: TrackId) -> Result<Vec<String>> {
+    Ok(catalog
+        .labels_for(id)?
+        .into_iter()
+        .filter(|label| label.belongs())
+        .map(|label| label.name)
+        .collect())
 }

@@ -8,18 +8,18 @@ and how its accuracy is stratified, baselined and persisted — with tag-derived
 metadata confined to validation data.
 ## Requirements
 ### Requirement: Label discovery from folder structure
-The train command MUST discover label names from the subdirectory names of the provided labeled music directory. Each subdirectory name becomes a label. No hardcoded label names SHALL exist in the application.
+The train command MUST discover label names from the subdirectory names of the provided labeled music directory. Each subdirectory name becomes a label. No hardcoded label names SHALL exist in the application. Tracks found in a label's folder MUST be seeded for that label as `original` rows with fit 4, following the label-fit seeding rules.
 
 #### Scenario: Folder-based label discovery
 - **WHEN** `curria train /path/to/bucketed` is run and the directory contains subdirectories `flow/`, `staccato/`, `chaos/`
-- **THEN** the labels `flow`, `staccato`, `chaos` are registered and tracks in each folder are assigned that label
+- **THEN** the labels `flow`, `staccato`, `chaos` are registered and tracks in each folder are seeded for that label at fit 4
 
 ### Requirement: CSV sidecar label support
-The train command MUST also accept a CSV file mapping track paths to one or more labels, enabling multi-label assignments that folder structure cannot express.
+The train command MUST also accept a CSV file mapping track paths to one or more labels, enabling multi-label assignments that folder structure cannot express. Each listed (track, label) pair MUST be seeded as an `original` row with fit 4, following the label-fit seeding rules.
 
 #### Scenario: CSV label assignment
 - **WHEN** `curria train --labels labels.csv` is run with a CSV of format `path, label1, label2, ...`
-- **THEN** tracks are assigned all listed labels as a multi-label training set
+- **THEN** tracks are seeded for all listed labels at fit 4, and the training set is derived from fit
 
 ### Requirement: Multi-label linear classifier training
 The system MUST train a linear classifier head (feature_dim → num_labels, sigmoid activation) using binary cross-entropy loss over the stored track-level CLAP embeddings of labeled tracks, concatenated with standardized computed audio features. The classifier feature vector MUST consist solely of audio-derived values. Tag-derived metadata — including but not limited to BPM, musical key, genre, year and loudness read from file tags — MUST NOT be included in the classifier feature vector under any flag or configuration.
@@ -123,11 +123,11 @@ Before training, the system MUST optionally compute zero-shot accuracy using CLA
 - **THEN** zero-shot accuracy per label is printed before training begins
 
 ### Requirement: Model persistence
-The trained classifier weights MUST be saved to the SQLite database and versioned with a timestamp. The most recent trained model SHALL be used by default for classification.
+The trained classifier weights MUST be saved to the SQLite database and versioned with a timestamp. Each model MUST record the time its label snapshot was taken (`trained_as_of`), so that its training set can be reconstructed from the label history. The most recent trained model SHALL be used by default for classification.
 
 #### Scenario: Model saved after training
 - **WHEN** training completes successfully
-- **THEN** the model weights and label mapping are stored in the database with a training timestamp
+- **THEN** the model weights, label mapping, training timestamp, and `trained_as_of` are stored in the database
 
 ### Requirement: Incremental feature group evaluation
 Computed feature groups MUST be integrated into the classifier feature vector one group at a time, with held-out accuracy measured after each group. A feature group that does not improve held-out accuracy MUST NOT be retained in the classifier feature vector, but MUST remain stored and available for search and display. Storage of a feature and its use as a model input are separate decisions.
@@ -176,4 +176,33 @@ Training MUST calibrate a confidence threshold for each label on held-out data, 
 #### Scenario: Calibration reported
 - **WHEN** thresholds are calibrated
 - **THEN** each label's chosen threshold is reported alongside the performance it achieves at that threshold
+
+### Requirement: Default training settings fit the head
+The train command's default epoch count and learning rate MUST be large enough for the linear head to fit a library of around a thousand labeled tracks, so that a readiness verdict reflects the labels rather than an unfinished fit. The defaults MUST be 500 epochs at learning rate 0.01, and the `--epochs` and `--lr` flags MUST override them. Readiness learning curves MUST use the same settings as the production fit.
+
+#### Scenario: Defaults applied
+- **WHEN** `curria train` is run without `--epochs` or `--lr`
+- **THEN** the classifier is trained for 500 epochs at learning rate 0.01
+
+#### Scenario: Overrides respected
+- **WHEN** `curria train --epochs 100 --lr 0.001` is run
+- **THEN** the classifier is trained for 100 epochs at learning rate 0.001
+
+### Requirement: Training set derived from fit
+The training set MUST be derived from label fits as specified by label-fit: fit ≥ 4 positive, fit ≤ 2 negative, otherwise excluded. A track MUST be included in training when it has at least one positive or negative example for any label. For a label a track has no included fit for, the track MUST be treated as a negative example of that label, as before this change.
+
+#### Scenario: Explicit negative included
+- **WHEN** a track has only a LYRICAL row with fit 1
+- **THEN** the track is in the training set as a negative example of LYRICAL
+
+#### Scenario: Track with only borderline fits excluded
+- **WHEN** a track's only row is LYRICAL with fit 3
+- **THEN** the track is not in the training set
+
+### Requirement: Training as of a date
+The train command MUST accept an `--as-of` time and, when given, MUST derive the training set from each pair's fit as of that time. The resulting model's `trained_as_of` MUST be that time. Without `--as-of`, `trained_as_of` MUST be the time training began.
+
+#### Scenario: Training against an earlier snapshot
+- **WHEN** `curria train --as-of 2026-03-01` is run and a track's LYRICAL fit was 4 on that date but is 1 now
+- **THEN** the track is a positive LYRICAL example and the model's `trained_as_of` is 2026-03-01
 

@@ -1,4 +1,4 @@
-//! Train the multi-label classifier on the manually labeled tracks, measure
+//! Train the multi-label classifier on the tracks' label fits, measure
 //! each label's readiness on held-out data, and save the model with its
 //! verdicts.
 
@@ -30,6 +30,8 @@ pub struct TrainOptions {
     pub learning_rate: f64,
     /// Also measure how well CLAP's text encoder alone matches each label.
     pub zero_shot_baseline: bool,
+    /// Train on the fits as they stood at this time rather than now.
+    pub as_of: Option<String>,
 }
 
 /// What a training run did and measured.
@@ -109,12 +111,17 @@ impl<'a> TrainModel<'a> {
         for (path, labels) in &assignments {
             if let Some(&track_id) = track_ids.get(path) {
                 for label in labels {
-                    catalog.assign_manual(track_id, label)?;
+                    catalog.seed(track_id, label)?;
                 }
             }
         }
 
-        let dataset = self.training_samples(&label_names)?;
+        let as_of = match &options.as_of {
+            Some(at) => catalog.normalize_time(at)?,
+            None => catalog.now()?,
+        };
+        let historical = options.as_of.as_ref().map(|_| as_of.as_str());
+        let dataset = self.training_samples(&label_names, historical)?;
         if dataset.missing_embeddings > 0 {
             progress.warn(&format!(
                 "{} labeled tracks are missing embeddings. Run 'curria ingest' first.",
@@ -212,7 +219,7 @@ impl<'a> TrainModel<'a> {
             standardizer,
             readiness.as_ref().map(|r| r.thresholds.clone()),
         );
-        let model_id = self.save(&model, readiness.as_ref())?;
+        let model_id = self.save(&model, readiness.as_ref(), &as_of)?;
 
         Ok(TrainOutcome {
             label_names,
@@ -230,18 +237,25 @@ impl<'a> TrainModel<'a> {
         })
     }
 
-    /// One example per manually labeled track with an embedding, built from
+    /// One example per track with a positive or negative fit for any of
+    /// `label_names` (as of `as_of`, when given) and an embedding, built from
     /// its audio source, embedding and computed features — never its tags.
+    /// Labels a track has no positive fit for are its zero targets, whether
+    /// rejected explicitly or never rated.
     ///
     /// Each sample carries the *ingredients* of a feature vector:
     /// standardization cannot be fit until after the held-out split, so no
     /// vector is built here.
-    fn training_samples(&self, label_names: &[String]) -> Result<TrainingSet> {
+    fn training_samples(&self, label_names: &[String], as_of: Option<&str>) -> Result<TrainingSet> {
         let embeddings = EmbeddingRepository::new(self.db.conn());
         let features = FeatureRepository::new(self.db.conn());
         let mut set = TrainingSet::default();
 
-        for (source, labels) in CatalogRepository::new(self.db.conn()).manual_training_set()? {
+        for (source, examples) in CatalogRepository::new(self.db.conn()).training_set(as_of)? {
+            let in_scope = |labels: &[String]| labels.iter().any(|l| label_names.contains(l));
+            if !in_scope(&examples.positives) && !in_scope(&examples.negatives) {
+                continue;
+            }
             let Some(embedding) = embeddings.mean_embedding(source.id)? else {
                 set.missing_embeddings += 1;
                 continue;
@@ -252,7 +266,7 @@ impl<'a> TrainModel<'a> {
             }
             let multi_hot = label_names
                 .iter()
-                .map(|name| if labels.contains(name) { 1.0 } else { 0.0 })
+                .map(|name| if examples.positives.contains(name) { 1.0 } else { 0.0 })
                 .collect();
             set.samples.push(EvalSample {
                 embedding,
@@ -265,11 +279,18 @@ impl<'a> TrainModel<'a> {
         Ok(set)
     }
 
-    /// Save the model and its readiness verdicts as one unit.
-    fn save(&self, model: &TrainedModel, readiness: Option<&ReadinessReport>) -> Result<ModelId> {
+    /// Save the model, its label snapshot time and its readiness verdicts as
+    /// one unit.
+    fn save(
+        &self,
+        model: &TrainedModel,
+        readiness: Option<&ReadinessReport>,
+        as_of: &str,
+    ) -> Result<ModelId> {
         let tx = self.db.transaction()?;
         let models = ModelRepository::new(&tx);
         let model_id = models.save(model)?;
+        models.record_trained_as_of(model_id, as_of)?;
         if let Some(report) = readiness {
             models.save_readiness(model_id, &report.verdicts, &report.curves)?;
         }

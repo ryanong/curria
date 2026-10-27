@@ -1,5 +1,5 @@
 //! Suggest tracks to label next for a label, ranked by embedding similarity to
-//! its existing manual examples.
+//! its positive examples (fit 4 or 5).
 //!
 //! Deliberately independent of any trained model and of the label's own
 //! readiness: it is the escape route the readiness gate must never block.
@@ -17,7 +17,7 @@ pub const SUGGESTION_LIMIT: usize = 20;
 /// Ranked candidates for one label.
 #[derive(Debug, Clone)]
 pub struct Suggestions {
-    /// Manual examples of the label that have embeddings, which the ranking
+    /// Positive examples of the label that have embeddings, which the ranking
     /// is measured against.
     pub labeled_examples: usize,
     /// `(track, similarity)`, most similar first.
@@ -33,17 +33,17 @@ impl<'a> SuggestCandidates<'a> {
         Self { db }
     }
 
-    /// Candidates are every track that does not carry `label` manually. Other
-    /// labels and any predictions are irrelevant: a predicted label is a
-    /// guess, and a guess must never seed the centroid the user is about to
-    /// label against, nor hide a track from them.
+    /// Candidates are every track nobody has rated for `label`. Other labels
+    /// and unrated suggestions are irrelevant: a suggestion is a guess, and a
+    /// guess must never seed the centroid the user is about to rate against,
+    /// nor hide a track from them. The centroid is the positive fits only.
     pub fn run(&self, label: &str) -> Result<Suggestions> {
         let catalog = CatalogRepository::new(self.db.conn());
         let embeddings = EmbeddingRepository::new(self.db.conn());
 
         let mut labeled_embeddings = Vec::new();
-        for (source, labels) in catalog.manual_training_set()? {
-            if !labels.iter().any(|l| l == label) {
+        for (source, examples) in catalog.training_set(None)? {
+            if !examples.positives.iter().any(|l| l == label) {
                 continue;
             }
             if let Some(e) = embeddings.mean_embedding(source.id)? {
@@ -58,7 +58,7 @@ impl<'a> SuggestCandidates<'a> {
         }
 
         let mut candidates = Vec::new();
-        for source in catalog.tracks_without_manual_label(label)? {
+        for source in catalog.tracks_without_fit(label)? {
             if let Some(e) = embeddings.mean_embedding(source.id)? {
                 candidates.push((source.id, e));
             }

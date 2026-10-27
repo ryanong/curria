@@ -8,7 +8,7 @@
 use curria::embedding;
 use candle_core::Device;
 use curria::Library;
-use curria::catalog::LabelSource;
+use curria::catalog::{Fit, LabelExamples, Provenance};
 use curria::embedding::encoder::EMBEDDING_DIM;
 use curria::modeling::classifier::MultiLabelClassifier;
 use curria::modeling::featurization::FeatureStandardizer;
@@ -381,41 +381,189 @@ fn test_partial_chunk_state_is_recomputed_not_skipped() {
 }
 
 #[test]
-fn test_store_labels() {
+fn a_seeded_label_starts_at_fit_4_unreviewed() {
     let library = test_library();
-    let track_id = library.catalog().upsert_track(&sample_metadata("/music/track1.mp3")).unwrap();
+    let id = library.catalog().upsert_track(&sample_metadata("/music/track1.mp3")).unwrap();
 
-    library.catalog().assign_manual(track_id, "house").unwrap();
-    library.catalog().propose_prediction(track_id, "deep-house", 0.85, false).unwrap();
+    library.catalog().seed(id, "house").unwrap();
 
-    let labels = library.catalog().labels_for(track_id).unwrap();
-    assert_eq!(labels.len(), 2);
+    let labels = library.catalog().labels_for(id).unwrap();
+    assert_eq!(labels.len(), 1);
+    assert_eq!(labels[0].provenance, Provenance::Original);
+    assert_eq!(labels[0].fit, Some(Fit::SEED));
+    assert!(!labels[0].reviewed);
+}
 
-    let manual = labels.iter().find(|l| l.is_manual()).unwrap();
-    assert_eq!(manual.name, "house");
+#[test]
+fn reseeding_never_overwrites_a_rated_label() {
+    let library = test_library();
+    let id = library.catalog().upsert_track(&sample_metadata("/music/track1.mp3")).unwrap();
+    library.catalog().seed(id, "LYRICAL").unwrap();
+    library.catalog().rate(id, "LYRICAL", fit(2)).unwrap();
 
-    let predicted = labels.iter().find(|l| !l.is_manual()).unwrap();
-    assert_eq!(predicted.name, "deep-house");
+    let created = library.catalog().seed(id, "LYRICAL").unwrap();
+
+    assert!(!created);
+    assert_eq!(labels_of(&library, id), vec![row("LYRICAL", Provenance::Original, Some(2))]);
+}
+
+#[test]
+fn an_assigned_label_defaults_to_fit_5() {
+    let library = test_library();
+    let id = library.catalog().upsert_track(&sample_metadata("/music/still.mp3")).unwrap();
+
+    library.label_track().run("/music/still.mp3", "STILL", None).unwrap();
+
+    assert_eq!(labels_of(&library, id), vec![row("STILL", Provenance::Assigned, Some(5))]);
+}
+
+#[test]
+fn assigning_a_suggested_label_keeps_its_provenance() {
+    let library = test_library();
+    let id = library.catalog().upsert_track(&sample_metadata("/music/track.mp3")).unwrap();
+    library.catalog().suggest(id, "LYRICAL").unwrap();
+
+    library.catalog().assign(id, "LYRICAL", fit(5)).unwrap();
+
+    assert_eq!(labels_of(&library, id), vec![row("LYRICAL", Provenance::Suggested, Some(5))]);
+}
+
+#[test]
+fn a_fit_outside_1_to_5_is_rejected() {
+    let library = test_library();
+    let id = library.catalog().upsert_track(&sample_metadata("/music/track.mp3")).unwrap();
+
+    let result = library.label_track().run("/music/track.mp3", "STILL", Some(6));
+
+    assert!(result.is_err());
+    assert!(labels_of(&library, id).is_empty());
+}
+
+#[test]
+fn confirming_an_unchanged_fit_counts_as_a_review() {
+    let library = test_library();
+    let id = library.catalog().upsert_track(&sample_metadata("/music/track.mp3")).unwrap();
+    library.catalog().seed(id, "house").unwrap();
+
+    library.catalog().rate(id, "house", fit(4)).unwrap();
+
+    let labels = library.catalog().labels_for(id).unwrap();
+    assert_eq!(labels[0].fit, Some(fit(4)));
+    assert!(labels[0].reviewed);
+}
+
+#[test]
+fn rating_a_label_the_track_does_not_have_is_an_error() {
+    let library = test_library();
+    let id = library.catalog().upsert_track(&sample_metadata("/music/track.mp3")).unwrap();
+
+    assert!(library.catalog().rate(id, "house", fit(5)).is_err());
+}
+
+#[test]
+fn training_set_reads_fits_as_positives_and_negatives() {
+    let library = test_library();
+    let liked = library.catalog().upsert_track(&sample_metadata("/music/liked.mp3")).unwrap();
+    let rejected = library.catalog().upsert_track(&sample_metadata("/music/rejected.mp3")).unwrap();
+    let borderline = library.catalog().upsert_track(&sample_metadata("/music/borderline.mp3")).unwrap();
+    library.catalog().assign(liked, "LYRICAL", fit(4)).unwrap();
+    library.catalog().assign(rejected, "LYRICAL", fit(1)).unwrap();
+    library.catalog().assign(borderline, "LYRICAL", fit(3)).unwrap();
+
+    let set = library.catalog().training_set(None).unwrap();
+
+    let examples: Vec<_> = set.iter().map(|(s, e)| (s.id, e.clone())).collect();
     assert_eq!(
-        predicted.source,
-        LabelSource::Predicted {
-            confidence: 0.85,
-            provisional: false
-        }
+        examples,
+        vec![
+            (liked, LabelExamples { positives: vec!["LYRICAL".into()], negatives: vec![] }),
+            (rejected, LabelExamples { positives: vec![], negatives: vec!["LYRICAL".into()] }),
+        ]
     );
 }
 
 #[test]
-fn test_store_labeled_tracks() {
+fn an_unrated_suggestion_does_not_train() {
     let library = test_library();
-    let id1 = library.catalog().upsert_track(&sample_metadata("/music/labeled.mp3")).unwrap();
-    let _id2 = library.catalog().upsert_track(&sample_metadata("/music/unlabeled.mp3")).unwrap();
+    let id = library.catalog().upsert_track(&sample_metadata("/music/track.mp3")).unwrap();
+    library.catalog().suggest(id, "LYRICAL").unwrap();
 
-    library.catalog().assign_manual(id1, "techno").unwrap();
+    assert!(library.catalog().training_set(None).unwrap().is_empty());
+}
 
-    let labeled = library.catalog().manual_training_set().unwrap();
-    assert_eq!(labeled.len(), 1);
-    assert_eq!(labeled[0].0.id, id1);
+#[test]
+fn training_set_as_of_a_time_uses_the_fit_held_then() {
+    let library = test_library();
+    let id = library.catalog().upsert_track(&sample_metadata("/music/track.mp3")).unwrap();
+    library.catalog().seed(id, "LYRICAL").unwrap();
+    backdate_events(&library, "2026-01-10 00:00:00");
+    library.catalog().rate(id, "LYRICAL", fit(1)).unwrap();
+
+    let as_of = library.catalog().normalize_time("2026-03-01").unwrap();
+    let set = library.catalog().training_set(Some(&as_of)).unwrap();
+
+    assert_eq!(set[0].1.positives, vec!["LYRICAL".to_string()]);
+}
+
+/// Move every event recorded so far to `at`, standing in for time passing.
+fn backdate_events(library: &Library, at: &str) {
+    library
+        .db()
+        .conn()
+        .execute("UPDATE label_events SET at = ?1", [at])
+        .unwrap();
+}
+
+#[test]
+fn normalize_time_rejects_an_unreadable_date() {
+    let library = test_library();
+
+    assert!(library.catalog().normalize_time("last tuesday").is_err());
+}
+
+#[test]
+fn test_store_get_all_tracks_with_label_filter() {
+    let library = test_library();
+    let belongs = library.catalog().upsert_track(&sample_metadata("/music/belongs.mp3")).unwrap();
+    let suggested = library.catalog().upsert_track(&sample_metadata("/music/suggested.mp3")).unwrap();
+    let rejected = library.catalog().upsert_track(&sample_metadata("/music/rejected.mp3")).unwrap();
+    library.catalog().seed(belongs, "house").unwrap();
+    library.catalog().suggest(suggested, "house").unwrap();
+    library.catalog().assign(rejected, "house", fit(1)).unwrap();
+
+    let filtered: Vec<_> = library
+        .catalog()
+        .tracks_with_label("house")
+        .unwrap()
+        .iter()
+        .map(|t| t.id())
+        .collect();
+
+    assert_eq!(filtered, vec![belongs, suggested]);
+}
+
+#[test]
+fn test_store_remove_track_cascades() {
+    let library = test_library();
+    let id = library.catalog().upsert_track(&sample_metadata("/music/track.mp3")).unwrap();
+    library.catalog().seed(id, "house").unwrap();
+    store_chunks(&library, id, &[(0.0, vec![0.0; 512]), (10.0, vec![0.1; 512])]);
+
+    library.catalog().remove_track(id).unwrap();
+
+    let tracks = library.catalog().tracks().unwrap();
+    assert!(tracks.is_empty());
+
+    let labels = library.catalog().labels_for(id).unwrap();
+    assert!(labels.is_empty());
+
+    let emb = library.embeddings().mean_embedding(id).unwrap();
+    assert!(emb.is_none());
+
+    assert!(
+        library.embeddings().chunk_embeddings(id).unwrap().is_empty(),
+        "chunk embeddings must cascade with the track"
+    );
 }
 
 #[test]
@@ -442,64 +590,12 @@ fn test_store_model_save_and_load() {
     );
 }
 
-#[test]
-fn test_store_get_all_tracks_with_label_filter() {
-    let library = test_library();
-    let id1 = library.catalog().upsert_track(&sample_metadata("/music/house_track.mp3")).unwrap();
-    let _id2 = library.catalog().upsert_track(&sample_metadata("/music/techno_track.mp3")).unwrap();
-
-    library.catalog().assign_manual(id1, "house").unwrap();
-
-    let filtered = library.catalog().tracks_with_label("house").unwrap();
-    assert_eq!(filtered.len(), 1);
-    assert_eq!(filtered[0].id(), id1);
-}
-
-#[test]
-fn test_store_delete_predicted_labels() {
-    let library = test_library();
-    let id = library.catalog().upsert_track(&sample_metadata("/music/track.mp3")).unwrap();
-
-    library.catalog().assign_manual(id, "house").unwrap();
-    library.catalog().propose_prediction(id, "deep-house", 0.8, false).unwrap();
-
-    library.catalog().clear_predictions(id).unwrap();
-
-    let labels = library.catalog().labels_for(id).unwrap();
-    assert_eq!(labels.len(), 1);
-    assert!(labels[0].is_manual());
-}
-
-#[test]
-fn test_store_remove_track_cascades() {
-    let library = test_library();
-    let id = library.catalog().upsert_track(&sample_metadata("/music/track.mp3")).unwrap();
-    library.catalog().assign_manual(id, "house").unwrap();
-    store_chunks(&library, id, &[(0.0, vec![0.0; 512]), (10.0, vec![0.1; 512])]);
-
-    library.catalog().remove_track(id).unwrap();
-
-    let tracks = library.catalog().tracks().unwrap();
-    assert!(tracks.is_empty());
-
-    let labels = library.catalog().labels_for(id).unwrap();
-    assert!(labels.is_empty());
-
-    let emb = library.embeddings().mean_embedding(id).unwrap();
-    assert!(emb.is_none());
-
-    assert!(
-        library.embeddings().chunk_embeddings(id).unwrap().is_empty(),
-        "chunk embeddings must cascade with the track"
-    );
-}
-
 // ── Candidate selection and classification targets ─────────────────────
 
 /// Save a model that, with the default 0.5 threshold, predicts every label
 /// for every track.
-fn save_model_predicting_every_label(library: &Library, labels: &[&str]) {
-    library.models().save(&zero_weight_model(labels)).unwrap();
+fn save_model_predicting_every_label(library: &Library, labels: &[&str]) -> i64 {
+    library.models().save(&zero_weight_model(labels)).unwrap()
 }
 
 /// A track with an embedding, so classification and suggestion can see it.
@@ -509,94 +605,133 @@ fn embedded_track(library: &Library, path: &str) -> TrackId {
     id
 }
 
-/// A track's labels as sorted `(label, source, confidence)` triples.
-fn labels_of(library: &Library, track_id: TrackId) -> Vec<(String, String, f64)> {
-    let mut labels: Vec<_> = library
-        .catalog().labels_for(track_id)
+fn fit(value: u8) -> Fit {
+    Fit::new(value).unwrap()
+}
+
+/// A track's label rows as sorted `(label, provenance, fit)` triples.
+fn labels_of(library: &Library, track_id: TrackId) -> Vec<(String, Provenance, Option<u8>)> {
+    library
+        .catalog()
+        .labels_for(track_id)
         .unwrap()
         .into_iter()
-        .map(|l| match l.source {
-            LabelSource::Manual => (l.name, "manual".to_string(), 1.0),
-            LabelSource::Predicted { confidence, .. } => (l.name, "predicted".to_string(), confidence),
-        })
-        .collect();
-    labels.sort_by(|a, b| (&a.0, &a.1).cmp(&(&b.0, &b.1)));
-    labels
+        .map(|l| (l.name, l.provenance, l.fit.map(Fit::value)))
+        .collect()
 }
 
-fn manual(label: &str) -> (String, String, f64) {
-    (label.to_string(), "manual".to_string(), 1.0)
-}
-
-fn predicted(label: &str, confidence: f64) -> (String, String, f64) {
-    (label.to_string(), "predicted".to_string(), confidence)
+fn row(label: &str, provenance: Provenance, fit: Option<u8>) -> (String, Provenance, Option<u8>) {
+    (label.to_string(), provenance, fit)
 }
 
 #[test]
-fn suggestion_candidates_exclude_tracks_already_manually_carrying_the_label() {
+fn suggestion_candidates_exclude_tracks_rated_for_the_label_either_way() {
     let library = test_library();
-    let lyrical = library.catalog().upsert_track(&sample_metadata("/music/lyrical.mp3")).unwrap();
-    library.catalog().assign_manual(lyrical, "LYRICAL").unwrap();
+    let liked = library.catalog().upsert_track(&sample_metadata("/music/liked.mp3")).unwrap();
+    let rejected = library.catalog().upsert_track(&sample_metadata("/music/rejected.mp3")).unwrap();
+    library.catalog().assign(liked, "LYRICAL", fit(5)).unwrap();
+    library.catalog().assign(rejected, "LYRICAL", fit(1)).unwrap();
 
-    let candidates = library.catalog().tracks_without_manual_label("LYRICAL").unwrap();
+    let candidates = library.catalog().tracks_without_fit("LYRICAL").unwrap();
 
-    assert!(candidates.iter().all(|t| t.id != lyrical));
+    assert!(candidates.iter().all(|t| t.id != liked && t.id != rejected));
 }
 
 #[test]
-fn suggestion_candidates_include_tracks_manually_labeled_only_with_other_labels() {
+fn suggestion_candidates_include_tracks_labeled_only_with_other_labels() {
     let library = test_library();
     let flowing = library.catalog().upsert_track(&sample_metadata("/music/flowing.mp3")).unwrap();
-    library.catalog().assign_manual(flowing, "FLOWING").unwrap();
+    library.catalog().seed(flowing, "FLOWING").unwrap();
 
-    let candidates = library.catalog().tracks_without_manual_label("LYRICAL").unwrap();
+    let candidates = library.catalog().tracks_without_fit("LYRICAL").unwrap();
 
     assert!(candidates.iter().any(|t| t.id == flowing));
 }
 
 #[test]
-fn suggestion_candidates_include_tracks_with_a_predicted_label() {
+fn suggestion_candidates_include_tracks_with_an_unrated_suggestion() {
     let library = test_library();
     let guessed = library.catalog().upsert_track(&sample_metadata("/music/guessed.mp3")).unwrap();
-    library.catalog().propose_prediction(guessed, "LYRICAL", 0.9, false).unwrap();
+    library.catalog().suggest(guessed, "LYRICAL").unwrap();
 
-    let candidates = library.catalog().tracks_without_manual_label("LYRICAL").unwrap();
+    let candidates = library.catalog().tracks_without_fit("LYRICAL").unwrap();
 
     assert!(candidates.iter().any(|t| t.id == guessed));
 }
 
 #[test]
-fn classify_predicts_other_labels_for_a_manually_labeled_track() {
+fn classify_suggests_other_labels_for_a_labeled_track() {
     let library = test_library();
     let flowing = embedded_track(&library, "/music/flowing.mp3");
-    library.catalog().assign_manual(flowing, "FLOWING").unwrap();
+    library.catalog().seed(flowing, "FLOWING").unwrap();
     save_model_predicting_every_label(&library, &["FLOWING", "LYRICAL"]);
 
     classify(&library, false);
 
     assert_eq!(
         labels_of(&library, flowing),
-        vec![manual("FLOWING"), predicted("LYRICAL", 0.5)]
+        vec![
+            row("FLOWING", Provenance::Original, Some(4)),
+            row("LYRICAL", Provenance::Suggested, None),
+        ]
     );
 }
 
 #[test]
-fn classify_keeps_existing_predictions_and_adds_only_missing_labels() {
+fn classify_does_not_resuggest_a_rejected_label() {
     let library = test_library();
-    let guessed = embedded_track(&library, "/music/guessed.mp3");
-    library.catalog().propose_prediction(guessed, "FLOWING", 0.9, false).unwrap();
-    save_model_predicting_every_label(&library, &["FLOWING", "LYRICAL"]);
+    let track = embedded_track(&library, "/music/track.mp3");
+    library.catalog().assign(track, "LYRICAL", fit(1)).unwrap();
+    save_model_predicting_every_label(&library, &["LYRICAL"]);
 
     classify(&library, false);
 
-    assert_eq!(
-        labels_of(&library, guessed),
-        vec![predicted("FLOWING", 0.9), predicted("LYRICAL", 0.5)]
-    );
+    assert_eq!(labels_of(&library, track), vec![row("LYRICAL", Provenance::Assigned, Some(1))]);
 }
 
 #[test]
-fn classify_a_second_time_leaves_first_run_predictions_unchanged() {
+fn classify_records_a_score_for_every_label_even_below_threshold() {
+    let library = test_library();
+    let track = embedded_track(&library, "/music/track.mp3");
+    let model_id = save_model_predicting_every_label(&library, &["LYRICAL"]);
+
+    classify_at_threshold(&library, 0.9, false);
+
+    let score = library.scores().score(track, "LYRICAL", model_id).unwrap().unwrap();
+    assert_eq!(score.score, 0.5);
+    assert!(labels_of(&library, track).is_empty());
+}
+
+#[test]
+fn scoring_coverage_distinguishes_never_scored_from_scored_low() {
+    let library = test_library();
+    let scored = embedded_track(&library, "/music/scored.mp3");
+    let model_id = save_model_predicting_every_label(&library, &["LYRICAL"]);
+    classify_at_threshold(&library, 0.9, false);
+    let unembedded = library.catalog().upsert_track(&sample_metadata("/music/new.mp3")).unwrap();
+
+    let unscored = library.scores().unscored_tracks(model_id, "LYRICAL").unwrap();
+
+    assert_eq!(unscored, vec![unembedded]);
+    assert!(!unscored.contains(&scored));
+}
+
+#[test]
+fn a_retrain_keeps_the_earlier_models_scores() {
+    let library = test_library();
+    let track = embedded_track(&library, "/music/track.mp3");
+    let first = save_model_predicting_every_label(&library, &["LYRICAL"]);
+    classify(&library, false);
+    let second = save_model_predicting_every_label(&library, &["LYRICAL"]);
+
+    classify(&library, false);
+
+    assert!(library.scores().score(track, "LYRICAL", first).unwrap().is_some());
+    assert!(library.scores().score(track, "LYRICAL", second).unwrap().is_some());
+}
+
+#[test]
+fn classify_a_second_time_leaves_first_run_rows_unchanged() {
     let library = test_library();
     let track = embedded_track(&library, "/music/track.mp3");
     save_model_predicting_every_label(&library, &["FLOWING", "LYRICAL"]);
@@ -609,25 +744,27 @@ fn classify_a_second_time_leaves_first_run_predictions_unchanged() {
 }
 
 #[test]
-fn classify_all_replaces_predictions_but_never_predicts_a_manual_label() {
+fn classify_all_withdraws_unrated_suggestions_below_threshold_but_keeps_rated_ones() {
     let library = test_library();
-    let still = embedded_track(&library, "/music/still.mp3");
-    library.catalog().assign_manual(still, "STILL").unwrap();
-    library.catalog().propose_prediction(still, "FLOWING", 0.9, false).unwrap();
-    let other = embedded_track(&library, "/music/other.mp3");
-    library.catalog().propose_prediction(other, "STILL", 0.9, false).unwrap();
+    let track = embedded_track(&library, "/music/track.mp3");
+    library.catalog().suggest(track, "FLOWING").unwrap();
+    library.catalog().suggest(track, "STILL").unwrap();
+    library.catalog().rate(track, "STILL", fit(5)).unwrap();
     save_model_predicting_every_label(&library, &["FLOWING", "STILL"]);
 
-    classify(&library, true);
+    classify_at_threshold(&library, 0.9, true);
 
-    assert_eq!(
-        labels_of(&library, still),
-        vec![predicted("FLOWING", 0.5), manual("STILL")]
-    );
-    assert_eq!(
-        labels_of(&library, other),
-        vec![predicted("FLOWING", 0.5), predicted("STILL", 0.5)]
-    );
+    assert_eq!(labels_of(&library, track), vec![row("STILL", Provenance::Suggested, Some(5))]);
+}
+
+fn classify_at_threshold(library: &Library, threshold: f64, reclassify_all: bool) {
+    let options = curria::modeling::classify_tracks::ClassifyOptions {
+        threshold: Some(threshold),
+        reclassify_all,
+        disable_gate: true,
+        ..Default::default()
+    };
+    library.classify().run(&options, &Device::Cpu).unwrap();
 }
 
 // ── 10.2: Classifier tests with synthetic data ─────────────────────────
@@ -1356,12 +1493,12 @@ fn test_end_to_end_import_label_classify_workflow() {
             .is_empty()
     );
 
-    // 3. Add manual labels to some tracks
-    library.catalog().assign_manual(tracks[0].id(), "house").unwrap();
-    library.catalog().assign_manual(tracks[1].id(), "house").unwrap();
-    library.catalog().assign_manual(tracks[2].id(), "techno").unwrap();
+    // 3. Seed labels on some tracks
+    library.catalog().seed(tracks[0].id(), "house").unwrap();
+    library.catalog().seed(tracks[1].id(), "house").unwrap();
+    library.catalog().seed(tracks[2].id(), "techno").unwrap();
 
-    let labeled = library.catalog().manual_training_set().unwrap();
+    let labeled = library.catalog().training_set(None).unwrap();
     assert_eq!(labeled.len(), 3);
 
     // 4. Save a model
@@ -1372,16 +1509,16 @@ fn test_end_to_end_import_label_classify_workflow() {
     assert_eq!(model.label_names, vec!["house", "techno"]);
     assert_eq!(model.analyzer_version, Some(embedding::VERSION));
 
-    // 6. Store predicted labels
-    library.catalog().propose_prediction(tracks[3].id(), "house", 0.75, false).unwrap();
-    library.catalog().propose_prediction(tracks[4].id(), "techno", 0.60, false).unwrap();
+    // 6. Store suggestions
+    library.catalog().suggest(tracks[3].id(), "house").unwrap();
+    library.catalog().suggest(tracks[4].id(), "techno").unwrap();
 
     // 7. Verify filtering
     let house_tracks = library.catalog().tracks_with_label("house").unwrap();
-    assert_eq!(house_tracks.len(), 3); // 2 manual + 1 predicted
+    assert_eq!(house_tracks.len(), 3); // 2 seeded + 1 suggested
 
-    // 8. Remove predicted and re-classify
-    library.catalog().clear_predictions(tracks[3].id()).unwrap();
+    // 8. Withdraw an unrated suggestion
+    library.catalog().withdraw_unrated_suggestion(tracks[3].id(), "house").unwrap();
     let labels = library.catalog().labels_for(tracks[3].id()).unwrap();
     assert!(labels.is_empty());
 }
@@ -1492,6 +1629,112 @@ fn test_migration_preserves_tracks_and_labels_but_clears_embeddings() {
     let _ = std::fs::remove_file(&path);
 }
 
+/// A database in the shape before graded fits: binary manual/predicted labels.
+fn legacy_label_database(name: &str, with_model: bool) -> std::path::PathBuf {
+    let path = temp_db_path(name);
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    conn.execute_batch(
+        "
+        CREATE TABLE tracks (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, path TEXT NOT NULL UNIQUE,
+            title TEXT, artist TEXT, album TEXT, genre TEXT, bpm REAL, key TEXT,
+            rating INTEGER, custom_tags TEXT, color_label TEXT, play_count INTEGER,
+            duration_secs REAL, file_hash TEXT,
+            created_at TEXT NOT NULL DEFAULT (datetime('now')),
+            updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        CREATE TABLE labels (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            track_id INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+            label TEXT NOT NULL,
+            source TEXT NOT NULL CHECK(source IN ('manual', 'predicted')),
+            confidence REAL NOT NULL DEFAULT 1.0,
+            provisional INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL DEFAULT (datetime('now')),
+            UNIQUE(track_id, label, source)
+        );
+        CREATE TABLE models (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, label_map TEXT NOT NULL,
+            weights BLOB NOT NULL, trained_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        INSERT INTO tracks (path) VALUES ('/music/manual.mp3'), ('/music/predicted.mp3'), ('/music/both.mp3');
+        INSERT INTO labels (track_id, label, source, confidence, provisional, created_at) VALUES
+            (1, 'FLOWING', 'manual', 1.0, 0, '2026-03-01 09:00:00'),
+            (2, 'STILL', 'predicted', 0.82, 1, '2026-04-01 09:00:00'),
+            (3, 'house', 'manual', 1.0, 0, '2026-03-02 09:00:00'),
+            (3, 'house', 'predicted', 0.7, 0, '2026-04-02 09:00:00');
+        ",
+    )
+    .unwrap();
+    if with_model {
+        conn.execute_batch("INSERT INTO models (label_map, weights) VALUES ('[\"STILL\"]', zeroblob(2052));")
+            .unwrap();
+    }
+    path
+}
+
+#[test]
+fn migration_seeds_manual_labels_at_fit_4_dated_at_creation() {
+    let path = legacy_label_database("labels-manual", true);
+
+    let library = Library::open_with(&path, Default::default()).unwrap();
+
+    assert_eq!(labels_of(&library, TrackId(1)), vec![row("FLOWING", Provenance::Original, Some(4))]);
+    let as_of = library.catalog().normalize_time("2026-03-01 10:00").unwrap();
+    let set = library.catalog().training_set(Some(&as_of)).unwrap();
+    assert_eq!(set.iter().map(|(s, _)| s.id).collect::<Vec<_>>(), vec![TrackId(1)]);
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn migration_turns_predictions_into_unrated_suggestions_with_scores() {
+    let path = legacy_label_database("labels-predicted", true);
+
+    let library = Library::open_with(&path, Default::default()).unwrap();
+
+    assert_eq!(labels_of(&library, TrackId(2)), vec![row("STILL", Provenance::Suggested, None)]);
+    let score = library.scores().score(TrackId(2), "STILL", 1).unwrap().unwrap();
+    assert_eq!((score.score, score.provisional), (0.82, true));
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn migration_lets_a_manual_label_win_over_a_prediction_of_the_same_pair() {
+    let path = legacy_label_database("labels-both", true);
+
+    let library = Library::open_with(&path, Default::default()).unwrap();
+
+    assert_eq!(labels_of(&library, TrackId(3)), vec![row("house", Provenance::Original, Some(4))]);
+    assert!(library.scores().score(TrackId(3), "house", 1).unwrap().is_some());
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn migration_without_a_model_keeps_suggestions_but_no_scores() {
+    let path = legacy_label_database("labels-no-model", false);
+
+    let library = Library::open_with(&path, Default::default()).unwrap();
+
+    assert_eq!(labels_of(&library, TrackId(2)), vec![row("STILL", Provenance::Suggested, None)]);
+    assert!(library.scores().latest_for(TrackId(2)).unwrap().is_empty());
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn reopening_a_converted_database_changes_nothing() {
+    let path = legacy_label_database("labels-reopen", true);
+    let first = Library::open_with(&path, Default::default()).unwrap();
+    let before: Vec<_> = (1..=3).map(|id| labels_of(&first, TrackId(id))).collect();
+    drop(first);
+
+    let reopened = Library::open_with(&path, Default::default()).unwrap();
+
+    let after: Vec<_> = (1..=3).map(|id| labels_of(&reopened, TrackId(id))).collect();
+    assert_eq!(after, before);
+    assert!(reopened.migration_notices().is_empty());
+    let _ = std::fs::remove_file(&path);
+}
+
 /// Re-importing richer tags must not disturb an existing classification: tags
 /// are not features, so nothing about the audio-derived state can change.
 #[test]
@@ -1507,7 +1750,7 @@ fn test_richer_tags_do_not_change_classification() {
 
     let embedding: Vec<f32> = (0..512).map(|i| (i as f32) / 512.0).collect();
     store_chunks(&library, id, &[(0.0, embedding.clone()), (45.0, embedding.clone())]);
-    library.catalog().propose_prediction(id, "house", 0.82, false).unwrap();
+    library.catalog().suggest(id, "house").unwrap();
 
     let before_features = {
         let standardizer = curria::modeling::featurization::FeatureStandardizer::fit(&[], &[]);
@@ -1549,15 +1792,7 @@ fn test_richer_tags_do_not_change_classification() {
     );
 
     let after_labels = library.catalog().labels_for(id).unwrap();
-    assert_eq!(before_labels.len(), after_labels.len());
-    assert_eq!(after_labels[0].name, "house");
-    assert_eq!(
-        after_labels[0].source,
-        LabelSource::Predicted {
-            confidence: 0.82,
-            provisional: false
-        }
-    );
+    assert_eq!(before_labels, after_labels);
 }
 
 /// Chunk placement must be reproducible: identical durations yield identical

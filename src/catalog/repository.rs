@@ -1,14 +1,17 @@
-//! Persistence for the catalog's tables: `tracks` and `labels`.
+//! Persistence for the catalog's tables: `tracks`, `track_labels` and
+//! `label_events`.
 //!
-//! Every label write goes through here, named for what it means: the user
-//! assigns a label, the model proposes one, predictions are cleared. Other
-//! contexts never write label rows themselves.
+//! Every label write goes through here, named for what it means: a label is
+//! seeded, the user assigns or rates one, the model suggests one. Each fit
+//! written is also appended to the label history. Other contexts never write
+//! label rows themselves.
 
-use anyhow::Result;
+use anyhow::{Result, anyhow, bail};
 use rusqlite::{Connection, OptionalExtension, params};
+use std::collections::{BTreeMap, HashMap};
 
 use crate::catalog::import::TrackMetadata;
-use crate::catalog::labels::{self, Label};
+use crate::catalog::labels::{EventSource, Example, Fit, Label, LabelExamples, Provenance};
 use crate::catalog::track::{AudioSource, Track, TrackId, TrackTags};
 
 /// Columns of `tracks`, in the order [`row_to_track`] expects them.
@@ -109,6 +112,14 @@ impl<'a> CatalogRepository<'a> {
         Ok(id)
     }
 
+    /// The id of the track at `path`, if the library has one.
+    pub fn track_id_at(&self, path: &str) -> Result<Option<TrackId>> {
+        Ok(self
+            .conn
+            .query_row("SELECT id FROM tracks WHERE path = ?1", params![path], |row| row.get(0))
+            .optional()?)
+    }
+
     /// Record the hash of a track's file, as measured when it was ingested.
     pub fn record_file_hash(&self, track_id: TrackId, hash: &str) -> Result<()> {
         self.conn.execute(
@@ -140,27 +151,29 @@ impl<'a> CatalogRepository<'a> {
         self.query_tracks(&sql, [])
     }
 
-    /// Tracks carrying `label` from any source.
+    /// Tracks that belong to `label`: a positive fit, or a suggestion nobody
+    /// has rated yet.
     pub fn tracks_with_label(&self, label: &str) -> Result<Vec<Track>> {
         let sql = format!(
-            "SELECT DISTINCT {}
+            "SELECT {}
              FROM tracks t
-             INNER JOIN labels l ON t.id = l.track_id
-             WHERE l.label = ?1",
+             INNER JOIN track_labels l ON t.id = l.track_id
+             WHERE l.label = ?1
+               AND (l.fit >= 4 OR (l.fit IS NULL AND l.provenance = 'suggested'))",
             track_columns("t.")
         );
         self.query_tracks(&sql, [label])
     }
 
-    /// Tracks that do not carry `label` manually: the candidates for labeling
-    /// it next. Other manual labels and any predictions are irrelevant, since
-    /// a track may carry several labels and a prediction is not an answer.
-    pub fn tracks_without_manual_label(&self, label: &str) -> Result<Vec<AudioSource>> {
+    /// Tracks nobody has judged for `label`: the candidates for rating it
+    /// next. A judgment either way removes a track, while an unrated
+    /// suggestion does not, since a suggestion is not an answer.
+    pub fn tracks_without_fit(&self, label: &str) -> Result<Vec<AudioSource>> {
         let sql = format!(
             "SELECT {AUDIO_SOURCE_COLUMNS}
              FROM tracks t
              WHERE t.id NOT IN (
-                 SELECT track_id FROM labels WHERE source = 'manual' AND label = ?1
+                 SELECT track_id FROM track_labels WHERE label = ?1 AND fit IS NOT NULL
              )"
         );
         let mut stmt = self.conn.prepare(&sql)?;
@@ -179,93 +192,199 @@ impl<'a> CatalogRepository<'a> {
 
     // ── Labels ──────────────────────────────────────────────────────────
 
+    /// A track's labels. A label counts as reviewed when its latest event
+    /// came from the user.
     pub fn labels_for(&self, track_id: TrackId) -> Result<Vec<Label>> {
         let mut stmt = self.conn.prepare(
-            "SELECT label, source, confidence, provisional FROM labels WHERE track_id = ?1",
+            "SELECT l.label, l.provenance, l.fit,
+                    (SELECT e.source FROM label_events e
+                     WHERE e.track_id = l.track_id AND e.label = l.label
+                     ORDER BY e.at DESC, e.id DESC LIMIT 1) = 'user'
+             FROM track_labels l WHERE l.track_id = ?1 ORDER BY l.label",
         )?;
         let rows = stmt.query_map(params![track_id], |row| {
-            let source: String = row.get(1)?;
+            let provenance: String = row.get(1)?;
             Ok(Label {
                 name: row.get(0)?,
-                source: labels::from_columns(&source, row.get(2)?, row.get(3)?),
+                provenance: Provenance::from_column(&provenance),
+                fit: Fit::from_column(row.get(2)?),
+                reviewed: row.get::<_, Option<bool>>(3)?.unwrap_or(false),
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// The user assigns `label` to a track.
-    pub fn assign_manual(&self, track_id: TrackId, label: &str) -> Result<()> {
-        self.conn.execute(
-            "INSERT INTO labels (track_id, label, source, confidence)
-             VALUES (?1, ?2, 'manual', 1.0)
-             ON CONFLICT(track_id, label, source) DO UPDATE SET
-                confidence = excluded.confidence,
-                created_at = datetime('now')",
-            params![track_id, label],
-        )?;
-        Ok(())
+    /// Seed `label` on a track when the label is first generated: an
+    /// `original` row at the seed fit. A pair that already has a row keeps it
+    /// untouched, so re-importing a labels file never undoes a judgment.
+    /// Returns whether a row was created.
+    pub fn seed(&self, track_id: TrackId, label: &str) -> Result<bool> {
+        self.within_savepoint(|| {
+            let inserted = self.insert_label(track_id, label, Provenance::Original, Some(Fit::SEED))?;
+            if inserted {
+                self.record_event(track_id, label, Fit::SEED, EventSource::Seed)?;
+            }
+            Ok(inserted)
+        })
     }
 
-    /// The model proposes `label` for a track.
-    ///
-    /// Declined when the track already carries `label`, manually or as a
-    /// prediction: a label the user assigned is already the answer, and an
-    /// existing prediction is kept rather than overwritten. Returns whether
-    /// the prediction was stored.
-    ///
-    /// `provisional` records whether the proposing model had proved itself
-    /// ready for the label.
-    pub fn propose_prediction(
+    /// The user adds `label` to a track. A pair that already has a row (a
+    /// suggestion, say) keeps its provenance and takes the fit.
+    pub fn assign(&self, track_id: TrackId, label: &str, fit: Fit) -> Result<()> {
+        self.within_savepoint(|| {
+            if !self.insert_label(track_id, label, Provenance::Assigned, Some(fit))? {
+                self.set_fit(track_id, label, fit)?;
+            }
+            self.record_event(track_id, label, fit, EventSource::User)
+        })
+    }
+
+    /// The user rates an existing label. Always recorded, even when the fit is
+    /// unchanged: confirming a fit is a review.
+    pub fn rate(&self, track_id: TrackId, label: &str, fit: Fit) -> Result<()> {
+        self.within_savepoint(|| {
+            if !self.set_fit(track_id, label, fit)? {
+                bail!("Track {track_id} has no '{label}' label to rate");
+            }
+            self.record_event(track_id, label, fit, EventSource::User)
+        })
+    }
+
+    /// The model suggests `label` for a track. Declined when the pair already
+    /// has a row: whatever is there was put there first, and a rated row is
+    /// already the answer. Returns whether the suggestion was stored.
+    pub fn suggest(&self, track_id: TrackId, label: &str) -> Result<bool> {
+        self.insert_label(track_id, label, Provenance::Suggested, None)
+    }
+
+    /// Withdraw a suggestion nobody has rated. Rated rows and rows of any
+    /// other provenance are never removed. Returns whether a row was removed.
+    pub fn withdraw_unrated_suggestion(&self, track_id: TrackId, label: &str) -> Result<bool> {
+        let removed = self.conn.execute(
+            "DELETE FROM track_labels
+             WHERE track_id = ?1 AND label = ?2 AND provenance = 'suggested' AND fit IS NULL",
+            params![track_id, label],
+        )?;
+        Ok(removed > 0)
+    }
+
+    /// The training set: every track with a positive or negative fit, with
+    /// its examples. Fits are read as they stood at `as_of` when given (a
+    /// normalized time, see [`Self::normalize_time`]), otherwise as they are
+    /// now. Borderline and unrated pairs never train.
+    pub fn training_set(&self, as_of: Option<&str>) -> Result<Vec<(AudioSource, LabelExamples)>> {
+        let fits = match as_of {
+            Some(at) => self.fits_as_of(at)?,
+            None => self.current_fits()?,
+        };
+
+        let mut by_track: BTreeMap<TrackId, LabelExamples> = BTreeMap::new();
+        for (track_id, label, fit) in fits {
+            let examples = by_track.entry(track_id).or_default();
+            match fit.role() {
+                Some(Example::Positive) => examples.positives.push(label),
+                Some(Example::Negative) => examples.negatives.push(label),
+                None => {}
+            }
+        }
+        by_track.retain(|_, examples| !examples.is_empty());
+
+        let sources: HashMap<TrackId, AudioSource> = self
+            .audio_sources()?
+            .into_iter()
+            .map(|source| (source.id, source))
+            .collect();
+        Ok(by_track
+            .into_iter()
+            .filter_map(|(id, examples)| sources.get(&id).cloned().map(|s| (s, examples)))
+            .collect())
+    }
+
+    /// Normalize a user-supplied time (`2026-03-01`, `2026-03-01 12:00`) to
+    /// the form events are stored in, rejecting one SQLite cannot read.
+    pub fn normalize_time(&self, at: &str) -> Result<String> {
+        let normalized: Option<String> =
+            self.conn.query_row("SELECT datetime(?1)", [at], |row| row.get(0))?;
+        normalized.ok_or_else(|| anyhow!("Not a date or time: '{at}'"))
+    }
+
+    /// The current time, in the form events are stored in.
+    pub fn now(&self) -> Result<String> {
+        Ok(self.conn.query_row("SELECT datetime('now')", [], |row| row.get(0))?)
+    }
+
+    fn current_fits(&self) -> Result<Vec<(TrackId, String, Fit)>> {
+        self.query_fits("SELECT track_id, label, fit FROM track_labels WHERE fit IS NOT NULL", [])
+    }
+
+    /// Each pair's fit as of its latest event at or before `at`.
+    fn fits_as_of(&self, at: &str) -> Result<Vec<(TrackId, String, Fit)>> {
+        self.query_fits(
+            "SELECT e.track_id, e.label, e.fit
+             FROM label_events e
+             WHERE e.id = (
+                 SELECT e2.id FROM label_events e2
+                 WHERE e2.track_id = e.track_id AND e2.label = e.label AND e2.at <= ?1
+                 ORDER BY e2.at DESC, e2.id DESC LIMIT 1
+             )",
+            [at],
+        )
+    }
+
+    fn query_fits<P: rusqlite::Params>(&self, sql: &str, params: P) -> Result<Vec<(TrackId, String, Fit)>> {
+        let mut stmt = self.conn.prepare(sql)?;
+        let rows = stmt.query_map(params, |row| {
+            let fit: i64 = row.get(2)?;
+            Ok((row.get(0)?, row.get(1)?, Fit::from_column(Some(fit)).expect("fit present")))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    fn insert_label(
         &self,
         track_id: TrackId,
         label: &str,
-        confidence: f64,
-        provisional: bool,
+        provenance: Provenance,
+        fit: Option<Fit>,
     ) -> Result<bool> {
         let inserted = self.conn.execute(
-            "INSERT INTO labels (track_id, label, source, confidence, provisional)
-             SELECT ?1, ?2, 'predicted', ?3, ?4
-             WHERE NOT EXISTS (SELECT 1 FROM labels WHERE track_id = ?1 AND label = ?2)",
-            params![track_id, label, confidence, provisional],
+            "INSERT OR IGNORE INTO track_labels (track_id, label, provenance, fit)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![track_id, label, provenance.as_str(), fit.map(Fit::value)],
         )?;
         Ok(inserted > 0)
     }
 
-    /// Remove every prediction on a track, leaving its manual labels.
-    pub fn clear_predictions(&self, track_id: TrackId) -> Result<()> {
+    fn set_fit(&self, track_id: TrackId, label: &str, fit: Fit) -> Result<bool> {
+        let updated = self.conn.execute(
+            "UPDATE track_labels SET fit = ?3 WHERE track_id = ?1 AND label = ?2",
+            params![track_id, label, fit.value()],
+        )?;
+        Ok(updated > 0)
+    }
+
+    fn record_event(&self, track_id: TrackId, label: &str, fit: Fit, source: EventSource) -> Result<()> {
         self.conn.execute(
-            "DELETE FROM labels WHERE track_id = ?1 AND source = 'predicted'",
-            params![track_id],
+            "INSERT INTO label_events (track_id, label, fit, source) VALUES (?1, ?2, ?3, ?4)",
+            params![track_id, label, fit.value(), source.as_str()],
         )?;
         Ok(())
     }
 
-    /// The manually labeled training set: every track with at least one manual
-    /// label, with those labels. Predictions are guesses and never train.
-    pub fn manual_training_set(&self) -> Result<Vec<(AudioSource, Vec<String>)>> {
-        let sources = {
-            let sql = format!(
-                "SELECT DISTINCT {AUDIO_SOURCE_COLUMNS}
-                 FROM tracks t
-                 INNER JOIN labels l ON t.id = l.track_id
-                 WHERE l.source = 'manual'"
-            );
-            let mut stmt = self.conn.prepare(&sql)?;
-            let rows = stmt.query_map([], row_to_audio_source)?;
-            rows.collect::<rusqlite::Result<Vec<_>>>()?
-        };
-
-        let mut set = Vec::with_capacity(sources.len());
-        for source in sources {
-            let manual: Vec<String> = self
-                .labels_for(source.id)?
-                .into_iter()
-                .filter(Label::is_manual)
-                .map(|l| l.name)
-                .collect();
-            set.push((source, manual));
+    /// Run `write` atomically. A savepoint rather than a transaction, so it
+    /// nests inside a caller's transaction as well as standing alone.
+    fn within_savepoint<T>(&self, write: impl FnOnce() -> Result<T>) -> Result<T> {
+        self.conn.execute_batch("SAVEPOINT label_write")?;
+        match write() {
+            Ok(value) => {
+                self.conn.execute_batch("RELEASE label_write")?;
+                Ok(value)
+            }
+            Err(error) => {
+                self.conn.execute_batch("ROLLBACK TO label_write; RELEASE label_write")?;
+                Err(error)
+            }
         }
-        Ok(set)
     }
 
     fn query_tracks<P: rusqlite::Params>(&self, sql: &str, params: P) -> Result<Vec<Track>> {

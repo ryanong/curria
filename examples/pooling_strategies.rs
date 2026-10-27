@@ -455,7 +455,13 @@ fn mean_chunks_used(tracks: &[Track], strategy: &Strategy) -> f64 {
 /// strategy must present its samples identically or they would be compared on
 /// different held-out sets.
 fn load_tracks(library: &Library) -> Result<(Vec<Track>, Vec<String>)> {
-    let labeled = library.catalog().manual_training_set()?;
+    let labeled = library
+        .catalog()
+        .training_set(None)?
+        .into_iter()
+        .filter(|(_, examples)| !examples.positives.is_empty())
+        .map(|(source, examples)| (source, examples.positives))
+        .collect::<Vec<_>>();
 
     let mut label_names: Vec<String> = labeled
         .iter()

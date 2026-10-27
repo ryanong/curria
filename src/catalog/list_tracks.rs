@@ -1,9 +1,12 @@
-//! List the library's tracks with their labels.
+//! List the library's tracks with their labels and the latest model scores
+//! behind them.
 
 use anyhow::Result;
+use std::collections::HashMap;
 
 use crate::catalog::{CatalogRepository, Label, Track};
 use crate::infra::db::Db;
+use crate::modeling::scores::{LabelScore, ScoreRepository};
 
 /// The order tracks are listed in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,11 +31,25 @@ impl TrackOrder {
     }
 }
 
-/// One listed track and every label it carries.
+/// One listed track, every label row it has, and its latest score per label.
 #[derive(Debug, Clone)]
 pub struct ListedTrack {
     pub track: Track,
     pub labels: Vec<Label>,
+    pub scores: HashMap<String, LabelScore>,
+}
+
+impl ListedTrack {
+    /// Whether a label is an unrated suggestion from a model that had not
+    /// proved itself ready for it: kept, but not presented alongside a ready
+    /// label's verdict as though the two carried the same authority.
+    pub fn is_provisional_suggestion(&self, label: &Label) -> bool {
+        label.fit.is_none()
+            && self
+                .scores
+                .get(&label.name)
+                .is_some_and(|score| score.provisional)
+    }
 }
 
 pub struct ListTracks<'a> {
@@ -44,9 +61,10 @@ impl<'a> ListTracks<'a> {
         Self { db }
     }
 
-    /// Every track, or only those carrying `label` from any source.
+    /// Every track, or only those belonging to `label`.
     pub fn run(&self, label: Option<&str>, order: TrackOrder) -> Result<Vec<ListedTrack>> {
         let catalog = CatalogRepository::new(self.db.conn());
+        let scores = ScoreRepository::new(self.db.conn());
         let mut tracks = match label {
             Some(label) => catalog.tracks_with_label(label)?,
             None => catalog.tracks()?,
@@ -57,7 +75,12 @@ impl<'a> ListTracks<'a> {
             .into_iter()
             .map(|track| {
                 let labels = catalog.labels_for(track.id())?;
-                Ok(ListedTrack { track, labels })
+                let scores = scores.latest_for(track.id())?;
+                Ok(ListedTrack {
+                    track,
+                    labels,
+                    scores,
+                })
             })
             .collect()
     }

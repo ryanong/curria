@@ -93,6 +93,10 @@ name = "stillness_probe"
 required-features = ["lab"]
 
 [[example]]
+name = "sweep_training"
+required-features = ["lab"]
+
+[[example]]
 name = "sweep_ingest_jobs"
 required-features = ["lab"]
 

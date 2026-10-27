@@ -26,11 +26,15 @@ The search command MUST accept a `--limit` flag (default: 10) to control how man
 - **THEN** up to 25 results are returned
 
 ### Requirement: Label filter
-The search command MUST accept a `--label` flag to restrict results to tracks with a specific predicted or manual label.
+The search command MUST accept a `--label` flag to restrict results to tracks that belong to a label: tracks whose row for the label has fit ≥ 4, or is a `suggested` row with no fit. Rows with fit ≤ 3 MUST NOT match.
 
 #### Scenario: Search within label
 - **WHEN** `curria search "sparse and meditative" --label stillness` is run
-- **THEN** only tracks labeled `stillness` are searched, ranked by cosine similarity to the query
+- **THEN** only tracks with a stillness fit of 4 or 5, or an unrated stillness suggestion, are searched, ranked by cosine similarity to the query
+
+#### Scenario: Rejected track excluded
+- **WHEN** a track's stillness row has fit 1 and `curria search "quiet" --label stillness` is run
+- **THEN** the track is not in the results
 
 ### Requirement: Metadata filter
 The search command MUST accept optional filters over computed audio features: `--tempo` (BPM range), `--camelot`, `--min-dynamics`, and `--has-pulse`. Filters MUST operate on computed values rather than tag-derived values, so that filter semantics are uniform across every track in the library. The existing `--bpm-min` and `--bpm-max` flags MUST filter on computed tempo. Tracks whose relevant computed feature is undefined MUST be excluded from results for that filter rather than matched against a substituted value.

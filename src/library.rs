@@ -7,6 +7,7 @@ use std::path::Path;
 use crate::catalog::CatalogRepository;
 use crate::catalog::find_duplicates::FindDuplicates;
 use crate::catalog::import_library::ImportLibrary;
+use crate::catalog::label_track::LabelTrack;
 use crate::catalog::list_tracks::ListTracks;
 use crate::embedding::ingest_tracks::IngestTracks;
 use crate::embedding::repository::EmbeddingRepository;
@@ -19,6 +20,7 @@ use crate::modeling::assess_readiness::AssessReadiness;
 use crate::modeling::classify_tracks::ClassifyTracks;
 use crate::modeling::readiness::ReadinessBar;
 use crate::modeling::repository::ModelRepository;
+use crate::modeling::scores::ScoreRepository;
 use crate::modeling::suggest_candidates::SuggestCandidates;
 use crate::modeling::train_model::TrainModel;
 use crate::search::search_library::SearchLibrary;
@@ -84,6 +86,10 @@ impl Library {
         ModelRepository::new(self.db.conn())
     }
 
+    pub fn scores(&self) -> ScoreRepository<'_> {
+        ScoreRepository::new(self.db.conn())
+    }
+
     // ── Use cases ───────────────────────────────────────────────────────
 
     pub fn import(&self) -> ImportLibrary<'_> {
@@ -101,6 +107,10 @@ impl Library {
     /// Training measures readiness against the configured bar.
     pub fn train(&self) -> TrainModel<'_> {
         TrainModel::new(&self.db, ReadinessBar::from(&self.config.readiness))
+    }
+
+    pub fn label_track(&self) -> LabelTrack<'_> {
+        LabelTrack::new(&self.db)
     }
 
     pub fn classify(&self) -> ClassifyTracks<'_> {

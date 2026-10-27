@@ -161,8 +161,9 @@ fn main() -> Result<()> {
 
     let mut tracks: Vec<_> = library
         .catalog()
-        .manual_training_set()?
+        .training_set(None)?
         .into_iter()
+        .filter(|(_, examples)| !examples.positives.is_empty())
         .map(|(record, _)| record)
         .collect();
     tracks.sort_by_key(|t| t.id);

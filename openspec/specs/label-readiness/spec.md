@@ -107,9 +107,9 @@ The system MUST provide a command that reports, for every label, its readiness v
 - **THEN** every label is listed with its verdict and the criteria behind it, and the weak label is identified along with whether more examples are expected to help
 
 ### Requirement: Candidate suggestion independent of model readiness
-The system MUST be able to suggest unlabeled tracks for a given label using similarity to that label's existing labeled examples. This suggestion path MUST NOT require the label to be ready, and MUST NOT require a trained classifier.
+The system MUST be able to suggest tracks for a given label using similarity to that label's positive examples (fit ≥ 4). This suggestion path MUST NOT require the label to be ready, and MUST NOT require a trained classifier.
 
-Tracks may carry several labels, so a track is a candidate for a label when it does not carry that label manually. Tracks already manually labeled with the requested label MUST NOT be suggested; tracks manually labeled only with other labels MUST remain candidates. Predicted labels MUST NOT affect whether a track is a candidate: a track the model has predicted the label for remains a candidate until the user labels it.
+Tracks may carry several labels, so a track is a candidate for a label when it has no fit for that label. Tracks with any fit for the requested label, positive or negative, MUST NOT be suggested; tracks with fits only for other labels MUST remain candidates. A `suggested` row with no fit MUST NOT affect whether a track is a candidate: the track remains a candidate until the user rates it.
 
 #### Scenario: Suggestions for an unready label
 - **WHEN** candidates are requested for a label whose readiness verdict is "not ready"
@@ -117,19 +117,19 @@ Tracks may carry several labels, so a track is a candidate for a label when it d
 
 #### Scenario: Suggestions without a trained model
 - **WHEN** candidates are requested and no trained model exists
-- **THEN** ranked candidate tracks are returned based on embedding similarity to existing labeled examples
+- **THEN** ranked candidate tracks are returned based on embedding similarity to existing positive examples
 
 #### Scenario: Tracks already carrying the label are not suggested
-- **WHEN** candidates are requested for LYRICAL and some tracks already carry a manual LYRICAL label
+- **WHEN** candidates are requested for LYRICAL and some tracks have LYRICAL fit 5 and others fit 1
 - **THEN** none of those tracks appear among the candidates
 
 #### Scenario: Tracks with other labels remain candidates
-- **WHEN** candidates are requested for LYRICAL and a track carries only the manual label FLOWING
+- **WHEN** candidates are requested for LYRICAL and a track has only a FLOWING row
 - **THEN** the track is eligible and ranked by similarity like any other candidate
 
 #### Scenario: Predicted tracks remain candidates
-- **WHEN** candidates are requested for LYRICAL after `curria classify` has stored LYRICAL predictions for tracks that do not carry LYRICAL manually
-- **THEN** those tracks are still eligible candidates and are ranked by similarity like any other unlabeled track
+- **WHEN** candidates are requested for LYRICAL after `curria classify` has created unrated LYRICAL suggestions
+- **THEN** those tracks are still eligible candidates and are ranked by similarity like any other candidate
 
 ### Requirement: Guided selection validated against random selection
 Any guided candidate-selection strategy MUST be validated by comparing it against random selection on the same learning-curve protocol before it is recommended to the user. A guided strategy MUST NOT be presented as more label-efficient unless it is measured to reach the readiness bar with fewer examples than random selection.

@@ -1,5 +1,5 @@
-//! Where a training run's manual labels come from: a CSV, a folder per
-//! label, or the labels already stored.
+//! Where a training run's labels come from: a CSV or a folder per label,
+//! which seed the catalog, or the positive fits already stored.
 
 use anyhow::{Context, Result};
 use std::collections::HashMap;
@@ -7,14 +7,14 @@ use std::path::{Path, PathBuf};
 
 use crate::catalog::CatalogRepository;
 
-/// A source of manual label assignments.
+/// A source of label assignments.
 #[derive(Debug, Clone)]
 pub enum TrainingLabels {
     /// `path,label[,label…]` rows after a header line.
     Csv(PathBuf),
     /// One subdirectory per label, holding that label's audio files.
     Folders(PathBuf),
-    /// The manual labels already in the catalog.
+    /// The labels the catalog already holds with a positive fit.
     Stored,
 }
 
@@ -140,9 +140,9 @@ fn find_audio_files(dir: &Path) -> Result<Vec<String>> {
 
 fn load_labels_from_catalog(catalog: &CatalogRepository) -> Result<LabelAssignments> {
     Ok(catalog
-        .manual_training_set()?
+        .training_set(None)?
         .into_iter()
-        .filter(|(_, labels)| !labels.is_empty())
-        .map(|(source, labels)| (source.path, labels))
+        .filter(|(_, examples)| !examples.positives.is_empty())
+        .map(|(source, examples)| (source.path, examples.positives))
         .collect())
 }

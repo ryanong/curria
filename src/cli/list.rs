@@ -1,6 +1,6 @@
 use anyhow::Result;
 
-use crate::catalog::LabelSource;
+use crate::catalog::Label;
 use crate::catalog::list_tracks::TrackOrder;
 use crate::library::Library;
 
@@ -42,20 +42,11 @@ pub fn run(library: &Library, label_filter: Option<&str>, sort_by: Option<&str>)
             .unwrap_or_else(|| "-".to_string());
         let key = tags.key.as_deref().unwrap_or("-");
 
-        // Provisional predictions — those assigned for a label the model has
-        // not proved itself ready for — are excluded from the default listing:
-        // they must not be presented alongside a ready label's verdict as
-        // though the two carried the same authority.
         let label_str: String = listed
             .labels
             .iter()
-            .filter(|l| !l.is_provisional())
-            .map(|l| match l.source {
-                LabelSource::Predicted { confidence, .. } => {
-                    format!("{}({:.0}%)", l.name, confidence * 100.0)
-                }
-                LabelSource::Manual => l.name.clone(),
-            })
+            .filter(|l| !listed.is_provisional_suggestion(l))
+            .map(|l| describe_label(l, listed.scores.get(&l.name).map(|s| s.score)))
             .collect::<Vec<_>>()
             .join(", ");
 
@@ -67,4 +58,15 @@ pub fn run(library: &Library, label_filter: Option<&str>, sort_by: Option<&str>)
 
     println!("\n{} tracks listed.", tracks.len());
     Ok(())
+}
+
+/// `name:5` for a reviewed fit, `name:4?` for a fit nobody has reviewed, and
+/// `name(71%)` for an unrated suggestion with its latest score.
+fn describe_label(label: &Label, score: Option<f64>) -> String {
+    match (label.fit, score) {
+        (Some(fit), _) if label.reviewed => format!("{}:{fit}", label.name),
+        (Some(fit), _) => format!("{}:{fit}?", label.name),
+        (None, Some(score)) => format!("{}({:.0}%)", label.name, score * 100.0),
+        (None, None) => label.name.clone(),
+    }
 }

@@ -1,6 +1,7 @@
-//! Apply the latest trained model to every track, proposing each label above
-//! its threshold through the catalog, with the readiness gate's provenance
-//! marker on any label the model has not proved itself ready for.
+//! Apply the latest trained model to every track: record its score for every
+//! label, and suggest each label above its threshold through the catalog.
+//! Scores for a label the model has not proved itself ready for carry the
+//! readiness gate's provisional marker.
 
 use candle_core::Device;
 use std::collections::{BTreeMap, HashMap};
@@ -14,6 +15,7 @@ use crate::modeling::errors::ModelError;
 use crate::modeling::featurization::build_feature_vector;
 use crate::modeling::readiness::ReadinessVerdict;
 use crate::modeling::repository::ModelRepository;
+use crate::modeling::scores::ScoreRepository;
 use crate::modeling::trained_model::TrainedModel;
 
 /// How many computed features an attribution names, largest first.
@@ -24,7 +26,8 @@ const ATTRIBUTED_FEATURES: usize = 4;
 pub struct ClassifyOptions {
     /// Diagnostic override replacing every label's calibrated threshold.
     pub threshold: Option<f64>,
-    /// Clear every track's predictions first and classify afresh.
+    /// Also withdraw unrated suggestions that no longer clear their
+    /// threshold. Rated labels are never touched.
     pub reclassify_all: bool,
     /// Attribute each stored prediction to the features behind it.
     pub explain: bool,
@@ -45,9 +48,10 @@ pub struct ClassifyReport {
     pub considered: usize,
     /// Tracks skipped for having no embedding.
     pub missing_embeddings: Vec<TrackId>,
-    /// Every track that was classified, with the predictions stored for it.
+    /// Every track that was classified, with the suggestions newly stored for
+    /// it.
     pub classified: Vec<TrackPredictions>,
-    /// Predictions stored per label, by label name.
+    /// Suggestions newly stored per label, by label name.
     pub label_counts: BTreeMap<String, usize>,
     pub gate: Gate,
 }
@@ -100,8 +104,8 @@ impl<'a> ClassifyTracks<'a> {
 
     /// Classify every track with the latest model, predicting on `device`.
     ///
-    /// Which labels get stored is decided per label by the catalog, which
-    /// declines any label the track already carries.
+    /// Every label is scored; which suggestions get stored is decided by the
+    /// catalog, which declines any pair that already has a row.
     pub fn run(
         &self,
         options: &ClassifyOptions,
@@ -120,9 +124,12 @@ impl<'a> ClassifyTracks<'a> {
             None
         };
 
-        let catalog = CatalogRepository::new(self.db.conn());
-        let embeddings = EmbeddingRepository::new(self.db.conn());
-        let features = FeatureRepository::new(self.db.conn());
+        // One transaction for the run: every label is scored for every track.
+        let tx = self.db.transaction()?;
+        let catalog = CatalogRepository::new(&tx);
+        let embeddings = EmbeddingRepository::new(&tx);
+        let features = FeatureRepository::new(&tx);
+        let scores = ScoreRepository::new(&tx);
         let tracks = catalog.audio_sources()?;
 
         let mut report = ClassifyReport {
@@ -146,22 +153,19 @@ impl<'a> ClassifyTracks<'a> {
             let vector = build_feature_vector(&embedding, computed.as_ref(), &model.standardizer);
             let confidences = model.predict(&vector)?;
 
-            if options.reclassify_all {
-                catalog.clear_predictions(track.id)?;
-            }
-
             let mut stored = Vec::new();
             for (index, &confidence) in confidences.iter().enumerate() {
-                if (confidence as f64) < model.threshold_for(index, options.threshold) {
+                let label = &model.label_names[index];
+                scores.record(track.id, label, model_id, confidence as f64, provisional[index])?;
+
+                let clears = (confidence as f64) >= model.threshold_for(index, options.threshold);
+                if !clears {
+                    if options.reclassify_all {
+                        catalog.withdraw_unrated_suggestion(track.id, label)?;
+                    }
                     continue;
                 }
-                let label = &model.label_names[index];
-                if !catalog.propose_prediction(
-                    track.id,
-                    label,
-                    confidence as f64,
-                    provisional[index],
-                )? {
+                if !catalog.suggest(track.id, label)? {
                     continue;
                 }
                 *report.label_counts.entry(label.clone()).or_default() += 1;
@@ -180,6 +184,7 @@ impl<'a> ClassifyTracks<'a> {
             });
         }
 
+        tx.commit()?;
         Ok(report)
     }
 }

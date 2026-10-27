@@ -419,7 +419,7 @@ fn label_map(
             .catalog()
             .labels_for(*id)?
             .into_iter()
-            .find(|l| l.is_manual())
+            .find(|l| l.is_positive())
         {
             map.insert(*id, label.name);
         }

@@ -1,5 +1,5 @@
 //! Persistence for the modeling context's tables: `models` and
-//! `label_readiness`.
+//! `label_readiness`. Scores live in [`crate::modeling::scores`].
 
 use anyhow::{Context, Result};
 use candle_core::Device;
@@ -154,6 +154,29 @@ impl<'a> ModelRepository<'a> {
             ])?;
         }
         Ok(())
+    }
+
+    /// Record the label snapshot time a model's training set was read at.
+    pub fn record_trained_as_of(&self, model_id: ModelId, at: &str) -> Result<()> {
+        self.conn.execute(
+            "UPDATE models SET trained_as_of = ?2 WHERE id = ?1",
+            params![model_id, at],
+        )?;
+        Ok(())
+    }
+
+    /// The label snapshot time a model was trained at. `None` for a model
+    /// saved before snapshots were recorded.
+    pub fn trained_as_of(&self, model_id: ModelId) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT trained_as_of FROM models WHERE id = ?1",
+                params![model_id],
+                |row| row.get(0),
+            )
+            .optional()?
+            .flatten())
     }
 
     /// Load the readiness verdicts measured for a model, in label order.

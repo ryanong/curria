@@ -17,6 +17,7 @@ pub fn run(
     epochs: usize,
     learning_rate: f64,
     zero_shot_baseline: bool,
+    as_of: Option<String>,
 ) -> Result<()> {
     let labels = match (labels_csv, label_dir) {
         (Some(csv), _) => TrainingLabels::Csv(csv),
@@ -28,6 +29,7 @@ pub fn run(
         epochs,
         learning_rate,
         zero_shot_baseline,
+        as_of,
     };
 
     let outcome = library.train().run(&options, &TerminalProgress::messages())?;

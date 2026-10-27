@@ -7,6 +7,7 @@ mod classify;
 mod dedup;
 mod import;
 mod ingest;
+mod label;
 mod list;
 pub mod presenters;
 mod progress;
@@ -93,17 +94,37 @@ pub enum Commands {
         #[arg(long)]
         labels: Option<PathBuf>,
 
-        /// Number of training epochs
-        #[arg(long, default_value = "100")]
+        /// Number of training epochs. Chosen by `examples/sweep_training.rs`;
+        /// re-run it before changing this or the learning rate.
+        #[arg(long, default_value = "500")]
         epochs: usize,
 
         /// Learning rate
-        #[arg(long, default_value = "0.001")]
+        #[arg(long, default_value = "0.01")]
         lr: f64,
 
         /// Compute zero-shot baseline before training
         #[arg(long)]
         zero_shot_baseline: bool,
+
+        /// Train on label fits as they stood at this date or time
+        /// (e.g. 2026-03-01), rather than as they are now
+        #[arg(long)]
+        as_of: Option<String>,
+    },
+
+    /// Add a label to a track, or rate the label it already has
+    Label {
+        /// Path of the track, as stored in the library
+        track_path: String,
+
+        /// Label name
+        label: String,
+
+        /// How well the track fits the label: 5 perfect example, 4 belongs
+        /// but not perfect, 3 borderline, 2 mostly not, 1 does not belong
+        #[arg(long, default_value = "5")]
+        fit: u8,
     },
 
     /// Classify unlabeled tracks using the trained model
@@ -113,7 +134,8 @@ pub enum Commands {
         #[arg(long)]
         threshold: Option<f64>,
 
-        /// Re-classify all tracks, including those with existing predictions
+        /// Also withdraw unrated suggestions that no longer clear their
+        /// threshold under the current model. Rated labels are never touched.
         #[arg(long)]
         all: bool,
 
@@ -121,8 +143,7 @@ pub enum Commands {
         #[arg(long)]
         explain: bool,
 
-        /// Disable the readiness gate, storing every prediction with ordinary
-        /// provenance
+        /// Disable the readiness gate, storing every score as non-provisional
         #[arg(long)]
         no_gate: bool,
     },
@@ -234,7 +255,13 @@ pub fn run(cli: Cli) -> Result<()> {
             epochs,
             lr,
             zero_shot_baseline,
-        } => train::run(&library, labels, label_dir, epochs, lr, zero_shot_baseline),
+            as_of,
+        } => train::run(&library, labels, label_dir, epochs, lr, zero_shot_baseline, as_of),
+        Commands::Label {
+            track_path,
+            label,
+            fit,
+        } => label::run(&library, &track_path, &label, fit),
         Commands::Classify {
             threshold,
             all,
@@ -281,5 +308,30 @@ pub fn run(cli: Cli) -> Result<()> {
             similarity_threshold,
             confirm,
         } => dedup::run(&library, similarity_threshold, confirm),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn train_settings(args: &[&str]) -> (usize, f64) {
+        let cli = Cli::try_parse_from(args).unwrap();
+        match cli.command {
+            Commands::Train { epochs, lr, .. } => (epochs, lr),
+            _ => panic!("expected the train command"),
+        }
+    }
+
+    #[test]
+    fn train_defaults_to_settings_that_fit_the_head() {
+        assert_eq!(train_settings(&["curria", "train"]), (500, 0.01));
+    }
+
+    #[test]
+    fn train_flags_override_the_defaults() {
+        let settings = train_settings(&["curria", "train", "--epochs", "100", "--lr", "0.001"]);
+
+        assert_eq!(settings, (100, 0.001));
     }
 }

@@ -24,6 +24,7 @@ pub use infra::progress::{NoProgress, Progress};
 
 pub use catalog::find_duplicates::{DuplicateReport, FindDuplicates};
 pub use catalog::import_library::{ImportLibrary, ImportReport, ImportSource};
+pub use catalog::label_track::{LabelOutcome, LabelTrack};
 pub use catalog::list_tracks::{ListTracks, ListedTrack, TrackOrder};
 pub use catalog::training_labels::TrainingLabels;
 pub use embedding::ingest_tracks::{IngestPlan, IngestReport, IngestTracks, UpgradeCost};

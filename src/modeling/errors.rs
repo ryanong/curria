@@ -33,7 +33,7 @@ pub enum ModelError {
 #[derive(Debug, Error)]
 pub enum TrainingError {
     #[error(
-        "No labeled tracks found. Label tracks using folder structure, CSV, or manual labels."
+        "No labeled tracks found. Label tracks using folder structure, CSV, or `curria label`."
     )]
     NoLabeledTracks,
 

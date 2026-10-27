@@ -127,7 +127,7 @@ fn main() -> Result<()> {
             .catalog()
             .labels_for(*id)?
             .into_iter()
-            .find(|l| l.is_manual())
+            .find(|l| l.is_positive())
             .map(|l| l.name)
         else {
             continue;
