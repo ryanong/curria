@@ -1,0 +1,133 @@
+## ADDED Requirements
+
+### Requirement: One home library per Curria library
+A Curria library MUST have at most one home library, chosen by the user and stored in the Curria database. The home MUST be one of the supported home kinds, identified by its kind and location. Curria MUST NOT sync from or write to any library other than the chosen home.
+
+#### Scenario: Choosing a home
+- **WHEN** the user chooses a Rekordbox home at the default Rekordbox location
+- **THEN** the home kind and location are stored, and later syncs read from that Rekordbox library
+
+#### Scenario: Sync without a home
+- **WHEN** sync is run before any home has been chosen
+- **THEN** sync fails with an error telling the user to choose a home first, and the catalog is unchanged
+
+#### Scenario: Changing the home
+- **WHEN** the user chooses a different home than the stored one
+- **THEN** the new home replaces the old one, and the next sync re-resolves every track against the new home
+
+### Requirement: Curria never manages audio files
+Curria MUST NOT create, move, rename, copy or delete audio files in the home. Every write to the home MUST be one of the narrow playlist writes defined by the home adapter contract.
+
+#### Scenario: Approving a track into a playlist
+- **WHEN** a track is added to a playlist through Curria
+- **THEN** only the playlist's membership changes, and the audio file and its location are untouched
+
+### Requirement: Home adapter contract
+Every home kind MUST provide the same operations: read all tracks with their metadata and native home IDs, read the playlist tree (playlists and playlist folders with their parent and kind), add a track to a playlist, create a playlist or playlist folder under a parent, and report write readiness. A home kind that cannot support a write operation MUST report it as unsupported rather than fail partway.
+
+#### Scenario: Reading the playlist tree
+- **WHEN** a home's playlist tree is read
+- **THEN** every playlist and folder is returned with its name, its parent, whether it is a folder, and whether it is a smart playlist
+
+#### Scenario: Unsupported write
+- **WHEN** a write the home kind cannot perform is requested
+- **THEN** the request is refused before any change is made, with a reason naming the home kind and the operation
+
+### Requirement: Write readiness reported before writing
+Before any write, the home adapter MUST report whether it can write now: ready, blocked with a reason the user can act on, or unsupported. A write requested while blocked MUST be refused without changing the home.
+
+#### Scenario: Rekordbox open
+- **WHEN** a write to a Rekordbox home is requested while Rekordbox is running
+- **THEN** write readiness reports blocked with the reason "Close Rekordbox", and the write is refused
+
+#### Scenario: Playlist files always writable
+- **WHEN** write readiness is requested for a playlist-file home whose playlist directory is writable
+- **THEN** it reports ready
+
+### Requirement: Home backed up before writes
+Before the first write of a write batch, the adapter MUST back up the home's library database or file, unless the home kind's writes only touch the playlist files being edited. Writes MUST NOT proceed if the backup fails.
+
+#### Scenario: Rekordbox backup
+- **WHEN** a batch of writes to a Rekordbox home begins
+- **THEN** a timestamped copy of `master.db` is written before the first change
+
+#### Scenario: Backup failure
+- **WHEN** the backup cannot be written
+- **THEN** no write is made and the error names the backup location
+
+### Requirement: Sync reads the home into the catalog
+Sync MUST read every track and the playlist tree from the home, and upsert tracks into the catalog. Each synced track MUST record its native home ID alongside its normalized path. Track identity MUST be the native home ID when the home provides one, and the normalized path otherwise.
+
+#### Scenario: First sync
+- **WHEN** sync runs against a home with 1,200 tracks
+- **THEN** 1,200 tracks exist in the catalog, each with its home ID and path
+
+#### Scenario: File moved in the home
+- **WHEN** a track's file is relocated in Rekordbox and sync runs again
+- **THEN** the existing catalog track, matched by its Rekordbox content ID, has its path updated, keeping its embeddings and labels, and no duplicate is created
+
+#### Scenario: Re-sync is idempotent
+- **WHEN** sync runs twice with no change in the home
+- **THEN** the catalog is unchanged by the second run
+
+### Requirement: Sync reflects removals from the home
+A track that a sync no longer finds in the home MUST be marked as absent from the home rather than deleted, so its derived data survives the track's return. Absent tracks MUST be excluded from training, classification, search and write targets. A track that reappears MUST be marked present again.
+
+#### Scenario: Track removed from the home
+- **WHEN** a track is deleted from the home's collection and sync runs
+- **THEN** the track is marked absent and no longer appears in search results
+
+#### Scenario: Track restored
+- **WHEN** an absent track is added back to the home and sync runs
+- **THEN** it is marked present with its earlier embeddings and labels intact
+
+### Requirement: Sync report
+Sync MUST return a report of tracks added, updated, marked absent and skipped, with the reason for each skip, and the number of playlists read. Sync MUST NOT print.
+
+#### Scenario: Unreadable entries skipped
+- **WHEN** a playlist-file home contains a playlist line pointing at a missing file
+- **THEN** the line is skipped, the report counts it with the reason "file not found", and the rest of the sync completes
+
+### Requirement: Playlist-file home
+A playlist-file home MUST be a music directory plus a playlist directory of `.m3u8` and `.m3u` files. Subdirectories of the playlist directory MUST be read as playlist folders. Track metadata MUST be read from the audio files' tags. Playlist entries MUST resolve relative to the playlist file's directory, and absolute entries MUST be accepted. Writes MUST produce UTF-8 `.m3u8` files, MUST preserve existing `#EXTINF` lines, comments and unknown lines, MUST write entries in the path style the file already uses (relative paths for new files), and MUST re-read the file immediately before appending.
+
+#### Scenario: Relative entries resolve
+- **WHEN** `Playlists/flow.m3u8` contains `../Music/track.mp3`
+- **THEN** the entry resolves to `Music/track.mp3` under the home root
+
+#### Scenario: Append preserves the file
+- **WHEN** a track is added to a playlist file containing `#EXTINF` lines and a comment
+- **THEN** the existing lines are unchanged and one entry is appended
+
+#### Scenario: Edited between read and write
+- **WHEN** the user edits `flow.m3u8` in another app after Curria's last sync and Curria then adds a track to it
+- **THEN** the user's edit is kept and the new track is appended to it
+
+#### Scenario: Playlist folder from subdirectory
+- **WHEN** the playlist directory contains `Sets/Friday.m3u8`
+- **THEN** the tree holds a folder `Sets` containing the playlist `Friday`
+
+### Requirement: Rekordbox home
+A Rekordbox home MUST read and write the Rekordbox 6/7 `master.db` through the `rbox` crate at a pinned version. Writes MUST be limited to adding a track to a playlist and creating playlists and playlist folders. Curria MUST NOT modify Rekordbox tracks, cue points, beat grids, My Tags or analysis files. Writes MUST be refused while Rekordbox is running.
+
+#### Scenario: Rekordbox playlists read
+- **WHEN** sync runs against a Rekordbox home
+- **THEN** the playlist tree matches Rekordbox's, including folders and smart playlists, and tracks carry their Rekordbox content IDs
+
+#### Scenario: Add to a Rekordbox playlist
+- **WHEN** a track is added to a Rekordbox playlist with Rekordbox closed
+- **THEN** after reopening Rekordbox, the track appears at the end of that playlist and no other Rekordbox data has changed
+
+### Requirement: Smart playlists are not write targets
+Smart playlists MUST be readable and selectable for training, but MUST NOT be targets of add-to-playlist writes.
+
+#### Scenario: Write to a smart playlist
+- **WHEN** a track is added to a smart playlist
+- **THEN** the write is refused with the reason "smart playlists are rule-based and cannot be added to"
+
+### Requirement: Cloud-only tracks skipped
+Tracks the home lists without a local audio file MUST be skipped by sync and counted in the report as cloud-only.
+
+#### Scenario: Streaming track in the home
+- **WHEN** the home lists a track that has no local file
+- **THEN** it is not added to the catalog and the report counts it as cloud-only

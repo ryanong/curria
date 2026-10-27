@@ -6,6 +6,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::HashMap;
 
 use crate::catalog::TrackId;
+use crate::catalog::repository::PRESENT_IN_HOME;
 use crate::modeling::trained_model::ModelId;
 
 /// One model's score for one pair.
@@ -93,11 +94,13 @@ impl<'a> ScoreRepository<'a> {
     /// Tracks `model_id` has not scored for `label`.
     pub fn unscored_tracks(&self, model_id: ModelId, label: &str) -> Result<Vec<TrackId>> {
         let mut stmt = self.conn.prepare(
-            "SELECT t.id FROM tracks t
-             WHERE t.id NOT IN (
-                 SELECT track_id FROM label_scores WHERE model_id = ?1 AND label = ?2
-             )
-             ORDER BY t.id",
+            &format!(
+                "SELECT t.id FROM tracks t
+                 WHERE {PRESENT_IN_HOME} AND t.id NOT IN (
+                     SELECT track_id FROM label_scores WHERE model_id = ?1 AND label = ?2
+                 )
+                 ORDER BY t.id"
+            ),
         )?;
         let rows = stmt.query_map(params![model_id, label], |row| row.get(0))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)

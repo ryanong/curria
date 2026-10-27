@@ -5,10 +5,17 @@ use anyhow::Result;
 use std::path::Path;
 
 use crate::catalog::CatalogRepository;
+use crate::catalog::choose_home::ChooseHome;
 use crate::catalog::find_duplicates::FindDuplicates;
-use crate::catalog::import_library::ImportLibrary;
 use crate::catalog::label_track::LabelTrack;
+use crate::catalog::list_home_playlists::ListHomePlaylists;
 use crate::catalog::list_tracks::ListTracks;
+use crate::catalog::playlists_from_folders::PlaylistsFromFolders;
+use crate::catalog::mark_training_playlist::MarkTrainingPlaylist;
+use crate::catalog::sync_library::SyncLibrary;
+use crate::catalog::unmark_training_playlist::UnmarkTrainingPlaylist;
+use crate::catalog::write_to_home::WriteToHome;
+use crate::catalog::home::HomeRepository;
 use crate::embedding::ingest_tracks::IngestTracks;
 use crate::embedding::repository::EmbeddingRepository;
 use crate::features::analyze_tracks::AnalyzeTracks;
@@ -74,6 +81,11 @@ impl Library {
         CatalogRepository::new(self.db.conn())
     }
 
+    /// The chosen home library and the training-playlist links.
+    pub fn homes(&self) -> HomeRepository<'_> {
+        HomeRepository::new(self.db.conn())
+    }
+
     pub fn embeddings(&self) -> EmbeddingRepository<'_> {
         EmbeddingRepository::new(self.db.conn())
     }
@@ -92,8 +104,32 @@ impl Library {
 
     // ── Use cases ───────────────────────────────────────────────────────
 
-    pub fn import(&self) -> ImportLibrary<'_> {
-        ImportLibrary::new(&self.db)
+    pub fn choose_home(&self) -> ChooseHome<'_> {
+        ChooseHome::new(&self.db)
+    }
+
+    pub fn sync(&self) -> SyncLibrary<'_> {
+        SyncLibrary::new(&self.db)
+    }
+
+    pub fn mark_training_playlist(&self) -> MarkTrainingPlaylist<'_> {
+        MarkTrainingPlaylist::new(&self.db)
+    }
+
+    pub fn unmark_training_playlist(&self) -> UnmarkTrainingPlaylist<'_> {
+        UnmarkTrainingPlaylist::new(&self.db)
+    }
+
+    pub fn write_to_home(&self) -> WriteToHome<'_> {
+        WriteToHome::new(&self.db)
+    }
+
+    pub fn list_home_playlists(&self) -> ListHomePlaylists<'_> {
+        ListHomePlaylists::new(&self.db)
+    }
+
+    pub fn playlists_from_folders(&self) -> PlaylistsFromFolders<'_> {
+        PlaylistsFromFolders::new(&self.db)
     }
 
     pub fn ingest(&self) -> IngestTracks<'_> {

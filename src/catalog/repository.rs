@@ -10,7 +10,7 @@ use anyhow::{Result, anyhow, bail};
 use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::{BTreeMap, HashMap};
 
-use crate::catalog::import::TrackMetadata;
+use crate::catalog::track_metadata::TrackMetadata;
 use crate::catalog::labels::{EventSource, Example, Fit, Label, LabelExamples, Provenance};
 use crate::catalog::track::{AudioSource, Track, TrackId, TrackTags};
 
@@ -40,6 +40,37 @@ const TRACK_COLUMNS: &[&str] = &[
 /// The catalog's published read view — the only `tracks` columns another
 /// context may read, in the order [`row_to_audio_source`] expects them.
 pub(crate) const AUDIO_SOURCE_COLUMNS: &str = "t.id, t.path, t.duration_secs";
+
+/// The condition every other context's track query applies: a track the
+/// last sync no longer found in the home keeps its data but takes no part.
+pub(crate) const PRESENT_IN_HOME: &str = "t.present_in_home = 1";
+
+/// What holding a playlist member as a positive example did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Membership {
+    Seeded,
+    /// An unrated or withdrawn row took the seed fit.
+    Raised,
+    Kept,
+    /// The track holds a borderline or negative fit for the label.
+    Conflict,
+}
+
+/// What syncing one track did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SyncOutcome {
+    Added,
+    /// Already in the catalog and present.
+    Matched,
+    /// Was absent from the home and is back.
+    Restored,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SyncedTrack {
+    pub id: TrackId,
+    pub outcome: SyncOutcome,
+}
 
 /// Reads and writes the catalog over a borrowed connection. Pass a
 /// transaction (which derefs to a connection) to fold writes into a larger
@@ -121,6 +152,85 @@ impl<'a> CatalogRepository<'a> {
     }
 
     /// Record the hash of a track's file, as measured when it was ingested.
+    /// Record a track the home holds: matched by its home ID, else by path,
+    /// else added. A match by ID takes the home's current path, so a file the
+    /// home relocated keeps its row and everything derived from it.
+    pub fn sync_track(&self, home_id: &str, meta: &TrackMetadata) -> Result<SyncedTrack> {
+        let by_home_id: Option<(TrackId, String, bool)> = self
+            .conn
+            .query_row(
+                "SELECT id, path, present_in_home FROM tracks WHERE home_track_id = ?1",
+                [home_id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .optional()?;
+        let outcome = match by_home_id {
+            Some((id, path, present)) => {
+                if path != meta.path {
+                    self.conn.execute("UPDATE tracks SET path = ?2 WHERE id = ?1", params![id, meta.path])?;
+                }
+                if present { SyncOutcome::Matched } else { SyncOutcome::Restored }
+            }
+            None if self.track_id_at(&meta.path)?.is_some() => SyncOutcome::Matched,
+            None => SyncOutcome::Added,
+        };
+        let id = self.upsert_track(meta)?;
+        self.conn.execute(
+            "UPDATE tracks SET home_track_id = ?2, present_in_home = 1 WHERE id = ?1",
+            params![id, home_id],
+        )?;
+        Ok(SyncedTrack { id, outcome })
+    }
+
+    /// Mark every present track not in `seen` as absent from the home,
+    /// returning how many were.
+    pub fn mark_absent_except(&self, seen: &std::collections::HashSet<TrackId>) -> Result<usize> {
+        let mut stmt = self.conn.prepare("SELECT id FROM tracks WHERE present_in_home = 1")?;
+        let present: Vec<TrackId> = stmt.query_map([], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?;
+        let mut marked = 0;
+        for id in present.into_iter().filter(|id| !seen.contains(id)) {
+            marked += self.conn.execute("UPDATE tracks SET present_in_home = 0 WHERE id = ?1", [id])?;
+        }
+        Ok(marked)
+    }
+
+    /// The track the home knows as `home_id`, if present.
+    pub fn track_id_for_home_id(&self, home_id: &str) -> Result<Option<TrackId>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT id FROM tracks WHERE home_track_id = ?1 AND present_in_home = 1",
+                [home_id],
+                |row| row.get(0),
+            )
+            .optional()?)
+    }
+
+    /// Tracks holding a positive fit for `label`, present or not.
+    pub fn positive_tracks(&self, label: &str) -> Result<Vec<TrackId>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT track_id FROM track_labels WHERE label = ?1 AND fit >= 4 ORDER BY track_id")?;
+        let rows = stmt.query_map([label], |row| row.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The ID the home knows a track by, if it has been synced.
+    pub fn home_track_id(&self, track_id: TrackId) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row("SELECT home_track_id FROM tracks WHERE id = ?1", [track_id], |row| row.get(0))
+            .optional()?
+            .flatten())
+    }
+
+    /// Drop every track's home identity, so the next sync against a newly
+    /// chosen home matches tracks by path.
+    pub fn forget_home_identities(&self) -> Result<()> {
+        self.conn.execute("UPDATE tracks SET home_track_id = NULL, present_in_home = 1", [])?;
+        Ok(())
+    }
+
     pub fn record_file_hash(&self, track_id: TrackId, hash: &str) -> Result<()> {
         self.conn.execute(
             "UPDATE tracks SET file_hash = ?1, updated_at = datetime('now') WHERE id = ?2",
@@ -147,7 +257,7 @@ impl<'a> CatalogRepository<'a> {
 
     /// Every track, in id order.
     pub fn tracks(&self) -> Result<Vec<Track>> {
-        let sql = format!("SELECT {} FROM tracks t", track_columns("t."));
+        let sql = format!("SELECT {} FROM tracks t WHERE {PRESENT_IN_HOME}", track_columns("t."));
         self.query_tracks(&sql, [])
     }
 
@@ -158,7 +268,7 @@ impl<'a> CatalogRepository<'a> {
             "SELECT {}
              FROM tracks t
              INNER JOIN track_labels l ON t.id = l.track_id
-             WHERE l.label = ?1
+             WHERE l.label = ?1 AND {PRESENT_IN_HOME}
                AND (l.fit >= 4 OR (l.fit IS NULL AND l.provenance = 'suggested'))",
             track_columns("t.")
         );
@@ -172,7 +282,7 @@ impl<'a> CatalogRepository<'a> {
         let sql = format!(
             "SELECT {AUDIO_SOURCE_COLUMNS}
              FROM tracks t
-             WHERE t.id NOT IN (
+             WHERE {PRESENT_IN_HOME} AND t.id NOT IN (
                  SELECT track_id FROM track_labels WHERE label = ?1 AND fit IS NOT NULL
              )"
         );
@@ -184,7 +294,7 @@ impl<'a> CatalogRepository<'a> {
     /// Every track's audio source: the tracks eligible for classification,
     /// and the full work list when derived data is recomputed from scratch.
     pub fn audio_sources(&self) -> Result<Vec<AudioSource>> {
-        let sql = format!("SELECT {AUDIO_SOURCE_COLUMNS} FROM tracks t");
+        let sql = format!("SELECT {AUDIO_SOURCE_COLUMNS} FROM tracks t WHERE {PRESENT_IN_HOME}");
         let mut stmt = self.conn.prepare(&sql)?;
         let rows = stmt.query_map([], row_to_audio_source)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -257,6 +367,55 @@ impl<'a> CatalogRepository<'a> {
         self.insert_label(track_id, label, Provenance::Suggested, None)
     }
 
+    /// Sync holds a training playlist's member as a positive example of
+    /// `label`: seeded when it has no row, raised when the row has no fit,
+    /// kept when already positive. A borderline or negative fit is a
+    /// judgment membership does not override; it is returned as a conflict.
+    pub fn hold_membership(&self, track_id: TrackId, label: &str) -> Result<Membership> {
+        let fit: Option<Option<i64>> = self
+            .conn
+            .query_row(
+                "SELECT fit FROM track_labels WHERE track_id = ?1 AND label = ?2",
+                params![track_id, label],
+                |row| row.get(0),
+            )
+            .optional()?;
+        self.within_savepoint(|| match fit {
+            None => {
+                self.insert_label(track_id, label, Provenance::Original, Some(Fit::SEED))?;
+                self.append_event(track_id, label, Some(Fit::SEED), EventSource::Sync)?;
+                Ok(Membership::Seeded)
+            }
+            Some(None) => {
+                self.set_fit(track_id, label, Fit::SEED)?;
+                self.append_event(track_id, label, Some(Fit::SEED), EventSource::Sync)?;
+                Ok(Membership::Raised)
+            }
+            Some(Some(fit)) if Fit::from_column(Some(fit)).and_then(Fit::role) == Some(Example::Positive) => {
+                Ok(Membership::Kept)
+            }
+            Some(Some(_)) => Ok(Membership::Conflict),
+        })
+    }
+
+    /// Sync withdraws a positive fit because the track left the label's
+    /// training playlist. The row stays, without a fit, so its provenance
+    /// survives; the history keeps the fit it held. Negative and absent fits
+    /// are not membership's to change. Returns whether a fit was withdrawn.
+    pub fn withdraw_positive(&self, track_id: TrackId, label: &str) -> Result<bool> {
+        self.within_savepoint(|| {
+            let withdrawn = self.conn.execute(
+                "UPDATE track_labels SET fit = NULL
+                 WHERE track_id = ?1 AND label = ?2 AND fit >= 4",
+                params![track_id, label],
+            )? > 0;
+            if withdrawn {
+                self.append_event(track_id, label, None, EventSource::Sync)?;
+            }
+            Ok(withdrawn)
+        })
+    }
+
     /// Withdraw a suggestion nobody has rated. Rated rows and rows of any
     /// other provenance are never removed. Returns whether a row was removed.
     pub fn withdraw_unrated_suggestion(&self, track_id: TrackId, label: &str) -> Result<bool> {
@@ -300,6 +459,16 @@ impl<'a> CatalogRepository<'a> {
             .collect())
     }
 
+    /// Labels with any fit change after `at`: their training examples differ
+    /// from those a model trained at `at` saw.
+    pub fn labels_changed_since(&self, at: &str) -> Result<Vec<String>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT DISTINCT label FROM label_events WHERE at > ?1 ORDER BY label")?;
+        let rows = stmt.query_map([at], |row| row.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// Normalize a user-supplied time (`2026-03-01`, `2026-03-01 12:00`) to
     /// the form events are stored in, rejecting one SQLite cannot read.
     pub fn normalize_time(&self, at: &str) -> Result<String> {
@@ -317,7 +486,8 @@ impl<'a> CatalogRepository<'a> {
         self.query_fits("SELECT track_id, label, fit FROM track_labels WHERE fit IS NOT NULL", [])
     }
 
-    /// Each pair's fit as of its latest event at or before `at`.
+    /// Each pair's fit as of its latest event at or before `at`. A pair whose
+    /// latest event is a withdrawal has no fit.
     fn fits_as_of(&self, at: &str) -> Result<Vec<(TrackId, String, Fit)>> {
         self.query_fits(
             "SELECT e.track_id, e.label, e.fit
@@ -326,7 +496,8 @@ impl<'a> CatalogRepository<'a> {
                  SELECT e2.id FROM label_events e2
                  WHERE e2.track_id = e.track_id AND e2.label = e.label AND e2.at <= ?1
                  ORDER BY e2.at DESC, e2.id DESC LIMIT 1
-             )",
+             )
+             AND e.fit IS NOT NULL",
             [at],
         )
     }
@@ -364,9 +535,13 @@ impl<'a> CatalogRepository<'a> {
     }
 
     fn record_event(&self, track_id: TrackId, label: &str, fit: Fit, source: EventSource) -> Result<()> {
+        self.append_event(track_id, label, Some(fit), source)
+    }
+
+    fn append_event(&self, track_id: TrackId, label: &str, fit: Option<Fit>, source: EventSource) -> Result<()> {
         self.conn.execute(
             "INSERT INTO label_events (track_id, label, fit, source) VALUES (?1, ?2, ?3, ?4)",
-            params![track_id, label, fit.value(), source.as_str()],
+            params![track_id, label, fit.map(Fit::value), source.as_str()],
         )?;
         Ok(())
     }

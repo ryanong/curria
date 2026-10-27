@@ -5,7 +5,7 @@ use anyhow::Result;
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::catalog::TrackId;
-use crate::catalog::repository::{AUDIO_SOURCE_COLUMNS, row_to_audio_source};
+use crate::catalog::repository::{AUDIO_SOURCE_COLUMNS, PRESENT_IN_HOME, row_to_audio_source};
 use crate::catalog::AudioSource;
 use crate::embedding::encoder::{homogeneity, mean_embedding};
 
@@ -127,7 +127,7 @@ impl<'a> EmbeddingRepository<'a> {
                 "SELECT {AUDIO_SOURCE_COLUMNS}
                  FROM tracks t
                  LEFT JOIN track_embeddings e ON t.id = e.track_id
-                 WHERE e.track_id IS NULL OR e.analyzer_version < ?1"
+                 WHERE {PRESENT_IN_HOME} AND (e.track_id IS NULL OR e.analyzer_version < ?1)"
             ),
             analyzer_version,
         )
@@ -140,7 +140,7 @@ impl<'a> EmbeddingRepository<'a> {
                 "SELECT {AUDIO_SOURCE_COLUMNS}
                  FROM tracks t
                  INNER JOIN track_embeddings e ON t.id = e.track_id
-                 WHERE e.analyzer_version < ?1"
+                 WHERE {PRESENT_IN_HOME} AND e.analyzer_version < ?1"
             ),
             analyzer_version,
         )

@@ -2,6 +2,7 @@
 
 use anyhow::Result;
 
+use crate::catalog::CatalogRepository;
 use crate::infra::db::Db;
 use crate::modeling::readiness::ReadinessVerdict;
 use crate::modeling::repository::ModelRepository;
@@ -14,8 +15,10 @@ pub enum ReadinessAssessment {
     NoModel,
     /// The latest model has no stored verdicts.
     Unmeasured { model_id: ModelId },
-    /// The latest model's verdicts, in label order.
-    Measured { verdicts: Vec<ReadinessVerdict> },
+    /// The latest model's verdicts, in label order, and the labels whose
+    /// examples changed since that model was trained (empty when the model
+    /// predates recording its label snapshot).
+    Measured { verdicts: Vec<ReadinessVerdict>, changed_since_training: Vec<String> },
 }
 
 pub struct AssessReadiness<'a> {
@@ -36,6 +39,10 @@ impl<'a> AssessReadiness<'a> {
         if verdicts.is_empty() {
             return Ok(ReadinessAssessment::Unmeasured { model_id });
         }
-        Ok(ReadinessAssessment::Measured { verdicts })
+        let changed_since_training = match models.trained_as_of(model_id)? {
+            Some(at) => CatalogRepository::new(self.db.conn()).labels_changed_since(&at)?,
+            None => Vec::new(),
+        };
+        Ok(ReadinessAssessment::Measured { verdicts, changed_since_training })
     }
 }

@@ -102,6 +102,8 @@ pub enum EventSource {
     Seed,
     User,
     Migration,
+    /// Membership of a training playlist in the home library changed.
+    Sync,
 }
 
 impl EventSource {
@@ -110,6 +112,7 @@ impl EventSource {
             Self::Seed => "seed",
             Self::User => "user",
             Self::Migration => "migration",
+            Self::Sync => "sync",
         }
     }
 }

@@ -95,8 +95,8 @@ fn zero_weight_model(labels: &[&str]) -> TrainedModel {
     model
 }
 
-fn sample_metadata(path: &str) -> curria::catalog::import::TrackMetadata {
-    curria::catalog::import::TrackMetadata {
+fn sample_metadata(path: &str) -> curria::catalog::TrackMetadata {
+    curria::catalog::TrackMetadata {
         path: path.to_string(),
         title: Some(format!("Track {}", path)),
         artist: Some("Test Artist".to_string()),
@@ -153,7 +153,7 @@ fn test_store_upsert_track_coalesce() {
     let library = test_library();
 
     // Insert with partial data
-    let mut meta1 = curria::catalog::import::TrackMetadata {
+    let mut meta1 = curria::catalog::TrackMetadata {
         path: "/music/track.mp3".to_string(),
         title: Some("Original Title".to_string()),
         artist: None,
@@ -1741,7 +1741,7 @@ fn reopening_a_converted_database_changes_nothing() {
 fn test_richer_tags_do_not_change_classification() {
     let library = test_library();
 
-    let mut sparse = curria::catalog::import::TrackMetadata {
+    let mut sparse = curria::catalog::TrackMetadata {
         path: "/music/sparse.mp3".to_string(),
         title: Some("Sparse".to_string()),
         ..Default::default()
@@ -2017,7 +2017,7 @@ fn test_ingest_bit_identical_across_worker_counts() {
         let library = test_library();
         for path in &paths {
             library
-                .catalog().upsert_track(&curria::catalog::import::TrackMetadata {
+                .catalog().upsert_track(&curria::catalog::TrackMetadata {
                     path: path.clone(),
                     ..Default::default()
                 })
@@ -2096,7 +2096,7 @@ fn test_analysis_covers_every_decodable_track_regardless_of_tags() {
     library.catalog().upsert_track(&sample_metadata(&tagged)).unwrap();
     for bare in ["tone.flac", "tone.m4a"] {
         library
-            .catalog().upsert_track(&curria::catalog::import::TrackMetadata {
+            .catalog().upsert_track(&curria::catalog::TrackMetadata {
                 path: audio_fixture(bare),
                 ..Default::default()
             })
@@ -2169,7 +2169,7 @@ fn test_pulseless_tracks_store_no_substituted_tempo() {
     // Steady tones: no transients, so no pulse to find.
     for name in ["tone.flac", "tone.m4a", "tone_nopns.m4a"] {
         library
-            .catalog().upsert_track(&curria::catalog::import::TrackMetadata {
+            .catalog().upsert_track(&curria::catalog::TrackMetadata {
                 path: audio_fixture(name),
                 // A BPM tag that the pass must not launder into a computed
                 // value: the two live in different columns for this reason.
@@ -2267,7 +2267,7 @@ fn library_of_fixture_tracks() -> Library {
     for name in BIT_IDENTITY_FIXTURES {
         library
             .catalog()
-            .upsert_track(&curria::catalog::import::TrackMetadata {
+            .upsert_track(&curria::catalog::TrackMetadata {
                 path: audio_fixture(name),
                 ..Default::default()
             })

@@ -5,20 +5,23 @@
 mod analyze;
 mod classify;
 mod dedup;
-mod import;
+mod home;
 mod ingest;
 mod label;
 mod list;
+mod playlists;
 pub mod presenters;
 mod progress;
 mod readiness;
 mod search;
+mod sync;
 mod train;
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 
+use crate::catalog::mark_training_playlist::ExistingExamples;
 use crate::infra::paths::Paths;
 use crate::library::Library;
 use crate::search::{RankMode, SearchFilters, parse_tempo_range};
@@ -40,23 +43,47 @@ pub struct Cli {
 
 #[derive(Subcommand)]
 pub enum Commands {
-    /// Import tracks from a DJ library or directory
-    Import {
-        /// Path to Rekordbox XML export
-        #[arg(long)]
-        rekordbox: Option<PathBuf>,
+    /// Choose or show the home library Curria syncs with
+    Home {
+        #[command(subcommand)]
+        action: HomeAction,
+    },
 
-        /// Path to Traktor NML collection
-        #[arg(long)]
-        traktor: Option<PathBuf>,
+    /// Read the home library: its tracks and playlists, and the membership
+    /// of every training playlist
+    Sync,
 
-        /// Path to iTunes Music Library XML
+    /// List the home library's playlists
+    Playlists {
+        /// Only training playlists
         #[arg(long)]
-        itunes: Option<PathBuf>,
+        training: bool,
 
-        /// Directory to scan for audio files (ID3 tags)
+        #[command(subcommand)]
+        action: Option<PlaylistsAction>,
+    },
+
+    /// Train a label from a home playlist's membership
+    TrainOn {
+        /// The playlist's path of names, as 'curria playlists' lists it
+        playlist: String,
+
+        /// Label name (default: the playlist's name)
+        #[arg(long = "as")]
+        label: Option<String>,
+
+        /// Add the label's existing examples outside the playlist to it
+        #[arg(long, conflicts_with = "withdraw_existing")]
+        add_existing: bool,
+
+        /// Withdraw the label's existing examples outside the playlist
         #[arg(long)]
-        scan: Option<PathBuf>,
+        withdraw_existing: bool,
+    },
+
+    /// Stop training a label from its playlist, withdrawing its examples
+    TrainOff {
+        label: String,
     },
 
     /// Ingest audio files and compute CLAP embeddings
@@ -86,14 +113,6 @@ pub enum Commands {
 
     /// Train a multi-label classifier on labeled tracks
     Train {
-        /// Directory with subdirectories as label names
-        #[arg(value_name = "LABEL_DIR")]
-        label_dir: Option<PathBuf>,
-
-        /// Path to CSV file mapping track paths to labels
-        #[arg(long)]
-        labels: Option<PathBuf>,
-
         /// Number of training epochs. Chosen by `examples/sweep_training.rs`;
         /// re-run it before changing this or the learning rate.
         #[arg(long, default_value = "500")]
@@ -233,6 +252,33 @@ pub enum Commands {
     },
 }
 
+#[derive(Subcommand)]
+pub enum HomeAction {
+    /// Choose the home library
+    Set {
+        /// A Rekordbox 6/7 library (default: the installed one)
+        #[arg(long, num_args = 0..=1, value_name = "MASTER_DB", conflicts_with = "playlists")]
+        rekordbox: Option<Option<PathBuf>>,
+
+        /// A music directory with M3U playlists
+        #[arg(long, value_name = "MUSIC_DIR")]
+        playlists: Option<PathBuf>,
+
+        /// Where the playlists are (default: MUSIC_DIR/Playlists)
+        #[arg(long, requires = "playlists")]
+        playlist_dir: Option<PathBuf>,
+    },
+
+    /// Show the home library and its training playlists
+    Show,
+}
+
+#[derive(Subcommand)]
+pub enum PlaylistsAction {
+    /// Write one playlist per label subdirectory of DIR (folder buckets)
+    FromFolders { dir: PathBuf },
+}
+
 /// Run one parsed command line.
 pub fn run(cli: Cli) -> Result<()> {
     let library = Library::open(&Paths::resolve(cli.db, cli.config)?)?;
@@ -241,22 +287,32 @@ pub fn run(cli: Cli) -> Result<()> {
     }
 
     match cli.command {
-        Commands::Import {
-            rekordbox,
-            traktor,
-            itunes,
-            scan,
-        } => import::run(&library, rekordbox, traktor, itunes, scan),
+        Commands::Home { action: HomeAction::Set { rekordbox, playlists, playlist_dir } } => {
+            home::set(&library, rekordbox, playlists, playlist_dir)
+        }
+        Commands::Home { action: HomeAction::Show } => home::show(&library),
+        Commands::Sync => sync::run(&library),
+        Commands::Playlists { action: Some(PlaylistsAction::FromFolders { dir }), .. } => {
+            playlists::from_folders(&library, &dir)
+        }
+        Commands::Playlists { training, action: None } => playlists::list(&library, training),
+        Commands::TrainOn { playlist, label, add_existing, withdraw_existing } => {
+            let existing = match (add_existing, withdraw_existing) {
+                (true, _) => Some(ExistingExamples::AddToPlaylist),
+                (_, true) => Some(ExistingExamples::Withdraw),
+                _ => None,
+            };
+            playlists::train_on(&library, &playlist, label.as_deref(), existing)
+        }
+        Commands::TrainOff { label } => playlists::train_off(&library, &label),
         Commands::Ingest { reprocess, jobs } => ingest::run(&library, reprocess, jobs),
         Commands::Analyze { reprocess, jobs } => analyze::run(&library, reprocess, jobs),
         Commands::Train {
-            label_dir,
-            labels,
             epochs,
             lr,
             zero_shot_baseline,
             as_of,
-        } => train::run(&library, labels, label_dir, epochs, lr, zero_shot_baseline, as_of),
+        } => train::run(&library, epochs, lr, zero_shot_baseline, as_of),
         Commands::Label {
             track_path,
             label,

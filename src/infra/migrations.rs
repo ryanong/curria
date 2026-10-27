@@ -99,6 +99,21 @@ pub const STEPS: &[Step] = &[
         description: "graded track labels and their event log, from legacy labels",
         run: convert_legacy_labels,
     },
+    Step {
+        owner: Owner::Catalog,
+        description: "home library, training playlists and their last-synced members",
+        run: create_home_tables,
+    },
+    Step {
+        owner: Owner::Catalog,
+        description: "home identity and presence on tracks",
+        run: add_home_identity_columns,
+    },
+    Step {
+        owner: Owner::Catalog,
+        description: "sync events and fit withdrawals in the label log",
+        run: allow_sync_label_events,
+    },
 ];
 
 /// Run every step. Returns any notices a step produced for the user.
@@ -466,6 +481,81 @@ fn migrate_legacy_label_rows(conn: &Connection) -> Result<()> {
             ",
     )
     .context("Failed to convert legacy labels")
+}
+
+fn create_home_tables(conn: &Connection, _: &mut Vec<String>) -> Result<()> {
+    conn.execute_batch(
+        "
+            CREATE TABLE IF NOT EXISTS home (
+                id        INTEGER PRIMARY KEY CHECK(id = 1),
+                kind      TEXT NOT NULL,
+                location  TEXT NOT NULL,  -- JSON, shaped by kind
+                chosen_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+
+            CREATE TABLE IF NOT EXISTS training_playlists (
+                label            TEXT PRIMARY KEY,
+                home_playlist_id TEXT NOT NULL UNIQUE,
+                orphaned         INTEGER NOT NULL DEFAULT 0,
+                linked_at        TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+
+            CREATE TABLE IF NOT EXISTS playlist_members (
+                home_playlist_id TEXT NOT NULL,
+                home_track_id    TEXT NOT NULL,
+                PRIMARY KEY (home_playlist_id, home_track_id)
+            );
+            ",
+    )
+    .context("Failed to create home tables")
+}
+
+fn add_home_identity_columns(conn: &Connection, _: &mut Vec<String>) -> Result<()> {
+    add_column_if_missing(conn, "tracks", "home_track_id", "TEXT")?;
+    add_column_if_missing(conn, "tracks", "present_in_home", "INTEGER NOT NULL DEFAULT 1")?;
+    conn.execute_batch(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_tracks_home_track_id ON tracks(home_track_id);",
+    )
+    .context("Failed to index tracks.home_track_id")
+}
+
+/// SQLite cannot alter a CHECK constraint, so the log is rebuilt with a
+/// nullable fit (a withdrawal) and the `sync` source, keeping every event.
+fn allow_sync_label_events(conn: &Connection, _: &mut Vec<String>) -> Result<()> {
+    if label_events_allow_sync(conn)? {
+        return Ok(());
+    }
+    let rebuild = conn.unchecked_transaction()?;
+    rebuild
+        .execute_batch(
+            "
+            CREATE TABLE label_events_rebuilt (
+                id       INTEGER PRIMARY KEY AUTOINCREMENT,
+                track_id INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+                label    TEXT NOT NULL,
+                fit      INTEGER CHECK(fit BETWEEN 1 AND 5),
+                source   TEXT NOT NULL CHECK(source IN ('seed', 'user', 'migration', 'sync')),
+                at       TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+            INSERT INTO label_events_rebuilt (id, track_id, label, fit, source, at)
+                SELECT id, track_id, label, fit, source, at FROM label_events;
+            DROP TABLE label_events;
+            ALTER TABLE label_events_rebuilt RENAME TO label_events;
+            CREATE INDEX IF NOT EXISTS idx_label_events_pair
+                ON label_events(track_id, label, at);
+            ",
+        )
+        .context("Failed to rebuild label_events for sync events")?;
+    Ok(rebuild.commit()?)
+}
+
+fn label_events_allow_sync(conn: &Connection) -> Result<bool> {
+    let sql: String = conn.query_row(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'label_events'",
+        [],
+        |row| row.get(0),
+    )?;
+    Ok(sql.contains("'sync'"))
 }
 
 pub fn table_exists(conn: &Connection, table: &str) -> Result<bool> {

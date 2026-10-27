@@ -1,7 +1,5 @@
 use anyhow::Result;
-use std::path::PathBuf;
 
-use crate::catalog::training_labels::TrainingLabels;
 use crate::cli::presenters::print_eval_report;
 use crate::cli::progress::TerminalProgress;
 use crate::embedding;
@@ -12,20 +10,12 @@ use crate::modeling::train_model::{TrainOptions, TrainOutcome};
 
 pub fn run(
     library: &Library,
-    labels_csv: Option<PathBuf>,
-    label_dir: Option<PathBuf>,
     epochs: usize,
     learning_rate: f64,
     zero_shot_baseline: bool,
     as_of: Option<String>,
 ) -> Result<()> {
-    let labels = match (labels_csv, label_dir) {
-        (Some(csv), _) => TrainingLabels::Csv(csv),
-        (None, Some(dir)) => TrainingLabels::Folders(dir),
-        (None, None) => TrainingLabels::Stored,
-    };
     let options = TrainOptions {
-        labels,
         epochs,
         learning_rate,
         zero_shot_baseline,

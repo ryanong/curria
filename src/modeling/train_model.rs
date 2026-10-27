@@ -6,7 +6,6 @@ use anyhow::Result;
 use candle_core::Tensor;
 use std::collections::BTreeSet;
 
-use crate::catalog::training_labels::TrainingLabels;
 use crate::catalog::CatalogRepository;
 use crate::embedding::encoder::{ClapTextEncoder, cosine_similarity, describe_device, detect_device};
 use crate::embedding::repository::EmbeddingRepository;
@@ -25,7 +24,6 @@ use crate::modeling::trained_model::{ModelId, TrainedModel};
 /// How to train.
 #[derive(Debug, Clone)]
 pub struct TrainOptions {
-    pub labels: TrainingLabels,
     pub epochs: usize,
     pub learning_rate: f64,
     /// Also measure how well CLAP's text encoder alone matches each label.
@@ -81,7 +79,7 @@ impl<'a> TrainModel<'a> {
         progress: &dyn Progress,
     ) -> Result<TrainOutcome, TrainingError> {
         let catalog = CatalogRepository::new(self.db.conn());
-        let assignments = options.labels.load(&catalog)?;
+        let assignments = positive_assignments(&catalog)?;
         if assignments.is_empty() {
             return Err(TrainingError::NoLabeledTracks);
         }
@@ -102,19 +100,6 @@ impl<'a> TrainModel<'a> {
             .iter()
             .map(|name| assignments.values().flatten().filter(|l| *l == name).count())
             .collect();
-
-        let track_ids: std::collections::HashMap<String, _> = catalog
-            .audio_sources()?
-            .into_iter()
-            .map(|s| (s.path, s.id))
-            .collect();
-        for (path, labels) in &assignments {
-            if let Some(&track_id) = track_ids.get(path) {
-                for label in labels {
-                    catalog.seed(track_id, label)?;
-                }
-            }
-        }
 
         let as_of = match &options.as_of {
             Some(at) => catalog.normalize_time(at)?,
@@ -386,5 +371,16 @@ fn zero_shot_baseline(
         .iter()
         .zip(&total)
         .map(|(&c, &t)| if t > 0 { c as f64 / t as f64 } else { 0.0 })
+        .collect())
+}
+
+/// Track path → the labels it currently holds a positive fit for: which
+/// labels exist to train, and how many examples each has.
+fn positive_assignments(catalog: &CatalogRepository) -> Result<std::collections::HashMap<String, Vec<String>>> {
+    Ok(catalog
+        .training_set(None)?
+        .into_iter()
+        .filter(|(_, examples)| !examples.positives.is_empty())
+        .map(|(source, examples)| (source.path, examples.positives))
         .collect())
 }

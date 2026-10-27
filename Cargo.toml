@@ -4,7 +4,10 @@ version = "0.1.0"
 edition = "2024"
 
 [features]
-default = []
+default = ["rekordbox"]
+# A Rekordbox 6/7 home, read and written through rbox (GPL-3.0). rbox links
+# SQLCipher, which the bundled SQLite of rusqlite then shares.
+rekordbox = ["dep:rbox"]
 metal = ["candle-core/metal", "candle-nn/metal", "candle-transformers/metal"]
 cuda = ["candle-core/cuda", "candle-nn/cuda", "candle-transformers/cuda"]
 # Run the CLAP encoders through Apple's CoreML execution provider. This is the
@@ -24,6 +27,8 @@ candle-nn = "0.10"
 hf-hub = { version = "1.0.0-rc.1", features = ["blocking"] }
 symphonia = { version = "0.6", features = ["mp3", "wav", "aiff", "flac", "isomp4", "aac", "alac"] }
 rusqlite = { version = "0.40", features = ["bundled"] }
+# Pinned exactly: rbox is pre-1.0 and writes to the user's Rekordbox library.
+rbox = { version = "=0.2.0", default-features = false, features = ["master-db", "bundled-vendored-openssl"], optional = true }
 ort = "2.0.0-rc.13"
 rustfft = "6"
 lofty = "0.22"

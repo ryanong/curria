@@ -7,20 +7,6 @@ multi-label linear classifier is trained from stored audio-derived embeddings,
 and how its accuracy is stratified, baselined and persisted — with tag-derived
 metadata confined to validation data.
 ## Requirements
-### Requirement: Label discovery from folder structure
-The train command MUST discover label names from the subdirectory names of the provided labeled music directory. Each subdirectory name becomes a label. No hardcoded label names SHALL exist in the application. Tracks found in a label's folder MUST be seeded for that label as `original` rows with fit 4, following the label-fit seeding rules.
-
-#### Scenario: Folder-based label discovery
-- **WHEN** `curria train /path/to/bucketed` is run and the directory contains subdirectories `flow/`, `staccato/`, `chaos/`
-- **THEN** the labels `flow`, `staccato`, `chaos` are registered and tracks in each folder are seeded for that label at fit 4
-
-### Requirement: CSV sidecar label support
-The train command MUST also accept a CSV file mapping track paths to one or more labels, enabling multi-label assignments that folder structure cannot express. Each listed (track, label) pair MUST be seeded as an `original` row with fit 4, following the label-fit seeding rules.
-
-#### Scenario: CSV label assignment
-- **WHEN** `curria train --labels labels.csv` is run with a CSV of format `path, label1, label2, ...`
-- **THEN** tracks are seeded for all listed labels at fit 4, and the training set is derived from fit
-
 ### Requirement: Multi-label linear classifier training
 The system MUST train a linear classifier head (feature_dim → num_labels, sigmoid activation) using binary cross-entropy loss over the stored track-level CLAP embeddings of labeled tracks, concatenated with standardized computed audio features. The classifier feature vector MUST consist solely of audio-derived values. Tag-derived metadata — including but not limited to BPM, musical key, genre, year and loudness read from file tags — MUST NOT be included in the classifier feature vector under any flag or configuration.
 

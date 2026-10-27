@@ -1,17 +1,25 @@
 //! The catalog: what the user asserts about their library — the tracks, their
 //! tags, and how well they fit each label.
 
+pub mod choose_home;
 pub mod dedup;
 pub mod find_duplicates;
-pub mod import;
-pub mod import_library;
+pub mod home;
 pub mod label_track;
 pub mod labels;
+pub mod list_home_playlists;
 pub mod list_tracks;
+pub mod mark_training_playlist;
+pub mod playlists_from_folders;
 pub mod repository;
+pub mod sync_library;
 pub mod track;
-pub mod training_labels;
+pub mod track_metadata;
+pub mod training_playlists;
+pub mod unmark_training_playlist;
+pub mod write_to_home;
 
 pub use labels::{Example, Fit, Label, LabelExamples, Provenance};
 pub use repository::CatalogRepository;
 pub use track::{AudioSource, Track, TrackId, TrackTags};
+pub use track_metadata::TrackMetadata;

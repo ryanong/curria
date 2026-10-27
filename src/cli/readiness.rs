@@ -12,7 +12,10 @@ pub fn run(library: &Library, label: Option<&str>) -> Result<()> {
     }
 
     match library.assess_readiness().run()? {
-        ReadinessAssessment::Measured { verdicts } => print_report(&verdicts),
+        ReadinessAssessment::Measured { verdicts, changed_since_training } => {
+            print_report(&verdicts);
+            print_changed_since_training(&changed_since_training);
+        }
         ReadinessAssessment::Unmeasured { model_id } => println!(
             "No readiness verdicts are stored for the latest model (id {}).\n\
              Run 'curria train' to measure readiness.",
@@ -25,6 +28,17 @@ pub fn run(library: &Library, label: Option<&str>) -> Result<()> {
         ),
     }
     Ok(())
+}
+
+fn print_changed_since_training(labels: &[String]) {
+    if labels.is_empty() {
+        return;
+    }
+    println!(
+        "\nExamples changed since the model was trained: {}.\n\
+         Run 'curria train' so readiness reflects them.",
+        labels.join(", ")
+    );
 }
 
 /// Print the per-label readiness report (task 9.3).

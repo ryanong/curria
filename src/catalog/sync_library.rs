@@ -1,0 +1,74 @@
+//! Sync the catalog with the home library: read it, record its tracks,
+//! mark the ones it no longer holds absent, and bring every training
+//! playlist's label in step with the playlist.
+
+use anyhow::{Result, anyhow};
+use std::collections::{HashMap, HashSet};
+
+use crate::catalog::CatalogRepository;
+use crate::catalog::home::{HomeRepository, HomeSnapshot, HomeTrackId, SkippedEntry};
+use crate::catalog::repository::SyncOutcome;
+use crate::catalog::training_playlists::{TrainingPlaylistChange, reconcile_all};
+use crate::infra::db::Db;
+
+/// What a sync did.
+#[derive(Debug, Clone, Default)]
+pub struct SyncReport {
+    pub added: usize,
+    /// Tracks already in the catalog, refreshed from the home.
+    pub updated: usize,
+    /// Tracks that were absent and are back.
+    pub restored: usize,
+    pub marked_absent: usize,
+    /// Entries the home describes that were not read, with why.
+    pub skipped: Vec<SkippedEntry>,
+    pub playlists_read: usize,
+    /// One entry per training playlist.
+    pub training: Vec<TrainingPlaylistChange>,
+}
+
+pub struct SyncLibrary<'a> {
+    db: &'a Db,
+}
+
+impl<'a> SyncLibrary<'a> {
+    pub fn new(db: &'a Db) -> Self {
+        Self { db }
+    }
+
+    pub fn run(&self) -> Result<SyncReport> {
+        let location = HomeRepository::new(self.db.conn())
+            .home()?
+            .ok_or_else(|| anyhow!("No home library chosen. Choose one before syncing."))?;
+        let snapshot = location.open()?.read()?;
+        self.apply(&snapshot)
+    }
+
+    /// Bring the catalog in step with `snapshot`, in one transaction.
+    fn apply(&self, snapshot: &HomeSnapshot) -> Result<SyncReport> {
+        let tx = self.db.transaction()?;
+        let catalog = CatalogRepository::new(&tx);
+        let mut report = SyncReport {
+            skipped: snapshot.skipped.clone(),
+            playlists_read: snapshot.playlists.len(),
+            ..Default::default()
+        };
+
+        let mut catalog_ids: HashMap<HomeTrackId, _> = HashMap::new();
+        for track in &snapshot.tracks {
+            let synced = catalog.sync_track(&track.id.0, &track.metadata)?;
+            match synced.outcome {
+                SyncOutcome::Added => report.added += 1,
+                SyncOutcome::Matched => report.updated += 1,
+                SyncOutcome::Restored => report.restored += 1,
+            }
+            catalog_ids.insert(track.id.clone(), synced.id);
+        }
+        let seen: HashSet<_> = catalog_ids.values().copied().collect();
+        report.marked_absent = catalog.mark_absent_except(&seen)?;
+        report.training = reconcile_all(&tx, snapshot, &catalog_ids)?;
+
+        tx.commit()?;
+        Ok(report)
+    }
+}

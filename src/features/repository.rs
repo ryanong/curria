@@ -3,7 +3,7 @@
 use anyhow::{Context, Result};
 use rusqlite::{Connection, OptionalExtension, params};
 
-use crate::catalog::repository::{AUDIO_SOURCE_COLUMNS, row_to_audio_source};
+use crate::catalog::repository::{AUDIO_SOURCE_COLUMNS, PRESENT_IN_HOME, row_to_audio_source};
 use crate::catalog::{AudioSource, TrackId};
 use crate::features::{AudioFeatures, Mode};
 
@@ -158,7 +158,7 @@ impl<'a> FeatureRepository<'a> {
             "SELECT {AUDIO_SOURCE_COLUMNS}
              FROM tracks t
              LEFT JOIN audio_features f ON t.id = f.track_id
-             WHERE f.track_id IS NULL OR f.analyzer_version < ?1
+             WHERE {PRESENT_IN_HOME} AND (f.track_id IS NULL OR f.analyzer_version < ?1)
              ORDER BY t.duration_secs DESC NULLS LAST"
         );
         let mut stmt = self.conn.prepare(&sql)?;
