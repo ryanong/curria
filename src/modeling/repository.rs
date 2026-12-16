@@ -8,7 +8,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::modeling::errors::ModelError;
 use crate::modeling::featurization::FeatureStandardizer;
-use crate::modeling::readiness::{LearningCurve, ReadinessVerdict};
+use crate::modeling::readiness::{CurveFindings, LearningCurve, ReadinessVerdict};
 use crate::modeling::trained_model::{ModelId, TrainedModel, ensure_compatible};
 
 /// Reads and writes models and their readiness verdicts over a borrowed
@@ -49,6 +49,32 @@ impl<'a> ModelRepository<'a> {
             ],
         )?;
         Ok(self.conn.last_insert_rowid())
+    }
+
+    /// Save a background update's model in place of the previous update's,
+    /// whose scores and verdicts go with it. Other models are kept.
+    ///
+    /// Several statements; run it inside a transaction.
+    pub fn replace_quick(&self, model: &TrainedModel) -> Result<ModelId> {
+        self.conn.execute("DELETE FROM models WHERE quick = 1", [])?;
+        let model_id = self.save(model)?;
+        self.conn.execute("UPDATE models SET quick = 1 WHERE id = ?1", params![model_id])?;
+        Ok(model_id)
+    }
+
+    /// The label snapshot time of the last full check. `None` when there has
+    /// been none, or it predates recording snapshots.
+    pub fn last_full_check_as_of(&self) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT trained_as_of FROM models WHERE quick = 0
+                 ORDER BY trained_at DESC, id DESC LIMIT 1",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?
+            .flatten())
     }
 
     /// The id of the most recently trained model.
@@ -142,8 +168,7 @@ impl<'a> ModelRepository<'a> {
                 .get(v.label.as_str())
                 .map(|c| serde_json::to_string(*c))
                 .transpose()
-                .with_context(|| format!("Failed to serialize learning curve for {}", v.label))?
-                .unwrap_or_else(|| "null".to_string());
+                .with_context(|| format!("Failed to serialize learning curve for {}", v.label))?;
             stmt.execute(params![
                 model_id,
                 v.label,
@@ -176,6 +201,27 @@ impl<'a> ModelRepository<'a> {
             )
             .optional()?
             .flatten())
+    }
+
+    /// By label, the findings of the latest check that measured its learning
+    /// curve, whichever model that was for.
+    pub fn latest_curve_findings(&self) -> Result<HashMap<String, CurveFindings>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT verdict, measured_at FROM label_readiness
+             WHERE curve IS NOT NULL ORDER BY model_id",
+        )?;
+        let rows = stmt.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get(1)?)))?;
+
+        let mut findings = HashMap::new();
+        for row in rows {
+            let (json, measured_at) = row?;
+            let verdict: ReadinessVerdict = serde_json::from_str(&json)
+                .context("Stored readiness verdict could not be parsed")?;
+            let Some(trend) = verdict.trend else { continue };
+            let sufficient_count = verdict.sufficient_count;
+            findings.insert(verdict.label, CurveFindings { trend, sufficient_count, measured_at });
+        }
+        Ok(findings)
     }
 
     /// Load the readiness verdicts measured for a model, in label order.

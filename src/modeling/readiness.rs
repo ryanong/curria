@@ -50,6 +50,22 @@ pub const DEFAULT_SCHEDULE_FRACTIONS: &[f64] = &[0.125, 0.25, 0.5, 0.75, 1.0];
 /// reported with a dispersion figure rather than as a single number.
 pub const DEFAULT_CURVE_DRAWS: usize = 5;
 
+/// How finely to measure each label's learning curve. Curves are nearly all of
+/// a readiness measurement's cost: one fit per label, point and draw.
+#[derive(Debug, Clone, Copy)]
+pub struct CurvePlan<'a> {
+    /// Points, as fractions of the label's example count.
+    pub fractions: &'a [f64],
+    /// Random draws averaged at each point.
+    pub draws: usize,
+}
+
+impl Default for CurvePlan<'_> {
+    fn default() -> Self {
+        Self { fractions: DEFAULT_SCHEDULE_FRACTIONS, draws: DEFAULT_CURVE_DRAWS }
+    }
+}
+
 /// The three-part readiness bar.
 ///
 /// The values are proposed defaults, not derived quantities: "useful" is a
@@ -112,7 +128,7 @@ impl From<&ReadinessConfig> for ReadinessBar {
 pub struct Separability {
     /// Leave-one-out nearest-neighbour agreement in `[0, 1]`: the fraction of
     /// the label's positive examples whose nearest neighbour (among all other
-    /// labeled examples) is also positive for this label.
+    /// clear examples) is also positive for this label.
     pub loo_agreement: f64,
     /// Centroid margin relative to within-label spread: the distance from the
     /// label's centroid to the nearest other-label centroid, divided by the
@@ -171,6 +187,15 @@ pub enum Trend {
     Inconclusive,
 }
 
+/// What a full check's learning curve found for a label, and when.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CurveFindings {
+    pub trend: Trend,
+    /// Smallest measured example count at which the bar was met, if any.
+    pub sufficient_count: Option<usize>,
+    pub measured_at: String,
+}
+
 /// A stored per-label readiness verdict.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ReadinessVerdict {
@@ -191,7 +216,9 @@ pub struct ReadinessVerdict {
     pub separability: Separability,
     /// Calibrated decision threshold for this label.
     pub threshold: f64,
-    pub trend: Trend,
+    /// What the learning curve says about adding examples. `None` when no
+    /// curve was measured.
+    pub trend: Option<Trend>,
     /// Smallest measured example count at which the bar was met, if any.
     pub sufficient_count: Option<usize>,
 }
@@ -204,7 +231,8 @@ pub struct ReadinessReport {
     pub verdicts: Vec<ReadinessVerdict>,
     /// Calibrated decision threshold per label, in label order.
     pub thresholds: Vec<f64>,
-    /// Learning-curve evidence per label, in label order.
+    /// Learning-curve evidence per label, in label order. Empty when curves
+    /// were not measured.
     pub curves: Vec<LearningCurve>,
 }
 
@@ -243,17 +271,17 @@ fn sample_without_replacement(seed: u64, total: usize, k: usize) -> Vec<usize> {
 
 /// Per-label separability over the stored embeddings.
 ///
-/// `labels` is the multi-hot label matrix in label order; returns one
-/// [`Separability`] per label. A label with fewer than two positive examples
-/// has no measurable spread and reads as zero.
-pub fn separability(embeddings: &[Vec<f32>], labels: &[Vec<f32>]) -> Vec<Separability> {
-    let num_labels = labels.first().map(|l| l.len()).unwrap_or(0);
+/// Measured on CLAP alone: it answers "which tracks are similar?" better than
+/// MuQ does. Returns one [`Separability`] per label, each over the samples
+/// that are a clear example of it. A label with fewer than two positive
+/// examples has no measurable spread and reads as zero.
+pub fn separability(samples: &[EvalSample]) -> Vec<Separability> {
+    let num_labels = samples.first().map_or(0, |s| s.roles.len());
     let mut out = Vec::with_capacity(num_labels);
 
     for label in 0..num_labels {
-        let positives: Vec<usize> = (0..labels.len())
-            .filter(|&i| labels[i].get(label).copied().unwrap_or(0.0) >= 0.5)
-            .collect();
+        let positives = positive_embeddings(samples, label);
+        let clear: Vec<&EvalSample> = samples.iter().filter(|s| s.is_clear(label)).collect();
 
         if positives.len() < 2 {
             out.push(Separability {
@@ -266,36 +294,22 @@ pub fn separability(embeddings: &[Vec<f32>], labels: &[Vec<f32>]) -> Vec<Separab
         // Leave-one-out nearest-neighbour agreement: for each positive, is its
         // nearest neighbour among all other examples also positive?
         let mut agreement = 0usize;
-        for &p in &positives {
-            let mut best = usize::MAX;
-            let mut best_sim = f32::NEG_INFINITY;
-            for j in 0..embeddings.len() {
-                if j == p {
-                    continue;
-                }
-                let sim = cosine_similarity(&embeddings[p], &embeddings[j]);
-                if sim > best_sim {
-                    best_sim = sim;
-                    best = j;
-                }
-            }
-            if labels[best].get(label).copied().unwrap_or(0.0) >= 0.5 {
-                agreement += 1;
-            }
+        for sample in clear.iter().filter(|s| s.is_positive(label)) {
+            let nearest = clear
+                .iter()
+                .filter(|other| !std::ptr::eq(**other, *sample))
+                .map(|other| (cosine_similarity(&sample.clap, &other.clap), other))
+                .max_by(|a, b| a.0.total_cmp(&b.0));
+            agreement += usize::from(nearest.is_some_and(|(_, other)| other.is_positive(label)));
         }
         let loo_agreement = agreement as f64 / positives.len() as f64;
 
-        let label_centroid = centroid(
-            &positives
-                .iter()
-                .map(|&p| embeddings[p].clone())
-                .collect::<Vec<_>>(),
-        );
+        let label_centroid = centroid(&positives);
 
         // Within-label spread: mean cosine distance from the centroid.
         let within_spread = positives
             .iter()
-            .map(|&p| 1.0 - cosine_similarity(&label_centroid, &embeddings[p]) as f64)
+            .map(|p| 1.0 - cosine_similarity(&label_centroid, p) as f64)
             .sum::<f64>()
             / positives.len() as f64;
 
@@ -305,18 +319,11 @@ pub fn separability(embeddings: &[Vec<f32>], labels: &[Vec<f32>]) -> Vec<Separab
             if other == label {
                 continue;
             }
-            let other_positives: Vec<usize> = (0..labels.len())
-                .filter(|&i| labels[i].get(other).copied().unwrap_or(0.0) >= 0.5)
-                .collect();
+            let other_positives = positive_embeddings(samples, other);
             if other_positives.is_empty() {
                 continue;
             }
-            let other_centroid = centroid(
-                &other_positives
-                    .iter()
-                    .map(|&p| embeddings[p].clone())
-                    .collect::<Vec<_>>(),
-            );
+            let other_centroid = centroid(&other_positives);
             let distance = 1.0 - cosine_similarity(&label_centroid, &other_centroid) as f64;
             min_other = min_other.min(distance);
         }
@@ -334,6 +341,10 @@ pub fn separability(embeddings: &[Vec<f32>], labels: &[Vec<f32>]) -> Vec<Separab
     }
 
     out
+}
+
+fn positive_embeddings(samples: &[EvalSample], label: usize) -> Vec<Vec<f32>> {
+    samples.iter().filter(|s| s.is_positive(label)).map(|s| s.clap.clone()).collect()
 }
 
 /// Turn a fractional schedule into absolute example counts for a label with
@@ -374,21 +385,21 @@ pub fn learning_curve(
     let positives: Vec<&EvalSample> = train
         .iter()
         .copied()
-        .filter(|s| s.labels.get(label_index).copied().unwrap_or(0.0) >= 0.5)
+        .filter(|s| s.is_positive(label_index))
         .collect();
     let others: Vec<&EvalSample> = train
         .iter()
         .copied()
-        .filter(|s| s.labels.get(label_index).copied().unwrap_or(0.0) < 0.5)
+        .filter(|s| !s.is_positive(label_index))
         .collect();
 
     let n_test_positive = test
         .iter()
-        .filter(|s| s.labels.get(label_index).copied().unwrap_or(0.0) >= 0.5)
+        .filter(|s| s.is_positive(label_index))
         .count();
-    let n_labeled = train.len() + test.len();
-    let prevalence_baseline = if n_labeled > 0 {
-        (positives.len() + n_test_positive) as f64 / n_labeled as f64
+    let n_clear = samples.iter().filter(|s| s.is_clear(label_index)).count();
+    let prevalence_baseline = if n_clear > 0 {
+        (positives.len() + n_test_positive) as f64 / n_clear as f64
     } else {
         0.0
     };
@@ -523,8 +534,8 @@ fn f1_at(probs: &[Vec<f32>], test: &[&EvalSample], label: usize, threshold: f64)
     let mut fp = 0usize;
     let mut fn_count = 0usize;
 
-    for (row, sample) in probs.iter().zip(test.iter()) {
-        let true_pos = sample.labels.get(label).copied().unwrap_or(0.0) >= 0.5;
+    for (row, sample) in probs.iter().zip(test).filter(|(_, sample)| sample.is_clear(label)) {
+        let true_pos = sample.is_positive(label);
         let pred_pos = row.get(label).copied().unwrap_or(0.0) as f64 >= threshold;
         match (true_pos, pred_pos) {
             (true, true) => tp += 1,
@@ -553,7 +564,7 @@ pub fn calibrate_thresholds(probs: &[Vec<f32>], test: &[&EvalSample], num_labels
     for label in 0..num_labels {
         let has_positive = test
             .iter()
-            .any(|s| s.labels.get(label).copied().unwrap_or(0.0) >= 0.5);
+            .any(|s| s.is_positive(label));
         if !has_positive {
             continue;
         }
@@ -617,11 +628,8 @@ pub fn failed_criteria(
 }
 
 /// Measure per-label readiness: held-out evaluation, calibrated thresholds,
-/// separability, learning curves and verdicts, in one pass.
-///
-/// `schedule_fractions` and `draws` govern the learning-curve cost; pass
-/// [`DEFAULT_SCHEDULE_FRACTIONS`] and [`DEFAULT_CURVE_DRAWS`] for the
-/// production default.
+/// separability, verdicts and, given a `curve_plan`, learning curves. Without
+/// one, the verdicts carry no trend or sufficient count.
 #[allow(clippy::too_many_arguments)]
 pub fn evaluate_readiness(
     samples: &[EvalSample],
@@ -634,8 +642,7 @@ pub fn evaluate_readiness(
     device: &Device,
     split_seed: u64,
     bar: &ReadinessBar,
-    schedule_fractions: &[f64],
-    draws: usize,
+    curve_plan: Option<CurvePlan>,
     progress: &dyn Progress,
 ) -> Result<ReadinessReport> {
     let (train, test) = deterministic_split(samples, HOLDOUT_FRACTION, split_seed);
@@ -654,39 +661,36 @@ pub fn evaluate_readiness(
 
     let thresholds = calibrate_thresholds(&probs, &test, num_labels);
 
-    // CLAP only: it answers "which tracks are similar?" better than MuQ does.
-    let embeddings: Vec<Vec<f32>> = samples.iter().map(|s| s.clap.clone()).collect();
-    let label_matrix: Vec<Vec<f32>> = samples.iter().map(|s| s.labels.clone()).collect();
-    let separabilities = separability(&embeddings, &label_matrix);
+    let separabilities = separability(samples);
 
     let n_labeled = samples.len();
 
     let mut verdicts = Vec::with_capacity(num_labels);
-    let mut curves = Vec::with_capacity(num_labels);
+    let mut curves = Vec::new();
 
     for i in 0..num_labels {
-        let n_train_positive = train
-            .iter()
-            .filter(|s| s.labels.get(i).copied().unwrap_or(0.0) >= 0.5)
-            .count();
-        let schedule = absolute_schedule(n_train_positive, schedule_fractions);
-        let curve = learning_curve(
-            samples,
-            i,
-            label_names,
-            groups,
-            epochs,
-            learning_rate,
-            weight_decay,
-            device,
-            split_seed,
-            &schedule,
-            draws,
-            progress,
-        )?;
-
-        let trend = detect_trend(&curve.points);
-        let sufficient_count = smallest_sufficient_count(&curve, bar);
+        let curve = match curve_plan {
+            Some(plan) => {
+                let n_train_positive = train.iter().filter(|s| s.is_positive(i)).count();
+                Some(learning_curve(
+                    samples,
+                    i,
+                    label_names,
+                    groups,
+                    epochs,
+                    learning_rate,
+                    weight_decay,
+                    device,
+                    split_seed,
+                    &absolute_schedule(n_train_positive, plan.fractions),
+                    plan.draws,
+                    progress,
+                )?)
+            }
+            None => None,
+        };
+        let trend = curve.as_ref().map(|curve| detect_trend(&curve.points));
+        let sufficient_count = curve.as_ref().and_then(|curve| smallest_sufficient_count(curve, bar));
 
         let (recall, precision, n_examples, prevalence_baseline) = match report.per_label.get(i) {
             Some(m) => (
@@ -721,7 +725,7 @@ pub fn evaluate_readiness(
             trend,
             sufficient_count,
         });
-        curves.push(curve);
+        curves.extend(curve);
     }
 
     Ok(ReadinessReport {
@@ -824,12 +828,12 @@ pub fn audit_accuracy(
             .max_by(|a, b| a.1.partial_cmp(b.1).unwrap_or(std::cmp::Ordering::Equal))
             .map(|(i, _)| i)
             .unwrap_or(0);
-        if sample.labels.get(best).copied().unwrap_or(0.0) >= 0.5 {
+        if sample.is_positive(best) {
             correct += 1;
         }
 
-        for l in 0..num_labels {
-            let true_pos = sample.labels.get(l).copied().unwrap_or(0.0) >= 0.5;
+        for l in (0..num_labels).filter(|&l| sample.is_clear(l)) {
+            let true_pos = sample.is_positive(l);
             let pred_pos = row.get(l).copied().unwrap_or(0.0) >= 0.5;
             match (true_pos, pred_pos) {
                 (true, true) => tp[l] += 1,
@@ -878,6 +882,8 @@ pub fn audit_accuracy(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::catalog::Example;
+    use crate::catalog::dedup::SongKey;
 
     #[test]
     fn empty_config_uses_the_default_bar() {
@@ -913,21 +919,104 @@ mod tests {
         }
     }
 
+    const YES: Option<Example> = Some(Example::Positive);
+    const PARTLY: Option<Example> = Some(Example::Partly);
+    const NO: Option<Example> = Some(Example::Negative);
+
+    /// A sample of a song of its own, hearing `clap` and playing `roles`.
+    fn sample(clap: Vec<f32>, roles: &[Option<Example>]) -> EvalSample {
+        EvalSample {
+            song: SongKey::from(format!("{clap:?}")),
+            clap,
+            muq: Vec::new(),
+            computed: None,
+            roles: roles.to_vec(),
+            format: "mp3".into(),
+            duration_secs: None,
+        }
+    }
+
+    /// Forty songs of two labels that CLAP tells apart.
+    fn separable_samples() -> Vec<EvalSample> {
+        (0..40)
+            .map(|i| {
+                let jitter = i as f32 * 1e-3;
+                if i % 2 == 0 {
+                    sample(vec![0.9 - jitter, 0.1 + jitter], &[YES, NO])
+                } else {
+                    sample(vec![0.1 + jitter, 0.9 - jitter], &[NO, YES])
+                }
+            })
+            .collect()
+    }
+
+    fn measure(samples: &[EvalSample], curve_plan: Option<CurvePlan>) -> ReadinessReport {
+        evaluate_readiness(
+            samples,
+            2,
+            &["A".to_string(), "B".to_string()],
+            &[],
+            5,
+            0.05,
+            0.0,
+            &Device::Cpu,
+            1,
+            &ReadinessBar::default(),
+            curve_plan,
+            &crate::infra::progress::NoProgress,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn separability_ignores_partly_and_unrated_samples() {
+        let clear = separable_samples();
+        let expected = separability(&clear)[0].loo_agreement;
+
+        for role in [PARTLY, None] {
+            let mut samples = clear.clone();
+            samples.extend((0..20).map(|i| sample(vec![0.9 - i as f32 * 1e-3, 0.1005], &[role, NO])));
+            assert_eq!(separability(&samples)[0].loo_agreement, expected, "{role:?}");
+        }
+    }
+
+    #[test]
+    fn thresholds_ignore_partly_and_unrated_samples() {
+        let clear = [sample(vec![1.0], &[YES]), sample(vec![2.0], &[NO])];
+        let clear_scores = [vec![0.6f32], vec![0.3]];
+        let expected = calibrate_thresholds(&clear_scores, &clear.iter().collect::<Vec<_>>(), 1);
+
+        for role in [PARTLY, None] {
+            let left_out = sample(vec![3.0], &[role]);
+            let test: Vec<&EvalSample> = clear.iter().chain([&left_out]).collect();
+            for score in [0.1f32, 0.95] {
+                let scores = [&clear_scores[..], &[vec![score]]].concat();
+                assert_eq!(calibrate_thresholds(&scores, &test, 1), expected, "{role:?} scored {score}");
+            }
+        }
+    }
+
+    #[test]
+    fn example_counts_ignore_partly_and_unrated_samples() {
+        let mut samples = separable_samples();
+        samples.extend((0..10).map(|i| sample(vec![0.8, i as f32 * 0.01], &[PARTLY, NO])));
+        samples.extend((0..10).map(|i| sample(vec![0.7, i as f32 * 0.01], &[None, NO])));
+
+        assert_eq!(measure(&samples, None).verdicts[0].n_examples, 20);
+    }
+
     #[test]
     fn separated_labels_score_high_separability() {
         // Label 0 lives near +x, label 1 near +y: each example's nearest
         // neighbour is its own kind, so LOO agreement is 1.0.
-        let mut embeddings = Vec::new();
-        let mut labels = Vec::new();
+        let mut samples = Vec::new();
         for i in 0..20 {
             let jitter = i as f32 * 1e-3;
-            embeddings.push(vec![0.99 - jitter, 0.01 + jitter]);
-            labels.push(vec![1.0, 0.0]);
-            embeddings.push(vec![0.01 + jitter, 0.99 - jitter]);
-            labels.push(vec![0.0, 1.0]);
+            samples.push(sample(vec![0.99 - jitter, 0.01 + jitter], &[YES, NO]));
+            samples.push(sample(vec![0.01 + jitter, 0.99 - jitter], &[NO, YES]));
         }
 
-        let seps = separability(&embeddings, &labels);
+        let seps = separability(&samples);
         assert_eq!(seps.len(), 2);
         for s in &seps {
             assert!(
@@ -943,15 +1032,13 @@ mod tests {
     fn overlapping_labels_score_low_separability() {
         // Positives and negatives are drawn from the same small region, so a
         // nearest neighbour is only right about half the time.
-        let mut embeddings = Vec::new();
-        let mut labels = Vec::new();
+        let mut samples = Vec::new();
         for i in 0..40 {
             let jitter = (i as f32 % 7.0) * 1e-3;
-            embeddings.push(vec![0.5 + jitter, 0.5 - jitter]);
-            labels.push(vec![if i % 2 == 0 { 1.0 } else { 0.0 }]);
+            samples.push(sample(vec![0.5 + jitter, 0.5 - jitter], &[if i % 2 == 0 { YES } else { NO }]));
         }
 
-        let seps = separability(&embeddings, &labels);
+        let seps = separability(&samples);
         assert!(
             seps[0].loo_agreement < 0.8,
             "overlapping examples must not look separable, got {}",
@@ -1021,10 +1108,10 @@ mod tests {
         // Positives score ~0.95, negatives ~0.05 for label 0.
         let probs = vec![vec![0.95f32], vec![0.95], vec![0.05], vec![0.05]];
         let samples: Vec<EvalSample> = vec![
-            EvalSample { clap: vec![0.0; 2], muq: Vec::new(), computed: None, labels: vec![1.0], format: "mp3".into(), duration_secs: None },
-            EvalSample { clap: vec![0.0; 2], muq: Vec::new(), computed: None, labels: vec![1.0], format: "mp3".into(), duration_secs: None },
-            EvalSample { clap: vec![0.0; 2], muq: Vec::new(), computed: None, labels: vec![0.0], format: "mp3".into(), duration_secs: None },
-            EvalSample { clap: vec![0.0; 2], muq: Vec::new(), computed: None, labels: vec![0.0], format: "mp3".into(), duration_secs: None },
+            sample(vec![0.0; 2], &[YES]),
+            sample(vec![0.0; 2], &[YES]),
+            sample(vec![0.0; 2], &[NO]),
+            sample(vec![0.0; 2], &[NO]),
         ];
         let test: Vec<&EvalSample> = samples.iter().collect();
 
@@ -1133,10 +1220,10 @@ mod tests {
     fn audit_accuracy_is_computed_separately_from_the_overall_figure() {
         // Two labels. True labels: A on samples 0/1, B on samples 2/3.
         let samples: Vec<EvalSample> = vec![
-            EvalSample { clap: vec![0.0; 2], muq: Vec::new(), computed: None, labels: vec![1.0, 0.0], format: "mp3".into(), duration_secs: None },
-            EvalSample { clap: vec![0.0; 2], muq: Vec::new(), computed: None, labels: vec![1.0, 0.0], format: "mp3".into(), duration_secs: None },
-            EvalSample { clap: vec![0.0; 2], muq: Vec::new(), computed: None, labels: vec![0.0, 1.0], format: "mp3".into(), duration_secs: None },
-            EvalSample { clap: vec![0.0; 2], muq: Vec::new(), computed: None, labels: vec![0.0, 1.0], format: "mp3".into(), duration_secs: None },
+            sample(vec![0.0; 2], &[YES, NO]),
+            sample(vec![0.0; 2], &[YES, NO]),
+            sample(vec![0.0; 2], &[NO, YES]),
+            sample(vec![0.0; 2], &[NO, YES]),
         ];
         let refs: Vec<&EvalSample> = samples.iter().collect();
         // Predictions: for label A, samples 0 and 3 fire (one TP, one FP); for
@@ -1167,7 +1254,7 @@ mod tests {
     #[test]
     fn audit_accuracy_ignores_indices_outside_the_samples() {
         let samples: Vec<EvalSample> = vec![
-            EvalSample { clap: vec![0.0; 2], muq: Vec::new(), computed: None, labels: vec![1.0], format: "mp3".into(), duration_secs: None },
+            sample(vec![0.0; 2], &[YES]),
         ];
         let refs: Vec<&EvalSample> = samples.iter().collect();
         let probs = vec![vec![0.9f32]];
@@ -1181,14 +1268,8 @@ mod tests {
         let with_muq: Vec<EvalSample> = (0..40)
             .map(|i| {
                 let label = if i % 2 == 0 { vec![1.0, 0.0] } else { vec![0.0, 1.0] };
-                EvalSample {
-                    clap: vec![1.0, i as f32 / 40.0],
-                    muq: label.clone(),
-                    computed: None,
-                    labels: label,
-                    format: "mp3".into(),
-                    duration_secs: None,
-                }
+                let roles = if i % 2 == 0 { &[YES, NO] } else { &[NO, YES] };
+                EvalSample { muq: label, ..sample(vec![1.0, i as f32 / 40.0], roles) }
             })
             .collect();
         let without_muq: Vec<EvalSample> = with_muq
@@ -1197,22 +1278,7 @@ mod tests {
             .collect();
 
         let scores = |samples: &[EvalSample]| -> Vec<f64> {
-            let report = evaluate_readiness(
-                samples,
-                2,
-                &["A".to_string(), "B".to_string()],
-                &[],
-                5,
-                0.05,
-                0.0,
-                &Device::Cpu,
-                1,
-                &ReadinessBar::default(),
-                &[1.0],
-                1,
-                &crate::infra::progress::NoProgress,
-            )
-            .unwrap();
+            let report = measure(samples, Some(CurvePlan { fractions: &[1.0], draws: 1 }));
             report.verdicts.iter().map(|v| v.separability.score()).collect()
         };
 
@@ -1221,26 +1287,7 @@ mod tests {
 
     #[test]
     fn a_learning_curve_holds_the_heldout_set_constant() {
-        // A small, separable two-label dataset. Label 0 lives near +x, label 1
-        // near +y, so label 0 should train to high recall as its examples are
-        // added.
-        let mut samples = Vec::new();
-        for i in 0..40 {
-            let jitter = (i % 5) as f32 * 1e-3;
-            let (embedding, label) = if i % 2 == 0 {
-                (vec![0.9 - jitter, 0.1 + jitter, 0.0, 0.0], vec![1.0f32, 0.0])
-            } else {
-                (vec![0.1 + jitter, 0.9 - jitter, 0.0, 0.0], vec![0.0f32, 1.0])
-            };
-            samples.push(EvalSample {
-                clap: embedding,
-                muq: Vec::new(),
-                computed: None,
-                labels: label,
-                format: "mp3".to_string(),
-                duration_secs: Some(300.0),
-            });
-        }
+        let samples = separable_samples();
 
         let device = Device::Cpu;
         let names = vec!["A".to_string(), "B".to_string()];

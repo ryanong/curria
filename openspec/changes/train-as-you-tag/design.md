@@ -33,10 +33,43 @@ Timed on a copy of the library (917 tagged songs, 4 tags): `curria train` took 4
 
 **Suggestions follow the model.** A quick update adds suggestions that now clear their threshold and withdraws unrated ones that no longer do. Ratings are never touched.
 
+## Measurements
+
+**Unrated suggestions as a no, or left out (task 1.2).** On a copy of the library (917 tagged songs, 225 of them with an unrated suggestion), means over ten held-out groups. Both were scored on the same rated pairs, at a 0.5 cut-off. AP is average precision, which needs no cut-off.
+
+| Tag | Unrated | Recall | Precision | F1 | AP | Ready |
+|---|---|---|---|---|---|---|
+| FLOWING | as a no | 90.1% | 98.4% | 94.0% | 99.1% | 9 of 10 |
+| | left out | 95.1% | 93.1% | 94.1% | 99.1% | 9 of 10 |
+| LYRICAL | as a no | 23.1% | 100.0% | 36.4% | 76.1% | 0 of 10 |
+| | left out | 48.7% | 95.2% | 63.6% | 80.1% | 0 of 10 |
+| STACATO | as a no | 85.8% | 90.7% | 88.0% | 95.9% | 10 of 10 |
+| | left out | 87.1% | 90.5% | 88.6% | 95.8% | 10 of 10 |
+| STILL | as a no | 85.2% | 97.5% | 90.6% | 97.1% | 10 of 10 |
+| | left out | 87.9% | 92.0% | 89.5% | 96.8% | 10 of 10 |
+
+Leaving them out is kept. It trades about 5 points of precision for recall on FLOWING, LYRICAL and STILL. F1 is level for every tag but LYRICAL, where it rises 27 points, and no verdict changes. Scoring unrated suggestions as a no, as before this change, gives the same picture: F1 moves by less than a point except for LYRICAL, which rises 12.
+
+These precision figures are higher than the old ones mostly because the suggestions, the hardest songs to call, no longer count as mistakes.
+
+**Update time (task 5.1).** Release build, on a copy of the library (917 tagged songs, 1,011 scored): a quick update takes 1.9 to 2.0 seconds, from reading the ratings to refreshed suggestions. With the two-second wait, a rating changes suggestions about four seconds later. `curria train` took 53 seconds in the same session, and 60 before this change.
+
+**`curria train` before and after.** The held-out group and the training set both changed, so the two are not measured on the same songs.
+
+| Tag | Recall before | after | Precision before | after | Verdict |
+|---|---|---|---|---|---|
+| FLOWING | 86.7% | 97.9% | 86.0% | 95.9% | ready, unchanged |
+| LYRICAL | 38.9% | 43.8% | 70.0% | 87.5% | not ready, unchanged |
+| STACATO | 86.2% | 91.7% | 89.3% | 91.7% | ready, unchanged |
+| STILL | 65.2% | 92.6% | 83.3% | 100.0% | ready, unchanged |
+
+LYRICAL's learning curve now reads inconclusive instead of plateaued.
+
 ## Risks / Trade-offs
 
 - [Suggestions flicker while the user works] → Screens keep the song in front of the user unchanged; only what comes next moves.
 - [The half target is a guess, as there are no partly ratings to measure] → Revisit once at least 50 exist. It is one constant.
+- [The same ratings can give slightly different suggestions on the next update] → A withdrawn suggestion has no row, so it trains as a no from then on, and the model shifts a little. On the real library it settled after four updates, and no verdict changed.
 - [A quick verdict near the bar changes between updates] → The stable group removes the largest cause. The verdict always shows the figures behind it.
 - [Leaving out unrated suggestions lowers accuracy] → Task 1.2 decides. If it does, stop and bring the figures to the user before going on.
 

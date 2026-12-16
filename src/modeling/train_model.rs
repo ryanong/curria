@@ -4,18 +4,19 @@
 
 use anyhow::Result;
 use candle_core::Tensor;
+use rusqlite::Connection;
 use std::collections::BTreeSet;
 
-use crate::catalog::CatalogRepository;
+use crate::catalog::{CatalogRepository, Example};
 use crate::embedding::encoder::{ClapTextEncoder, cosine_similarity, describe_device, detect_device};
 use crate::features::AudioFeatures;
 use crate::infra::db::Db;
 use crate::infra::progress::Progress;
-use crate::modeling::classifier::{DEFAULT_WEIGHT_DECAY, MultiLabelClassifier};
+use crate::modeling::classifier::{DEFAULT_WEIGHT_DECAY, MultiLabelClassifier, TrainingTargets};
 use crate::modeling::errors::TrainingError;
 use crate::modeling::evaluation::{self, EvalSample};
 use crate::modeling::featurization::{FeatureStandardizer, RETAINED_GROUPS, build_feature_vector};
-use crate::modeling::readiness::{self, ReadinessBar, ReadinessReport};
+use crate::modeling::readiness::{self, CurvePlan, ReadinessBar, ReadinessReport};
 use crate::modeling::repository::ModelRepository;
 use crate::modeling::track_inputs::{MissingInput, TrackInputReader};
 use crate::modeling::trained_model::{ModelId, TrainedModel};
@@ -24,6 +25,27 @@ use crate::modeling::trained_model::{ModelId, TrainedModel};
 /// changing this or [`DEFAULT_LEARNING_RATE`].
 pub const DEFAULT_EPOCHS: usize = 500;
 pub const DEFAULT_LEARNING_RATE: f64 = 0.01;
+
+/// How much a training run measures.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Check {
+    /// Held-out evaluation, thresholds and verdicts: seconds, for an update
+    /// that follows the user's ratings.
+    Quick,
+    /// As quick, plus the learning curves that say whether more examples
+    /// would help.
+    #[default]
+    Full,
+}
+
+impl Check {
+    fn curve_plan(self) -> Option<CurvePlan<'static>> {
+        match self {
+            Self::Quick => None,
+            Self::Full => Some(CurvePlan::default()),
+        }
+    }
+}
 
 /// How to train.
 #[derive(Debug, Clone)]
@@ -34,6 +56,7 @@ pub struct TrainOptions {
     pub zero_shot_baseline: bool,
     /// Train on the fits as they stood at this time rather than now.
     pub as_of: Option<String>,
+    pub check: Check,
 }
 
 impl Default for TrainOptions {
@@ -43,6 +66,7 @@ impl Default for TrainOptions {
             learning_rate: DEFAULT_LEARNING_RATE,
             zero_shot_baseline: false,
             as_of: None,
+            check: Check::Full,
         }
     }
 }
@@ -88,6 +112,19 @@ impl<'a> TrainModel<'a> {
         options: &TrainOptions,
         progress: &dyn Progress,
     ) -> Result<TrainOutcome, TrainingError> {
+        let (outcome, ()) = self.run_then(options, progress, |_| Ok(()))?;
+        Ok(outcome)
+    }
+
+    /// As [`run`](Self::run), with `follow_up` in the transaction that saves
+    /// the model: should it fail, or the run be cancelled before it ends, the
+    /// model is not saved either.
+    pub(crate) fn run_then<T>(
+        &self,
+        options: &TrainOptions,
+        progress: &dyn Progress,
+        follow_up: impl FnOnce(&Connection) -> Result<T>,
+    ) -> Result<(TrainOutcome, T), TrainingError> {
         let catalog = CatalogRepository::new(self.db.conn());
         let assignments = positive_assignments(&catalog)?;
         if assignments.is_empty() {
@@ -153,8 +190,7 @@ impl<'a> TrainModel<'a> {
             &device,
             evaluation::SPLIT_SEED,
             bar,
-            readiness::DEFAULT_SCHEDULE_FRACTIONS,
-            readiness::DEFAULT_CURVE_DRAWS,
+            options.check.curve_plan(),
             progress,
         ) {
             Ok(report) => Some(report),
@@ -192,9 +228,14 @@ impl<'a> TrainModel<'a> {
             standardizer,
             readiness.as_ref().map(|r| r.thresholds.clone()),
         );
-        let model_id = self.save(&model, readiness.as_ref(), &as_of)?;
+        ensure_not_cancelled(progress)?;
+        let tx = self.db.transaction()?;
+        let model_id = save(&tx, &model, readiness.as_ref(), &as_of, options.check)?;
+        let followed_up = follow_up(&tx)?;
+        ensure_not_cancelled(progress)?;
+        tx.commit()?;
 
-        Ok(TrainOutcome {
+        let outcome = TrainOutcome {
             label_names,
             label_counts,
             trained_on: samples.len(),
@@ -205,14 +246,14 @@ impl<'a> TrainModel<'a> {
             model_id,
             computed_dims,
             standardizer_fit_n,
-        })
+        };
+        Ok((outcome, followed_up))
     }
 
-    /// One example per track with a positive or negative fit for any of
-    /// `label_names` (as of `as_of`, when given), built from its audio source,
-    /// embeddings and computed features — never its tags. Labels a track has
-    /// no positive fit for are its zero targets, whether rejected explicitly or
-    /// never rated. Fails when any of those tracks is missing an input.
+    /// One example per track with a fit for any of `label_names` (as of
+    /// `as_of`, when given), built from its audio source, embeddings and
+    /// computed features — never its tags, which only identify copies of a
+    /// song. Fails when any of those tracks is missing an input.
     ///
     /// Each sample carries the *ingredients* of a feature vector:
     /// standardization cannot be fit until after the held-out split, so no
@@ -222,14 +263,15 @@ impl<'a> TrainModel<'a> {
         label_names: &[String],
         as_of: Option<&str>,
     ) -> Result<Vec<EvalSample>, TrainingError> {
+        let catalog = CatalogRepository::new(self.db.conn());
         let inputs = TrackInputReader::new(self.db.conn())?;
+        let mut songs = catalog.song_keys()?;
         let mut samples = Vec::new();
         let mut without_embedding = Vec::new();
         let mut without_features = Vec::new();
 
-        for (source, examples) in CatalogRepository::new(self.db.conn()).training_set(as_of)? {
-            let in_scope = |labels: &[String]| labels.iter().any(|l| label_names.contains(l));
-            if !in_scope(&examples.positives) && !in_scope(&examples.negatives) {
+        for (source, examples) in catalog.training_set(as_of)? {
+            if !examples.teaches_any(label_names) {
                 continue;
             }
             let inputs = match inputs.read(source.id)? {
@@ -244,13 +286,11 @@ impl<'a> TrainModel<'a> {
                 }
             };
             samples.push(EvalSample {
+                song: songs.remove(&source.id).expect("a training track is in the catalog"),
                 clap: inputs.clap,
                 muq: inputs.muq,
                 computed: Some(inputs.computed),
-                labels: label_names
-                    .iter()
-                    .map(|name| if examples.positives.contains(name) { 1.0 } else { 0.0 })
-                    .collect(),
+                roles: label_names.iter().map(|name| examples.role_for(name)).collect(),
                 format: evaluation::format_of_path(&source.path),
                 duration_secs: source.duration_secs,
             });
@@ -270,25 +310,27 @@ impl<'a> TrainModel<'a> {
         }
         Ok(samples)
     }
+}
 
-    /// Save the model, its label snapshot time and its readiness verdicts as
-    /// one unit.
-    fn save(
-        &self,
-        model: &TrainedModel,
-        readiness: Option<&ReadinessReport>,
-        as_of: &str,
-    ) -> Result<ModelId> {
-        let tx = self.db.transaction()?;
-        let models = ModelRepository::new(&tx);
-        let model_id = models.save(model)?;
-        models.record_trained_as_of(model_id, as_of)?;
-        if let Some(report) = readiness {
-            models.save_readiness(model_id, &report.verdicts, &report.curves)?;
-        }
-        tx.commit()?;
-        Ok(model_id)
+/// Save the model, its label snapshot time and its readiness verdicts. A quick
+/// model takes the place of the previous quick one.
+fn save(
+    conn: &Connection,
+    model: &TrainedModel,
+    readiness: Option<&ReadinessReport>,
+    as_of: &str,
+    check: Check,
+) -> Result<ModelId> {
+    let models = ModelRepository::new(conn);
+    let model_id = match check {
+        Check::Quick => models.replace_quick(model)?,
+        Check::Full => models.save(model)?,
+    };
+    models.record_trained_as_of(model_id, as_of)?;
+    if let Some(report) = readiness {
+        models.save_readiness(model_id, &report.verdicts, &report.curves)?;
     }
+    Ok(model_id)
 }
 
 fn ensure_not_cancelled(progress: &dyn Progress) -> Result<(), TrainingError> {
@@ -311,15 +353,15 @@ fn fit(
         .iter()
         .flat_map(|s| build_feature_vector(&s.clap, &s.muq, s.computed.as_ref(), standardizer))
         .collect();
-    let labels: Vec<f32> = samples.iter().flat_map(|s| s.labels.clone()).collect();
+    let roles: Vec<&[Option<Example>]> = samples.iter().map(|s| s.roles.as_slice()).collect();
     let feature_dim = features.len() / samples.len();
 
     let head = MultiLabelClassifier::new(feature_dim, num_labels, device)?;
     let features = Tensor::from_vec(features, &[samples.len(), feature_dim], device)?;
-    let labels = Tensor::from_vec(labels, &[samples.len(), num_labels], device)?;
+    let targets = TrainingTargets::new(&roles, num_labels, device)?;
     let accuracies = head.train(
         &features,
-        &labels,
+        &targets,
         options.epochs,
         options.learning_rate,
         DEFAULT_WEIGHT_DECAY,
@@ -357,13 +399,9 @@ fn zero_shot_baseline(
             .map(|(i, label)| (i, cosine_similarity(&sample.clap, label)))
             .fold((0, f32::NEG_INFINITY), |best, next| if next.1 > best.1 { next } else { best })
             .0;
-        for (i, &carried) in sample.labels.iter().enumerate() {
-            if carried >= 0.5 {
-                total[i] += 1;
-                if i == best {
-                    correct[i] += 1;
-                }
-            }
+        for i in (0..label_names.len()).filter(|&i| sample.is_positive(i)) {
+            total[i] += 1;
+            correct[i] += usize::from(i == best);
         }
     }
 

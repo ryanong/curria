@@ -163,11 +163,13 @@ fn training_runs_before_any_track_has_an_intensity_curve() {
 
 // ── Classification ──────────────────────────────────────────────────────
 
-/// An untrained model in the current layout: its weights are random.
+/// A model in the current layout that gives every input a small weight.
 fn save_model(library: &Library, labels: &[&str]) -> i64 {
     let standardizer = FeatureStandardizer::fit(RETAINED_GROUPS, &[]);
     let feature_dim = EMBEDDING_BLOCK_DIM + standardizer.dim();
-    let head = MultiLabelClassifier::new(feature_dim, labels.len(), &Device::Cpu).unwrap();
+    let weights = 0.01f32.to_le_bytes().repeat((feature_dim + 1) * labels.len());
+    let head = MultiLabelClassifier::from_weights(&weights, feature_dim, labels.len(), &Device::Cpu)
+        .unwrap();
     let names = labels.iter().map(|l| l.to_string()).collect();
     library.models().save(&TrainedModel::new(names, head, standardizer, None)).unwrap()
 }

@@ -324,7 +324,7 @@ fn average_precision(probs: &[Vec<f32>], test: &[&EvalSample], label: usize) -> 
     let mut ranked: Vec<(f32, bool)> = probs
         .iter()
         .zip(test)
-        .map(|(row, sample)| (row[label], sample.labels[label] >= 0.5))
+        .map(|(row, sample)| (row[label], sample.is_positive(label)))
         .collect();
     ranked.sort_by(|a, b| b.0.total_cmp(&a.0));
 
@@ -353,7 +353,7 @@ fn calibrated_scores(probs: &[Vec<f32>], test: &[&EvalSample], label: usize) -> 
         let cut_offs = calibrate_thresholds(&calibrating.0, &calibrating.1, probs[0].len());
         for (row, sample) in scored.0.iter().zip(&scored.1) {
             let fires = f64::from(row[label]) >= cut_offs[label];
-            let carries = sample.labels[label] >= 0.5;
+            let carries = sample.is_positive(label);
             hits += usize::from(fires && carries);
             predicted += usize::from(fires);
             carrying += usize::from(carries);
@@ -448,11 +448,7 @@ fn in_scope_top1(probs: &[Vec<f32>], samples: &[&EvalSample], in_scope: &[usize]
     let mut n = 0usize;
     let mut correct = 0usize;
     for (row, sample) in probs.iter().zip(samples.iter()) {
-        let has_in_scope = sample
-            .labels
-            .iter()
-            .enumerate()
-            .any(|(i, v)| *v >= 0.5 && in_scope.contains(&i));
+        let has_in_scope = in_scope.iter().any(|&label| sample.is_positive(label));
         if !has_in_scope {
             continue;
         }
@@ -463,7 +459,7 @@ fn in_scope_top1(probs: &[Vec<f32>], samples: &[&EvalSample], in_scope: &[usize]
             .max_by(|a, b| a.1.partial_cmp(b.1).unwrap_or(std::cmp::Ordering::Equal))
             .map(|(i, _)| i)
             .unwrap_or(0);
-        if in_scope.contains(&best) && sample.labels.get(best).copied().unwrap_or(0.0) >= 0.5 {
+        if in_scope.contains(&best) && sample.is_positive(best) {
             correct += 1;
         }
     }
@@ -554,14 +550,13 @@ fn load_samples(library: &Library) -> Result<(Vec<EvalSample>, Vec<String>, Vec<
         .training_set(None)?
         .into_iter()
         .filter(|(_, examples)| !examples.positives.is_empty())
-        .map(|(source, examples)| (source, examples.positives))
         .collect::<Vec<_>>();
-    // Stable order so the index-based split is reproducible across runs.
+    // Stable order so training is reproducible across runs.
     labeled.sort_by(|a, b| a.0.path.cmp(&b.0.path));
 
     let mut label_names: Vec<String> = labeled
         .iter()
-        .flat_map(|(_, labels)| labels.iter().cloned())
+        .flat_map(|(_, examples)| examples.positives.iter().cloned())
         .collect::<std::collections::HashSet<_>>()
         .into_iter()
         .collect();
@@ -572,7 +567,8 @@ fn load_samples(library: &Library) -> Result<(Vec<EvalSample>, Vec<String>, Vec<
     let mut missing_embeddings = 0;
     let mut missing_features = 0;
 
-    for (track, labels) in &labeled {
+    let mut songs = library.catalog().song_keys()?;
+    for (track, examples) in &labeled {
         let clap = library.embeddings().mean_embedding(track.id)?;
         let muq = library.muq_embeddings().get(track.id, MUQ_VERSION)?;
         let (Some(clap), Some(muq)) = (clap, muq) else {
@@ -584,18 +580,12 @@ fn load_samples(library: &Library) -> Result<(Vec<EvalSample>, Vec<String>, Vec<
             missing_features += 1;
         }
 
-        let mut multi_hot = vec![0.0f32; label_names.len()];
-        for label in labels {
-            if let Some(i) = label_names.iter().position(|n| n == label) {
-                multi_hot[i] = 1.0;
-            }
-        }
-
         samples.push(EvalSample {
+            song: songs.remove(&track.id).context("labeled track is not in the catalog")?,
             clap,
             muq: muq.vector,
             computed,
-            labels: multi_hot,
+            roles: label_names.iter().map(|name| examples.role_for(name)).collect(),
             format: evaluation::format_of_path(&track.path),
             duration_secs: track.duration_secs,
         });

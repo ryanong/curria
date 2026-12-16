@@ -1,13 +1,17 @@
 //! Worker threads, each owning a `Library`, so use cases run off the UI
-//! thread. Fast queries and long jobs run on separate workers so a job never
-//! delays browsing; both report back on one [`Event`] channel.
+//! thread. Fast queries, long jobs and model updates run on separate workers
+//! so a job never delays browsing or learning; all report back on one [`Event`] channel.
 
 mod channel_progress;
 mod events;
 mod job_worker;
 mod query_worker;
+mod update_schedule;
+mod update_worker;
 
 pub use channel_progress::{CancelFlag, ChannelProgress};
 pub use events::{Event, JobId, JobReport, JobUpdate, RequestId};
 pub use job_worker::{JobCommand, JobKind, JobWorker};
 pub use query_worker::{QueryCommand, QueryWorker};
+pub use update_schedule::{UpdateSignal, UpdateTiming};
+pub use update_worker::UpdateWorker;

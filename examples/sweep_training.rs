@@ -147,15 +147,16 @@ fn measure(
     Ok(cell)
 }
 
-/// Mean binary cross-entropy over every held-out (track, label) pair.
+/// Mean binary cross-entropy over every held-out (track, label) pair that is
+/// a clear example.
 fn held_out_log_loss(probs: &[Vec<f32>], test: &[&EvalSample]) -> f64 {
     const EPSILON: f64 = 1e-7;
     let mut total = 0.0;
     let mut count = 0usize;
     for (row, sample) in probs.iter().zip(test) {
-        for (&p, &target) in row.iter().zip(&sample.labels) {
+        for (label, &p) in row.iter().enumerate().filter(|(label, _)| sample.is_clear(*label)) {
             let p = (p as f64).clamp(EPSILON, 1.0 - EPSILON);
-            let y = target as f64;
+            let y = f64::from(u8::from(sample.is_positive(label)));
             total -= y * p.ln() + (1.0 - y) * (1.0 - p).ln();
             count += 1;
         }
@@ -181,6 +182,7 @@ fn load_samples(library: &Library) -> Result<(Vec<EvalSample>, Vec<String>)> {
         .into_iter()
         .collect();
 
+    let mut songs = library.catalog().song_keys()?;
     let mut samples = Vec::new();
     for (source, examples) in &labeled {
         let Some(clap) = library.embeddings().mean_embedding(source.id)? else {
@@ -190,13 +192,11 @@ fn load_samples(library: &Library) -> Result<(Vec<EvalSample>, Vec<String>)> {
             continue;
         };
         samples.push(EvalSample {
+            song: songs.remove(&source.id).context("labeled track is not in the catalog")?,
             clap,
             muq: muq.vector,
             computed: library.features().get(source.id)?,
-            labels: label_names
-                .iter()
-                .map(|name| if examples.positives.contains(name) { 1.0 } else { 0.0 })
-                .collect(),
+            roles: label_names.iter().map(|name| examples.role_for(name)).collect(),
             format: evaluation::format_of_path(&source.path),
             duration_secs: source.duration_secs,
         });

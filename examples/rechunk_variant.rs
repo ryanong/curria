@@ -10,8 +10,7 @@
 //! `pooling_strategies` against that copy and reading its `all` row.
 //!
 //! Splits stay paired across variants: `deterministic_split` partitions by
-//! position, the harness orders tracks by `id`, and every variant holds the
-//! same track set — so a given seed selects the same held-out tracks in every
+//! song, and every variant holds the same track set — so a given seed selects the same held-out tracks in every
 //! variant, and differences are attributable to placement alone.
 //!
 //! # Variants

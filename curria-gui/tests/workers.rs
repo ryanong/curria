@@ -1,11 +1,18 @@
 //! The worker layer, driven without any UI.
 
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use curria::catalog::TrackMetadata;
-use curria::{HomeLocation, Library, TrackOrder};
+use curria::catalog::{Fit, TrackId, TrackMetadata};
+use curria::embedding::muq::MUQ_EMBEDDING_DIM;
+use curria::embedding::muq_repository::MuqEmbedding;
+use curria::embedding::repository::{ChunkEmbedding, TrackEmbedding};
+use curria::embedding::{MUQ_VERSION, VERSION};
+use curria::features::{self, AudioFeatures};
+use curria::{Check, HomeLocation, Library, TrackOrder};
 use curria_gui::workers::{
     CancelFlag, Event, JobCommand, JobId, JobKind, JobWorker, QueryCommand, QueryWorker, RequestId,
+    UpdateSignal, UpdateTiming, UpdateWorker,
 };
 
 fn library_with_track(path: &str) -> Library {
@@ -111,4 +118,164 @@ fn a_create_playlist_command_adds_an_empty_playlist_to_the_home() {
 
     let Event::PlaylistCreated { .. } = next_event(&events) else { panic!("expected the playlist to be created") };
     assert!(playlist_dir.join("Warm-up.m3u8").exists());
+}
+
+// ── Updates that follow the ratings ─────────────────────────────────────
+
+const SETTLE: Duration = Duration::from_millis(100);
+const NEVER: Duration = Duration::from_secs(3600);
+
+fn open(path: &Path) -> Library {
+    Library::open_with(path, Default::default()).unwrap()
+}
+
+/// A library file of songs tagged STILL and FLOWING, ready to train on.
+fn tagged_library(name: &str) -> PathBuf {
+    let unique = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    let path = std::env::temp_dir().join(format!("curria-gui-{name}-{unique}.db"));
+    let library = open(&path);
+    for i in 0..20 {
+        let track = add_complete_song(&library, &format!("song {i}"), i % 2);
+        library.catalog().seed(track, ["STILL", "FLOWING"][i % 2]).unwrap();
+    }
+    path
+}
+
+fn add_complete_song(library: &Library, title: &str, sound: usize) -> TrackId {
+    let metadata = TrackMetadata {
+        path: format!("/music/{title}.mp3"),
+        title: Some(title.to_string()),
+        ..TrackMetadata::default()
+    };
+    let track = library.catalog().upsert_track(&metadata).unwrap();
+    let mut clap = vec![0.0; 512];
+    clap[sound] = 1.0;
+    let chunk = ChunkEmbedding { chunk_index: 0, offset_secs: 0.0, embedding: clap };
+    library.embeddings().write(track, &TrackEmbedding::from_chunks(vec![chunk]), VERSION).unwrap();
+    let muq = MuqEmbedding { vector: vec![0.03125; MUQ_EMBEDDING_DIM], window_count: 1 };
+    library.muq_embeddings().write(track, &muq, MUQ_VERSION).unwrap();
+    library.features().upsert(track, &plain_features(), features::VERSION).unwrap();
+    track
+}
+
+fn plain_features() -> AudioFeatures {
+    AudioFeatures {
+        analyzed_secs: 300.0,
+        tempo_candidates: Vec::new(),
+        beat_confidence: 0.0,
+        tempo_stability: None,
+        onset_rate: 0.0,
+        hpss_ratio: 0.5,
+        attack_sharpness: 0.0,
+        decay_time: None,
+        lufs: -20.0,
+        crest_factor: 10.0,
+        dynamic_range: 5.0,
+        key_sequence: Vec::new(),
+        key_confidence: 0.0,
+        mode: None,
+        modulation_count: 0,
+        spectral_centroid: 1000.0,
+        spectral_rolloff: 3000.0,
+        spectral_flatness: 0.1,
+        spectral_bandwidth: 1500.0,
+        stereo_width: 0.0,
+        low_end_energy: 0.2,
+        timbre_jitter: 0.05,
+    }
+}
+
+fn update_worker(path: &Path, idle: Duration) -> (UpdateWorker, flume::Receiver<Event>) {
+    let (sender, events) = flume::unbounded();
+    let timing = UpdateTiming { settle: SETTLE, idle };
+    (UpdateWorker::spawn(open(path), sender, timing), events)
+}
+
+fn update_outcome(events: &flume::Receiver<Event>) -> Event {
+    events.recv_timeout(Duration::from_secs(60)).expect("the update did not end")
+}
+
+#[test]
+fn several_quick_ratings_cause_one_update() {
+    let path = tagged_library("several-ratings");
+    let (worker, events) = update_worker(&path, NEVER);
+
+    for _ in 0..3 {
+        worker.send(UpdateSignal::Rated);
+    }
+
+    assert!(matches!(next_event(&events), Event::Updating { check: Check::Quick }));
+    assert!(matches!(update_outcome(&events), Event::Updated { .. }));
+    assert!(events.recv_timeout(5 * SETTLE).is_err(), "a second update started");
+}
+
+#[test]
+fn a_rating_during_an_update_restarts_it_with_that_rating() {
+    let path = tagged_library("rating-during-update");
+    let library = open(&path);
+    let (worker, events) = update_worker(&path, NEVER);
+    worker.send(UpdateSignal::Rated);
+    assert!(matches!(next_event(&events), Event::Updating { .. }));
+
+    let late = add_complete_song(&library, "late", 0);
+    library.catalog().assign(late, "STILL", Fit::new(5).unwrap()).unwrap();
+    worker.send(UpdateSignal::Rated);
+
+    assert!(matches!(update_outcome(&events), Event::UpdateStopped));
+    assert!(matches!(next_event(&events), Event::Updating { .. }));
+    let Event::Updated { report } = update_outcome(&events) else { panic!("expected an update") };
+    assert_eq!(report.trained.trained_on, 21);
+}
+
+#[test]
+fn a_failed_update_is_reported_and_leaves_the_previous_model_in_use() {
+    let path = tagged_library("failed-update");
+    let library = open(&path);
+    let (worker, events) = update_worker(&path, NEVER);
+    worker.send(UpdateSignal::Rated);
+    next_event(&events);
+    let Event::Updated { report } = update_outcome(&events) else { panic!("expected an update") };
+
+    let metadata = TrackMetadata { path: "/music/not-ingested.mp3".into(), ..TrackMetadata::default() };
+    let not_ingested = library.catalog().upsert_track(&metadata).unwrap();
+    library.catalog().assign(not_ingested, "STILL", Fit::new(5).unwrap()).unwrap();
+    worker.send(UpdateSignal::Rated);
+
+    assert!(matches!(next_event(&events), Event::Updating { .. }));
+    assert!(matches!(update_outcome(&events), Event::UpdateFailed { .. }));
+    assert_eq!(library.models().latest_id().unwrap(), Some(report.trained.model_id));
+    assert_eq!(library.catalog().labels_for(not_ingested).unwrap()[0].fit, Some(Fit::new(5).unwrap()));
+}
+
+#[test]
+fn a_full_check_runs_on_request() {
+    let path = tagged_library("requested-check");
+    let (worker, events) = update_worker(&path, NEVER);
+
+    worker.send(UpdateSignal::FullCheckRequested);
+
+    assert!(matches!(next_event(&events), Event::Updating { check: Check::Full }));
+}
+
+#[test]
+fn an_idle_full_check_stops_when_the_user_returns() {
+    let path = tagged_library("idle-check");
+    let (worker, events) = update_worker(&path, SETTLE);
+    assert!(matches!(next_event(&events), Event::Updating { check: Check::Full }));
+
+    worker.send(UpdateSignal::Active);
+
+    assert!(matches!(update_outcome(&events), Event::UpdateStopped));
+    assert_eq!(open(&path).models().latest_id().unwrap(), None);
+}
+
+#[test]
+fn no_idle_check_runs_when_nothing_was_rated_since_the_last() {
+    let path = tagged_library("nothing-new");
+    let options = curria::TrainOptions { epochs: 1, ..Default::default() };
+    open(&path).train().run(&options, &curria::NoProgress).unwrap();
+
+    let (_worker, events) = update_worker(&path, SETTLE);
+
+    assert!(events.recv_timeout(5 * SETTLE).is_err(), "an idle check started");
 }

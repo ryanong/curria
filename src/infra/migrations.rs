@@ -124,6 +124,11 @@ pub const STEPS: &[Step] = &[
         description: "intensity curve table",
         run: create_intensity_curve_table,
     },
+    Step {
+        owner: Owner::Modeling,
+        description: "quick models, and readiness verdicts without a learning curve",
+        run: allow_quick_checks,
+    },
 ];
 
 /// Run every step. Returns any notices a step produced for the user.
@@ -593,6 +598,47 @@ fn allow_sync_label_events(conn: &Connection, _: &mut Vec<String>) -> Result<()>
         )
         .context("Failed to rebuild label_events for sync events")?;
     Ok(rebuild.commit()?)
+}
+
+/// A model from a background update is marked quick, so the next update can
+/// replace it, and its verdicts have no learning curve. SQLite cannot drop a
+/// NOT NULL constraint, so the verdicts table is rebuilt, keeping every row.
+fn allow_quick_checks(conn: &Connection, _: &mut Vec<String>) -> Result<()> {
+    add_column_if_missing(conn, "models", "quick", "INTEGER NOT NULL DEFAULT 0")?;
+    if !column_is_required(conn, "label_readiness", "curve")? {
+        return Ok(());
+    }
+    let rebuild = conn.unchecked_transaction()?;
+    rebuild
+        .execute_batch(
+            "
+            CREATE TABLE label_readiness_rebuilt (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                model_id    INTEGER NOT NULL REFERENCES models(id) ON DELETE CASCADE,
+                label       TEXT NOT NULL,
+                ready       INTEGER NOT NULL,
+                verdict     TEXT NOT NULL,  -- JSON: ReadinessVerdict
+                curve       TEXT,           -- JSON: LearningCurve, when measured
+                measured_at TEXT NOT NULL DEFAULT (datetime('now')),
+                UNIQUE(model_id, label)
+            );
+            INSERT INTO label_readiness_rebuilt (id, model_id, label, ready, verdict, curve, measured_at)
+                SELECT id, model_id, label, ready, verdict, NULLIF(curve, 'null'), measured_at
+                FROM label_readiness;
+            DROP TABLE label_readiness;
+            ALTER TABLE label_readiness_rebuilt RENAME TO label_readiness;
+            ",
+        )
+        .context("Failed to rebuild label_readiness for optional curves")?;
+    Ok(rebuild.commit()?)
+}
+
+fn column_is_required(conn: &Connection, table: &str, column: &str) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT \"notnull\" FROM pragma_table_info(?1) WHERE name = ?2",
+        params![table, column],
+        |row| row.get(0),
+    )?)
 }
 
 fn label_events_allow_sync(conn: &Connection) -> Result<bool> {

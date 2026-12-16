@@ -142,7 +142,7 @@ pub enum Commands {
         label: String,
 
         /// How well the track fits the label: 5 perfect example, 4 belongs
-        /// but not perfect, 3 borderline, 2 mostly not, 1 does not belong
+        /// but not perfect, 3 partly belongs, 2 mostly not, 1 does not belong
         #[arg(long, default_value = "5")]
         fit: u8,
     },

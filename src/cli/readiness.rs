@@ -1,8 +1,9 @@
 use anyhow::Result;
+use std::collections::HashMap;
 
 use crate::library::Library;
 use crate::modeling::assess_readiness::ReadinessAssessment;
-use crate::modeling::readiness::{ReadinessVerdict, Trend};
+use crate::modeling::readiness::{CurveFindings, ReadinessVerdict, Trend};
 
 /// Report every label's measured verdict, or — when `label` is given — rank
 /// candidates to label next for it.
@@ -12,8 +13,8 @@ pub fn run(library: &Library, label: Option<&str>) -> Result<()> {
     }
 
     match library.assess_readiness().run()? {
-        ReadinessAssessment::Measured { verdicts, changed_since_training } => {
-            print_report(&verdicts);
+        ReadinessAssessment::Measured { verdicts, curve_findings, changed_since_training } => {
+            print_report(&verdicts, &curve_findings);
             print_changed_since_training(&changed_since_training);
         }
         ReadinessAssessment::Unmeasured { model_id } => println!(
@@ -42,17 +43,17 @@ fn print_changed_since_training(labels: &[String]) {
 }
 
 /// Print the per-label readiness report (task 9.3).
-fn print_report(verdicts: &[ReadinessVerdict]) {
+fn print_report(verdicts: &[ReadinessVerdict], curve_findings: &HashMap<String, CurveFindings>) {
     println!("\nReadiness Report:");
     println!(
-        "{:<16} {:>9} {:>9} {:>9} {:>10} {:>13} {:>10} {:>10}",
-        "Label", "Examples", "Recall", "Precision", "Baseline", "Separability", "Threshold", "Verdict"
+        "{:<16} {:>9} {:>9} {:>9} {:>10} {:>13} {:>10} {:>10}  {}",
+        "Label", "Examples", "Recall", "Precision", "Baseline", "Separability", "Threshold", "Verdict", "Trend (last full check)"
     );
-    println!("{:-<96}", "");
+    println!("{:-<122}", "");
 
     for v in verdicts {
         println!(
-            "{:<16} {:>9} {:>8.1}% {:>8.1}% {:>9.1}% {:>13.2} {:>10.2} {:>10}",
+            "{:<16} {:>9} {:>8.1}% {:>8.1}% {:>9.1}% {:>13.2} {:>10.2} {:>10}  {}",
             v.label,
             v.n_examples,
             v.recall * 100.0,
@@ -60,7 +61,8 @@ fn print_report(verdicts: &[ReadinessVerdict]) {
             v.prevalence_baseline * 100.0,
             v.separability.score(),
             v.threshold,
-            if v.ready { "ready" } else { "NOT READY" }
+            if v.ready { "ready" } else { "NOT READY" },
+            describe_trend(curve_findings.get(&v.label))
         );
     }
 
@@ -82,25 +84,42 @@ fn print_report(verdicts: &[ReadinessVerdict]) {
     println!("\nLabels below the readiness bar:");
     for v in &failed {
         println!("\n  {}: failed {}", v.label, v.failed_criteria.join("; "));
-        match v.trend {
-            Trend::StillClimbing => match v.sufficient_count {
-                Some(c) => println!(
-                    "      More examples are expected to help: {} are needed (has {}).",
-                    c, v.n_examples
-                ),
-                None => println!(
-                    "      More examples are expected to help, but the bar was not reached at\n\
-                     any measured count (has {}).",
-                    v.n_examples
-                ),
-            },
-            Trend::Plateaued => println!(
-                "      More examples are not expected to help: the curve has plateaued, so the\n\
-                 feature space — not the example count — is the limitation."
-            ),
-            Trend::Inconclusive => println!(
-                "      The learning curve is inconclusive about whether more examples help."
-            ),
+        println!("      {}", describe_outlook(v, curve_findings.get(&v.label)));
+    }
+}
+
+fn describe_trend(findings: Option<&CurveFindings>) -> String {
+    let Some(findings) = findings else {
+        return "not measured".to_string();
+    };
+    let trend = match findings.trend {
+        Trend::StillClimbing => "climbing",
+        Trend::Plateaued => "plateaued",
+        Trend::Inconclusive => "inconclusive",
+    };
+    format!("{trend} ({})", findings.measured_at)
+}
+
+/// Whether more examples are expected to help a label that is not ready.
+fn describe_outlook(verdict: &ReadinessVerdict, findings: Option<&CurveFindings>) -> String {
+    let Some(findings) = findings else {
+        return "Run 'curria train' to measure whether more examples would help.".to_string();
+    };
+    match (findings.trend, findings.sufficient_count) {
+        (Trend::StillClimbing, Some(count)) => format!(
+            "More examples are expected to help: {count} are needed (has {}).",
+            verdict.n_examples
+        ),
+        (Trend::StillClimbing, None) => format!(
+            "More examples are expected to help, but the bar was not reached at\n      \
+             any measured count (has {}).",
+            verdict.n_examples
+        ),
+        (Trend::Plateaued, _) => "More examples are not expected to help: the curve has plateaued, so the\n      \
+             feature space — not the example count — is the limitation."
+            .to_string(),
+        (Trend::Inconclusive, _) => {
+            "The learning curve is inconclusive about whether more examples help.".to_string()
         }
     }
 }

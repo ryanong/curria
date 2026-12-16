@@ -17,7 +17,7 @@ pub struct TrainingPlaylistChange {
     pub joined: usize,
     /// Tracks that left it, whose positive examples were withdrawn.
     pub left: usize,
-    /// Members holding a borderline or negative fit for the label.
+    /// Members holding a partly or negative fit for the label.
     pub conflicts: Vec<TrackId>,
     /// The playlist is gone from the home.
     pub orphaned: bool,

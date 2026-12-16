@@ -4,7 +4,7 @@ use gpui_kit::component::notification::Notification;
 use gpui_kit::component::resizable::{h_resizable, resizable_panel};
 use gpui_kit::component::table::{DataTable, TableEvent, TableState};
 use gpui_kit::{
-    AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, Styled as _,
+    AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Render, Styled as _,
     Subscription, Window, div, px,
 };
 
@@ -88,9 +88,13 @@ fn notification(notice: Notice) -> Notification {
 }
 
 impl Render for MainWindow {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         v_flex()
             .size_full()
+            .on_mouse_move(cx.listener(|this, _, _, cx| this.state.read(cx).user_is_active()))
+            .on_scroll(cx.listener(|this, _, _, cx| this.state.read(cx).user_is_active()))
+            .capture_any_mouse_down(cx.listener(|this, _, _, cx| this.state.read(cx).user_is_active()))
+            .capture_key_down(cx.listener(|this, _, _, cx| this.state.read(cx).user_is_active()))
             .child(self.toolbar.clone())
             .child(self.job_bar.clone())
             .child(

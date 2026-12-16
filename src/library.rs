@@ -32,6 +32,7 @@ use crate::modeling::repository::ModelRepository;
 use crate::modeling::scores::ScoreRepository;
 use crate::modeling::suggest_candidates::SuggestCandidates;
 use crate::modeling::train_model::TrainModel;
+use crate::modeling::update_model::UpdateModel;
 use crate::search::search_library::SearchLibrary;
 
 /// An open library.
@@ -154,6 +155,11 @@ impl Library {
     /// Training measures readiness against the configured bar.
     pub fn train(&self) -> TrainModel<'_> {
         TrainModel::new(&self.db, ReadinessBar::from(&self.config.readiness))
+    }
+
+    /// Training and suggestions brought up to date with the ratings.
+    pub fn update_model(&self) -> UpdateModel<'_> {
+        UpdateModel::new(&self.db, ReadinessBar::from(&self.config.readiness))
     }
 
     pub fn label_track(&self) -> LabelTrack<'_> {

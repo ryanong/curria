@@ -4,6 +4,7 @@
 //! readiness gate's provisional marker.
 
 use candle_core::Device;
+use rusqlite::Connection;
 use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
 
@@ -116,91 +117,102 @@ impl<'a> ClassifyTracks<'a> {
         options: &ClassifyOptions,
         device: &Device,
     ) -> Result<ClassifyReport, ModelError> {
-        let models = ModelRepository::new(self.db.conn());
-        let model = models.latest(device)?.ok_or(ModelError::NotFound)?;
-
-        let model_id = model.id.expect("a loaded model has an id");
-        let verdicts = models.readiness(model_id)?;
-        let provisional = provisional_labels(&model, &verdicts, options.disable_gate);
-        let weights = if options.explain {
-            Some(model.linear_weights()?)
-        } else {
-            None
-        };
-
         // One transaction for the run: every label is scored for every track.
         let tx = self.db.transaction()?;
-        let catalog = CatalogRepository::new(&tx);
-        let inputs = TrackInputReader::new(&tx)?;
-        let scores = ScoreRepository::new(&tx);
-        let tracks = catalog.audio_sources()?;
-
-        let mut report = ClassifyReport {
-            uncalibrated: options.threshold.is_none() && model.thresholds.is_none(),
-            considered: tracks.len(),
-            missing_embeddings: 0,
-            missing_features: 0,
-            classified: Vec::new(),
-            label_counts: BTreeMap::new(),
-            gate: gate(&verdicts, options.disable_gate),
-        };
-
-        for track in &tracks {
-            let inputs = match inputs.read(track.id)? {
-                Ok(inputs) => inputs,
-                Err(MissingInput::Embedding) => {
-                    report.missing_embeddings += 1;
-                    continue;
-                }
-                Err(MissingInput::Features) => {
-                    report.missing_features += 1;
-                    continue;
-                }
-            };
-
-            // Audio only, under the exact transform the weights were trained on.
-            let vector = build_feature_vector(
-                &inputs.clap,
-                &inputs.muq,
-                Some(&inputs.computed),
-                &model.standardizer,
-            );
-            let confidences = model.predict(&vector)?;
-
-            let mut stored = Vec::new();
-            for (index, &confidence) in confidences.iter().enumerate() {
-                let label = &model.label_names[index];
-                scores.record(track.id, label, model_id, confidence as f64, provisional[index])?;
-
-                let clears = (confidence as f64) >= model.threshold_for(index, options.threshold);
-                if !clears {
-                    if options.reclassify_all {
-                        catalog.withdraw_unrated_suggestion(track.id, label)?;
-                    }
-                    continue;
-                }
-                if !catalog.suggest(track.id, label)? {
-                    continue;
-                }
-                *report.label_counts.entry(label.clone()).or_default() += 1;
-                stored.push(StoredPrediction {
-                    label: label.clone(),
-                    confidence,
-                    attribution: weights
-                        .as_ref()
-                        .map(|(w, bias)| attribute(&model, w, bias[index], index, &vector)),
-                });
-            }
-
-            report.classified.push(TrackPredictions {
-                track_id: track.id,
-                stored,
-            });
-        }
-
+        let report = classify(&tx, options, device)?;
         tx.commit()?;
         Ok(report)
     }
+}
+
+/// Classify every track with the latest model, over a connection the caller
+/// holds a transaction on.
+pub(crate) fn classify(
+    conn: &Connection,
+    options: &ClassifyOptions,
+    device: &Device,
+) -> Result<ClassifyReport, ModelError> {
+    let models = ModelRepository::new(conn);
+    let model = models.latest(device)?.ok_or(ModelError::NotFound)?;
+
+    let model_id = model.id.expect("a loaded model has an id");
+    let verdicts = models.readiness(model_id)?;
+    let provisional = provisional_labels(&model, &verdicts, options.disable_gate);
+    let weights = if options.explain {
+        Some(model.linear_weights()?)
+    } else {
+        None
+    };
+
+    let catalog = CatalogRepository::new(conn);
+    let inputs = TrackInputReader::new(conn)?;
+    let scores = ScoreRepository::new(conn);
+    let tracks = catalog.audio_sources()?;
+
+    let mut report = ClassifyReport {
+        uncalibrated: options.threshold.is_none() && model.thresholds.is_none(),
+        considered: tracks.len(),
+        missing_embeddings: 0,
+        missing_features: 0,
+        classified: Vec::new(),
+        label_counts: BTreeMap::new(),
+        gate: gate(&verdicts, options.disable_gate),
+    };
+
+    for track in &tracks {
+        let inputs = match inputs.read(track.id)? {
+            Ok(inputs) => inputs,
+            Err(MissingInput::Embedding) => {
+                report.missing_embeddings += 1;
+                continue;
+            }
+            Err(MissingInput::Features) => {
+                report.missing_features += 1;
+                continue;
+            }
+        };
+
+        // Audio only, under the exact transform the weights were trained on.
+        let vector = build_feature_vector(
+            &inputs.clap,
+            &inputs.muq,
+            Some(&inputs.computed),
+            &model.standardizer,
+        );
+        let confidences = model.predict(&vector)?;
+
+        let mut stored = Vec::new();
+        for (index, &confidence) in confidences.iter().enumerate() {
+            let label = &model.label_names[index];
+            scores.record(track.id, label, model_id, confidence as f64, provisional[index])?;
+
+            let clears = (confidence as f64) >= model.threshold_for(index, options.threshold);
+            if !clears {
+                if options.reclassify_all {
+                    catalog.withdraw_unrated_suggestion(track.id, label)?;
+                }
+                continue;
+            }
+            if !catalog.suggest(track.id, label)? {
+                continue;
+            }
+            *report.label_counts.entry(label.clone()).or_default() += 1;
+            stored.push(StoredPrediction {
+                label: label.clone(),
+                confidence,
+                attribution: weights
+                    .as_ref()
+                    .map(|(w, bias)| attribute(&model, w, bias[index], index, &vector)),
+            });
+        }
+
+        report.classified.push(TrackPredictions {
+            track_id: track.id,
+            stored,
+        });
+    }
+
+    Ok(report)
 }
 
 /// Per label, in model order: whether its predictions are provisional. True

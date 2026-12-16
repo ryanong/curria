@@ -1,6 +1,7 @@
 use curria::{
-    AnalyzeReport, ClassifyReport, HomePlaylistEntry, IngestReport, LabelOutcome, ListedTrack,
-    MarkOutcome, SearchReport, Suggestions, SyncReport, TrainOutcome, WriteReport,
+    AnalyzeReport, Check, ClassifyReport, HomePlaylistEntry, IngestReport, LabelOutcome, ListedTrack,
+    MarkOutcome, SearchReport, Suggestions, SyncReport, TrainOutcome, UpdateReport,
+    WriteReport,
 };
 
 /// Identifies one query, so the UI can drop a result it no longer wants.
@@ -28,6 +29,15 @@ pub enum Event {
     JobFinished { job: JobId, report: JobReport },
     JobCancelled { job: JobId },
     JobFailed { job: JobId, error: anyhow::Error },
+
+    /// The model is being brought up to date with the ratings.
+    Updating { check: Check },
+    Updated { report: UpdateReport },
+    /// The update gave way to a newer rating or the user's return. Nothing it
+    /// did was kept.
+    UpdateStopped,
+    /// The update failed. The previous model stays in use.
+    UpdateFailed { error: anyhow::Error },
 }
 
 /// One progress report from a running job, as `curria::Progress` reports it.

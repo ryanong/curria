@@ -8,11 +8,11 @@
 use curria::embedding;
 use candle_core::Device;
 use curria::Library;
-use curria::catalog::{Fit, LabelExamples, Provenance};
+use curria::catalog::{Example, Fit, LabelExamples, Provenance};
 use curria::modeling::classifier::MultiLabelClassifier;
 use curria::embedding::muq_repository::MuqEmbedding;
 use curria::features::{AudioFeatures, TempoCandidate};
-use curria::ModelError;
+use curria::{ModelError, TrackOrder};
 use curria::modeling::featurization::{EMBEDDING_BLOCK_DIM, FeatureStandardizer, RETAINED_GROUPS};
 use curria::modeling::trained_model::TrainedModel;
 use curria::catalog::TrackId;
@@ -490,14 +490,14 @@ fn rating_a_label_the_track_does_not_have_is_an_error() {
 }
 
 #[test]
-fn training_set_reads_fits_as_positives_and_negatives() {
+fn training_set_reads_fits_as_positives_partly_and_negatives() {
     let library = test_library();
     let liked = library.catalog().upsert_track(&sample_metadata("/music/liked.mp3")).unwrap();
     let rejected = library.catalog().upsert_track(&sample_metadata("/music/rejected.mp3")).unwrap();
-    let borderline = library.catalog().upsert_track(&sample_metadata("/music/borderline.mp3")).unwrap();
+    let partly = library.catalog().upsert_track(&sample_metadata("/music/partly.mp3")).unwrap();
     library.catalog().assign(liked, "LYRICAL", fit(4)).unwrap();
     library.catalog().assign(rejected, "LYRICAL", fit(1)).unwrap();
-    library.catalog().assign(borderline, "LYRICAL", fit(3)).unwrap();
+    library.catalog().assign(partly, "LYRICAL", fit(3)).unwrap();
 
     let set = library.catalog().training_set(None).unwrap();
 
@@ -505,8 +505,9 @@ fn training_set_reads_fits_as_positives_and_negatives() {
     assert_eq!(
         examples,
         vec![
-            (liked, LabelExamples { positives: vec!["LYRICAL".into()], negatives: vec![] }),
-            (rejected, LabelExamples { positives: vec![], negatives: vec!["LYRICAL".into()] }),
+            (liked, LabelExamples { positives: vec!["LYRICAL".into()], ..Default::default() }),
+            (rejected, LabelExamples { negatives: vec!["LYRICAL".into()], ..Default::default() }),
+            (partly, LabelExamples { partly: vec!["LYRICAL".into()], ..Default::default() }),
         ]
     );
 }
@@ -518,6 +519,34 @@ fn an_unrated_suggestion_does_not_train() {
     library.catalog().suggest(id, "LYRICAL").unwrap();
 
     assert!(library.catalog().training_set(None).unwrap().is_empty());
+}
+
+#[test]
+fn an_unrated_suggestion_beside_a_rated_label_is_not_an_example() {
+    let library = test_library();
+    let id = library.catalog().upsert_track(&sample_metadata("/music/track.mp3")).unwrap();
+    library.catalog().seed(id, "FLOWING").unwrap();
+    library.catalog().suggest(id, "STILL").unwrap();
+
+    let set = library.catalog().training_set(None).unwrap();
+
+    assert_eq!(set[0].1.role_for("FLOWING"), Some(Example::Positive));
+    assert_eq!(set[0].1.role_for("STILL"), None);
+}
+
+#[test]
+fn training_set_as_of_a_time_leaves_out_what_was_unrated_then() {
+    let library = test_library();
+    let id = library.catalog().upsert_track(&sample_metadata("/music/track.mp3")).unwrap();
+    library.catalog().seed(id, "FLOWING").unwrap();
+    library.catalog().suggest(id, "STILL").unwrap();
+    library.db().conn().execute("UPDATE track_labels SET created_at = '2026-01-10 00:00:00'", []).unwrap();
+    backdate_events(&library, "2026-01-10 00:00:00");
+    library.catalog().rate(id, "STILL", fit(5)).unwrap();
+
+    let set = library.catalog().training_set(Some("2026-03-01 00:00:00")).unwrap();
+
+    assert_eq!(set[0].1.role_for("STILL"), None);
 }
 
 #[test]
@@ -569,6 +598,20 @@ fn test_store_get_all_tracks_with_label_filter() {
         .collect();
 
     assert_eq!(filtered, vec![belongs, suggested]);
+}
+
+#[test]
+fn the_label_filter_includes_partly_tracks_but_not_rejected_ones() {
+    let library = test_library();
+    for (path, value) in [("/music/2.mp3", 2), ("/music/3.mp3", 3), ("/music/4.mp3", 4)] {
+        let id = library.catalog().upsert_track(&sample_metadata(path)).unwrap();
+        library.catalog().assign(id, "STILL", fit(value)).unwrap();
+    }
+
+    let listed = library.list_tracks().run(Some("STILL"), TrackOrder::Id).unwrap();
+
+    let paths: Vec<_> = listed.iter().map(|l| l.track.path()).collect();
+    assert_eq!(paths, ["/music/3.mp3", "/music/4.mp3"]);
 }
 
 #[test]
@@ -805,6 +848,7 @@ fn classify_at_threshold(library: &Library, threshold: f64, reclassify_all: bool
 #[test]
 fn test_classifier_train_and_predict() {
     use candle_core::{Device, Tensor};
+    use curria::modeling::classifier::TrainingTargets;
 
     let device = Device::Cpu;
     let num_labels = 3;
@@ -817,14 +861,12 @@ fn test_classifier_train_and_predict() {
     let features: Vec<f32> = (0..num_samples * feature_dim)
         .map(|i| ((i % 7) as f32 - 3.0) / 3.0)
         .collect();
-    let labels: Vec<f32> = (0..num_samples * num_labels)
-        .map(|i| if i % 3 == 0 { 1.0 } else { 0.0 })
-        .collect();
+    let roles = [Some(Example::Positive), Some(Example::Negative), Some(Example::Negative)];
 
     let features_t = Tensor::from_vec(features, &[num_samples, feature_dim], &device).unwrap();
-    let labels_t = Tensor::from_vec(labels, &[num_samples, num_labels], &device).unwrap();
+    let targets = TrainingTargets::new(&vec![&roles[..]; num_samples], num_labels, &device).unwrap();
 
-    let accuracies = classifier.train(&features_t, &labels_t, 10, 0.01, 0.0, &curria::infra::progress::NoProgress).unwrap();
+    let accuracies = classifier.train(&features_t, &targets, 10, 0.01, 0.0, &curria::infra::progress::NoProgress).unwrap();
     assert_eq!(accuracies.len(), num_labels);
     for acc in &accuracies {
         assert!(*acc >= 0.0 && *acc <= 1.0, "Accuracy should be in [0, 1]");

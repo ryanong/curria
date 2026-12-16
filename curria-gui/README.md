@@ -25,7 +25,9 @@ cargo run -p curria-gui -- path.db # another library
 ## Layout
 
 - `src/workers/`: threads that each own a `Library` and run use cases off
-  the UI thread. Queries and long jobs run on separate workers.
+  the UI thread. Queries, long jobs and model updates run on separate workers.
+  An update follows each pause in rating; a full check runs on request, or
+  after five idle minutes when ratings are newer than the last one.
 - `src/state/`: what the window shows, updated from worker events. No
   toolkit code, so it is unit-tested directly.
 - `src/ui/`: the GPUI views. All toolkit code lives here.

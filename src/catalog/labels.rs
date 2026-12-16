@@ -34,7 +34,7 @@ impl Provenance {
 }
 
 /// How well a track fits a label, on the user's 1–5 scale:
-/// 5 perfect example, 4 belongs but not perfect, 3 borderline,
+/// 5 perfect example, 4 belongs but not perfect, 3 partly belongs,
 /// 2 mostly not, 1 does not belong.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Fit(u8);
@@ -56,12 +56,12 @@ impl Fit {
         self.0
     }
 
-    /// The part this fit plays in training, if any. Borderline is excluded.
-    pub fn role(self) -> Option<Example> {
+    /// The part this fit plays in training.
+    pub fn role(self) -> Example {
         match self.0 {
-            4..=5 => Some(Example::Positive),
-            1..=2 => Some(Example::Negative),
-            _ => None,
+            4..=5 => Example::Positive,
+            3 => Example::Partly,
+            _ => Example::Negative,
         }
     }
 
@@ -76,10 +76,12 @@ impl fmt::Display for Fit {
     }
 }
 
-/// A training example's polarity.
+/// What a track teaches about a label.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Example {
     Positive,
+    /// Teaches halfway. Neither answer is wrong for it, so it never measures.
+    Partly,
     Negative,
 }
 
@@ -87,12 +89,48 @@ pub enum Example {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct LabelExamples {
     pub positives: Vec<String>,
+    pub partly: Vec<String>,
     pub negatives: Vec<String>,
+    /// Labels whose row has no fit: not an example of any kind.
+    pub unrated: Vec<String>,
 }
 
 impl LabelExamples {
-    pub fn is_empty(&self) -> bool {
-        self.positives.is_empty() && self.negatives.is_empty()
+    /// Whether the track is an example of any of `labels`.
+    pub fn teaches_any(&self, labels: &[String]) -> bool {
+        [&self.positives, &self.partly, &self.negatives]
+            .into_iter()
+            .flatten()
+            .any(|name| labels.contains(name))
+    }
+
+    /// What the track teaches about `label`: nothing when its row is unrated,
+    /// and that it does not belong when it has no row at all.
+    pub fn role_for(&self, label: &str) -> Option<Example> {
+        let holds = |names: &[String]| names.iter().any(|name| name == label);
+        if holds(&self.unrated) {
+            None
+        } else if holds(&self.positives) {
+            Some(Example::Positive)
+        } else if holds(&self.partly) {
+            Some(Example::Partly)
+        } else {
+            Some(Example::Negative)
+        }
+    }
+
+    pub(crate) fn add(&mut self, label: String, fit: Option<Fit>) {
+        let names = match fit.map(Fit::role) {
+            Some(Example::Positive) => &mut self.positives,
+            Some(Example::Partly) => &mut self.partly,
+            Some(Example::Negative) => &mut self.negatives,
+            None => &mut self.unrated,
+        };
+        names.push(label);
+    }
+
+    pub(crate) fn has_rated_label(&self) -> bool {
+        !(self.positives.is_empty() && self.partly.is_empty() && self.negatives.is_empty())
     }
 }
 
@@ -132,15 +170,59 @@ pub struct Label {
 impl Label {
     /// Whether the fit makes this a positive training example.
     pub fn is_positive(&self) -> bool {
-        self.fit.and_then(Fit::role) == Some(Example::Positive)
+        self.role() == Some(Example::Positive)
     }
 
-    /// Whether the track counts as belonging to the label: a positive fit, or
-    /// a suggestion nobody has rated yet.
+    /// Whether the user judged the track to belong only partly.
+    pub fn is_partly(&self) -> bool {
+        self.role() == Some(Example::Partly)
+    }
+
+    /// Whether the track counts as belonging to the label, fully or partly: a
+    /// fit of 3 or more, or a suggestion nobody has rated yet.
     pub fn belongs(&self) -> bool {
-        match self.fit {
-            Some(_) => self.is_positive(),
+        match self.role() {
+            Some(role) => role != Example::Negative,
             None => self.provenance == Provenance::Suggested,
         }
+    }
+
+    fn role(&self) -> Option<Example> {
+        self.fit.map(Fit::role)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_fit_has_one_training_role() {
+        let cases = [
+            (1, Example::Negative),
+            (2, Example::Negative),
+            (3, Example::Partly),
+            (4, Example::Positive),
+            (5, Example::Positive),
+        ];
+        for (fit, role) in cases {
+            assert_eq!(Fit::new(fit).unwrap().role(), role, "fit {fit}");
+        }
+    }
+
+    #[test]
+    fn a_label_with_no_fit_is_not_an_example() {
+        let mut examples = LabelExamples::default();
+        examples.add("STILL".into(), None);
+
+        assert_eq!(examples.role_for("STILL"), None);
+    }
+
+    #[test]
+    fn a_label_with_no_row_is_a_negative_example() {
+        let mut examples = LabelExamples::default();
+        examples.add("FLOWING".into(), Some(Fit::SEED));
+
+        assert_eq!(examples.role_for("STACATO"), Some(Example::Negative));
     }
 }

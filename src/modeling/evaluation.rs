@@ -12,9 +12,11 @@ use anyhow::{Result, bail};
 use candle_core::{Device, Tensor};
 use std::collections::HashMap;
 
+use crate::catalog::Example;
+use crate::catalog::dedup::SongKey;
 use crate::features::AudioFeatures;
 use crate::infra::progress::Progress;
-use crate::modeling::classifier::MultiLabelClassifier;
+use crate::modeling::classifier::{MultiLabelClassifier, TrainingTargets};
 use crate::modeling::featurization::{FeatureGroup, FeatureStandardizer, build_feature_vector};
 
 /// Fraction of labeled samples held out from training for evaluation.
@@ -32,17 +34,37 @@ pub const SPLIT_SEED: u64 = 0x5EED_2026;
 /// the leak in D5 unrepresentable in the type and trivially easy to write.
 #[derive(Debug, Clone)]
 pub struct EvalSample {
+    /// Which song this is. Decides only which side of the held-out split the
+    /// sample falls on, and never reaches a feature vector.
+    pub song: SongKey,
     /// The track-level CLAP embedding.
     pub clap: Vec<f32>,
     /// The MuQ embedding, read only by the classifier.
     pub muq: Vec<f32>,
     /// Computed audio features, `None` for a track with no analysis row.
     pub computed: Option<AudioFeatures>,
-    /// Multi-hot label vector.
-    pub labels: Vec<f32>,
+    /// What the sample teaches about each label, in label order; `None` where
+    /// it is not an example of any kind.
+    pub roles: Vec<Option<Example>>,
     /// Lowercase container extension, e.g. `mp3` / `m4a`.
     pub format: String,
     pub duration_secs: Option<f64>,
+}
+
+impl EvalSample {
+    pub fn is_positive(&self, label: usize) -> bool {
+        self.role(label) == Some(Example::Positive)
+    }
+
+    /// Whether a prediction of `label` can be right or wrong for this sample:
+    /// it is a positive or a negative example, not partly or unrated.
+    pub fn is_clear(&self, label: usize) -> bool {
+        matches!(self.role(label), Some(Example::Positive | Example::Negative))
+    }
+
+    fn role(&self, label: usize) -> Option<Example> {
+        self.roles.get(label).copied().flatten()
+    }
 }
 
 /// Accuracy within one stratum of the held-out set.
@@ -146,34 +168,38 @@ pub fn duration_bucket(duration_secs: Option<f64>) -> &'static str {
     }
 }
 
-/// Deterministic index-based hash, so the same sample ordering always yields
-/// the same split.
-fn split_hash(index: usize, seed: u64) -> u64 {
-    let mut x = (index as u64).wrapping_add(seed).wrapping_add(0x9E37_79B9_7F4A_7C15);
+/// A uniformly spread hash of a song, the same on every run and platform.
+fn split_hash(song: &SongKey, seed: u64) -> u64 {
+    const FNV_OFFSET: u64 = 0xCBF2_9CE4_8422_2325;
+    const FNV_PRIME: u64 = 0x0000_0100_0000_01B3;
+    let song_hash = song
+        .as_str()
+        .bytes()
+        .fold(FNV_OFFSET, |hash, byte| (hash ^ u64::from(byte)).wrapping_mul(FNV_PRIME));
+
+    let mut x = song_hash.wrapping_add(seed).wrapping_add(0x9E37_79B9_7F4A_7C15);
     x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
     x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
     x ^ (x >> 31)
 }
 
+/// Whether `song` is held out from training for measurement.
+fn is_held_out(song: &SongKey, holdout_fraction: f64, seed: u64) -> bool {
+    let position = split_hash(song, seed) as f64 / u64::MAX as f64;
+    position < holdout_fraction
+}
+
 /// Split samples into (train, test) deterministically.
-pub fn deterministic_split<'a>(
-    samples: &'a [EvalSample],
+///
+/// A sample's side depends on its song alone, so other samples coming and
+/// going never move it, and copies of a song never straddle the split. The
+/// test side is therefore about `holdout_fraction` of the samples, not exactly.
+pub fn deterministic_split(
+    samples: &[EvalSample],
     holdout_fraction: f64,
     seed: u64,
-) -> (Vec<&'a EvalSample>, Vec<&'a EvalSample>) {
-    let mut ordered: Vec<(u64, &EvalSample)> = samples
-        .iter()
-        .enumerate()
-        .map(|(i, s)| (split_hash(i, seed), s))
-        .collect();
-    ordered.sort_by_key(|(h, _)| *h);
-
-    let n_test = ((samples.len() as f64) * holdout_fraction).round() as usize;
-    let n_test = n_test.min(samples.len());
-
-    let test: Vec<&EvalSample> = ordered[..n_test].iter().map(|(_, s)| *s).collect();
-    let train: Vec<&EvalSample> = ordered[n_test..].iter().map(|(_, s)| *s).collect();
-    (train, test)
+) -> (Vec<&EvalSample>, Vec<&EvalSample>) {
+    samples.iter().partition(|sample| !is_held_out(&sample.song, holdout_fraction, seed))
 }
 
 fn stack(
@@ -181,7 +207,7 @@ fn stack(
     num_labels: usize,
     standardizer: &FeatureStandardizer,
     device: &Device,
-) -> Result<(Tensor, Tensor)> {
+) -> Result<(Tensor, TrainingTargets)> {
     let n = samples.len();
     if n == 0 {
         bail!("Cannot build a tensor from zero samples");
@@ -194,11 +220,11 @@ fn stack(
     let feature_dim = rows[0].len();
 
     let features: Vec<f32> = rows.into_iter().flatten().collect();
-    let labels: Vec<f32> = samples.iter().flat_map(|s| s.labels.clone()).collect();
+    let roles: Vec<&[Option<Example>]> = samples.iter().map(|s| s.roles.as_slice()).collect();
 
     Ok((
         Tensor::from_vec(features, &[n, feature_dim], device)?,
-        Tensor::from_vec(labels, &[n, num_labels], device)?,
+        TrainingTargets::new(&roles, num_labels, device)?,
     ))
 }
 
@@ -218,7 +244,8 @@ pub fn fit_standardizer(
 }
 
 /// Top-1 accuracy: a prediction counts as correct when the highest-scoring
-/// label is one of the sample's true labels.
+/// label is one of the sample's true labels. Labels the sample is not a clear
+/// example of are passed over, since neither answer is wrong for them.
 fn top1_accuracy(probs: &[Vec<f32>], samples: &[&EvalSample]) -> f64 {
     if samples.is_empty() {
         return 0.0;
@@ -230,10 +257,10 @@ fn top1_accuracy(probs: &[Vec<f32>], samples: &[&EvalSample]) -> f64 {
             let best = row
                 .iter()
                 .enumerate()
+                .filter(|(label, _)| sample.is_clear(*label))
                 .max_by(|a, b| a.1.partial_cmp(b.1).unwrap_or(std::cmp::Ordering::Equal))
-                .map(|(i, _)| i)
-                .unwrap_or(0);
-            sample.labels.get(best).copied().unwrap_or(0.0) >= 0.5
+                .map(|(label, _)| label);
+            best.is_some_and(|label| sample.is_positive(label))
         })
         .count();
     correct as f64 / samples.len() as f64
@@ -263,10 +290,11 @@ fn stratified(
     strata
 }
 
-/// Per-label metrics at the 0.5 decision threshold, in label order.
+/// Per-label metrics at the 0.5 decision threshold, in label order, each over
+/// the samples that are a clear example of the label.
 ///
 /// The chance baseline is the label's prevalence in the labeled set — the
-/// fraction of all labeled tracks (train and held-out together) carrying the
+/// fraction of its clear examples (train and held-out together) carrying the
 /// label. That is the recall a predictor that guessed "positive" exactly in
 /// proportion to the label's frequency would achieve, and it is what the
 /// proposal's figures quote (LYRICAL: 81 of 917, or 8.8%). Reporting measured
@@ -280,9 +308,7 @@ fn per_label_metrics(
     label_names: &[String],
 ) -> (Vec<String>, Vec<LabelMetrics>) {
     let n_labels = label_names.len();
-    let n_test = test.len();
-    let n_labeled = train.len() + test.len();
-    if n_test == 0 {
+    if test.is_empty() {
         return (label_names.to_vec(), Vec::new());
     }
 
@@ -294,8 +320,8 @@ fn per_label_metrics(
         let mut tn = 0usize;
         let mut n_test_positive = 0usize;
 
-        for (row, sample) in probs.iter().zip(test.iter()) {
-            let true_pos = sample.labels.get(i).copied().unwrap_or(0.0) >= 0.5;
+        for (row, sample) in probs.iter().zip(test).filter(|(_, sample)| sample.is_clear(i)) {
+            let true_pos = sample.is_positive(i);
             let pred_pos = row.get(i).copied().unwrap_or(0.0) >= 0.5;
             if true_pos {
                 n_test_positive += 1;
@@ -310,8 +336,10 @@ fn per_label_metrics(
 
         let n_train_positive = train
             .iter()
-            .filter(|s| s.labels.get(i).copied().unwrap_or(0.0) >= 0.5)
+            .filter(|s| s.is_positive(i))
             .count();
+        let n_test = tp + fp + fn_count + tn;
+        let n_clear = n_test + train.iter().filter(|s| s.is_clear(i)).count();
 
         let precision = if tp + fp > 0 {
             tp as f64 / (tp + fp) as f64
@@ -327,8 +355,8 @@ fn per_label_metrics(
         // Prevalence over the labeled set, not just the held-out slice: the
         // baseline is a property of the library, and the held-out slice's
         // prevalence is a noisier estimate of the same quantity.
-        let prevalence_baseline = if n_labeled > 0 {
-            (n_train_positive + n_test_positive) as f64 / n_labeled as f64
+        let prevalence_baseline = if n_clear > 0 {
+            (n_train_positive + n_test_positive) as f64 / n_clear as f64
         } else {
             0.0
         };
@@ -337,7 +365,7 @@ fn per_label_metrics(
             name: label_names[i].clone(),
             n_train_positive,
             n_test_positive,
-            accuracy: (tp + tn) as f64 / n_test as f64,
+            accuracy: (tp + tn) as f64 / n_test.max(1) as f64,
             precision,
             recall,
             prevalence_baseline,
@@ -499,10 +527,8 @@ pub fn train_and_evaluate_split<'a>(
     // Majority-label floor, computed from the training split only.
     let mut counts = vec![0usize; num_labels];
     for sample in train {
-        for (i, v) in sample.labels.iter().enumerate() {
-            if *v >= 0.5 {
-                counts[i] += 1;
-            }
+        for (label, count) in counts.iter_mut().enumerate() {
+            *count += usize::from(sample.is_positive(label));
         }
     }
     let majority = counts
@@ -513,7 +539,7 @@ pub fn train_and_evaluate_split<'a>(
         .unwrap_or(0);
     let majority_baseline = test
         .iter()
-        .filter(|s| s.labels.get(majority).copied().unwrap_or(0.0) >= 0.5)
+        .filter(|s| s.is_positive(majority))
         .count() as f64
         / test.len() as f64;
 
@@ -542,10 +568,11 @@ mod tests {
 
     fn sample(i: usize, format: &str, duration: f64) -> EvalSample {
         EvalSample {
+            song: SongKey::from(format!("song {i}")),
             clap: vec![i as f32; 4],
             muq: Vec::new(),
             computed: None,
-            labels: vec![1.0, 0.0],
+            roles: vec![Some(Example::Positive), Some(Example::Negative)],
             format: format.to_string(),
             duration_secs: Some(duration),
         }
@@ -558,8 +585,8 @@ mod tests {
         let (train_a, test_a) = deterministic_split(&samples, 0.2, SPLIT_SEED);
         let (train_b, test_b) = deterministic_split(&samples, 0.2, SPLIT_SEED);
 
-        assert_eq!(test_a.len(), 20);
-        assert_eq!(train_a.len(), 80);
+        assert_eq!(train_a.len() + test_a.len(), 100);
+        assert!((10..=30).contains(&test_a.len()), "about a fifth, got {}", test_a.len());
 
         let ids = |v: &Vec<&EvalSample>| v.iter().map(|s| s.clap[0] as i32).collect::<Vec<_>>();
         assert_eq!(ids(&test_a), ids(&test_b), "split must be reproducible");
@@ -578,13 +605,40 @@ mod tests {
         let (_, test_other) = deterministic_split(&samples, 0.2, SPLIT_SEED ^ 1);
 
         let ids = |v: &Vec<&EvalSample>| v.iter().map(|s| s.clap[0] as i32).collect::<Vec<_>>();
-        assert_eq!(test_default.len(), test_other.len());
         assert_ne!(
             ids(&test_default),
             ids(&test_other),
             "varying the seed must vary the held-out set, or seeded evaluation \
              cannot separate a real effect from split luck"
         );
+    }
+
+    #[test]
+    fn adding_a_song_moves_no_other_song() {
+        let before: Vec<EvalSample> = (1..100).map(|i| sample(i, "mp3", 300.0)).collect();
+        let mut after = before.clone();
+        after.insert(0, sample(0, "mp3", 300.0));
+
+        let held_out = |samples: &[EvalSample]| -> Vec<SongKey> {
+            let (_, test) = deterministic_split(samples, 0.2, SPLIT_SEED);
+            test.iter().map(|s| s.song.clone()).collect()
+        };
+        let mut held_out_after = held_out(&after);
+        held_out_after.retain(|song| *song != after[0].song);
+
+        assert_eq!(held_out_after, held_out(&before));
+    }
+
+    #[test]
+    fn copies_of_a_song_share_a_side() {
+        let originals = (0..100).map(|i| sample(i, "mp3", 300.0));
+        let copies = (0..100).map(|i| sample(i, "m4a", 301.0));
+        let samples: Vec<EvalSample> = originals.chain(copies).collect();
+
+        let (train, test) = deterministic_split(&samples, 0.2, SPLIT_SEED);
+
+        assert!(!test.is_empty());
+        assert!(test.iter().all(|held_out| train.iter().all(|s| s.song != held_out.song)));
     }
 
     #[test]
@@ -605,6 +659,37 @@ mod tests {
     }
 
 
+    /// A sample with one label, playing `role` for it.
+    fn with_role(role: Option<Example>) -> EvalSample {
+        EvalSample { roles: vec![role], ..sample(0, "mp3", 300.0) }
+    }
+
+    /// The only label's metrics over held-out samples given as role and score.
+    fn metrics_of(held_out: &[(Option<Example>, f32)]) -> LabelMetrics {
+        let samples: Vec<EvalSample> = held_out.iter().map(|(role, _)| with_role(*role)).collect();
+        let probs: Vec<Vec<f32>> = held_out.iter().map(|(_, score)| vec![*score]).collect();
+        let test: Vec<&EvalSample> = samples.iter().collect();
+        per_label_metrics(&probs, &test, &[], &["A".to_string()]).1.remove(0)
+    }
+
+    #[test]
+    fn recall_and_precision_ignore_partly_and_unrated_samples() {
+        let clear = [
+            (Some(Example::Positive), 0.9),
+            (Some(Example::Positive), 0.1),
+            (Some(Example::Negative), 0.9),
+        ];
+        let expected = metrics_of(&clear);
+
+        for role in [Some(Example::Partly), None] {
+            for score in [0.1, 0.9] {
+                let metrics = metrics_of(&[&clear[..], &[(role, score)]].concat());
+                assert_eq!(metrics.recall, expected.recall, "{role:?} scored {score}");
+                assert_eq!(metrics.precision, expected.precision, "{role:?} scored {score}");
+            }
+        }
+    }
+
     /// The chance baseline must be the label's prevalence over the whole
     /// labeled set (task 2.1): LYRICAL on 81 of 917 tracks reads 8.8%, not the
     /// held-out slice's noisier estimate.
@@ -615,14 +700,7 @@ mod tests {
         let n_positive = 81;
 
         let samples: Vec<EvalSample> = (0..n)
-            .map(|i| EvalSample {
-                clap: vec![0.0; 4],
-                muq: Vec::new(),
-                computed: None,
-                labels: vec![if i < n_positive { 1.0 } else { 0.0 }],
-                format: "mp3".to_string(),
-                duration_secs: Some(300.0),
-            })
+            .map(|i| with_role(Some(if i < n_positive { Example::Positive } else { Example::Negative })))
             .collect();
         let test: Vec<&EvalSample> = samples.iter().collect();
         let train: Vec<&EvalSample> = Vec::new();
@@ -648,10 +726,10 @@ mod tests {
         let names = vec!["A".to_string()];
         // True labels: positive, positive, negative, negative.
         let samples: Vec<EvalSample> = vec![
-            EvalSample { clap: vec![0.0; 4], muq: Vec::new(), computed: None, labels: vec![1.0], format: "mp3".into(), duration_secs: Some(1.0) },
-            EvalSample { clap: vec![0.0; 4], muq: Vec::new(), computed: None, labels: vec![1.0], format: "mp3".into(), duration_secs: Some(1.0) },
-            EvalSample { clap: vec![0.0; 4], muq: Vec::new(), computed: None, labels: vec![0.0], format: "mp3".into(), duration_secs: Some(1.0) },
-            EvalSample { clap: vec![0.0; 4], muq: Vec::new(), computed: None, labels: vec![0.0], format: "mp3".into(), duration_secs: Some(1.0) },
+            with_role(Some(Example::Positive)),
+            with_role(Some(Example::Positive)),
+            with_role(Some(Example::Negative)),
+            with_role(Some(Example::Negative)),
         ];
         let test: Vec<&EvalSample> = samples.iter().collect();
         let train: Vec<&EvalSample> = Vec::new();

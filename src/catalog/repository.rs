@@ -10,6 +10,7 @@ use anyhow::{Result, anyhow, bail};
 use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::{BTreeMap, HashMap};
 
+use crate::catalog::dedup::SongKey;
 use crate::catalog::track_metadata::TrackMetadata;
 use crate::catalog::labels::{EventSource, Example, Fit, Label, LabelExamples, Provenance};
 use crate::catalog::track::{AudioSource, Track, TrackId, TrackTags};
@@ -52,7 +53,7 @@ pub enum Membership {
     /// An unrated or withdrawn row took the seed fit.
     Raised,
     Kept,
-    /// The track holds a borderline or negative fit for the label.
+    /// The track holds a partly or negative fit for the label.
     Conflict,
 }
 
@@ -261,15 +262,15 @@ impl<'a> CatalogRepository<'a> {
         self.query_tracks(&sql, [])
     }
 
-    /// Tracks that belong to `label`: a positive fit, or a suggestion nobody
-    /// has rated yet.
+    /// Tracks that belong to `label`, fully or partly: a fit of 3 or more, or
+    /// a suggestion nobody has rated yet.
     pub fn tracks_with_label(&self, label: &str) -> Result<Vec<Track>> {
         let sql = format!(
             "SELECT {}
              FROM tracks t
              INNER JOIN track_labels l ON t.id = l.track_id
              WHERE l.label = ?1 AND {PRESENT_IN_HOME}
-               AND (l.fit >= 4 OR (l.fit IS NULL AND l.provenance = 'suggested'))",
+               AND (l.fit >= 3 OR (l.fit IS NULL AND l.provenance = 'suggested'))",
             track_columns("t.")
         );
         self.query_tracks(&sql, [label])
@@ -369,7 +370,7 @@ impl<'a> CatalogRepository<'a> {
 
     /// Sync holds a training playlist's member as a positive example of
     /// `label`: seeded when it has no row, raised when the row has no fit,
-    /// kept when already positive. A borderline or negative fit is a
+    /// kept when already positive. A partly or negative fit is a
     /// judgment membership does not override; it is returned as a conflict.
     pub fn hold_membership(&self, track_id: TrackId, label: &str) -> Result<Membership> {
         let fit: Option<Option<i64>> = self
@@ -391,7 +392,7 @@ impl<'a> CatalogRepository<'a> {
                 self.append_event(track_id, label, Some(Fit::SEED), EventSource::Sync)?;
                 Ok(Membership::Raised)
             }
-            Some(Some(fit)) if Fit::from_column(Some(fit)).and_then(Fit::role) == Some(Example::Positive) => {
+            Some(Some(fit)) if Fit::from_column(Some(fit)).map(Fit::role) == Some(Example::Positive) => {
                 Ok(Membership::Kept)
             }
             Some(Some(_)) => Ok(Membership::Conflict),
@@ -427,10 +428,15 @@ impl<'a> CatalogRepository<'a> {
         Ok(removed > 0)
     }
 
-    /// The training set: every track with a positive or negative fit, with
-    /// its examples. Fits are read as they stood at `as_of` when given (a
-    /// normalized time, see [`Self::normalize_time`]), otherwise as they are
-    /// now. Borderline and unrated pairs never train.
+    /// Which song each track is a recording of, so copies can be recognised.
+    pub fn song_keys(&self) -> Result<HashMap<TrackId, SongKey>> {
+        Ok(self.tracks()?.iter().map(|track| (track.id(), SongKey::of(track))).collect())
+    }
+
+    /// The training set: every track with a fit for any label, with its
+    /// examples and the labels it has an unrated row for. Fits are read as
+    /// they stood at `as_of` when given (a normalized time, see
+    /// [`Self::normalize_time`]), otherwise as they are now.
     pub fn training_set(&self, as_of: Option<&str>) -> Result<Vec<(AudioSource, LabelExamples)>> {
         let fits = match as_of {
             Some(at) => self.fits_as_of(at)?,
@@ -439,14 +445,9 @@ impl<'a> CatalogRepository<'a> {
 
         let mut by_track: BTreeMap<TrackId, LabelExamples> = BTreeMap::new();
         for (track_id, label, fit) in fits {
-            let examples = by_track.entry(track_id).or_default();
-            match fit.role() {
-                Some(Example::Positive) => examples.positives.push(label),
-                Some(Example::Negative) => examples.negatives.push(label),
-                None => {}
-            }
+            by_track.entry(track_id).or_default().add(label, fit);
         }
-        by_track.retain(|_, examples| !examples.is_empty());
+        by_track.retain(|_, examples| examples.has_rated_label());
 
         let sources: HashMap<TrackId, AudioSource> = self
             .audio_sources()?
@@ -482,13 +483,14 @@ impl<'a> CatalogRepository<'a> {
         Ok(self.conn.query_row("SELECT datetime('now')", [], |row| row.get(0))?)
     }
 
-    fn current_fits(&self) -> Result<Vec<(TrackId, String, Fit)>> {
-        self.query_fits("SELECT track_id, label, fit FROM track_labels WHERE fit IS NOT NULL", [])
+    fn current_fits(&self) -> Result<Vec<(TrackId, String, Option<Fit>)>> {
+        self.query_fits("SELECT track_id, label, fit FROM track_labels", [])
     }
 
     /// Each pair's fit as of its latest event at or before `at`. A pair whose
-    /// latest event is a withdrawal has no fit.
-    fn fits_as_of(&self, at: &str) -> Result<Vec<(TrackId, String, Fit)>> {
+    /// latest event is a withdrawal has no fit, and neither has a suggestion
+    /// that was waiting to be rated then.
+    fn fits_as_of(&self, at: &str) -> Result<Vec<(TrackId, String, Option<Fit>)>> {
         self.query_fits(
             "SELECT e.track_id, e.label, e.fit
              FROM label_events e
@@ -497,16 +499,26 @@ impl<'a> CatalogRepository<'a> {
                  WHERE e2.track_id = e.track_id AND e2.label = e.label AND e2.at <= ?1
                  ORDER BY e2.at DESC, e2.id DESC LIMIT 1
              )
-             AND e.fit IS NOT NULL",
+             UNION ALL
+             SELECT l.track_id, l.label, NULL
+             FROM track_labels l
+             WHERE l.provenance = 'suggested' AND l.created_at <= ?1
+               AND NOT EXISTS (
+                   SELECT 1 FROM label_events e
+                   WHERE e.track_id = l.track_id AND e.label = l.label AND e.at <= ?1
+               )",
             [at],
         )
     }
 
-    fn query_fits<P: rusqlite::Params>(&self, sql: &str, params: P) -> Result<Vec<(TrackId, String, Fit)>> {
+    fn query_fits<P: rusqlite::Params>(
+        &self,
+        sql: &str,
+        params: P,
+    ) -> Result<Vec<(TrackId, String, Option<Fit>)>> {
         let mut stmt = self.conn.prepare(sql)?;
         let rows = stmt.query_map(params, |row| {
-            let fit: i64 = row.get(2)?;
-            Ok((row.get(0)?, row.get(1)?, Fit::from_column(Some(fit)).expect("fit present")))
+            Ok((row.get(0)?, row.get(1)?, Fit::from_column(row.get(2)?)))
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }

@@ -4,6 +4,7 @@
 
 mod candidate_queue;
 mod job_status;
+mod learning;
 mod notices;
 mod playlists;
 mod search;
@@ -18,12 +19,16 @@ use curria::{ExistingExamples, HomePlaylistId, LabelOutcome, ListedTrack, MarkOu
 
 pub use candidate_queue::CandidateQueue;
 pub use job_status::{RunningJob, job_name, summarize};
+pub use learning::Learning;
 pub use notices::{Notice, describe};
 pub use playlists::{PendingDecision, Playlists};
 pub use search::Search;
 pub use track_list::TrackList;
 
-use crate::workers::{Event, JobCommand, JobId, JobKind, JobWorker, QueryCommand, QueryWorker, RequestId};
+use crate::workers::{
+    Event, JobCommand, JobId, JobKind, JobWorker, QueryCommand, QueryWorker, RequestId, UpdateSignal,
+    UpdateWorker,
+};
 
 /// The fit a candidate gets when the user says it belongs, or doesn't.
 const ACCEPTED_FIT: u8 = 5;
@@ -32,6 +37,7 @@ const REJECTED_FIT: u8 = 1;
 pub struct LibraryState {
     queries: QueryWorker,
     jobs: JobWorker,
+    updates: UpdateWorker,
     next_id: u64,
     tracks: TrackList,
     search: Search,
@@ -39,14 +45,16 @@ pub struct LibraryState {
     queue: CandidateQueue,
     playlists: Playlists,
     running_job: Option<RunningJob>,
+    learning: Learning,
     notices: Vec<Notice>,
 }
 
 impl LibraryState {
-    pub fn new(queries: QueryWorker, jobs: JobWorker) -> Self {
+    pub fn new(queries: QueryWorker, jobs: JobWorker, updates: UpdateWorker) -> Self {
         Self {
             queries,
             jobs,
+            updates,
             next_id: 0,
             tracks: TrackList::default(),
             search: Search::default(),
@@ -54,6 +62,7 @@ impl LibraryState {
             queue: CandidateQueue::default(),
             playlists: Playlists::default(),
             running_job: None,
+            learning: Learning::default(),
             notices: Vec::new(),
         }
     }
@@ -96,6 +105,10 @@ impl LibraryState {
 
     pub fn running_job(&self) -> Option<&RunningJob> {
         self.running_job.as_ref()
+    }
+
+    pub fn learning(&self) -> &Learning {
+        &self.learning
     }
 
     /// Notices not yet shown; the window shows each once.
@@ -226,6 +239,18 @@ impl LibraryState {
         }
     }
 
+    // ── Learning ────────────────────────────────────────────────────────
+
+    /// Measure whether more examples would help each label.
+    pub fn request_full_check(&self) {
+        self.updates.send(UpdateSignal::FullCheckRequested);
+    }
+
+    /// The user is working, so a check that waited for them to leave stops.
+    pub fn user_is_active(&self) {
+        self.updates.send(UpdateSignal::Active);
+    }
+
     // ── Events ──────────────────────────────────────────────────────────
 
     pub fn apply(&mut self, event: Event) {
@@ -262,12 +287,20 @@ impl LibraryState {
                 self.notices.push(Notice::Error(describe(&error)));
                 self.end_job();
             }
+            Event::Updating { check } => self.learning = Learning::Updating(check),
+            Event::Updated { .. } => {
+                self.learning = Learning::Updated;
+                self.refresh_tracks();
+            }
+            Event::UpdateStopped => self.learning = Learning::Waiting,
+            Event::UpdateFailed { error } => self.learning = Learning::Failed(describe(&error)),
         }
     }
 
     fn labeled(&mut self, outcome: LabelOutcome) {
         let (LabelOutcome::Assigned { track_id, .. } | LabelOutcome::Rated { track_id, .. }) = outcome;
         self.selected.get_or_insert(track_id);
+        self.updates.send(UpdateSignal::Rated);
         self.refresh_tracks();
     }
 

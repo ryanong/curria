@@ -6,6 +6,32 @@ use std::path::Path;
 use crate::embedding::encoder::cosine_similarity;
 use crate::catalog::{Track, TrackId};
 
+/// Which song a track is a recording of: its title and artist as
+/// deduplication compares them, or the track itself when it carries neither.
+/// Copies of one song share a key.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct SongKey(String);
+
+impl SongKey {
+    pub fn of(track: &Track) -> Self {
+        let fingerprint = metadata_key(track);
+        if fingerprint.is_empty() {
+            return Self(format!("track {}", track.id()));
+        }
+        Self(fingerprint)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl From<String> for SongKey {
+    fn from(key: String) -> Self {
+        Self(key)
+    }
+}
+
 /// The method used to detect a duplicate group.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DedupMethod {
@@ -67,10 +93,7 @@ pub fn find_metadata_duplicates(tracks: &[Track]) -> Vec<DuplicateGroup> {
     let mut meta_groups: HashMap<String, Vec<TrackId>> = HashMap::new();
 
     for track in tracks {
-        let key = normalize_metadata_key(
-            track.tags.artist.as_deref().unwrap_or(""),
-            track.tags.title.as_deref().unwrap_or(""),
-        );
+        let key = metadata_key(track);
         if !key.is_empty() {
             meta_groups.entry(key).or_default().push(track.id());
         }
@@ -85,6 +108,13 @@ pub fn find_metadata_duplicates(tracks: &[Track]) -> Vec<DuplicateGroup> {
             similarity: None,
         })
         .collect()
+}
+
+fn metadata_key(track: &Track) -> String {
+    normalize_metadata_key(
+        track.tags.artist.as_deref().unwrap_or(""),
+        track.tags.title.as_deref().unwrap_or(""),
+    )
 }
 
 /// Normalize artist + title for comparison: lowercase, strip punctuation.

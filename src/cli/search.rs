@@ -1,5 +1,6 @@
 use anyhow::Result;
 
+use crate::catalog::Label;
 use crate::features::audio_features::key_name;
 use crate::library::Library;
 use crate::search::search_library::{SearchHit, SearchOutcome};
@@ -38,6 +39,18 @@ pub fn run(
             Ok(())
         }
     }
+}
+
+/// Every label in full, so a partly one is never cut off and read as a yes.
+fn describe_labels(labels: &[Label]) -> String {
+    labels.iter().map(describe_label).collect::<Vec<_>>().join(", ")
+}
+
+fn describe_label(label: &Label) -> String {
+    if label.is_partly() {
+        return format!("partly {}", label.name);
+    }
+    label.name.clone()
 }
 
 fn print_results(hits: &[SearchHit], mode: RankMode, explain: bool) {
@@ -98,8 +111,7 @@ fn print_results(hits: &[SearchHit], mode: RankMode, explain: bool) {
             })
             .unwrap_or_else(|| "-".to_string());
 
-        let label_str = hit.labels.join(", ");
-        let label_display: String = label_str.chars().take(13).collect();
+        let label_display = describe_labels(&hit.labels);
 
         // Only section search has a meaningful offset to report.
         let at = result
@@ -165,4 +177,24 @@ fn print_results(hits: &[SearchHit], mode: RankMode, explain: bool) {
          similarity between a track's chunks — blank where undefined."
     );
 
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::catalog::{Fit, Provenance};
+
+    #[test]
+    fn a_partly_label_is_shown_as_partly() {
+        let label = |name: &str, fit: u8| Label {
+            name: name.into(),
+            provenance: Provenance::Assigned,
+            fit: Some(Fit::new(fit).unwrap()),
+            reviewed: true,
+        };
+
+        let shown = describe_labels(&[label("FLOWING", 5), label("STILL", 3)]);
+
+        assert_eq!(shown, "FLOWING, partly STILL");
+    }
 }

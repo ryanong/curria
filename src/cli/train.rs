@@ -21,6 +21,7 @@ pub fn run(
         learning_rate,
         zero_shot_baseline,
         as_of,
+        ..TrainOptions::default()
     };
 
     let outcome = library.train().run(&options, &TerminalProgress::messages())?;
@@ -116,7 +117,7 @@ fn print_readiness_implications(report: &ReadinessReport) {
             continue;
         }
         match v.trend {
-            Trend::StillClimbing => match v.sufficient_count {
+            Some(Trend::StillClimbing) => match v.sufficient_count {
                 Some(c) => eprintln!(
                     "Warning: label '{}' has {} examples but needs {} to be ready; \
                      more examples are expected to help.",
@@ -128,17 +129,18 @@ fn print_readiness_implications(report: &ReadinessReport) {
                     v.label, v.n_examples
                 ),
             },
-            Trend::Plateaued => eprintln!(
+            Some(Trend::Plateaued) => eprintln!(
                 "Warning: label '{}' has {} examples and has plateaued below the \
                  readiness bar; more examples are not expected to help — the feature \
                  space is the limitation.",
                 v.label, v.n_examples
             ),
-            Trend::Inconclusive => eprintln!(
+            Some(Trend::Inconclusive) => eprintln!(
                 "Warning: label '{}' has {} examples and the learning curve is \
                  inconclusive about whether more examples help.",
                 v.label, v.n_examples
             ),
+            None => {}
         }
     }
 }

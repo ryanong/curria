@@ -3,7 +3,7 @@
 use anyhow::Result;
 use std::collections::{HashMap, HashSet};
 
-use crate::catalog::{CatalogRepository, Track, TrackId};
+use crate::catalog::{CatalogRepository, Label, Track, TrackId};
 use crate::embedding::encoder::{ClapTextEncoder, describe_device, detect_device};
 use crate::embedding::repository::EmbeddingRepository;
 use crate::features::AudioFeatures;
@@ -17,8 +17,8 @@ pub struct SearchHit {
     pub result: SearchResult,
     /// The track's computed features, when it has been analysed.
     pub computed: Option<AudioFeatures>,
-    /// Every label the track carries, each name once.
-    pub labels: Vec<String>,
+    /// Every label the track belongs to, fully or partly.
+    pub labels: Vec<Label>,
     /// Mean pairwise similarity between the track's chunks; `None` where
     /// undefined.
     pub homogeneity: Option<f32>,
@@ -131,7 +131,7 @@ impl<'a> SearchLibrary<'a> {
             .map(|result| {
                 let id = result.track.id();
                 Ok(SearchHit {
-                    labels: belonging_label_names(&catalog, id)?,
+                    labels: belonging_labels(&catalog, id)?,
                     homogeneity: embeddings.info(id)?.and_then(|info| info.homogeneity),
                     computed: computed.remove(&id),
                     result,
@@ -153,13 +153,8 @@ fn no_embeddings(notes: Vec<String>) -> SearchReport {
     }
 }
 
-/// The names of the labels a track belongs to: positive fits and unrated
-/// suggestions, never a label the user judged it not to fit.
-fn belonging_label_names(catalog: &CatalogRepository, id: TrackId) -> Result<Vec<String>> {
-    Ok(catalog
-        .labels_for(id)?
-        .into_iter()
-        .filter(|label| label.belongs())
-        .map(|label| label.name)
-        .collect())
+/// The labels a track belongs to: fits of 3 or more and unrated suggestions,
+/// never a label the user judged it not to fit.
+fn belonging_labels(catalog: &CatalogRepository, id: TrackId) -> Result<Vec<Label>> {
+    Ok(catalog.labels_for(id)?.into_iter().filter(Label::belongs).collect())
 }

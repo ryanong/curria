@@ -61,6 +61,8 @@ use std::path::Path;
 use curria::embedding::encoder::{EMBEDDING_DIM, detect_device};
 use curria::modeling::evaluation::{self, EvalSample, HOLDOUT_FRACTION, SPLIT_SEED, deterministic_split};
 use curria::Library;
+use curria::catalog::Example;
+use curria::catalog::dedup::SongKey;
 use curria::embedding::repository::ChunkEmbedding;
 use curria::lab::StderrProgress;
 
@@ -79,8 +81,9 @@ struct Config {
 
 /// A track's chunks in chunk order, plus the variables to stratify by.
 struct Track {
+    song: SongKey,
     chunks: Vec<ChunkEmbedding>,
-    labels: Vec<f32>,
+    roles: Vec<Option<Example>>,
     format: String,
     duration_secs: Option<f64>,
 }
@@ -160,7 +163,7 @@ fn main() -> Result<()> {
             }
         }
         eprintln!("=== {} ===", strategy.name);
-        let samples = build_samples(&tracks, &strategy, label_names.len());
+        let samples = build_samples(&tracks, &strategy);
         let dim = samples[0].clap.len();
         let mut runs = Vec::new();
         for &seed in &split_seeds {
@@ -400,20 +403,19 @@ fn features_for(track: &Track, strategy: &Strategy) -> Vec<f32> {
     }
 }
 
-fn build_samples(tracks: &[Track], strategy: &Strategy, num_labels: usize) -> Vec<EvalSample> {
+fn build_samples(tracks: &[Track], strategy: &Strategy) -> Vec<EvalSample> {
     tracks
         .iter()
         .map(|track| {
-            let mut labels = track.labels.clone();
-            labels.resize(num_labels, 0.0);
             EvalSample {
+                song: track.song.clone(),
                 // The pooled vector rides in `clap`; there are no computed
                 // features in this harness, so `computed` stays `None` and the
                 // standardizer contributes zero dimensions.
                 clap: features_for(track, strategy),
                 muq: Vec::new(),
                 computed: None,
-                labels,
+                roles: track.roles.clone(),
                 format: track.format.clone(),
                 duration_secs: track.duration_secs,
             }
@@ -451,22 +453,17 @@ fn mean_chunks_used(tracks: &[Track], strategy: &Strategy) -> f64 {
 // ── data ────────────────────────────────────────────────────────────────
 
 /// Labeled tracks that have chunk embeddings, in a fixed order.
-///
-/// Order matters: `deterministic_split` partitions by position, so every
-/// strategy must present its samples identically or they would be compared on
-/// different held-out sets.
 fn load_tracks(library: &Library) -> Result<(Vec<Track>, Vec<String>)> {
     let labeled = library
         .catalog()
         .training_set(None)?
         .into_iter()
         .filter(|(_, examples)| !examples.positives.is_empty())
-        .map(|(source, examples)| (source, examples.positives))
         .collect::<Vec<_>>();
 
     let mut label_names: Vec<String> = labeled
         .iter()
-        .flat_map(|(_, labels)| labels.iter().cloned())
+        .flat_map(|(_, examples)| examples.positives.iter().cloned())
         .collect::<std::collections::HashSet<_>>()
         .into_iter()
         .collect();
@@ -480,7 +477,8 @@ fn load_tracks(library: &Library) -> Result<(Vec<Track>, Vec<String>)> {
 
     let mut tracks = Vec::new();
     let mut without_chunks = 0usize;
-    for (record, labels) in ordered {
+    let mut songs = library.catalog().song_keys()?;
+    for (record, examples) in ordered {
         let chunks = library.embeddings().chunk_embeddings(record.id)?;
         if chunks.is_empty() {
             without_chunks += 1;
@@ -490,16 +488,10 @@ fn load_tracks(library: &Library) -> Result<(Vec<Track>, Vec<String>)> {
             bail!("Track {} has a chunk embedding of unexpected width", record.id);
         }
 
-        let mut label_vec = vec![0.0f32; label_names.len()];
-        for label in &labels {
-            if let Some(idx) = label_names.iter().position(|n| n == label) {
-                label_vec[idx] = 1.0;
-            }
-        }
-
         tracks.push(Track {
+            song: songs.remove(&record.id).context("labeled track is not in the catalog")?,
             chunks,
-            labels: label_vec,
+            roles: label_names.iter().map(|name| examples.role_for(name)).collect(),
             format: evaluation::format_of_path(&record.path),
             duration_secs: record.duration_secs,
         });
@@ -579,7 +571,7 @@ fn evaluate(
 
     let train_x = stack(&train.iter().map(|s| s.clap.clone()).collect::<Vec<_>>(), dim, device)?;
     let train_y = stack(
-        &train.iter().map(|s| s.labels.clone()).collect::<Vec<_>>(),
+        &train.iter().map(|s| targets(s, num_labels)).collect::<Vec<_>>(),
         num_labels,
         device,
     )?;
@@ -594,7 +586,7 @@ fn evaluate(
     let per_label = (0..num_labels)
         .map(|idx| {
             let members: Vec<usize> = (0..test.len())
-                .filter(|&i| test[i].labels[idx] >= 0.5)
+                .filter(|&i| test[i].is_positive(idx))
                 .collect();
             if members.is_empty() {
                 return f64::NAN;
@@ -612,6 +604,11 @@ fn evaluate(
     })
 }
 
+/// 1 for each label the sample is a positive example of, 0 otherwise.
+fn targets(sample: &EvalSample, num_labels: usize) -> Vec<f32> {
+    (0..num_labels).map(|label| f32::from(sample.is_positive(label))).collect()
+}
+
 fn argmax(row: &[f32]) -> usize {
     row.iter()
         .enumerate()
@@ -627,7 +624,7 @@ fn top1(rows: &[Vec<f32>], test: &[&EvalSample]) -> f64 {
     let correct = rows
         .iter()
         .zip(test.iter())
-        .filter(|(row, s)| s.labels.get(argmax(row)).copied().unwrap_or(0.0) >= 0.5)
+        .filter(|(row, s)| s.is_positive(argmax(row)))
         .count();
     correct as f64 / test.len() as f64
 }
@@ -642,7 +639,7 @@ fn gap(
     for (row, s) in rows.iter().zip(test.iter()) {
         let entry = groups.entry(key(s)).or_default();
         entry.1 += 1;
-        if s.labels.get(argmax(row)).copied().unwrap_or(0.0) >= 0.5 {
+        if s.is_positive(argmax(row)) {
             entry.0 += 1;
         }
     }
@@ -672,7 +669,7 @@ fn calibrate(
         purpose: "",
         build: Build::Pool(|n| vec![1.0; n]),
     };
-    let samples = build_samples(tracks, &strategy, label_names.len());
+    let samples = build_samples(tracks, &strategy);
 
     println!("\n{:=<72}", "");
     println!("Calibration: local model vs production `evaluation::train_and_evaluate_seeded`");
