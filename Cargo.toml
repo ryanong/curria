@@ -4,6 +4,14 @@
 members = [".", "curria-gui"]
 default-members = ["."]
 
+# Enough for a panic to name its line. Full debug info makes linking slow and
+# `target/` huge; for a debugger, build with `CARGO_PROFILE_DEV_DEBUG=full`.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 [package]
 name = "curria"
 version = "0.1.0"
@@ -14,8 +22,8 @@ default = ["rekordbox"]
 # A Rekordbox 6/7 home, read and written through rbox (GPL-3.0). rbox links
 # SQLCipher, which the bundled SQLite of rusqlite then shares.
 rekordbox = ["dep:rbox"]
-metal = ["candle-core/metal", "candle-nn/metal", "candle-transformers/metal"]
-cuda = ["candle-core/cuda", "candle-nn/cuda", "candle-transformers/cuda"]
+metal = ["candle-core/metal", "candle-nn/metal"]
+cuda = ["candle-core/cuda", "candle-nn/cuda"]
 # Offer the CLAP encoders to Apple's CoreML execution provider, where they
 # measured slower than on the CPU. `metal`/`cuda` above apply to the classifier
 # head, which is negligible work. MuQ does not consult this feature: it uses
@@ -29,9 +37,9 @@ lab = []
 [dependencies]
 clap = { version = "4.6", features = ["derive"] }
 candle-core = "0.10"
-candle-transformers = "0.10"
 candle-nn = "0.10"
-hf-hub = { version = "1.0.0-rc.1", features = ["blocking"] }
+# With the TLS `ort` already builds it with, so it adds next to nothing.
+ureq = { version = "3", default-features = false, features = ["native-tls"] }
 symphonia = { version = "0.6", features = ["mp3", "wav", "aiff", "flac", "isomp4", "aac", "alac"] }
 rusqlite = { version = "0.40", features = ["bundled"] }
 # Pinned exactly: rbox is pre-1.0 and writes to the user's Rekordbox library.

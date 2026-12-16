@@ -5,6 +5,7 @@ pub mod encoder;
 pub mod ingest_plan;
 pub mod ingest_tracks;
 pub mod mel;
+mod model_files;
 pub mod muq;
 pub mod muq_repository;
 pub mod repository;

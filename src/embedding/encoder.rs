@@ -6,24 +6,15 @@
 
 use anyhow::{Context, Result, bail};
 use candle_core::Device;
-use hf_hub::HFClientSync;
 use ort::session::Session;
 use ort::value::Tensor;
 use std::cell::RefCell;
 use std::path::PathBuf;
 
 use crate::signal::CHUNK_SAMPLES;
+use crate::embedding::model_files;
 use crate::embedding::mel::{MelExtractor, N_FRAMES, N_MELS, fit_waveform};
 use rayon::prelude::*;
-
-/// HuggingFace repo holding the ONNX CLAP exports.
-const CLAP_REPO_OWNER: &str = "Xenova";
-const CLAP_REPO_NAME: &str = "clap-htsat-unfused";
-
-/// Model files within that repo.
-const AUDIO_MODEL_FILE: &str = "onnx/audio_model.onnx";
-const TEXT_MODEL_FILE: &str = "onnx/text_model.onnx";
-const TOKENIZER_FILE: &str = "tokenizer.json";
 
 /// Embedding dimensionality produced by the CLAP projection heads.
 pub const EMBEDDING_DIM: usize = 512;
@@ -63,16 +54,6 @@ pub fn describe_device(device: &Device) -> &'static str {
     } else {
         "Classifier head: CPU. CLAP encoding also on CPU (ONNX Runtime)."
     }
-}
-
-/// Download a file from the CLAP ONNX repo, using the local HF cache.
-fn download(filename: &str) -> Result<PathBuf> {
-    let client = HFClientSync::new().context("Failed to initialize HuggingFace Hub client")?;
-    let repo = client.model(CLAP_REPO_OWNER, CLAP_REPO_NAME);
-    repo.download_file()
-        .filename(filename)
-        .send()
-        .with_context(|| format!("Failed to download {filename} from {CLAP_REPO_OWNER}/{CLAP_REPO_NAME}"))
 }
 
 /// Build an ONNX Runtime session for a model file.
@@ -354,7 +335,7 @@ pub struct ClapAudioEncoder {
 impl ClapAudioEncoder {
     /// Load the audio branch (downloads ~118 MB on first use).
     pub fn new(_device: &Device) -> Result<Self> {
-        let path = download(AUDIO_MODEL_FILE)?;
+        let path = model_files::AUDIO_MODEL.locate()?;
         let mut notes = Vec::new();
         let session = build_session(&path, &mut notes)?;
         debug_io("CLAP audio", &session, &mut notes);
@@ -525,8 +506,8 @@ pub struct ClapTextEncoder {
 impl ClapTextEncoder {
     /// Load the text branch (downloads ~500 MB on first use).
     pub fn new(_device: &Device) -> Result<Self> {
-        let path = download(TEXT_MODEL_FILE)?;
-        let tokenizer_path = download(TOKENIZER_FILE)?;
+        let path = model_files::TEXT_MODEL.locate()?;
+        let tokenizer_path = model_files::TOKENIZER.locate()?;
         let tokenizer = tokenizers::Tokenizer::from_file(&tokenizer_path)
             .map_err(|e| anyhow::anyhow!("Failed to load CLAP tokenizer: {e}"))?;
         let mut notes = Vec::new();
