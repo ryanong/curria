@@ -20,6 +20,7 @@ use crate::embedding::ingest_tracks::IngestTracks;
 use crate::embedding::muq_repository::MuqRepository;
 use crate::embedding::repository::EmbeddingRepository;
 use crate::features::analyze_tracks::AnalyzeTracks;
+use crate::features::intensity_repository::IntensityRepository;
 use crate::features::repository::FeatureRepository;
 use crate::infra::config::{self, Config};
 use crate::infra::db::Db;
@@ -97,6 +98,11 @@ impl Library {
 
     pub fn features(&self) -> FeatureRepository<'_> {
         FeatureRepository::new(self.db.conn())
+    }
+
+    /// Each track's intensity over its length, for showing and comparing songs.
+    pub fn intensity(&self) -> IntensityRepository<'_> {
+        IntensityRepository::new(self.db.conn())
     }
 
     pub fn models(&self) -> ModelRepository<'_> {

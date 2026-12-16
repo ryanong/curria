@@ -1,8 +1,9 @@
-//! The analysis pass: one streamed decode per track, one feature record out.
+//! The analysis pass: one streamed decode per track, one feature record and
+//! one intensity curve out.
 //!
-//! This is the module that turns a file on disk into an [`AudioFeatures`]. It
+//! This is the module that turns a file on disk into an [`Analysis`]. It
 //! owns the ordering the estimators depend on — the onsets the tempo stage
-//! picks are handed to the articulation stage rather than re-derived — and
+//! picks are handed to the articulation and intensity stages, not re-derived — and
 //! nothing else in the tree knows about files.
 //!
 //! # Whole-track, streamed
@@ -30,8 +31,18 @@ use std::path::Path;
 use crate::features::dynamics::DynamicsCollector;
 use crate::features::frames::{ANALYSIS_SAMPLE_RATE, FrameCollector, FrameSeries};
 use crate::features::stereo::StereoCollector;
-use crate::features::{AudioFeatures, articulation, key, spectral, tempo};
+use crate::features::tempo::Tempo;
+use crate::features::{AudioFeatures, IntensityCurve, articulation, intensity, key, spectral, tempo};
 use crate::signal::{StreamResampler, WindowedDecoder};
+
+/// Everything one pass over a file measures.
+#[derive(Debug, Clone)]
+pub struct Analysis {
+    pub features: AudioFeatures,
+    pub intensity: IntensityCurve,
+    /// Decode warnings raised along the way.
+    pub warnings: Vec<String>,
+}
 
 /// Analyse one audio file, end to end.
 ///
@@ -39,9 +50,7 @@ use crate::signal::{StreamResampler, WindowedDecoder};
 /// Every track that does decode gets a record, which is what makes feature
 /// coverage complete by construction rather than by luck of which tags a file
 /// happens to carry.
-///
-/// Returns the features and any decode warnings raised along the way.
-pub fn analyze_file(path: &Path) -> Result<(AudioFeatures, Vec<String>)> {
+pub fn analyze_file(path: &Path) -> Result<Analysis> {
     let (series, stereo, dynamics, warnings) = collect(path)?;
     if series.frames == 0 {
         bail!(
@@ -49,7 +58,12 @@ pub fn analyze_file(path: &Path) -> Result<(AudioFeatures, Vec<String>)> {
             path.display()
         );
     }
-    Ok((assemble(&series, stereo.width(), dynamics), warnings))
+    let tempo = tempo::estimate(&series);
+    Ok(Analysis {
+        intensity: intensity::estimate(&series, &tempo.onsets),
+        features: assemble(&series, tempo, stereo.width(), dynamics),
+        warnings,
+    })
 }
 
 /// Stream the file through the three accumulators.
@@ -104,13 +118,13 @@ fn collect(
     Ok((frames.finish(), stereo, dynamics.finish(), decoder.take_warnings()))
 }
 
-/// Run every estimator over one track's reduced series.
-pub fn assemble(
+/// Gather the feature record from one track's reduced series and its tempo.
+fn assemble(
     series: &FrameSeries,
+    tempo: Tempo,
     stereo_width: f32,
     dynamics: crate::features::dynamics::Dynamics,
 ) -> AudioFeatures {
-    let tempo = tempo::estimate(series);
     // The articulation stage reads the tempo stage's onsets rather than
     // picking its own, so `onset_rate` and `attack_sharpness` cannot end up
     // describing different sets of events.
@@ -165,7 +179,9 @@ mod tests {
         // of that reaches the pass, which reads audio only.
         for name in ["tone.mp3", "tone.m4a", "tone.flac", "tone_noxing.mp3"] {
             let path = fixture(name);
-            let (features, _) = analyze_file(&path).unwrap_or_else(|e| panic!("{name}: {e:#}"));
+            let features = analyze_file(&path)
+                .unwrap_or_else(|e| panic!("{name}: {e:#}"))
+                .features;
             assert!(
                 features.analyzed_secs > 0.0,
                 "{name} analysed zero seconds"
@@ -178,9 +194,22 @@ mod tests {
     fn a_pure_tone_is_reported_as_pulseless_with_no_tempo() {
         // The fixtures are steady tones: no transients, so nothing to lock a
         // pulse to, and the record must say so rather than guess a tempo.
-        let (features, _) = analyze_file(&fixture("tone.flac")).unwrap();
+        let features = analyze_file(&fixture("tone.flac")).unwrap().features;
         assert!(!features.has_pulse(), "a steady tone has no pulse");
         assert_eq!(features.primary_tempo(), None);
         assert_eq!(features.tempo_stability, None);
+    }
+
+    #[test]
+    fn measuring_intensity_leaves_the_feature_record_unchanged() {
+        // Recorded by the pass as it was before it measured intensity.
+        let recorded: AudioFeatures =
+            serde_json::from_str(include_str!("../../tests/fixtures/tone.mp3.features.json"))
+                .unwrap();
+
+        let analysis = analyze_file(&fixture("tone.mp3")).unwrap();
+
+        assert_eq!(analysis.features, recorded);
+        assert!(analysis.intensity.overall() > 0.0);
     }
 }

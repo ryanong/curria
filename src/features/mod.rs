@@ -8,9 +8,12 @@
 
 pub(crate) mod articulation;
 pub(crate) mod dynamics;
+pub mod analyze_plan;
 pub mod analyze_tracks;
 pub mod audio_features;
 pub mod frames;
+pub mod intensity;
+pub mod intensity_repository;
 pub(crate) mod key;
 pub(crate) mod pass;
 pub mod repository;
@@ -20,6 +23,7 @@ pub(crate) mod stereo;
 pub mod tempo;
 
 pub use audio_features::{AudioFeatures, KeySegment, Mode, TempoCandidate};
+pub use intensity::{INTENSITY_PARTS, INTENSITY_VERSION, IntensityCurve};
 pub use pass::analyze_file;
 
 /// Version of the computed-feature front-end, recorded on every

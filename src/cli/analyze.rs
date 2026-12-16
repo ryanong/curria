@@ -12,7 +12,7 @@ pub fn run(library: &Library, reprocess: bool, jobs: usize) -> Result<()> {
     let plan = analyze.plan(reprocess)?;
     if plan.tracks.is_empty() {
         println!(
-            "All tracks already have computed features at version {}. Nothing to do.",
+            "All tracks already have computed features at version {} and an intensity curve. Nothing to do.",
             features::VERSION
         );
         return Ok(());
@@ -22,6 +22,7 @@ pub fn run(library: &Library, reprocess: bool, jobs: usize) -> Result<()> {
         plan.tracks.len(),
         plan.total_secs() / 3600.0
     );
+    eprintln!("{} track(s) need an intensity curve.", plan.tracks_needing_intensity());
 
     let progress = TerminalProgress::audio_bar(plan.tracks.len())?;
     let report = analyze.run(&plan, jobs, &progress)?;

@@ -119,6 +119,11 @@ pub const STEPS: &[Step] = &[
         description: "track-level MuQ embedding table",
         run: create_muq_embedding_table,
     },
+    Step {
+        owner: Owner::Features,
+        description: "intensity curve table",
+        run: create_intensity_curve_table,
+    },
 ];
 
 /// Run every step. Returns any notices a step produced for the user.
@@ -271,6 +276,24 @@ fn create_muq_embedding_table(conn: &Connection, _: &mut Vec<String>) -> Result<
             ",
     )
     .context("Failed to create the MuQ embedding table")?;
+    Ok(())
+}
+
+/// Intensity over each track's length. A separate table from `audio_features`
+/// because it has its own version: an old or missing curve must not make the
+/// classifier's inputs look stale.
+fn create_intensity_curve_table(conn: &Connection, _: &mut Vec<String>) -> Result<()> {
+    conn.execute_batch(
+        "
+            CREATE TABLE IF NOT EXISTS intensity_curves (
+                track_id   INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
+                version    INTEGER NOT NULL,
+                curve      TEXT NOT NULL,  -- JSON: the parts in order, each 0 to 100
+                created_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+            ",
+    )
+    .context("Failed to create the intensity curve table")?;
     Ok(())
 }
 

@@ -10,16 +10,14 @@ use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{SyncSender, sync_channel};
 
-use crate::catalog::{AudioSource, CatalogRepository, TrackId};
+use crate::catalog::TrackId;
 use crate::features;
+use crate::features::analyze_plan::{AnalyzePlan, PlannedAnalysis};
+use crate::features::intensity_repository::IntensityRepository;
 use crate::features::repository::FeatureRepository;
-use crate::features::{AudioFeatures, analyze_file};
+use crate::features::{AudioFeatures, INTENSITY_VERSION, IntensityCurve, analyze_file};
 use crate::infra::db::Db;
 use crate::infra::progress::Progress;
-
-/// Duration assumed for a track whose length is unknown, used only to weight
-/// progress.
-const ASSUMED_DURATION_SECS: f64 = 300.0;
 
 /// Default worker count: one per core.
 ///
@@ -29,20 +27,6 @@ pub fn default_analyze_jobs() -> usize {
     std::thread::available_parallelism()
         .map(|n| n.get())
         .unwrap_or(1)
-}
-
-/// The tracks an analysis pass will process.
-#[derive(Debug, Clone)]
-pub struct AnalyzePlan {
-    pub tracks: Vec<AudioSource>,
-}
-
-impl AnalyzePlan {
-    /// Total audio to process, in seconds; the unit progress is reported in.
-    /// The pass streams the whole file, so cost scales with duration.
-    pub fn total_secs(&self) -> f64 {
-        self.tracks.iter().map(track_duration).sum()
-    }
 }
 
 /// What an analysis pass did.
@@ -64,19 +48,10 @@ impl<'a> AnalyzeTracks<'a> {
         Self { db }
     }
 
-    /// Decide which tracks to analyse.
-    ///
-    /// A track needs work when it has no feature row, or one computed under an
-    /// older [`features::VERSION`]. Both cases are handled without a flag,
-    /// which is what makes an interrupted run resumable. `reprocess` takes
-    /// every track regardless of version.
+    /// Decide which tracks to analyse: those whose features or intensity are
+    /// missing or old, or all of them when `reprocess` is set.
     pub fn plan(&self, reprocess: bool) -> Result<AnalyzePlan> {
-        let tracks = if reprocess {
-            CatalogRepository::new(self.db.conn()).audio_sources()?
-        } else {
-            FeatureRepository::new(self.db.conn()).tracks_needing_features(features::VERSION)?
-        };
-        Ok(AnalyzePlan { tracks })
+        AnalyzePlan::new(self.db.conn(), reprocess)
     }
 
     /// Analyse every planned track with `jobs` workers. Workers check for
@@ -97,7 +72,6 @@ impl<'a> AnalyzeTracks<'a> {
             total: tracks.len(),
             ..AnalyzeReport::default()
         };
-        let repository = FeatureRepository::new(self.db.conn());
 
         let write_result = std::thread::scope(|scope| {
             let handles: Vec<_> = (0..jobs)
@@ -111,7 +85,7 @@ impl<'a> AnalyzeTracks<'a> {
 
             let result = (|| -> Result<()> {
                 for job in rx {
-                    apply(&repository, &mut report, job.outcome, progress)?;
+                    self.apply(&mut report, job.outcome, progress)?;
                     progress.advance(job.weight);
                 }
                 Ok(())
@@ -127,13 +101,56 @@ impl<'a> AnalyzeTracks<'a> {
         report.cancelled = progress.is_cancelled();
         Ok(report)
     }
+
+    /// Persist one outcome. The only place the analysis pass writes. Each
+    /// measurement is a single statement under its own version, so an
+    /// interruption between the two leaves only the second to be redone.
+    fn apply(
+        &self,
+        report: &mut AnalyzeReport,
+        outcome: TrackOutcome,
+        progress: &dyn Progress,
+    ) -> Result<()> {
+        match outcome {
+            TrackOutcome::Success {
+                track_id,
+                features,
+                intensity,
+                warnings,
+            } => {
+                for warning in &warnings {
+                    progress.warn(warning);
+                }
+                if let Some(features) = features {
+                    FeatureRepository::new(self.db.conn())
+                        .upsert(track_id, &features, features::VERSION)?;
+                }
+                if let Some(intensity) = intensity {
+                    IntensityRepository::new(self.db.conn())
+                        .write(track_id, &intensity, INTENSITY_VERSION)?;
+                }
+                report.succeeded += 1;
+            }
+            TrackOutcome::Missing { path } => {
+                progress.warn(&format!("File not found, skipping: {path}"));
+                report.failed += 1;
+            }
+            TrackOutcome::Failed(message) => {
+                progress.error(&message);
+                report.failed += 1;
+            }
+        }
+        Ok(())
+    }
 }
 
-/// The outcome of analysing one track, before any database write.
+/// The outcome of analysing one track, before any database write. Holds only
+/// the measurements the track needed, so current rows are left alone.
 enum TrackOutcome {
     Success {
         track_id: TrackId,
-        features: Box<AudioFeatures>,
+        features: Option<Box<AudioFeatures>>,
+        intensity: Option<IntensityCurve>,
         warnings: Vec<String>,
     },
     /// The file is absent from disk; the track is skipped.
@@ -149,7 +166,7 @@ struct Job {
 }
 
 fn worker(
-    tracks: &[AudioSource],
+    tracks: &[PlannedAnalysis],
     next: &AtomicUsize,
     tx: SyncSender<Job>,
     progress: &dyn Progress,
@@ -160,7 +177,7 @@ fn worker(
             break;
         };
         let job = Job {
-            weight: track_duration(track).round() as u64,
+            weight: track.duration_secs().round() as u64,
             outcome: process_track(track),
         };
         if tx.send(job).is_err() {
@@ -169,60 +186,23 @@ fn worker(
     }
 }
 
-/// Persist one outcome. The only place the analysis pass writes. A feature
-/// row is a single statement, so each track commits atomically on its own.
-fn apply(
-    repository: &FeatureRepository,
-    report: &mut AnalyzeReport,
-    outcome: TrackOutcome,
-    progress: &dyn Progress,
-) -> Result<()> {
-    match outcome {
-        TrackOutcome::Success {
-            track_id,
-            features,
-            warnings,
-        } => {
-            for warning in &warnings {
-                progress.warn(warning);
-            }
-            repository.upsert(track_id, &features, features::VERSION)?;
-            report.succeeded += 1;
-        }
-        TrackOutcome::Missing { path } => {
-            progress.warn(&format!("File not found, skipping: {path}"));
-            report.failed += 1;
-        }
-        TrackOutcome::Failed(message) => {
-            progress.error(&message);
-            report.failed += 1;
-        }
-    }
-    Ok(())
-}
-
-fn track_duration(track: &AudioSource) -> f64 {
-    track
-        .duration_secs
-        .filter(|d| d.is_finite() && *d > 0.0)
-        .unwrap_or(ASSUMED_DURATION_SECS)
-}
-
 /// Analyse one track. No database access, and no failure escapes: one bad
 /// file is reported and the run continues.
-fn process_track(track: &AudioSource) -> TrackOutcome {
-    let path = Path::new(&track.path);
+fn process_track(track: &PlannedAnalysis) -> TrackOutcome {
+    let source = &track.source;
+    let path = Path::new(&source.path);
     if !path.exists() {
         return TrackOutcome::Missing {
-            path: track.path.clone(),
+            path: source.path.clone(),
         };
     }
     match analyze_file(path) {
-        Ok((features, warnings)) => TrackOutcome::Success {
-            track_id: track.id,
-            features: Box::new(features),
-            warnings,
+        Ok(analysis) => TrackOutcome::Success {
+            track_id: source.id,
+            features: track.needs_features.then(|| Box::new(analysis.features)),
+            intensity: track.needs_intensity.then_some(analysis.intensity),
+            warnings: analysis.warnings,
         },
-        Err(e) => TrackOutcome::Failed(format!("{}: {e:#}", track.path)),
+        Err(e) => TrackOutcome::Failed(format!("{}: {e:#}", source.path)),
     }
 }

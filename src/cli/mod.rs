@@ -100,10 +100,11 @@ pub enum Commands {
         jobs: usize,
     },
 
-    /// Compute audio features (tempo, key, dynamics, spectral shape)
+    /// Compute audio features (tempo, key, dynamics, spectral shape) and
+    /// each track's intensity over its length
     Analyze {
-        /// Recompute features for all tracks, even those already at the
-        /// current feature version
+        /// Recompute features and intensity for all tracks, even those already
+        /// at the current versions
         #[arg(long)]
         reprocess: bool,
 

@@ -37,7 +37,9 @@ pub use catalog::list_tracks::{ListTracks, ListedTrack, TrackOrder};
 pub use embedding::ingest_plan::{IngestPlan, MuqTopUpCost, PlannedTrack, UpgradeCost};
 pub use embedding::ingest_tracks::{IngestReport, IngestTracks};
 pub use embedding::muq::MuqModelMissing;
-pub use features::analyze_tracks::{AnalyzePlan, AnalyzeReport, AnalyzeTracks};
+pub use features::analyze_plan::{AnalyzePlan, PlannedAnalysis};
+pub use features::analyze_tracks::{AnalyzeReport, AnalyzeTracks};
+pub use features::intensity::IntensityCurve;
 pub use modeling::assess_readiness::{AssessReadiness, ReadinessAssessment};
 pub use modeling::classify_tracks::{
     Attribution, ClassifyOptions, ClassifyReport, ClassifyTracks, Gate, StoredPrediction,

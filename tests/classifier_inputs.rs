@@ -147,6 +147,20 @@ fn training_aborts_when_a_labeled_track_has_stale_features() {
     assert!(error.to_string().contains("curria analyze"));
 }
 
+#[test]
+fn training_runs_before_any_track_has_an_intensity_curve() {
+    let library = Library::in_memory().unwrap();
+    let still = complete_track(&library, "/music/still.mp3");
+    let flowing = complete_track(&library, "/music/flowing.mp3");
+    library.catalog().seed(still, "STILL").unwrap();
+    library.catalog().seed(flowing, "FLOWING").unwrap();
+
+    let outcome = library.train().run(&TrainOptions::default(), &NoProgress);
+
+    assert!(library.intensity().for_tracks(&[still, flowing]).unwrap().is_empty());
+    assert!(outcome.is_ok(), "{:?}", outcome.err());
+}
+
 // ── Classification ──────────────────────────────────────────────────────
 
 /// An untrained model in the current layout: its weights are random.
