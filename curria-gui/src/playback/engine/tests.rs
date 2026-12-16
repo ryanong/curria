@@ -12,6 +12,7 @@ struct FakeOutput(Arc<Mutex<Heard>>);
 struct Heard {
     queued: usize,
     lost: bool,
+    open: bool,
     running: bool,
 }
 
@@ -32,7 +33,9 @@ impl FakeOutput {
 
 impl Output for FakeOutput {
     fn ensure_ready(&mut self) -> Result<u32, String> {
-        match self.0.lock().unwrap().lost {
+        let mut heard = self.0.lock().unwrap();
+        heard.open = !heard.lost;
+        match heard.lost {
             true => Err("No audio output".into()),
             false => Ok(RATE),
         }
@@ -119,6 +122,28 @@ fn rig(length_secs: u32) -> Rig {
     let seeks = Arc::new(Mutex::new(Vec::new()));
     let songs = FakeSongs { length_secs, opened: opened.clone(), seeks: seeks.clone() };
     Rig { engine: Engine::new(Box::new(songs), Box::new(output.clone())), output, opened, seeks }
+}
+
+#[test]
+fn warming_up_opens_the_output_before_any_song_plays() {
+    let mut rig = rig(360);
+
+    rig.engine.warm_up();
+
+    assert!(rig.output.0.lock().unwrap().open);
+    assert!(!rig.engine.is_playing());
+}
+
+#[test]
+fn warming_up_without_an_output_says_nothing_until_a_song_is_played() {
+    let mut rig = rig(360);
+    rig.output.unplug();
+
+    rig.engine.warm_up();
+    assert!(rig.engine.take_events().is_empty());
+    rig.engine.play("/music/song.mp3", 0.0);
+
+    assert!(matches!(rig.engine.take_events().as_slice(), [PlaybackEvent::OutputLost { .. }]));
 }
 
 #[test]

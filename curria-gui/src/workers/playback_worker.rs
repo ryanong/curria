@@ -40,6 +40,7 @@ impl PlaybackWorker {
 }
 
 fn serve(mut engine: Engine, inbox: &flume::Receiver<PlaybackCommand>, events: &flume::Sender<Event>) {
+    engine.warm_up();
     let mut last_position = Instant::now();
     loop {
         match inbox.recv_timeout(TICK) {

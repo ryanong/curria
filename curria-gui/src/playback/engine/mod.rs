@@ -31,6 +31,12 @@ impl Engine {
         Self { opener, output, current: None, events: Vec::new() }
     }
 
+    /// Open the output ahead of the first song, which would otherwise wait for
+    /// it. A failure is left for `play` to report, if it is still there by then.
+    pub fn warm_up(&mut self) {
+        let _ = self.output.ensure_ready();
+    }
+
     pub fn play(&mut self, path: &str, from_secs: f64) {
         let rate = match self.output.ensure_ready() {
             Ok(rate) => rate,
