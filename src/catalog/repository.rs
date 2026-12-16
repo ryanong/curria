@@ -7,7 +7,7 @@
 //! label rows themselves.
 
 use anyhow::{Result, anyhow, bail};
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use std::collections::{BTreeMap, HashMap};
 
 use crate::catalog::dedup::SongKey;
@@ -339,7 +339,7 @@ impl<'a> CatalogRepository<'a> {
     /// untouched, so re-importing a labels file never undoes a judgment.
     /// Returns whether a row was created.
     pub fn seed(&self, track_id: TrackId, label: &str) -> Result<bool> {
-        self.within_savepoint(|| {
+        self.atomically(|| {
             let inserted = self.insert_label(track_id, label, Provenance::Original, Some(Fit::SEED))?;
             if inserted {
                 self.record_event(track_id, label, Fit::SEED, EventSource::Seed)?;
@@ -351,7 +351,7 @@ impl<'a> CatalogRepository<'a> {
     /// The user adds `label` to a track. A pair that already has a row (a
     /// suggestion, say) keeps its provenance and takes the fit.
     pub fn assign(&self, track_id: TrackId, label: &str, fit: Fit) -> Result<()> {
-        self.within_savepoint(|| {
+        self.atomically(|| {
             if !self.insert_label(track_id, label, Provenance::Assigned, Some(fit))? {
                 self.set_fit(track_id, label, fit)?;
             }
@@ -362,7 +362,7 @@ impl<'a> CatalogRepository<'a> {
     /// The user rates an existing label. Always recorded, even when the fit is
     /// unchanged: confirming a fit is a review.
     pub fn rate(&self, track_id: TrackId, label: &str, fit: Fit) -> Result<()> {
-        self.within_savepoint(|| {
+        self.atomically(|| {
             if !self.set_fit(track_id, label, fit)? {
                 bail!("Track {track_id} has no '{label}' label to rate");
             }
@@ -375,7 +375,7 @@ impl<'a> CatalogRepository<'a> {
     /// The withdrawal is recorded in the label history, so the history keeps
     /// the rating it withdrew. Returns the fit the pair has again.
     pub fn undo_rating(&self, track_id: TrackId, label: &str) -> Result<Option<Fit>> {
-        self.within_savepoint(|| {
+        self.atomically(|| {
             let (latest, earlier) = self.latest_two_events(track_id, label)?;
             if latest.is_none() {
                 bail!("Track {track_id} has no rating of '{label}' to undo");
@@ -419,7 +419,7 @@ impl<'a> CatalogRepository<'a> {
                 |row| row.get(0),
             )
             .optional()?;
-        self.within_savepoint(|| match fit {
+        self.atomically(|| match fit {
             None => {
                 self.insert_label(track_id, label, Provenance::Original, Some(Fit::SEED))?;
                 self.append_event(track_id, label, Some(Fit::SEED), EventSource::Sync)?;
@@ -442,7 +442,7 @@ impl<'a> CatalogRepository<'a> {
     /// survives; the history keeps the fit it held. Negative and absent fits
     /// are not membership's to change. Returns whether a fit was withdrawn.
     pub fn withdraw_positive(&self, track_id: TrackId, label: &str) -> Result<bool> {
-        self.within_savepoint(|| {
+        self.atomically(|| {
             let withdrawn = self.conn.execute(
                 "UPDATE track_labels SET fit = NULL
                  WHERE track_id = ?1 AND label = ?2 AND fit >= 4",
@@ -635,8 +635,25 @@ impl<'a> CatalogRepository<'a> {
         Ok(())
     }
 
-    /// Run `write` atomically. A savepoint rather than a transaction, so it
-    /// nests inside a caller's transaction as well as standing alone.
+    /// Run `write` atomically, inside a caller's transaction or standing alone.
+    fn atomically<T>(&self, write: impl FnOnce() -> Result<T>) -> Result<T> {
+        if self.conn.is_autocommit() {
+            self.within_own_transaction(write)
+        } else {
+            self.within_savepoint(write)
+        }
+    }
+
+    /// Takes the write lock before `write` reads anything. SQLite refuses,
+    /// rather than waits for, a transaction that reads first and then finds
+    /// another connection writing.
+    fn within_own_transaction<T>(&self, write: impl FnOnce() -> Result<T>) -> Result<T> {
+        let transaction = Transaction::new_unchecked(self.conn, TransactionBehavior::Immediate)?;
+        let value = write()?;
+        transaction.commit()?;
+        Ok(value)
+    }
+
     fn within_savepoint<T>(&self, write: impl FnOnce() -> Result<T>) -> Result<T> {
         self.conn.execute_batch("SAVEPOINT label_write")?;
         match write() {

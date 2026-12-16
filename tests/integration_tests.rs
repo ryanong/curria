@@ -2510,3 +2510,23 @@ fn undoing_when_nothing_was_rated_is_an_error() {
 
     assert!(library.undo_rating(id, "STILL").is_err());
 }
+
+#[test]
+fn undoing_a_rating_waits_for_another_connection_to_finish_writing() {
+    let path = temp_db_path("undo-wait");
+    let holder = Library::open_with(&path, Default::default()).unwrap();
+    let library = Library::open_with(&path, Default::default()).unwrap();
+    let id = library.catalog().upsert_track(&sample_metadata("/music/track.mp3")).unwrap();
+    library.label_track().run("/music/track.mp3", "STILL", Some(5)).unwrap();
+    let held = holder.db().transaction().unwrap();
+    holder.catalog().upsert_track(&sample_metadata("/music/other.mp3")).unwrap();
+
+    let undoing = std::thread::spawn(move || {
+        library.undo_rating(id, "STILL").unwrap();
+        labels_of(&library, id)
+    });
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    held.commit().unwrap();
+
+    assert!(undoing.join().unwrap().is_empty());
+}
