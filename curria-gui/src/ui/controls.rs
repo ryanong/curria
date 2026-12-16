@@ -1,10 +1,11 @@
-use gpui_kit::component::Sizable as _;
+use gpui_kit::base::v_flex;
+use gpui_kit::component::{Disableable as _, Sizable as _};
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_kit::{
-    App, ElementId, FontWeight, Hsla, ParentElement as _, SharedString, Styled as _, px, rgb, svg, transparent_black,
+    App, ElementId, FontWeight, Hsla, ParentElement as _, SharedString, Styled as _, div, px, rgb, svg, transparent_black,
 };
 
-use crate::look::{self, BACKGROUND, OUTLINE, Rgb, TEXT};
+use crate::look::{self, BACKGROUND, OUTLINE, Rgb, TEXT, TEXT_MUTED};
 use crate::ui::assets::{PAUSE, PLAY};
 
 const CONTROL_HEIGHT: f32 = 44.0;
@@ -21,6 +22,50 @@ pub fn plain_button(id: impl Into<ElementId>, label: impl Into<SharedString>, in
 
 pub fn outlined_button(id: impl Into<ElementId>, label: impl Into<SharedString>, cx: &App) -> Button {
     plain_button(id, label, TEXT, cx).border_1().border_color(rgb(OUTLINE))
+}
+
+/// A plain button that shows the key that does the same.
+pub fn keyed_button(id: &'static str, label: &'static str, key: &'static str, disabled: bool, cx: &App) -> Button {
+    let ink = if disabled { OUTLINE } else { TEXT };
+    plain_button(id, label, ink, cx)
+        .disabled(disabled)
+        .child(div().ml_1().text_size(px(look::size::SMALL)).text_color(rgb(TEXT_MUTED)).child(key))
+}
+
+/// A large answer with the key that gives it underneath.
+pub struct AnswerButton {
+    pub word: &'static str,
+    pub key: &'static str,
+    pub fill: Rgb,
+    pub ink: Rgb,
+    pub key_ink: Rgb,
+}
+
+impl AnswerButton {
+    pub fn render(self, cx: &App) -> Button {
+        Button::new(self.word)
+            .custom(variant(rgb(self.fill).into(), self.ink, cx))
+            .accessibility_label(self.word)
+            .bg(rgb(self.fill))
+            .flex_1()
+            .h(px(120.))
+            .rounded(px(16.))
+            .child(
+                v_flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .child(
+                        div()
+                            .font_family(look::font::DISPLAY)
+                            .font_weight(FontWeight::BOLD)
+                            .text_size(px(look::size::ANSWER))
+                            .line_height(px(look::size::ANSWER))
+                            .text_color(rgb(self.ink))
+                            .child(self.word),
+                    )
+                    .child(div().text_size(px(look::size::SMALL)).text_color(rgb(self.key_ink)).child(self.key)),
+            )
+    }
 }
 
 /// The round button that plays or pauses a song.

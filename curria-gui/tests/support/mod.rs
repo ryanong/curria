@@ -1,0 +1,128 @@
+//! A library of made-up songs, and the app's state on it with a player that
+//! makes no sound.
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use curria::Library;
+use curria::catalog::{Fit, TrackId, TrackMetadata};
+use curria::embedding::VERSION;
+use curria::embedding::repository::{ChunkEmbedding, TrackEmbedding};
+use curria_gui::playback::{Engine, OpenError, Output, Song, SongOpener};
+use curria_gui::state::LibraryState;
+use curria_gui::workers::{Event, JobWorker, PlaybackWorker, QueryWorker, UpdateTiming, UpdateWorker};
+
+pub const TAG: &str = "LYRICAL";
+pub const SONG_SECS: f64 = 300.0;
+
+struct SilentSong;
+
+impl Song for SilentSong {
+    fn duration_secs(&self) -> Option<f64> {
+        Some(SONG_SECS)
+    }
+
+    fn seek(&mut self, _: f64) -> anyhow::Result<()> {
+        Ok(())
+    }
+
+    fn read(&mut self, out: &mut Vec<f32>) -> anyhow::Result<bool> {
+        out.extend([0.0; 200]);
+        Ok(true)
+    }
+}
+
+/// Opens every song but those whose path says they are missing.
+struct SilentSongs;
+
+impl SongOpener for SilentSongs {
+    fn open(&self, path: &str, _: u32) -> Result<Box<dyn Song>, OpenError> {
+        if path.contains("missing") { Err(OpenError::Missing) } else { Ok(Box::new(SilentSong)) }
+    }
+}
+
+/// Takes samples and never plays them, so positions stay where they start.
+#[derive(Default)]
+struct StoppedOutput {
+    queued: usize,
+}
+
+impl Output for StoppedOutput {
+    fn ensure_ready(&mut self) -> Result<u32, String> {
+        Ok(100)
+    }
+
+    fn queued_frames(&self) -> usize {
+        self.queued
+    }
+
+    fn push(&mut self, stereo: &[f32]) {
+        self.queued += stereo.len() / 2;
+    }
+
+    fn clear(&mut self) {
+        self.queued = 0;
+    }
+
+    fn set_running(&mut self, _: bool) {}
+
+    fn is_lost(&self) -> bool {
+        false
+    }
+}
+
+/// A library with one example of the tag and these songs, closest to the
+/// example first.
+pub fn library_of(name: &str, songs: &[&str]) -> PathBuf {
+    let unique = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    let path = std::env::temp_dir().join(format!("curria-gui-teach-{name}-{unique}.db"));
+    let library = open(&path);
+    let example = add_song(&library, "example", 0.0);
+    library.catalog().assign(example, TAG, Fit::new(5).unwrap()).unwrap();
+    for (nth, song) in songs.iter().enumerate() {
+        add_song(&library, song, 0.1 * (nth + 1) as f32);
+    }
+    path
+}
+
+pub fn open(path: &Path) -> Library {
+    Library::open_with(path, Default::default()).unwrap()
+}
+
+pub fn state_on(path: &Path) -> (LibraryState, flume::Receiver<Event>) {
+    let (sender, events) = flume::unbounded();
+    let never = UpdateTiming { settle: Duration::from_secs(3600), idle: Duration::from_secs(3600) };
+    let state = LibraryState::new(
+        QueryWorker::spawn(open(path), sender.clone()),
+        JobWorker::spawn(open(path), sender.clone()),
+        UpdateWorker::spawn(open(path), sender.clone(), never),
+        PlaybackWorker::spawn_with(sender, || Engine::new(Box::new(SilentSongs), Box::new(StoppedOutput::default()))),
+    );
+    (state, events)
+}
+
+/// Whether the song being asked about is the one playing.
+pub fn current_plays(state: &LibraryState) -> bool {
+    let current = state.teaching().and_then(|run| run.current()).map(|song| song.track.id());
+    state.player().loaded().is_some_and(|loaded| loaded.playing && Some(loaded.track) == current)
+}
+
+pub fn path_of(song: &str) -> String {
+    format!("/music/{song}.mp3")
+}
+
+fn add_song(library: &Library, title: &str, distance: f32) -> TrackId {
+    let metadata = TrackMetadata {
+        path: path_of(title),
+        title: Some(title.to_string()),
+        duration_secs: Some(SONG_SECS),
+        ..TrackMetadata::default()
+    };
+    let track = library.catalog().upsert_track(&metadata).unwrap();
+    let mut embedding = vec![0.0; 512];
+    embedding[0] = 1.0;
+    embedding[1] = distance;
+    let chunk = ChunkEmbedding { chunk_index: 0, offset_secs: 0.0, embedding };
+    library.embeddings().write(track, &TrackEmbedding::from_chunks(vec![chunk]), VERSION).unwrap();
+    track
+}

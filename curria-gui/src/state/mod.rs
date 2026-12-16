@@ -3,7 +3,6 @@
 //! depends on the toolkit.
 
 mod answers;
-mod candidate_queue;
 mod job_status;
 mod learning;
 mod navigation;
@@ -12,6 +11,9 @@ mod player;
 mod playlists;
 mod search;
 mod tag_colours;
+mod teach_key;
+mod teach_run;
+mod teaching;
 #[cfg(test)]
 pub(crate) mod test_tracks;
 mod track_list;
@@ -19,11 +21,10 @@ mod track_row;
 
 use std::sync::Arc;
 
-use curria::catalog::TrackId;
+use curria::catalog::{AudioSource, TrackId};
 use curria::{ExistingExamples, HomePlaylistId, LabelOutcome, ListedTrack, MarkOutcome, TrackOrder, WriteReport};
 
 pub use answers::{Answer, Undoable, tag_to_add};
-pub use candidate_queue::CandidateQueue;
 pub use job_status::{RunningJob, job_name, summarize};
 pub use learning::Learning;
 pub use navigation::{Area, Navigation};
@@ -32,6 +33,8 @@ pub use player::{Loaded, Player, position_of_click};
 pub use playlists::{PendingDecision, Playlists};
 pub use search::Search;
 pub use tag_colours::TagColours;
+pub use teach_key::TeachAction;
+pub use teach_run::{SONGS_PER_RUN, TeachRun, Verdict};
 pub use track_list::TrackList;
 pub use track_row::{RowTag, SHAPE_PARTS, Suggestion, TrackRow};
 
@@ -40,10 +43,6 @@ use crate::workers::{
     Event, JobCommand, JobId, JobKind, JobWorker, PlaybackCommand, PlaybackWorker, QueryCommand, QueryWorker,
     RequestId, UpdateSignal, UpdateWorker,
 };
-
-/// The fit a candidate gets when the user says it belongs, or doesn't.
-const ACCEPTED_FIT: u8 = 5;
-const REJECTED_FIT: u8 = 1;
 
 pub struct LibraryState {
     queries: QueryWorker,
@@ -58,7 +57,7 @@ pub struct LibraryState {
     tag_colours: TagColours,
     player: Player,
     last_rating: Option<Undoable>,
-    queue: CandidateQueue,
+    teaching: Option<TeachRun>,
     playlists: Playlists,
     running_job: Option<RunningJob>,
     learning: Learning,
@@ -80,7 +79,7 @@ impl LibraryState {
             tag_colours: TagColours::default(),
             player: Player::default(),
             last_rating: None,
-            queue: CandidateQueue::default(),
+            teaching: None,
             playlists: Playlists::default(),
             running_job: None,
             learning: Learning::default(),
@@ -127,12 +126,9 @@ impl LibraryState {
         self.last_rating.as_ref()
     }
 
-    pub fn queue(&self) -> &CandidateQueue {
-        &self.queue
-    }
-
-    pub fn current_candidate(&self) -> Option<&ListedTrack> {
-        self.queue.current().and_then(|id| self.tracks.find(id))
+    /// The run of songs being answered, while its screen is open.
+    pub fn teaching(&self) -> Option<&TeachRun> {
+        self.teaching.as_ref()
     }
 
     pub fn playlists(&self) -> &Playlists {
@@ -195,11 +191,14 @@ impl LibraryState {
 
     /// Play a song from `fraction` of the way along it, from 0 to 1.
     pub fn play(&mut self, id: TrackId, fraction: f32) {
-        let Some(listed) = self.tracks.find(id) else { return };
-        let (path, duration) = (listed.track.path().to_string(), listed.track.source.duration_secs);
-        let from_secs = duration.map_or(0.0, |duration| position_of_click(duration, fraction));
-        self.player.requested(id, path.clone(), duration);
-        self.playback.send(PlaybackCommand::Play { path, from_secs });
+        let Some(source) = self.tracks.find(id).map(|listed| listed.track.source.clone()) else { return };
+        let from_secs = source.duration_secs.map_or(0.0, |duration| position_of_click(duration, fraction));
+        self.play_from(source, from_secs);
+    }
+
+    fn play_from(&mut self, source: AudioSource, from_secs: f64) {
+        self.player.requested(source.id, source.path.clone(), source.duration_secs);
+        self.playback.send(PlaybackCommand::Play { path: source.path, from_secs });
     }
 
     /// The play button on a song's row: pause or resume the song that is
@@ -248,33 +247,6 @@ impl LibraryState {
     fn rate_loaded(&mut self, track: TrackId, path: String, tag: String, fit: Option<u8>) {
         self.last_rating = Some(Undoable { track, tag: tag.clone() });
         self.send_label(path, tag, fit);
-    }
-
-    pub fn work_through_candidates(&mut self, label: String) {
-        let request = self.take_request_id();
-        self.queue.awaiting(request, label.clone());
-        self.queries.send(QueryCommand::Suggest { request, label });
-    }
-
-    pub fn accept_candidate(&mut self) {
-        self.judge_candidate(ACCEPTED_FIT);
-    }
-
-    pub fn reject_candidate(&mut self) {
-        self.judge_candidate(REJECTED_FIT);
-    }
-
-    pub fn skip_candidate(&mut self) {
-        self.queue.advance();
-    }
-
-    fn judge_candidate(&mut self, fit: u8) {
-        let (Some(listed), Some(label)) = (self.current_candidate(), self.queue.label()) else {
-            return;
-        };
-        let (path, label) = (listed.track.path().to_string(), label.to_string());
-        self.send_label(path, label, Some(fit));
-        self.queue.advance();
     }
 
     fn send_label(&mut self, path: String, label: String, fit: Option<u8>) {
@@ -351,7 +323,7 @@ impl LibraryState {
             Event::Tags { tags, .. } => self.tag_colours.know(tags),
             Event::RatingUndone { .. } => self.rating_changed(),
             Event::Playback(event) => self.playback_happened(event),
-            Event::Suggestions { request, suggestions, .. } => self.queue.receive(request, suggestions),
+            Event::Suggestions { request, suggestions, .. } => self.songs_to_teach(request, suggestions),
             Event::Labeled { outcome, .. } => self.labeled(outcome),
             Event::Playlists { request, playlists } => self.playlists.receive(request, playlists),
             Event::Marked { outcome, .. } => self.marked(outcome),
@@ -402,6 +374,10 @@ impl LibraryState {
     }
 
     fn playback_happened(&mut self, event: PlaybackEvent) {
+        if self.teaching_cannot_open(&event) {
+            self.player.apply(&event);
+            return self.pass_over_unplayable_song();
+        }
         self.player.apply(&event);
         match event {
             PlaybackEvent::CouldNotPlay { reason, .. } => self.notices.push(Notice::Error(reason.to_string())),
@@ -434,6 +410,9 @@ impl LibraryState {
         if self.playlists.owns(request) {
             self.playlists.fail(request, message);
             return;
+        }
+        if self.teaching.as_ref().is_some_and(|run| run.owns(request)) {
+            self.teaching = None;
         }
         if self.search.owns(request) {
             self.search.fail();

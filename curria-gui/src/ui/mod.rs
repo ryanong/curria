@@ -2,7 +2,6 @@
 
 mod appearance;
 mod assets;
-mod candidate_panel;
 mod controls;
 mod job_bar;
 mod library_screen;
@@ -13,6 +12,9 @@ mod playlists_panel;
 mod shape;
 mod song_list;
 mod tag_chip;
+mod teach_aside;
+mod teach_chooser;
+mod teach_screen;
 mod toolbar;
 
 pub use appearance::dress;

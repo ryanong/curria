@@ -18,6 +18,15 @@ pub struct Loaded {
     pub ended: bool,
 }
 
+impl Loaded {
+    /// The position `by_secs` away, kept inside the song and at least
+    /// `before_end` short of its end.
+    pub fn position_after(&self, by_secs: f64, before_end: f64) -> f64 {
+        let latest = self.duration_secs.map_or(f64::INFINITY, |duration| (duration - before_end).max(0.0));
+        (self.position_secs + by_secs).clamp(0.0, latest)
+    }
+}
+
 impl Player {
     pub fn requested(&mut self, track: TrackId, path: String, duration_secs: Option<f64>) {
         self.requested = Some(Loaded { track, path, duration_secs, position_secs: 0.0, playing: false, ended: false });
@@ -31,7 +40,7 @@ impl Player {
             PlaybackEvent::Paused | PlaybackEvent::OutputLost { .. } => self.set_playing(false),
             PlaybackEvent::Stopped => self.loaded = None,
             PlaybackEvent::Finished => self.finish(),
-            PlaybackEvent::CouldNotPlay { .. } => self.requested = None,
+            PlaybackEvent::CouldNotPlay { path, .. } => drop(self.take_request_for(path)),
         }
     }
 
@@ -53,8 +62,18 @@ impl Player {
         Some((loaded.position_secs / duration).clamp(0.0, 1.0) as f32)
     }
 
+    /// Whether `path` is the song last asked for and it has not started yet.
+    pub fn is_opening(&self, path: &str) -> bool {
+        self.requested.as_ref().is_some_and(|requested| requested.path == path)
+    }
+
+    /// An answer about an earlier song leaves the latest request waiting.
+    fn take_request_for(&mut self, path: &str) -> Option<Loaded> {
+        self.requested.take_if(|requested| requested.path == path)
+    }
+
     fn start(&mut self, path: &str, duration_secs: Option<f64>, from_secs: f64) {
-        let Some(requested) = self.requested.take().filter(|requested| requested.path == path) else { return };
+        let Some(requested) = self.take_request_for(path) else { return };
         self.loaded = Some(Loaded {
             duration_secs: duration_secs.or(requested.duration_secs),
             position_secs: from_secs,
@@ -120,6 +139,17 @@ mod tests {
     }
 
     #[test]
+    fn a_jump_stays_inside_the_song() {
+        let mut player = Player::default();
+        started(&mut player, 1, "/music/a.mp3", 240.0, 235.0);
+
+        let loaded = player.loaded().unwrap();
+
+        assert_eq!(loaded.position_after(10.0, 1.0), 239.0);
+        assert_eq!(loaded.position_after(-300.0, 1.0), 0.0);
+    }
+
+    #[test]
     fn a_song_that_started_is_loaded_and_playing() {
         let mut player = Player::default();
 
@@ -151,6 +181,19 @@ mod tests {
 
         assert_eq!(player.loaded().map(|loaded| loaded.track), Some(TrackId(1)));
         assert!(player.is_playing());
+    }
+
+    #[test]
+    fn a_song_passed_over_before_it_started_does_not_hide_the_next() {
+        let mut player = Player::default();
+        player.requested(TrackId(1), "/music/a.mp3".into(), None);
+        player.requested(TrackId(2), "/music/b.mp3".into(), None);
+
+        for path in ["/music/a.mp3", "/music/b.mp3"] {
+            player.apply(&PlaybackEvent::Started { path: path.into(), duration_secs: None, from_secs: 0.0 });
+        }
+
+        assert!(player.has_loaded(TrackId(2)));
     }
 
     #[test]

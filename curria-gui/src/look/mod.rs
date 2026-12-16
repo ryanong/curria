@@ -9,6 +9,8 @@ pub use tag_palette::tag_colour;
 pub type Rgb = u32;
 
 pub const BACKGROUND: Rgb = 0x0d1615;
+/// Beside the page, such as the lists on the teach screen.
+pub const ASIDE: Rgb = 0x121e1c;
 pub const SURFACE: Rgb = 0x172623;
 pub const RAISED: Rgb = 0x1f2d2a;
 pub const SELECTED: Rgb = 0x27403a;
@@ -21,6 +23,12 @@ pub const ACCENT: Rgb = 0xf3c650;
 pub const ON_ACCENT: Rgb = 0x1c1603;
 pub const PARTLY: Rgb = 0x5a4d1c;
 pub const ON_PARTLY: Rgb = 0xffeeb8;
+pub const PARTLY_WORD: Rgb = 0xe6d592;
+
+/// The key under each answer, quieter than the answer itself.
+pub const KEY_ON_ACCENT: Rgb = 0x4a3b08;
+pub const KEY_ON_PARTLY: Rgb = 0xe6d592;
+pub const KEY_ON_SELECTED: Rgb = 0xbccdc7;
 
 pub mod size {
     pub const CAPTION: f32 = 12.0;
@@ -29,6 +37,18 @@ pub mod size {
     pub const TITLE: f32 = 18.0;
     pub const BRAND: f32 = 24.0;
     pub const SEARCH: f32 = 46.0;
+    pub const ARTIST: f32 = 22.0;
+    pub const ANSWER: f32 = 34.0;
+    pub const HEADLINE: f32 = 72.0;
+}
+
+/// A song's title on the teach screen: smaller the longer it is, so it fits.
+pub fn title_size(title: &str) -> f32 {
+    match title.chars().count() {
+        0..18 => 92.0,
+        18..34 => 68.0,
+        _ => 52.0,
+    }
 }
 
 pub mod font {

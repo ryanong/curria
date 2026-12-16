@@ -1,0 +1,330 @@
+//! Runs of songs to teach a tag, from the keys pressed to what the library
+//! holds.
+
+mod support;
+
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use curria::catalog::{Fit, TrackId};
+use curria_gui::state::{Answer, LibraryState, Notice, TeachAction};
+use curria_gui::workers::Event;
+use support::{SONG_SECS, TAG, current_plays, library_of, open, path_of, state_on};
+
+struct App {
+    state: LibraryState,
+    events: flume::Receiver<Event>,
+    path: PathBuf,
+}
+
+impl App {
+    fn with_songs(name: &str, songs: &[&str]) -> Self {
+        let path = library_of(name, songs);
+        let (state, events) = state_on(&path);
+        let mut app = Self { state, events, path };
+        app.state.refresh_tracks();
+        app.until(|state| state.tracks().len() > 0);
+        app
+    }
+
+    fn until(&mut self, reached: impl Fn(&LibraryState) -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !reached(&self.state) {
+            let event = self.events.recv_deadline(deadline).expect("the app never got there");
+            self.state.apply(event);
+        }
+    }
+
+    /// Start a run, and wait for its first song to play.
+    fn teach(&mut self) {
+        self.state.teach(TAG.into());
+        self.until(|state| state.teaching().is_some_and(|run| !run.is_loading()));
+        self.until_current_plays();
+    }
+
+    fn until_current_plays(&mut self) {
+        self.until(current_plays);
+    }
+
+    fn press(&mut self, key: &str) {
+        self.state.do_while_teaching(TeachAction::for_key(key).expect("the key does nothing"));
+    }
+
+    fn current(&self) -> Option<String> {
+        self.state.teaching()?.current().map(|song| song.track.display_title().to_string())
+    }
+
+    fn songs_left(&self) -> usize {
+        self.state.teaching().unwrap().songs_left()
+    }
+
+    fn position(&self) -> f64 {
+        self.state.player().loaded().unwrap().position_secs
+    }
+
+    /// Wait until a rating, or its undoing, shows in the library.
+    fn saved_fit_becomes(&self, song: &str, fit: Option<u8>) {
+        let library = open(&self.path);
+        let track = library.catalog().track_id_at(&path_of(song)).unwrap().unwrap();
+        let saved = || {
+            let labels = library.catalog().labels_for(track).unwrap();
+            labels.iter().find(|label| label.name == TAG).and_then(|label| label.fit)
+        };
+        let wanted = fit.map(|fit| Fit::new(fit).unwrap());
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while saved() != wanted && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(saved(), wanted);
+    }
+}
+
+#[test]
+fn a_run_has_ten_songs_when_more_are_left() {
+    let songs: Vec<String> = (0..12).map(|nth| format!("song {nth}")).collect();
+    let songs: Vec<&str> = songs.iter().map(String::as_str).collect();
+    let mut app = App::with_songs("ten", &songs);
+
+    app.teach();
+
+    assert_eq!(app.songs_left(), 10);
+}
+
+#[test]
+fn a_run_is_as_long_as_what_is_left() {
+    let mut app = App::with_songs("few", &["a", "b", "c", "d"]);
+
+    app.teach();
+
+    assert_eq!(app.songs_left(), 4);
+    assert!(app.state.teaching().unwrap().is_short());
+}
+
+#[test]
+fn songs_stay_the_same_when_the_library_is_listed_again_during_a_run() {
+    let mut app = App::with_songs("fixed", &["a", "b", "c"]);
+    app.teach();
+    app.press("1");
+    app.saved_fit_becomes("a", Some(5));
+
+    app.state.refresh_tracks();
+    app.until(|state| state.tracks().find(TrackId(2)).is_some_and(|song| !song.labels.is_empty()));
+
+    assert_eq!(app.current(), Some("b".into()));
+    assert_eq!(app.songs_left(), 2);
+}
+
+#[test]
+fn key_1_saves_yes_and_asks_about_the_next_song() {
+    let mut app = App::with_songs("yes", &["a", "b"]);
+    app.teach();
+
+    app.press("1");
+
+    assert_eq!(app.current(), Some("b".into()));
+    app.saved_fit_becomes("a", Some(5));
+}
+
+#[test]
+fn key_2_saves_partly() {
+    let mut app = App::with_songs("partly", &["a", "b"]);
+    app.teach();
+
+    app.press("2");
+
+    app.saved_fit_becomes("a", Some(3));
+}
+
+#[test]
+fn key_3_saves_no() {
+    let mut app = App::with_songs("no", &["a", "b"]);
+    app.teach();
+
+    app.press("3");
+
+    app.saved_fit_becomes("a", Some(1));
+}
+
+#[test]
+fn s_moves_on_and_leaves_the_song_unrated() {
+    let mut app = App::with_songs("skip", &["a", "b"]);
+    app.teach();
+
+    app.press("s");
+    app.press("1");
+
+    app.saved_fit_becomes("b", Some(5));
+    app.saved_fit_becomes("a", None);
+}
+
+#[test]
+fn the_up_arrow_returns_to_the_previous_song_and_plays_it() {
+    let mut app = App::with_songs("previous", &["a", "b"]);
+    app.teach();
+    app.press("1");
+    app.until_current_plays();
+
+    app.press("up");
+    app.until_current_plays();
+
+    assert_eq!(app.current(), Some("a".into()));
+    app.saved_fit_becomes("a", Some(5));
+}
+
+#[test]
+fn the_down_arrow_goes_to_the_next_song() {
+    let mut app = App::with_songs("next", &["a", "b"]);
+    app.teach();
+
+    app.press("down");
+
+    assert_eq!(app.current(), Some("b".into()));
+}
+
+#[test]
+fn a_song_can_be_picked_from_the_run() {
+    let mut app = App::with_songs("pick", &["a", "b", "c"]);
+    app.teach();
+    let last = app.state.teaching().unwrap().songs().last().unwrap().0.track.id();
+
+    app.state.teach_song(last);
+    app.until_current_plays();
+
+    assert_eq!(app.current(), Some("c".into()));
+}
+
+#[test]
+fn answering_again_replaces_the_answer_and_goes_to_the_next_unanswered_song() {
+    let mut app = App::with_songs("change", &["a", "b", "c"]);
+    app.teach();
+    app.press("3");
+    app.press("1");
+    app.press("up");
+    app.press("up");
+
+    app.press("1");
+
+    assert_eq!(app.current(), Some("c".into()));
+    app.saved_fit_becomes("a", Some(5));
+}
+
+#[test]
+fn z_clears_the_answer_of_the_song_gone_back_to_and_stays_on_it() {
+    let mut app = App::with_songs("clear", &["a", "b"]);
+    app.teach();
+    app.press("3");
+    app.saved_fit_becomes("a", Some(1));
+    app.press("up");
+
+    app.press("z");
+
+    assert_eq!(app.current(), Some("a".into()));
+    app.saved_fit_becomes("a", None);
+}
+
+#[test]
+fn z_clears_a_changed_answer_completely() {
+    let mut app = App::with_songs("clear-changed", &["a", "b"]);
+    app.teach();
+    app.press("3");
+    app.press("up");
+    app.press("1");
+    app.saved_fit_becomes("a", Some(5));
+    app.press("up");
+
+    app.press("z");
+
+    app.saved_fit_becomes("a", None);
+}
+
+#[test]
+fn each_song_starts_a_third_of_the_way_in() {
+    let mut app = App::with_songs("start", &["a", "b"]);
+    app.teach();
+    let first = app.position();
+
+    app.press("1");
+    app.until_current_plays();
+
+    assert!((first - SONG_SECS / 3.0).abs() < 0.1, "started at {first}");
+    assert!((app.position() - SONG_SECS / 3.0).abs() < 0.1, "started at {}", app.position());
+}
+
+#[test]
+fn space_pauses_and_plays_again() {
+    let mut app = App::with_songs("space", &["a"]);
+    app.teach();
+
+    app.press("space");
+    app.until(|state| !state.player().is_playing());
+    app.press("space");
+    app.until(|state| state.player().is_playing());
+}
+
+#[test]
+fn the_right_arrow_jumps_ten_seconds_forward() {
+    let mut app = App::with_songs("right", &["a"]);
+    app.teach();
+
+    app.press("right");
+
+    app.until(|state| state.player().loaded().unwrap().position_secs > 109.9);
+    assert!((app.position() - 110.0).abs() < 0.1);
+}
+
+#[test]
+fn the_left_arrow_jumps_ten_seconds_back() {
+    let mut app = App::with_songs("left", &["a"]);
+    app.teach();
+
+    app.press("left");
+
+    app.until(|state| state.player().loaded().unwrap().position_secs < 90.1);
+    assert!((app.position() - 90.0).abs() < 0.1);
+}
+
+#[test]
+fn a_song_whose_file_is_missing_is_passed_over_with_a_note() {
+    let mut app = App::with_songs("missing", &["a", "missing", "c"]);
+    app.teach();
+
+    app.press("1");
+    app.until_current_plays();
+
+    assert_eq!(app.current(), Some("c".into()));
+    assert!(matches!(app.state.take_notices().as_slice(), [Notice::Info(note)] if note.contains("missing")));
+}
+
+#[test]
+fn leaving_early_keeps_the_answers_given() {
+    let mut app = App::with_songs("leave", &["a", "b", "c"]);
+    app.teach();
+    app.press("1");
+
+    app.state.finish_teaching();
+
+    assert!(app.state.teaching().is_none());
+    app.saved_fit_becomes("a", Some(5));
+}
+
+#[test]
+fn the_sound_stops_when_the_run_ends() {
+    let mut app = App::with_songs("end", &["a"]);
+    app.teach();
+
+    app.press("1");
+
+    app.until(|state| !state.player().is_playing());
+    assert_eq!(app.current(), None);
+    assert_eq!(app.state.teaching().unwrap().count(Answer::Yes), 1);
+}
+
+#[test]
+fn a_run_that_cannot_start_is_closed_with_an_error() {
+    let mut app = App::with_songs("unknown", &["a"]);
+
+    app.state.teach("NEVER USED".into());
+    app.until(|state| state.teaching().is_none());
+
+    assert!(matches!(app.state.take_notices().as_slice(), [Notice::Error(_)]));
+}

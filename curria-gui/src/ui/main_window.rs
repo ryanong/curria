@@ -2,25 +2,27 @@ use gpui_kit::base::v_flex;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    Styled as _, Subscription, Window, div, px, rgb,
+    AnyElement, App, AppContext as _, Context, Div, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    Styled as _, Subscription, Window, div, prelude::FluentBuilder as _, px, rgb,
 };
 
 use crate::look::{self, BACKGROUND, PAGE_MARGIN, TEXT};
 use crate::state::{Area, LibraryState, Notice};
-use crate::ui::candidate_panel::CandidatePanel;
 use crate::ui::job_bar::JobBar;
 use crate::ui::library_screen::LibraryScreen;
 use crate::ui::nav_bar::NavBar;
 use crate::ui::player_bar::PlayerBar;
 use crate::ui::playlists_panel::PlaylistsPanel;
+use crate::ui::teach_chooser::TeachChooser;
+use crate::ui::teach_screen::TeachScreen;
 
 pub struct MainWindow {
     state: Entity<LibraryState>,
     nav_bar: Entity<NavBar>,
     job_bar: Entity<JobBar>,
     library: Entity<LibraryScreen>,
-    candidates: Entity<CandidatePanel>,
+    teach_chooser: Entity<TeachChooser>,
+    teach: Entity<TeachScreen>,
     playlists: Entity<PlaylistsPanel>,
     player: Entity<PlayerBar>,
     _subscriptions: Vec<Subscription>,
@@ -37,7 +39,8 @@ impl MainWindow {
             nav_bar: cx.new(|cx| NavBar::new(state.clone(), cx)),
             job_bar: cx.new(|cx| JobBar::new(state.clone(), cx)),
             library: cx.new(|cx| LibraryScreen::new(state.clone(), window, cx)),
-            candidates: cx.new(|cx| CandidatePanel::new(state.clone(), window, cx)),
+            teach_chooser: cx.new(|cx| TeachChooser::new(state.clone(), cx)),
+            teach: cx.new(|cx| TeachScreen::new(state.clone(), cx)),
             playlists: cx.new(|cx| PlaylistsPanel::new(state.clone(), window, cx)),
             player: cx.new(|cx| PlayerBar::new(state.clone(), window, cx)),
             state,
@@ -50,6 +53,9 @@ impl MainWindow {
         for notice in notices {
             window.push_notification(notification(notice), cx);
         }
+        if state.read(cx).teaching().is_some() {
+            self.teach.update(cx, |teach, cx| teach.take_keys(window, cx));
+        }
         cx.notify();
     }
 
@@ -57,7 +63,7 @@ impl MainWindow {
     fn area(&self, area: Area) -> AnyElement {
         match area {
             Area::Library => self.library.clone().into_any_element(),
-            Area::NewSongs => on_page(self.candidates.clone()),
+            Area::NewSongs => on_page(self.teach_chooser.clone()),
             Area::Tags => on_page(self.playlists.clone()),
             Area::Sources => on_page(self.job_bar.clone()),
         }
@@ -67,6 +73,15 @@ impl MainWindow {
     fn job_in_progress(&self, open: Area, cx: &App) -> Option<AnyElement> {
         let running = self.state.read(cx).running_job().is_some();
         (running && open != Area::Sources).then(|| on_page(self.job_bar.clone()))
+    }
+
+    fn render_areas(&self, window: Div, cx: &App) -> Div {
+        let open = self.state.read(cx).navigation().current();
+        window
+            .child(self.nav_bar.clone())
+            .children(self.job_in_progress(open, cx))
+            .child(div().flex_1().min_h_0().overflow_hidden().child(self.area(open)))
+            .child(self.player.clone())
     }
 }
 
@@ -84,7 +99,7 @@ fn notification(notice: Notice) -> Notification {
 
 impl Render for MainWindow {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let open = self.state.read(cx).navigation().current();
+        let teaching = self.state.read(cx).teaching().is_some();
         v_flex()
             .size_full()
             .bg(rgb(BACKGROUND))
@@ -95,9 +110,6 @@ impl Render for MainWindow {
             .on_scroll(cx.listener(|this, _, _, cx| this.state.read(cx).user_is_active()))
             .capture_any_mouse_down(cx.listener(|this, _, _, cx| this.state.read(cx).user_is_active()))
             .capture_key_down(cx.listener(|this, _, _, cx| this.state.read(cx).user_is_active()))
-            .child(self.nav_bar.clone())
-            .children(self.job_in_progress(open, cx))
-            .child(div().flex_1().min_h_0().overflow_hidden().child(self.area(open)))
-            .child(self.player.clone())
+            .map(|window| if teaching { window.child(self.teach.clone()) } else { self.render_areas(window, cx) })
     }
 }

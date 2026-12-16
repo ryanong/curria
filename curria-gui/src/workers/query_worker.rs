@@ -7,6 +7,7 @@ use curria::search::{RankMode, SearchFilters};
 use curria::{ExistingExamples, HomePlaylistId, Library, PlaylistWrite, SearchReport, TrackOrder};
 
 use super::events::{Event, RequestId};
+use crate::state::SONGS_PER_RUN;
 
 /// How many hits a search returns.
 const SEARCH_LIMIT: usize = 50;
@@ -15,6 +16,7 @@ const SEARCH_LIMIT: usize = 50;
 pub enum QueryCommand {
     ListTracks { request: RequestId, label: Option<String>, order: TrackOrder },
     Search { request: RequestId, query: String, label: Option<String> },
+    /// Different songs nobody has rated for a label, closest to its examples first.
     Suggest { request: RequestId, label: String },
     Label { request: RequestId, path: String, label: String, fit: Option<u8> },
     /// Take back the user's latest rating of a track's label.
@@ -88,7 +90,7 @@ impl Answerer {
                 })
             }
             QueryCommand::Suggest { request, label } => {
-                reply(request, library.suggest_candidates().run(&label), |suggestions| {
+                reply(request, library.suggest_candidates().one_per_song(&label, SONGS_PER_RUN), |suggestions| {
                     Event::Suggestions { request, label, suggestions }
                 })
             }
