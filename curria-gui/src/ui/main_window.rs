@@ -1,51 +1,46 @@
-use gpui_kit::base::{h_flex, v_flex};
+use gpui_kit::base::v_flex;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::resizable::{h_resizable, resizable_panel};
-use gpui_kit::component::table::{DataTable, TableEvent, TableState};
 use gpui_kit::{
-    AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Render, Styled as _,
-    Subscription, Window, div, px,
+    AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    Styled as _, Subscription, Window, div, px, rgb,
 };
 
-use crate::state::{LibraryState, Notice};
+use crate::look::{self, BACKGROUND, PAGE_MARGIN, TEXT};
+use crate::state::{Area, LibraryState, Notice};
 use crate::ui::candidate_panel::CandidatePanel;
 use crate::ui::job_bar::JobBar;
+use crate::ui::library_screen::LibraryScreen;
+use crate::ui::nav_bar::NavBar;
+use crate::ui::player_bar::PlayerBar;
 use crate::ui::playlists_panel::PlaylistsPanel;
-use crate::ui::toolbar::Toolbar;
-use crate::ui::track_detail::TrackDetail;
-use crate::ui::track_table::TrackTable;
 
 pub struct MainWindow {
     state: Entity<LibraryState>,
-    toolbar: Entity<Toolbar>,
+    nav_bar: Entity<NavBar>,
     job_bar: Entity<JobBar>,
-    playlists: Entity<PlaylistsPanel>,
-    table: Entity<TableState<TrackTable>>,
-    detail: Entity<TrackDetail>,
+    library: Entity<LibraryScreen>,
     candidates: Entity<CandidatePanel>,
+    playlists: Entity<PlaylistsPanel>,
+    player: Entity<PlayerBar>,
     _subscriptions: Vec<Subscription>,
 }
 
 impl MainWindow {
     pub fn new(state: Entity<LibraryState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let table = cx.new(|cx| TableState::new(TrackTable::default(), window, cx));
-        let subscriptions = vec![
-            cx.observe_in(&state, window, Self::on_state_change),
-            cx.subscribe(&table, Self::on_table_event),
-        ];
+        let subscriptions = vec![cx.observe_in(&state, window, Self::on_state_change)];
         state.update(cx, |state, _| {
             state.refresh_tracks();
             state.refresh_playlists();
         });
         Self {
-            toolbar: cx.new(|cx| Toolbar::new(state.clone(), window, cx)),
+            nav_bar: cx.new(|cx| NavBar::new(state.clone(), cx)),
             job_bar: cx.new(|cx| JobBar::new(state.clone(), cx)),
-            playlists: cx.new(|cx| PlaylistsPanel::new(state.clone(), window, cx)),
-            detail: cx.new(|cx| TrackDetail::new(state.clone(), window, cx)),
+            library: cx.new(|cx| LibraryScreen::new(state.clone(), window, cx)),
             candidates: cx.new(|cx| CandidatePanel::new(state.clone(), window, cx)),
+            playlists: cx.new(|cx| PlaylistsPanel::new(state.clone(), window, cx)),
+            player: cx.new(|cx| PlayerBar::new(state.clone(), window, cx)),
             state,
-            table,
             _subscriptions: subscriptions,
         }
     }
@@ -55,29 +50,29 @@ impl MainWindow {
         for notice in notices {
             window.push_notification(notification(notice), cx);
         }
-        self.show_latest_tracks(cx);
-    }
-
-    fn on_table_event(&mut self, table: Entity<TableState<TrackTable>>, event: &TableEvent, cx: &mut Context<Self>) {
-        let TableEvent::SelectRow(row_ix) = event else { return };
-        let Some(id) = table.read(cx).delegate().track_id(*row_ix) else { return };
-        self.state.update(cx, |state, cx| {
-            state.select(id);
-            cx.notify();
-        });
-    }
-
-    fn show_latest_tracks(&mut self, cx: &mut Context<Self>) {
-        let tracks = self.state.read(cx).shown_tracks();
-        self.table.update(cx, |table, cx| {
-            if table.delegate().is_showing(&tracks) {
-                return;
-            }
-            table.delegate_mut().show(tracks);
-            table.refresh(cx);
-        });
         cx.notify();
     }
+
+    /// The panels the app already had, until each area's own screen replaces them.
+    fn area(&self, area: Area) -> AnyElement {
+        match area {
+            Area::Library => self.library.clone().into_any_element(),
+            Area::NewSongs => on_page(self.candidates.clone()),
+            Area::Tags => on_page(self.playlists.clone()),
+            Area::Sources => on_page(self.job_bar.clone()),
+        }
+    }
+
+    /// A running job stays in sight, with its Cancel button, wherever the user goes.
+    fn job_in_progress(&self, open: Area, cx: &App) -> Option<AnyElement> {
+        let running = self.state.read(cx).running_job().is_some();
+        (running && open != Area::Sources).then(|| on_page(self.job_bar.clone()))
+    }
+}
+
+/// Line a panel up with the page. The panels already have 8px of their own.
+fn on_page(panel: impl IntoElement) -> AnyElement {
+    div().px(px(PAGE_MARGIN - 8.0)).child(panel).into_any_element()
 }
 
 fn notification(notice: Notice) -> Notification {
@@ -89,29 +84,20 @@ fn notification(notice: Notice) -> Notification {
 
 impl Render for MainWindow {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let open = self.state.read(cx).navigation().current();
         v_flex()
             .size_full()
+            .bg(rgb(BACKGROUND))
+            .font_family(look::font::BODY)
+            .text_size(px(look::size::BODY))
+            .text_color(rgb(TEXT))
             .on_mouse_move(cx.listener(|this, _, _, cx| this.state.read(cx).user_is_active()))
             .on_scroll(cx.listener(|this, _, _, cx| this.state.read(cx).user_is_active()))
             .capture_any_mouse_down(cx.listener(|this, _, _, cx| this.state.read(cx).user_is_active()))
             .capture_key_down(cx.listener(|this, _, _, cx| this.state.read(cx).user_is_active()))
-            .child(self.toolbar.clone())
-            .child(self.job_bar.clone())
-            .child(
-                h_flex().flex_1().overflow_hidden().child(
-                    h_resizable("body")
-                        .child(resizable_panel().size(px(280.)).child(self.playlists.clone()))
-                        .child(resizable_panel().child(DataTable::new(&self.table).stripe(true)))
-                        .child(
-                            resizable_panel().size(px(380.)).child(
-                                v_flex()
-                                    .size_full()
-                                    .child(self.detail.clone())
-                                    .child(div().flex_1())
-                                    .child(self.candidates.clone()),
-                            ),
-                        ),
-                ),
-            )
+            .child(self.nav_bar.clone())
+            .children(self.job_in_progress(open, cx))
+            .child(div().flex_1().min_h_0().overflow_hidden().child(self.area(open)))
+            .child(self.player.clone())
     }
 }

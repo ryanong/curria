@@ -21,8 +21,7 @@ const JOBS: [JobKind; 5] = [
     JobKind::Classify { reclassify_all: false },
 ];
 
-/// Buttons to start each job and a full check, the running job's progress,
-/// and whether the model has caught up with the ratings.
+/// Buttons to start each job and a full check, and the running job's progress.
 pub struct JobBar {
     state: Entity<LibraryState>,
     warnings_open: bool,
@@ -48,16 +47,6 @@ impl JobBar {
             .label("Full check")
             .disabled(checking)
             .on_click(cx.listener(|this, _, _, cx| this.state.read(cx).request_full_check()))
-    }
-
-    fn render_learning(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let state = self.state.read(cx).learning();
-        let color = match state {
-            Learning::Failed(_) => cx.theme().danger,
-            _ => cx.theme().muted_foreground,
-        };
-        let status = state.describe()?;
-        Some(div().px_2().pb_2().text_color(color).child(status).into_any_element())
     }
 
     fn render_progress(&self, job: &RunningJob, cx: &mut Context<Self>) -> AnyElement {
@@ -108,7 +97,6 @@ impl Render for JobBar {
         let running = job.is_some();
         let buttons: Vec<_> = JOBS.iter().map(|&kind| self.render_job_button(kind, running, cx)).collect();
         let full_check = self.render_full_check_button(cx);
-        let learning = self.render_learning(cx);
         let progress = job.as_ref().map(|job| self.render_progress(job, cx));
         let warnings = job
             .as_ref()
@@ -119,7 +107,6 @@ impl Render for JobBar {
             .border_b_1()
             .border_color(cx.theme().border)
             .child(h_flex().gap_2().p_2().children(buttons).child(full_check).children(progress))
-            .children(learning)
             .children(warnings)
     }
 }

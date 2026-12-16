@@ -4,7 +4,7 @@
 use anyhow::Result;
 use std::path::Path;
 
-use crate::catalog::CatalogRepository;
+use crate::catalog::{CatalogRepository, Fit, TrackId};
 use crate::catalog::choose_home::ChooseHome;
 use crate::catalog::find_duplicates::FindDuplicates;
 use crate::catalog::label_track::LabelTrack;
@@ -164,6 +164,11 @@ impl Library {
 
     pub fn label_track(&self) -> LabelTrack<'_> {
         LabelTrack::new(&self.db)
+    }
+
+    /// Withdraw the user's latest rating of a track's label.
+    pub fn undo_rating(&self, track_id: TrackId, label: &str) -> Result<Option<Fit>> {
+        self.catalog().undo_rating(track_id, label)
     }
 
     pub fn classify(&self) -> ClassifyTracks<'_> {

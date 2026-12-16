@@ -5,6 +5,8 @@ use anyhow::Result;
 use std::collections::HashMap;
 
 use crate::catalog::{CatalogRepository, Label, Track};
+use crate::features::intensity::IntensityCurve;
+use crate::features::intensity_repository::IntensityRepository;
 use crate::infra::db::Db;
 use crate::modeling::scores::{LabelScore, ScoreRepository};
 
@@ -37,6 +39,8 @@ pub struct ListedTrack {
     pub track: Track,
     pub labels: Vec<Label>,
     pub scores: HashMap<String, LabelScore>,
+    /// How intense the track is from start to end; `None` until measured.
+    pub intensity: Option<IntensityCurve>,
 }
 
 impl ListedTrack {
@@ -70,16 +74,20 @@ impl<'a> ListTracks<'a> {
             None => catalog.tracks()?,
         };
         sort(&mut tracks, order);
+        let ids: Vec<_> = tracks.iter().map(Track::id).collect();
+        let mut curves = IntensityRepository::new(self.db.conn()).for_tracks(&ids)?;
 
         tracks
             .into_iter()
             .map(|track| {
                 let labels = catalog.labels_for(track.id())?;
                 let scores = scores.latest_for(track.id())?;
+                let intensity = curves.remove(&track.id());
                 Ok(ListedTrack {
                     track,
                     labels,
                     scores,
+                    intensity,
                 })
             })
             .collect()

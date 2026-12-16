@@ -6,5 +6,7 @@
 
 pub mod state;
 pub mod track_column;
+pub mod look;
+pub mod playback;
 pub mod ui;
 pub mod workers;

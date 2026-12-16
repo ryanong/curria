@@ -2,9 +2,10 @@ use std::path::PathBuf;
 
 use anyhow::Result;
 use curria::{Library, Paths};
+use curria_gui::look::SMALLEST_WINDOW;
 use curria_gui::state::LibraryState;
 use curria_gui::ui::MainWindow;
-use curria_gui::workers::{Event, JobWorker, QueryWorker, UpdateTiming, UpdateWorker};
+use curria_gui::workers::{Event, JobWorker, PlaybackWorker, QueryWorker, UpdateTiming, UpdateWorker};
 use gpui_kit::{App, AppContext as _, Bounds, WeakEntity, WindowBounds, WindowOptions, px, size};
 
 /// `curria-gui [DB]`: open the library at DB, or the default library.
@@ -13,11 +14,13 @@ fn main() -> Result<()> {
     let (events, inbox) = flume::unbounded();
     let queries = QueryWorker::spawn(Library::open(&paths)?, events.clone());
     let jobs = JobWorker::spawn(Library::open(&paths)?, events.clone());
-    let updates = UpdateWorker::spawn(Library::open(&paths)?, events, UpdateTiming::default());
+    let updates = UpdateWorker::spawn(Library::open(&paths)?, events.clone(), UpdateTiming::default());
+    let playback = PlaybackWorker::spawn(events);
 
-    gpui_kit::application().with_assets(gpui_kit::assets::Assets).run(move |cx| {
+    gpui_kit::application().with_assets(curria_gui::ui::Assets).run(move |cx| {
         gpui_kit::init(cx);
-        let state = cx.new(|_| LibraryState::new(queries, jobs, updates));
+        curria_gui::ui::dress(cx).expect("failed to load the fonts");
+        let state = cx.new(|_| LibraryState::new(queries, jobs, updates, playback));
         forward_events(inbox, state.downgrade(), cx);
         gpui_kit::open_window(window_options(cx), cx, |window, cx| {
             cx.new(|cx| MainWindow::new(state, window, cx))
@@ -49,9 +52,10 @@ fn window_options(cx: &App) -> WindowOptions {
     WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
             None,
-            size(px(1200.), px(800.)),
+            size(px(1280.), px(860.)),
             cx,
         ))),
+        window_min_size: Some(size(px(SMALLEST_WINDOW.0), px(SMALLEST_WINDOW.1))),
         ..WindowOptions::default()
     }
 }

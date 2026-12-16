@@ -1,8 +1,11 @@
+use curria::catalog::TrackId;
 use curria::{
     AnalyzeReport, Check, ClassifyReport, HomePlaylistEntry, IngestReport, LabelOutcome, ListedTrack,
     MarkOutcome, SearchReport, Suggestions, SyncReport, TrainOutcome, UpdateReport,
     WriteReport,
 };
+
+use crate::playback::PlaybackEvent;
 
 /// Identifies one query, so the UI can drop a result it no longer wants.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -18,6 +21,10 @@ pub enum Event {
     SearchResults { request: RequestId, report: SearchReport },
     Suggestions { request: RequestId, label: String, suggestions: Suggestions },
     Labeled { request: RequestId, outcome: LabelOutcome },
+    /// A rating was taken back; the pair has this fit again.
+    RatingUndone { request: RequestId, track: TrackId, label: String },
+    /// Every tag, in the order they were created.
+    Tags { request: RequestId, tags: Vec<String> },
     Playlists { request: RequestId, playlists: Vec<HomePlaylistEntry> },
     Marked { request: RequestId, outcome: MarkOutcome },
     Unmarked { request: RequestId, label: String, withdrawn: usize },
@@ -29,6 +36,8 @@ pub enum Event {
     JobFinished { job: JobId, report: JobReport },
     JobCancelled { job: JobId },
     JobFailed { job: JobId, error: anyhow::Error },
+
+    Playback(PlaybackEvent),
 
     /// The model is being brought up to date with the ratings.
     Updating { check: Check },

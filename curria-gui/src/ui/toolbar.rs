@@ -1,116 +1,130 @@
-use gpui_kit::base::h_flex;
-use gpui_kit::component::button::Button;
+use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::select::{Select, SelectEvent, SelectState};
-use gpui_kit::component::{ActiveTheme as _, IndexPath};
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, Styled as _,
-    Subscription, Window, div, px,
+    AnyElement, AppContext as _, Context, Entity, FontWeight, IntoElement, ParentElement as _, Render, SharedString,
+    Styled, Subscription, Window, div, px, rgb,
 };
 
+use crate::look::{self, BACKGROUND, BORDER, RAISED, TEXT, TEXT_MUTED, TEXT_SOFT};
 use crate::state::LibraryState;
+use crate::ui::controls::{filled_button, plain_button};
 
-/// The label filter's first item, which shows every track.
-const ALL_LABELS: &str = "All labels";
+const ANY_TAG: &str = "Any tag";
+const HINT: &str = "What are you looking for? Use your own words.";
 
-/// Search box, search status, and the label filter.
+/// The search box, what the search found, and the tag filter.
 pub struct Toolbar {
     state: Entity<LibraryState>,
     search_input: Entity<InputState>,
-    label_filter: Entity<SelectState<Vec<String>>>,
-    shown_labels: Vec<String>,
     _subscriptions: Vec<Subscription>,
 }
 
 impl Toolbar {
     pub fn new(state: Entity<LibraryState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let search_input = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("Search the library, e.g. \"dark rolling techno\"")
-        });
-        let label_filter =
-            cx.new(|cx| SelectState::new(filter_items(Vec::new()), Some(IndexPath::default()), window, cx));
-        let subscriptions = vec![
-            cx.subscribe(&search_input, Self::on_search_input),
-            cx.subscribe(&label_filter, Self::on_label_filter),
-            cx.observe_in(&state, window, Self::on_state_change),
-        ];
-        Self { state, search_input, label_filter, shown_labels: Vec::new(), _subscriptions: subscriptions }
+        let search_input = cx.new(|cx| InputState::new(window, cx).placeholder("Anything"));
+        let subscriptions =
+            vec![cx.subscribe(&search_input, Self::on_search_input), cx.observe(&state, |_, _, cx| cx.notify())];
+        Self { state, search_input, _subscriptions: subscriptions }
     }
 
     fn on_search_input(&mut self, input: Entity<InputState>, event: &InputEvent, cx: &mut Context<Self>) {
         if let InputEvent::PressEnter { .. } = event {
             let query = input.read(cx).value().to_string();
-            self.state.update(cx, |state, _| state.search_for(query));
+            self.state.update(cx, |state, cx| {
+                state.search_for(query);
+                cx.notify();
+            });
         }
-    }
-
-    fn on_label_filter(
-        &mut self,
-        _: Entity<SelectState<Vec<String>>>,
-        event: &SelectEvent<Vec<String>>,
-        cx: &mut Context<Self>,
-    ) {
-        let SelectEvent::Confirm(choice) = event;
-        let label = choice.clone().filter(|choice| choice != ALL_LABELS);
-        self.state.update(cx, |state, _| state.filter_by_label(label));
-    }
-
-    /// Keep the filter's labels in step with the library's.
-    fn on_state_change(&mut self, state: Entity<LibraryState>, window: &mut Window, cx: &mut Context<Self>) {
-        let labels = state.read(cx).tracks().label_names();
-        if labels != self.shown_labels {
-            self.label_filter
-                .update(cx, |select, cx| select.set_items(filter_items(labels.clone()), window, cx));
-            self.shown_labels = labels;
-        }
-        cx.notify();
     }
 
     fn clear_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.search_input.update(cx, |input, cx| input.set_value("", window, cx));
-        self.state.update(cx, |state, _| state.clear_search());
+        self.state.update(cx, |state, cx| {
+            state.clear_search();
+            cx.notify();
+        });
     }
 
-    fn render_search_status(&self, cx: &mut Context<Self>) -> AnyElement {
-        let search = self.state.read(cx).search();
-        let status = if search.is_pending() {
-            Some("Searching…".to_string())
-        } else if search.found_no_embeddings() {
-            Some("No tracks have embeddings yet. Run Ingest first.".to_string())
-        } else {
-            search.hits().map(|hits| format!("{} hits for \"{}\"", hits.len(), search.query()))
-        };
-        let active = search.is_active();
+    fn render_search_box(&self) -> impl IntoElement + use<> {
+        div().mt_1().pb(px(6.)).border_b_2().border_color(rgb(BORDER)).child(
+            Styled::h(Input::new(&self.search_input), px(look::size::SEARCH * 1.3))
+                .aria_label("Search")
+                .appearance(false)
+                .px_0()
+                .font_family(look::font::DISPLAY)
+                .font_weight(FontWeight::BOLD)
+                .text_size(px(look::size::SEARCH))
+                .line_height(px(look::size::SEARCH * 1.2)),
+        )
+    }
 
-        h_flex()
-            .gap_2()
-            .text_color(cx.theme().muted_foreground)
-            .children(status)
-            .children(active.then(|| {
-                Button::new("clear-search")
-                    .label("Clear")
-                    .on_click(cx.listener(|this, _, window, cx| this.clear_search(window, cx)))
+    fn tag_choice(&self, tag: Option<String>, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let chosen = self.state.read(cx).tracks().label_filter() == tag.as_deref();
+        let (fill, ink) = if chosen { (TEXT, BACKGROUND) } else { (RAISED, TEXT_SOFT) };
+        let name = tag.clone().unwrap_or_else(|| ANY_TAG.to_string());
+        filled_button(SharedString::from(format!("tag-{name}")), name, fill, ink, cx)
+            .rounded(px(9.))
+            .toggled(chosen)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.state.update(cx, |state, cx| {
+                    state.filter_by_label(tag.clone());
+                    cx.notify();
+                });
             }))
-            .into_any_element()
     }
-}
 
-fn filter_items(labels: Vec<String>) -> Vec<String> {
-    std::iter::once(ALL_LABELS.to_string()).chain(labels).collect()
+    fn render_tag_choices(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let tags = self.state.read(cx).tag_colours().names().to_vec();
+        if tags.is_empty() {
+            return Vec::new();
+        }
+        std::iter::once(None)
+            .chain(tags.into_iter().map(Some))
+            .map(|tag| self.tag_choice(tag, cx).into_any_element())
+            .collect()
+    }
+
+    fn render_search_status(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let search = self.state.read(cx).search();
+        if !search.is_active() {
+            return None;
+        }
+        let status = if search.is_pending() {
+            "Searching…".to_string()
+        } else if search.found_no_embeddings() {
+            "No songs can be searched yet. Run Ingest in Sources first.".to_string()
+        } else {
+            format!("{} songs for \"{}\"", self.state.read(cx).shown_tracks().len(), search.query())
+        };
+        Some(
+            h_flex()
+                .min_w_0()
+                .gap_2()
+                .child(div().min_w_0().truncate().text_color(rgb(TEXT_MUTED)).child(status))
+                .child(
+                    plain_button("clear-search", "Clear", TEXT_SOFT, cx)
+                        .on_click(cx.listener(|this, _, window, cx| this.clear_search(window, cx))),
+                )
+                .into_any_element(),
+        )
+    }
 }
 
 impl Render for Toolbar {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let track_count = self.state.read(cx).tracks().len();
-        h_flex()
-            .gap_3()
-            .p_2()
-            .border_b_1()
-            .border_color(cx.theme().border)
-            .child(div().w(px(420.)).child(Input::new(&self.search_input)))
-            .child(self.render_search_status(cx))
-            .child(div().flex_1())
-            .child(div().w(px(200.)).child(Select::new(&self.label_filter)))
-            .child(div().text_color(cx.theme().muted_foreground).child(format!("{track_count} tracks")))
+        v_flex()
+            .flex_none()
+            .child(div().truncate().text_color(rgb(TEXT_MUTED)).child(HINT))
+            .child(self.render_search_box())
+            .child(
+                h_flex()
+                    .flex_wrap()
+                    .mt(px(14.))
+                    .gap(px(6.))
+                    .text_color(rgb(TEXT))
+                    .children(self.render_tag_choices(cx))
+                    .child(div().flex_1())
+                    .children(self.render_search_status(cx)),
+            )
     }
 }

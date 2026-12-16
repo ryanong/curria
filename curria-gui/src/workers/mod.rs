@@ -5,6 +5,7 @@
 mod channel_progress;
 mod events;
 mod job_worker;
+mod playback_worker;
 mod query_worker;
 mod update_schedule;
 mod update_worker;
@@ -12,6 +13,7 @@ mod update_worker;
 pub use channel_progress::{CancelFlag, ChannelProgress};
 pub use events::{Event, JobId, JobReport, JobUpdate, RequestId};
 pub use job_worker::{JobCommand, JobKind, JobWorker};
+pub use playback_worker::{PlaybackCommand, PlaybackWorker};
 pub use query_worker::{QueryCommand, QueryWorker};
 pub use update_schedule::{UpdateSignal, UpdateTiming};
 pub use update_worker::UpdateWorker;

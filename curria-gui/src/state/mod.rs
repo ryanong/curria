@@ -2,32 +2,43 @@
 //! and ask it to send commands; they never touch a `Library`. Nothing here
 //! depends on the toolkit.
 
+mod answers;
 mod candidate_queue;
 mod job_status;
 mod learning;
+mod navigation;
 mod notices;
+mod player;
 mod playlists;
 mod search;
+mod tag_colours;
 #[cfg(test)]
-mod test_tracks;
+pub(crate) mod test_tracks;
 mod track_list;
+mod track_row;
 
 use std::sync::Arc;
 
 use curria::catalog::TrackId;
 use curria::{ExistingExamples, HomePlaylistId, LabelOutcome, ListedTrack, MarkOutcome, TrackOrder, WriteReport};
 
+pub use answers::{Answer, Undoable, tag_to_add};
 pub use candidate_queue::CandidateQueue;
 pub use job_status::{RunningJob, job_name, summarize};
 pub use learning::Learning;
+pub use navigation::{Area, Navigation};
 pub use notices::{Notice, describe};
+pub use player::{Loaded, Player, position_of_click};
 pub use playlists::{PendingDecision, Playlists};
 pub use search::Search;
+pub use tag_colours::TagColours;
 pub use track_list::TrackList;
+pub use track_row::{RowTag, SHAPE_PARTS, Suggestion, TrackRow};
 
+use crate::playback::PlaybackEvent;
 use crate::workers::{
-    Event, JobCommand, JobId, JobKind, JobWorker, QueryCommand, QueryWorker, RequestId, UpdateSignal,
-    UpdateWorker,
+    Event, JobCommand, JobId, JobKind, JobWorker, PlaybackCommand, PlaybackWorker, QueryCommand, QueryWorker,
+    RequestId, UpdateSignal, UpdateWorker,
 };
 
 /// The fit a candidate gets when the user says it belongs, or doesn't.
@@ -38,10 +49,15 @@ pub struct LibraryState {
     queries: QueryWorker,
     jobs: JobWorker,
     updates: UpdateWorker,
+    playback: PlaybackWorker,
     next_id: u64,
+    navigation: Navigation,
     tracks: TrackList,
     search: Search,
-    selected: Option<TrackId>,
+    shown: Arc<Vec<ListedTrack>>,
+    tag_colours: TagColours,
+    player: Player,
+    last_rating: Option<Undoable>,
     queue: CandidateQueue,
     playlists: Playlists,
     running_job: Option<RunningJob>,
@@ -50,15 +66,20 @@ pub struct LibraryState {
 }
 
 impl LibraryState {
-    pub fn new(queries: QueryWorker, jobs: JobWorker, updates: UpdateWorker) -> Self {
+    pub fn new(queries: QueryWorker, jobs: JobWorker, updates: UpdateWorker, playback: PlaybackWorker) -> Self {
         Self {
             queries,
             jobs,
             updates,
+            playback,
             next_id: 0,
+            navigation: Navigation::default(),
             tracks: TrackList::default(),
             search: Search::default(),
-            selected: None,
+            shown: Arc::default(),
+            tag_colours: TagColours::default(),
+            player: Player::default(),
+            last_rating: None,
             queue: CandidateQueue::default(),
             playlists: Playlists::default(),
             running_job: None,
@@ -77,18 +98,33 @@ impl LibraryState {
         &self.search
     }
 
-    /// The rows the table shows: search hits while a search is active,
-    /// otherwise the label-filtered library.
+    /// The tracks the list shows: search hits while a search is active,
+    /// otherwise the library, in both cases within the tag filter.
     pub fn shown_tracks(&self) -> Arc<Vec<ListedTrack>> {
-        match self.search.hits() {
-            Some(hits) => hits.clone(),
-            None if self.search.is_active() => Arc::default(),
-            None => self.tracks.shown().clone(),
-        }
+        self.shown.clone()
     }
 
-    pub fn selected_track(&self) -> Option<&ListedTrack> {
-        self.selected.and_then(|id| self.tracks.find(id))
+    pub fn navigation(&self) -> &Navigation {
+        &self.navigation
+    }
+
+    pub fn player(&self) -> &Player {
+        &self.player
+    }
+
+    pub fn tag_colours(&self) -> &TagColours {
+        &self.tag_colours
+    }
+
+    /// The row of the song that is loaded in the player.
+    pub fn playing_row(&self) -> Option<TrackRow> {
+        let loaded = self.player.loaded()?;
+        self.tracks.find(loaded.track).map(TrackRow::of)
+    }
+
+    /// The rating the user can take back, if they have made one.
+    pub fn last_rating(&self) -> Option<&Undoable> {
+        self.last_rating.as_ref()
     }
 
     pub fn queue(&self) -> &CandidateQueue {
@@ -123,40 +159,95 @@ impl LibraryState {
         let request = self.take_request_id();
         self.tracks.awaiting(request);
         self.queries.send(QueryCommand::ListTracks { request, label: None, order: TrackOrder::Id });
+        let request = self.take_request_id();
+        self.queries.send(QueryCommand::ListTags { request });
     }
 
     pub fn filter_by_label(&mut self, label: Option<String>) {
         self.tracks.filter_by_label(label);
+        self.rebuild_shown();
+    }
+
+    pub fn open_area(&mut self, area: Area) {
+        self.navigation.open(area);
     }
 
     /// Search within the label filter; an empty query clears the search.
     pub fn search_for(&mut self, query: String) {
         let query = query.trim().to_string();
         if query.is_empty() {
-            self.search.clear();
+            self.clear_search();
             return;
         }
         let request = self.take_request_id();
         let label = self.tracks.label_filter().map(str::to_string);
         self.search.awaiting(request, query.clone());
+        self.rebuild_shown();
         self.queries.send(QueryCommand::Search { request, query, label });
     }
 
     pub fn clear_search(&mut self) {
         self.search.clear();
+        self.rebuild_shown();
     }
 
-    pub fn select(&mut self, id: TrackId) {
-        self.selected = Some(id);
+    // ── Playing ─────────────────────────────────────────────────────────
+
+    /// Play a song from `fraction` of the way along it, from 0 to 1.
+    pub fn play(&mut self, id: TrackId, fraction: f32) {
+        let Some(listed) = self.tracks.find(id) else { return };
+        let (path, duration) = (listed.track.path().to_string(), listed.track.source.duration_secs);
+        let from_secs = duration.map_or(0.0, |duration| position_of_click(duration, fraction));
+        self.player.requested(id, path.clone(), duration);
+        self.playback.send(PlaybackCommand::Play { path, from_secs });
+    }
+
+    /// The play button on a song's row: pause or resume the song that is
+    /// loaded, or start another from its beginning.
+    pub fn play_or_pause(&mut self, id: TrackId) {
+        match self.player.loaded() {
+            Some(loaded) if loaded.track == id => self.toggle_playback(),
+            _ => self.play(id, 0.0),
+        }
+    }
+
+    pub fn toggle_playback(&mut self) {
+        let Some(loaded) = self.player.loaded() else { return };
+        let (track, playing, ended) = (loaded.track, loaded.playing, loaded.ended);
+        match (playing, ended) {
+            (true, _) => self.playback.send(PlaybackCommand::Pause),
+            (false, true) => self.play(track, 0.0),
+            (false, false) => self.playback.send(PlaybackCommand::Resume),
+        }
     }
 
     // ── Labelling ───────────────────────────────────────────────────────
 
-    pub fn label_selected(&mut self, label: String, fit: Option<u8>) {
-        let Some(path) = self.selected_track().map(|listed| listed.track.path().to_string()) else {
-            return;
-        };
-        self.send_label(path, label, fit);
+    /// Answer the player's question about the song that is loaded.
+    pub fn answer_suggestion(&mut self, answer: Answer) {
+        let Some(row) = self.playing_row() else { return };
+        let Some(suggestion) = row.suggestion else { return };
+        self.rate_loaded(row.id, row.path, suggestion.tag, Some(answer.fit()));
+    }
+
+    /// Add a tag, existing or new, to the song that is loaded.
+    pub fn add_tag_to_playing(&mut self, typed: &str) {
+        let Some(row) = self.playing_row() else { return };
+        let song_tags: Vec<String> = row.tags.iter().map(|tag| tag.name.clone()).collect();
+        let Some(tag) = tag_to_add(self.tag_colours.names(), &song_tags, typed) else { return };
+        self.rate_loaded(row.id, row.path, tag, None);
+    }
+
+    /// Take back the player's latest answer or added tag.
+    pub fn undo_last_rating(&mut self) {
+        let Some(Undoable { track, tag }) = self.last_rating.take() else { return };
+        let request = self.take_request_id();
+        self.queries.send(QueryCommand::UndoRating { request, track, label: tag });
+    }
+
+    fn rate_loaded(&mut self, track: TrackId, path: String, tag: String, fit: Option<u8>) {
+        self.last_rating = Some(Undoable { track, tag: tag.clone() });
+        self.send_label(path, tag, fit);
     }
 
     pub fn work_through_candidates(&mut self, label: String) {
@@ -257,6 +348,9 @@ impl LibraryState {
         match event {
             Event::Tracks { request, tracks } => self.tracks.receive(request, tracks),
             Event::SearchResults { request, report } => self.search.receive(request, report, &self.tracks),
+            Event::Tags { tags, .. } => self.tag_colours.know(tags),
+            Event::RatingUndone { .. } => self.rating_changed(),
+            Event::Playback(event) => self.playback_happened(event),
             Event::Suggestions { request, suggestions, .. } => self.queue.receive(request, suggestions),
             Event::Labeled { outcome, .. } => self.labeled(outcome),
             Event::Playlists { request, playlists } => self.playlists.receive(request, playlists),
@@ -295,13 +389,31 @@ impl LibraryState {
             Event::UpdateStopped => self.learning = Learning::Waiting,
             Event::UpdateFailed { error } => self.learning = Learning::Failed(describe(&error)),
         }
+        self.rebuild_shown();
     }
 
-    fn labeled(&mut self, outcome: LabelOutcome) {
-        let (LabelOutcome::Assigned { track_id, .. } | LabelOutcome::Rated { track_id, .. }) = outcome;
-        self.selected.get_or_insert(track_id);
+    fn labeled(&mut self, _: LabelOutcome) {
+        self.rating_changed();
+    }
+
+    fn rating_changed(&mut self) {
         self.updates.send(UpdateSignal::Rated);
         self.refresh_tracks();
+    }
+
+    fn playback_happened(&mut self, event: PlaybackEvent) {
+        self.player.apply(&event);
+        match event {
+            PlaybackEvent::CouldNotPlay { reason, .. } => self.notices.push(Notice::Error(reason.to_string())),
+            PlaybackEvent::OutputLost { reason } => {
+                self.notices.push(Notice::Error(format!("{reason}. Playback is paused.")));
+            }
+            _ => {}
+        }
+    }
+
+    fn rebuild_shown(&mut self) {
+        self.shown = shown_tracks_of(&self.tracks, &self.search);
     }
 
     fn marked(&mut self, outcome: MarkOutcome) {
@@ -358,9 +470,85 @@ impl LibraryState {
     }
 }
 
+/// Search hits while a search is active, otherwise the library, within the
+/// tag filter either way.
+fn shown_tracks_of(tracks: &TrackList, search: &Search) -> Arc<Vec<ListedTrack>> {
+    match search.hits() {
+        Some(hits) => tracks.within_filter(hits),
+        None if search.is_active() => Arc::default(),
+        None => tracks.shown().clone(),
+    }
+}
+
 fn created_message(name: &str, report: &WriteReport) -> String {
     match &report.backup {
         Some(backup) => format!("Created playlist '{name}' (home library backed up to {})", backup.display()),
         None => format!("Created playlist '{name}'"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::state::test_tracks::{listed, report_ranking};
+
+    /// A state whose workers run on empty in-memory libraries.
+    fn state() -> LibraryState {
+        let (events, _inbox) = flume::unbounded();
+        let library = || curria::Library::in_memory().unwrap();
+        LibraryState::new(
+            QueryWorker::spawn(library(), events.clone()),
+            JobWorker::spawn(library(), events.clone()),
+            UpdateWorker::spawn(library(), events.clone(), crate::workers::UpdateTiming::default()),
+            PlaybackWorker::spawn(events),
+        )
+    }
+
+    fn with_tracks(state: &mut LibraryState, tracks: Vec<ListedTrack>) {
+        state.tracks.awaiting(RequestId(1));
+        state.tracks.receive(RequestId(1), tracks);
+        state.rebuild_shown();
+    }
+
+    #[test]
+    fn a_search_survives_visiting_another_area() {
+        let mut state = state();
+        with_tracks(&mut state, vec![listed(1, &[]), listed(2, &[])]);
+        state.search.awaiting(RequestId(2), "dark".into());
+        state.search.receive(RequestId(2), report_ranking(&state.tracks, &[2]), &state.tracks);
+        state.rebuild_shown();
+
+        state.open_area(Area::Tags);
+        state.open_area(Area::Library);
+
+        let shown: Vec<_> = state.shown_tracks().iter().map(|listed| listed.track.id().0).collect();
+        assert_eq!(shown, vec![2]);
+        assert_eq!(state.search().query(), "dark");
+    }
+
+    #[test]
+    fn a_song_keeps_playing_while_another_area_is_open() {
+        let mut state = state();
+        with_tracks(&mut state, vec![listed(1, &[])]);
+        let path = "/music/1.mp3".to_string();
+        state.play(TrackId(1), 0.0);
+        state.apply(Event::Playback(PlaybackEvent::Started { path, duration_secs: Some(200.0), from_secs: 0.0 }));
+
+        state.open_area(Area::Sources);
+
+        assert!(state.player().is_playing());
+    }
+
+    #[test]
+    fn search_hits_are_shown_within_the_tag_filter() {
+        let mut state = state();
+        with_tracks(&mut state, vec![listed(1, &["techno"]), listed(2, &["house"]), listed(3, &["techno"])]);
+        state.search.awaiting(RequestId(2), "dark".into());
+        state.search.receive(RequestId(2), report_ranking(&state.tracks, &[2, 3, 1]), &state.tracks);
+
+        state.filter_by_label(Some("techno".into()));
+
+        let shown: Vec<_> = state.shown_tracks().iter().map(|listed| listed.track.id().0).collect();
+        assert_eq!(shown, vec![3, 1]);
     }
 }

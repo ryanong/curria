@@ -1,6 +1,7 @@
 use std::thread;
 
 use anyhow::Result;
+use curria::catalog::TrackId;
 use curria::embedding::encoder::{ClapTextEncoder, detect_device};
 use curria::search::{RankMode, SearchFilters};
 use curria::{ExistingExamples, HomePlaylistId, Library, PlaylistWrite, SearchReport, TrackOrder};
@@ -16,6 +17,9 @@ pub enum QueryCommand {
     Search { request: RequestId, query: String, label: Option<String> },
     Suggest { request: RequestId, label: String },
     Label { request: RequestId, path: String, label: String, fit: Option<u8> },
+    /// Take back the user's latest rating of a track's label.
+    UndoRating { request: RequestId, track: TrackId, label: String },
+    ListTags { request: RequestId },
     ListPlaylists { request: RequestId },
     MarkTrainingPlaylist {
         request: RequestId,
@@ -92,6 +96,16 @@ impl Answerer {
                 reply(request, library.label_track().run(&path, &label, fit), |outcome| {
                     Event::Labeled { request, outcome }
                 })
+            }
+            QueryCommand::UndoRating { request, track, label } => {
+                reply(request, library.undo_rating(track, &label), |_| Event::RatingUndone {
+                    request,
+                    track,
+                    label,
+                })
+            }
+            QueryCommand::ListTags { request } => {
+                reply(request, library.catalog().labels_in_creation_order(), |tags| Event::Tags { request, tags })
             }
             QueryCommand::ListPlaylists { request } => {
                 reply(request, library.list_home_playlists().run(), |playlists| {

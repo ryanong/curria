@@ -2,7 +2,8 @@
 
 use std::collections::HashMap;
 
-use curria::ListedTrack;
+use curria::{ListedTrack, SearchOutcome, SearchReport};
+use crate::state::TrackList;
 use curria::catalog::{AudioSource, Label, Provenance, Track, TrackId, TrackTags};
 
 /// Track `id`, carrying `labels` with no fit.
@@ -27,5 +28,55 @@ pub fn listed(id: i64, labels: &[&str]) -> ListedTrack {
             })
             .collect(),
         scores: HashMap::new(),
+        intensity: None,
     }
+}
+
+/// `track` with a rated row for `label`.
+pub fn with_fit(mut track: ListedTrack, label: &str, fit: u8) -> ListedTrack {
+    track.labels.push(Label {
+        name: label.to_string(),
+        provenance: Provenance::Assigned,
+        fit: Some(curria::catalog::Fit::new(fit).unwrap()),
+        reviewed: true,
+    });
+    track
+}
+
+/// `track` with an unrated suggestion of `label`.
+pub fn with_suggestion(mut track: ListedTrack, label: &str) -> ListedTrack {
+    track.labels.push(Label {
+        name: label.to_string(),
+        provenance: Provenance::Suggested,
+        fit: None,
+        reviewed: false,
+    });
+    track
+}
+
+/// `track` with the latest model's score for `label`.
+pub fn with_score(mut track: ListedTrack, label: &str, score: f64, provisional: bool) -> ListedTrack {
+    track.scores.insert(
+        label.to_string(),
+        curria::modeling::scores::LabelScore { model_id: 1, score, provisional },
+    );
+    track
+}
+
+/// A search report that ranks the tracks `ids`, best first.
+pub fn report_ranking(tracks: &TrackList, ids: &[i64]) -> SearchReport {
+    let hits = ids
+        .iter()
+        .map(|&id| curria::SearchHit {
+            result: curria::search::SearchResult {
+                track: tracks.find(curria::catalog::TrackId(id)).unwrap().track.clone(),
+                score: 0.5,
+                matched_offset_secs: None,
+            },
+            computed: None,
+            labels: Vec::new(),
+            homogeneity: None,
+        })
+        .collect();
+    SearchReport { notes: Vec::new(), outcome: SearchOutcome::Ranked(hits) }
 }

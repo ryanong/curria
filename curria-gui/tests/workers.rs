@@ -279,3 +279,48 @@ fn no_idle_check_runs_when_nothing_was_rated_since_the_last() {
 
     assert!(events.recv_timeout(5 * SETTLE).is_err(), "an idle check started");
 }
+
+#[test]
+fn an_answer_to_a_suggestion_can_be_undone_and_the_question_is_asked_again() {
+    let (sender, events) = flume::unbounded();
+    let library = library_with_track("/music/a.mp3");
+    let track = library.catalog().track_id_at("/music/a.mp3").unwrap().unwrap();
+    library.catalog().suggest(track, "STILL").unwrap();
+    let worker = QueryWorker::spawn(library, sender);
+
+    worker.send(QueryCommand::Label {
+        request: RequestId(1),
+        path: "/music/a.mp3".into(),
+        label: "STILL".into(),
+        fit: Some(3),
+    });
+    next_event(&events);
+    worker.send(QueryCommand::UndoRating { request: RequestId(2), track, label: "STILL".into() });
+    assert!(matches!(next_event(&events), Event::RatingUndone { .. }));
+    worker.send(QueryCommand::ListTracks { request: RequestId(3), label: None, order: TrackOrder::Id });
+
+    let Event::Tracks { tracks, .. } = next_event(&events) else { panic!("expected tracks") };
+    let row = curria_gui::state::TrackRow::of(&tracks[0]);
+    assert!(row.tags.is_empty());
+    assert_eq!(row.suggestion.map(|suggestion| suggestion.tag), Some("STILL".into()));
+}
+
+#[test]
+fn tags_are_listed_in_the_order_they_were_created() {
+    let (sender, events) = flume::unbounded();
+    let worker = QueryWorker::spawn(library_with_track("/music/a.mp3"), sender);
+    for (request, label) in [(1, "STILL"), (2, "FLOWING")] {
+        worker.send(QueryCommand::Label {
+            request: RequestId(request),
+            path: "/music/a.mp3".into(),
+            label: label.into(),
+            fit: None,
+        });
+        next_event(&events);
+    }
+
+    worker.send(QueryCommand::ListTags { request: RequestId(3) });
+
+    let Event::Tags { tags, .. } = next_event(&events) else { panic!("expected tags") };
+    assert_eq!(tags, vec!["STILL", "FLOWING"]);
+}

@@ -78,24 +78,7 @@ impl Search {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::state::test_tracks::listed;
-
-    fn report_ranking(tracks: &TrackList, ids: &[i64]) -> SearchReport {
-        let hits = ids
-            .iter()
-            .map(|&id| curria::SearchHit {
-                result: curria::search::SearchResult {
-                    track: tracks.find(curria::catalog::TrackId(id)).unwrap().track.clone(),
-                    score: 0.5,
-                    matched_offset_secs: None,
-                },
-                computed: None,
-                labels: Vec::new(),
-                homogeneity: None,
-            })
-            .collect();
-        SearchReport { notes: Vec::new(), outcome: SearchOutcome::Ranked(hits) }
-    }
+    use crate::state::test_tracks::{listed, report_ranking};
 
     #[test]
     fn only_the_latest_querys_results_are_shown() {

@@ -325,6 +325,15 @@ impl<'a> CatalogRepository<'a> {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// Every label any track has a row for, in the order the labels first appeared.
+    pub fn labels_in_creation_order(&self) -> Result<Vec<String>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT label FROM track_labels GROUP BY label ORDER BY MIN(created_at), MIN(rowid)",
+        )?;
+        let rows = stmt.query_map([], |row| row.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// Seed `label` on a track when the label is first generated: an
     /// `original` row at the seed fit. A pair that already has a row keeps it
     /// untouched, so re-importing a labels file never undoes a judgment.
@@ -358,6 +367,35 @@ impl<'a> CatalogRepository<'a> {
                 bail!("Track {track_id} has no '{label}' label to rate");
             }
             self.record_event(track_id, label, fit, EventSource::User)
+        })
+    }
+
+    /// Withdraw the user's latest rating of a pair, putting the pair back as
+    /// it was before: its earlier fit, an unrated suggestion, or no row.
+    /// The withdrawal is recorded in the label history, so the history keeps
+    /// the rating it withdrew. Returns the fit the pair has again.
+    pub fn undo_rating(&self, track_id: TrackId, label: &str) -> Result<Option<Fit>> {
+        self.within_savepoint(|| {
+            let (latest, earlier) = self.latest_two_events(track_id, label)?;
+            if latest.is_none() {
+                bail!("Track {track_id} has no rating of '{label}' to undo");
+            }
+            let restored = match earlier {
+                Some(earlier) => {
+                    self.restore_fit(track_id, label, earlier)?;
+                    earlier
+                }
+                None if self.is_suggested(track_id, label)? => {
+                    self.restore_fit(track_id, label, None)?;
+                    None
+                }
+                None => {
+                    self.remove_row(track_id, label)?;
+                    None
+                }
+            };
+            self.append_event(track_id, label, restored, EventSource::User)?;
+            Ok(restored)
         })
     }
 
@@ -536,6 +574,45 @@ impl<'a> CatalogRepository<'a> {
             params![track_id, label, provenance.as_str(), fit.map(Fit::value)],
         )?;
         Ok(inserted > 0)
+    }
+
+    /// The fit of a pair's latest event and of the one before it; `None` for
+    /// an event that does not exist, `Some(None)` for one that held no fit.
+    fn latest_two_events(&self, track_id: TrackId, label: &str) -> Result<(Option<Option<Fit>>, Option<Option<Fit>>)> {
+        let mut stmt = self.conn.prepare(
+            "SELECT fit FROM label_events WHERE track_id = ?1 AND label = ?2
+             ORDER BY at DESC, id DESC LIMIT 2",
+        )?;
+        let fits: Vec<Option<Fit>> = stmt
+            .query_map(params![track_id, label], |row| Ok(Fit::from_column(row.get(0)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok((fits.first().copied(), fits.get(1).copied()))
+    }
+
+    fn is_suggested(&self, track_id: TrackId, label: &str) -> Result<bool> {
+        let suggested: Option<bool> = self
+            .conn
+            .query_row(
+                "SELECT provenance = 'suggested' FROM track_labels WHERE track_id = ?1 AND label = ?2",
+                params![track_id, label],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(suggested.unwrap_or(false))
+    }
+
+    fn restore_fit(&self, track_id: TrackId, label: &str, fit: Option<Fit>) -> Result<()> {
+        self.conn.execute(
+            "UPDATE track_labels SET fit = ?3 WHERE track_id = ?1 AND label = ?2",
+            params![track_id, label, fit.map(Fit::value)],
+        )?;
+        Ok(())
+    }
+
+    fn remove_row(&self, track_id: TrackId, label: &str) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM track_labels WHERE track_id = ?1 AND label = ?2", params![track_id, label])?;
+        Ok(())
     }
 
     fn set_fit(&self, track_id: TrackId, label: &str, fit: Fit) -> Result<bool> {

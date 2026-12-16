@@ -18,6 +18,7 @@
 
 - [ ] 4.1 Return how each unwanted term was read in the search report, and print it in the CLI
 - [ ] 4.2 Accept a query that starts with a minus, with a test that the other options still parse, and describe the syntax in `curria search --help`
+- [ ] 4.3 Extend the app's search hint (`HINT` in `curria-gui/src/ui/toolbar.rs`) to the design's wording: "Use your own words, and a minus for what you don't want, like -vocals or -STILL."
 
 ## 5. Check
 

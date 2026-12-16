@@ -185,6 +185,8 @@ pub struct WindowedDecoder {
     /// Reused interleaved staging buffer, so a window does not allocate per
     /// packet.
     interleaved: Vec<f32>,
+    /// Frame index of the first frame in `interleaved` after `next_block`.
+    block_start: u64,
     /// Frames to decode and discard ahead of a window, so the codec's state
     /// has converged on what a front-to-back decode would produce.
     preroll_frames: u64,
@@ -206,6 +208,7 @@ impl WindowedDecoder {
             info,
             position: Some(0),
             interleaved: Vec::new(),
+            block_start: 0,
             preroll_frames: (SEEK_PREROLL_SECS * info.sample_rate as f64) as u64,
             warnings: Vec::new(),
         })
@@ -339,6 +342,7 @@ impl WindowedDecoder {
                 continue;
             }
             decoded.copy_to_vec_interleaved(&mut self.interleaved);
+            self.block_start = packet_start;
             return Ok(Some(frames));
         }
     }
@@ -346,6 +350,18 @@ impl WindowedDecoder {
     /// The interleaved samples left by the most recent [`Self::next_block`].
     pub fn block(&self) -> &[f32] {
         &self.interleaved
+    }
+
+    /// The frame index the most recent block starts at.
+    pub fn block_start(&self) -> u64 {
+        self.block_start
+    }
+
+    /// Continue decoding from at or a little before `frame`, for playing a
+    /// stream from the middle. The next block may start earlier than `frame`;
+    /// [`Self::block_start`] says where.
+    pub fn seek_to(&mut self, frame: u64) -> Result<()> {
+        self.seek_before(frame.saturating_sub(self.preroll_frames))
     }
 
     /// Whether the reader can reach `start_frame` by decoding forward, without

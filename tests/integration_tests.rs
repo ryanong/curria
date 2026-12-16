@@ -2409,3 +2409,81 @@ fn cancelled_ingest_persists_only_complete_tracks_and_resumes() {
     assert_eq!(incomplete.count(), 0, "every persisted track has all its chunks");
     assert_eq!(remaining.tracks.len(), 4 - persisted.len());
 }
+
+#[test]
+fn undoing_an_answered_suggestion_makes_it_an_unrated_suggestion_again() {
+    let library = test_library();
+    let id = library.catalog().upsert_track(&sample_metadata("/music/track.mp3")).unwrap();
+    library.catalog().suggest(id, "STILL").unwrap();
+    library.label_track().run("/music/track.mp3", "STILL", Some(5)).unwrap();
+
+    library.undo_rating(id, "STILL").unwrap();
+
+    assert_eq!(labels_of(&library, id), vec![row("STILL", Provenance::Suggested, None)]);
+}
+
+#[test]
+fn undoing_a_changed_fit_restores_the_earlier_fit() {
+    let library = test_library();
+    let id = library.catalog().upsert_track(&sample_metadata("/music/track.mp3")).unwrap();
+    library.catalog().seed(id, "STILL").unwrap();
+    library.catalog().rate(id, "STILL", fit(4)).unwrap();
+    library.catalog().rate(id, "STILL", fit(1)).unwrap();
+
+    library.undo_rating(id, "STILL").unwrap();
+
+    assert_eq!(labels_of(&library, id), vec![row("STILL", Provenance::Original, Some(4))]);
+}
+
+#[test]
+fn undoing_an_added_tag_removes_it() {
+    let library = test_library();
+    let id = library.catalog().upsert_track(&sample_metadata("/music/track.mp3")).unwrap();
+    library.label_track().run("/music/track.mp3", "LYRICAL", None).unwrap();
+
+    library.undo_rating(id, "LYRICAL").unwrap();
+
+    assert!(labels_of(&library, id).is_empty());
+}
+
+#[test]
+fn an_undone_rating_stays_in_the_history_beside_its_withdrawal() {
+    let library = test_library();
+    let id = library.catalog().upsert_track(&sample_metadata("/music/track.mp3")).unwrap();
+    library.catalog().suggest(id, "STILL").unwrap();
+    library.label_track().run("/music/track.mp3", "STILL", Some(5)).unwrap();
+
+    library.undo_rating(id, "STILL").unwrap();
+
+    let fits: Vec<Option<i64>> = library
+        .db()
+        .conn()
+        .prepare("SELECT fit FROM label_events WHERE track_id = ?1 ORDER BY id")
+        .unwrap()
+        .query_map([id], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(fits, vec![Some(5), None]);
+}
+
+#[test]
+fn an_undone_rating_does_not_train() {
+    let library = test_library();
+    let id = library.catalog().upsert_track(&sample_metadata("/music/track.mp3")).unwrap();
+    library.catalog().suggest(id, "STILL").unwrap();
+    library.label_track().run("/music/track.mp3", "STILL", Some(5)).unwrap();
+
+    library.undo_rating(id, "STILL").unwrap();
+
+    assert!(library.catalog().training_set(None).unwrap().is_empty());
+}
+
+#[test]
+fn undoing_when_nothing_was_rated_is_an_error() {
+    let library = test_library();
+    let id = library.catalog().upsert_track(&sample_metadata("/music/track.mp3")).unwrap();
+    library.catalog().suggest(id, "STILL").unwrap();
+
+    assert!(library.undo_rating(id, "STILL").is_err());
+}
