@@ -58,7 +58,7 @@ The app MUST let the user label the selected track and optionally grade its fit.
 - **THEN** the label is persisted and the track's row shows `deep-house`
 
 ### Requirement: Work through suggested candidates
-For a chosen label, the app MUST show the candidates suggested for labelling and let the user accept or reject each one in turn.
+For a chosen label, the app MUST show the candidates suggested for labelling and let the user answer Yes, Partly or No, or skip, for each one in turn.
 
 #### Scenario: Labelling queue advances
 - **WHEN** the user labels the current candidate
