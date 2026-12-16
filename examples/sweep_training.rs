@@ -21,6 +21,7 @@ use std::path::PathBuf;
 
 use curria::Library;
 use curria::infra::progress::NoProgress;
+use curria::embedding::MUQ_VERSION;
 use curria::modeling::evaluation::{self, EvalSample, SPLIT_SEED};
 use curria::modeling::featurization::RETAINED_GROUPS;
 
@@ -182,11 +183,15 @@ fn load_samples(library: &Library) -> Result<(Vec<EvalSample>, Vec<String>)> {
 
     let mut samples = Vec::new();
     for (source, examples) in &labeled {
-        let Some(embedding) = library.embeddings().mean_embedding(source.id)? else {
+        let Some(clap) = library.embeddings().mean_embedding(source.id)? else {
+            continue;
+        };
+        let Some(muq) = library.muq_embeddings().get(source.id, MUQ_VERSION)? else {
             continue;
         };
         samples.push(EvalSample {
-            embedding,
+            clap,
+            muq: muq.vector,
             computed: library.features().get(source.id)?,
             labels: label_names
                 .iter()

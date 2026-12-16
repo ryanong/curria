@@ -86,15 +86,16 @@ pub enum Commands {
         label: String,
     },
 
-    /// Ingest audio files and compute CLAP embeddings
+    /// Ingest audio files and compute their CLAP and MuQ embeddings
     Ingest {
         /// Re-embed all tracks, even those with existing embeddings
         #[arg(long)]
         reprocess: bool,
 
         /// Number of tracks to process concurrently (default: one per 8 cores,
-        /// so 2 on a 10-core machine). Each worker adds roughly 1 GB of
-        /// resident memory — the first ~1 GB is the base CLAP session.
+        /// so 2 on a 10-core machine). One worker needs roughly 1.8 GB of
+        /// memory, most of it the MuQ model that all workers share; each
+        /// further worker adds roughly 0.4 GB.
         #[arg(long, default_value_t = crate::embedding::encoder::default_ingest_jobs())]
         jobs: usize,
     },
@@ -113,13 +114,12 @@ pub enum Commands {
 
     /// Train a multi-label classifier on labeled tracks
     Train {
-        /// Number of training epochs. Chosen by `examples/sweep_training.rs`;
-        /// re-run it before changing this or the learning rate.
-        #[arg(long, default_value = "500")]
+        /// Number of training epochs
+        #[arg(long, default_value_t = crate::modeling::train_model::DEFAULT_EPOCHS)]
         epochs: usize,
 
         /// Learning rate
-        #[arg(long, default_value = "0.01")]
+        #[arg(long, default_value_t = crate::modeling::train_model::DEFAULT_LEARNING_RATE)]
         lr: f64,
 
         /// Compute zero-shot baseline before training

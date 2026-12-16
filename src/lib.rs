@@ -34,7 +34,9 @@ pub use catalog::unmark_training_playlist::UnmarkTrainingPlaylist;
 pub use catalog::write_to_home::{PlaylistWrite, WriteReport, WriteToHome};
 pub use catalog::label_track::{LabelOutcome, LabelTrack};
 pub use catalog::list_tracks::{ListTracks, ListedTrack, TrackOrder};
-pub use embedding::ingest_tracks::{IngestPlan, IngestReport, IngestTracks, UpgradeCost};
+pub use embedding::ingest_plan::{IngestPlan, MuqTopUpCost, PlannedTrack, UpgradeCost};
+pub use embedding::ingest_tracks::{IngestReport, IngestTracks};
+pub use embedding::muq::MuqModelMissing;
 pub use features::analyze_tracks::{AnalyzePlan, AnalyzeReport, AnalyzeTracks};
 pub use modeling::assess_readiness::{AssessReadiness, ReadinessAssessment};
 pub use modeling::classify_tracks::{

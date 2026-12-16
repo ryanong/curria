@@ -161,7 +161,7 @@ fn main() -> Result<()> {
         }
         eprintln!("=== {} ===", strategy.name);
         let samples = build_samples(&tracks, &strategy, label_names.len());
-        let dim = samples[0].embedding.len();
+        let dim = samples[0].clap.len();
         let mut runs = Vec::new();
         for &seed in &split_seeds {
             runs.push(evaluate(&samples, &label_names, &device, &config, seed)?);
@@ -407,10 +407,11 @@ fn build_samples(tracks: &[Track], strategy: &Strategy, num_labels: usize) -> Ve
             let mut labels = track.labels.clone();
             labels.resize(num_labels, 0.0);
             EvalSample {
-                // The pooled vector rides in `embedding`; there are no computed
+                // The pooled vector rides in `clap`; there are no computed
                 // features in this harness, so `computed` stays `None` and the
                 // standardizer contributes zero dimensions.
-                embedding: features_for(track, strategy),
+                clap: features_for(track, strategy),
+                muq: Vec::new(),
                 computed: None,
                 labels,
                 format: track.format.clone(),
@@ -574,9 +575,9 @@ fn evaluate(
 ) -> Result<Run> {
     let num_labels = label_names.len();
     let (train, test) = deterministic_split(samples, HOLDOUT_FRACTION, seed);
-    let dim = samples[0].embedding.len();
+    let dim = samples[0].clap.len();
 
-    let train_x = stack(&train.iter().map(|s| s.embedding.clone()).collect::<Vec<_>>(), dim, device)?;
+    let train_x = stack(&train.iter().map(|s| s.clap.clone()).collect::<Vec<_>>(), dim, device)?;
     let train_y = stack(
         &train.iter().map(|s| s.labels.clone()).collect::<Vec<_>>(),
         num_labels,
@@ -586,7 +587,7 @@ fn evaluate(
     let model = LocalClassifier::new(dim, num_labels, device)?;
     model.train(&train_x, &train_y, config)?;
 
-    let test_x = stack(&test.iter().map(|s| s.embedding.clone()).collect::<Vec<_>>(), dim, device)?;
+    let test_x = stack(&test.iter().map(|s| s.clap.clone()).collect::<Vec<_>>(), dim, device)?;
     let flat = model.predict(&test_x)?.flatten_all()?.to_vec1::<f32>()?;
     let rows: Vec<Vec<f32>> = flat.chunks(num_labels).map(|c| c.to_vec()).collect();
 

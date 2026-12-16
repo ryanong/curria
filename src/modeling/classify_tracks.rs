@@ -5,17 +5,17 @@
 
 use candle_core::Device;
 use std::collections::{BTreeMap, HashMap};
+use std::ops::Range;
 
 use crate::catalog::{CatalogRepository, TrackId};
 use crate::embedding::encoder::EMBEDDING_DIM;
-use crate::embedding::repository::EmbeddingRepository;
-use crate::features::repository::FeatureRepository;
 use crate::infra::db::Db;
 use crate::modeling::errors::ModelError;
-use crate::modeling::featurization::build_feature_vector;
+use crate::modeling::featurization::{EMBEDDING_BLOCK_DIM, build_feature_vector};
 use crate::modeling::readiness::ReadinessVerdict;
 use crate::modeling::repository::ModelRepository;
 use crate::modeling::scores::ScoreRepository;
+use crate::modeling::track_inputs::{MissingInput, TrackInputReader};
 use crate::modeling::trained_model::TrainedModel;
 
 /// How many computed features an attribution names, largest first.
@@ -38,16 +38,15 @@ pub struct ClassifyOptions {
 /// What a classification run did.
 #[derive(Debug, Clone)]
 pub struct ClassifyReport {
-    /// The model predates feature-layout versioning, so its layout was taken
-    /// to be the legacy embedding-only one.
-    pub legacy_layout: bool,
     /// Every label fell back to the default threshold: the model has no
     /// calibrated thresholds and no override was given.
     pub uncalibrated: bool,
     /// Tracks considered.
     pub considered: usize,
-    /// Tracks skipped for having no embedding.
-    pub missing_embeddings: Vec<TrackId>,
+    /// Tracks skipped for lacking a current CLAP or MuQ embedding.
+    pub missing_embeddings: usize,
+    /// Tracks skipped for lacking current computed features.
+    pub missing_features: usize,
     /// Every track that was classified, with the suggestions newly stored for
     /// it.
     pub classified: Vec<TrackPredictions>,
@@ -75,9 +74,15 @@ pub struct StoredPrediction {
 /// value per feature — with undefined computed features contributing nothing.
 #[derive(Debug, Clone)]
 pub struct Attribution {
-    /// The embedding block's summed contribution; its dimensions are not
-    /// individually interpretable.
-    pub embedding: f32,
+    /// The CLAP block's summed contribution; its dimensions are not
+    /// individually interpretable, and neither are MuQ's.
+    pub clap: f32,
+    pub muq: f32,
+    /// The computed-feature block's summed contribution.
+    pub computed: f32,
+    /// The label's constant term. With the three blocks above it adds up to
+    /// the label's logit.
+    pub bias: f32,
     /// The largest computed-feature contributions, by magnitude.
     pub top_features: Vec<(String, f32)>,
 }
@@ -113,7 +118,6 @@ impl<'a> ClassifyTracks<'a> {
     ) -> Result<ClassifyReport, ModelError> {
         let models = ModelRepository::new(self.db.conn());
         let model = models.latest(device)?.ok_or(ModelError::NotFound)?;
-        model.ensure_compatible()?;
 
         let model_id = model.id.expect("a loaded model has an id");
         let verdicts = models.readiness(model_id)?;
@@ -127,30 +131,40 @@ impl<'a> ClassifyTracks<'a> {
         // One transaction for the run: every label is scored for every track.
         let tx = self.db.transaction()?;
         let catalog = CatalogRepository::new(&tx);
-        let embeddings = EmbeddingRepository::new(&tx);
-        let features = FeatureRepository::new(&tx);
+        let inputs = TrackInputReader::new(&tx)?;
         let scores = ScoreRepository::new(&tx);
         let tracks = catalog.audio_sources()?;
 
         let mut report = ClassifyReport {
-            legacy_layout: model.has_legacy_layout(),
             uncalibrated: options.threshold.is_none() && model.thresholds.is_none(),
             considered: tracks.len(),
-            missing_embeddings: Vec::new(),
+            missing_embeddings: 0,
+            missing_features: 0,
             classified: Vec::new(),
             label_counts: BTreeMap::new(),
             gate: gate(&verdicts, options.disable_gate),
         };
 
         for track in &tracks {
-            let Some(embedding) = embeddings.mean_embedding(track.id)? else {
-                report.missing_embeddings.push(track.id);
-                continue;
+            let inputs = match inputs.read(track.id)? {
+                Ok(inputs) => inputs,
+                Err(MissingInput::Embedding) => {
+                    report.missing_embeddings += 1;
+                    continue;
+                }
+                Err(MissingInput::Features) => {
+                    report.missing_features += 1;
+                    continue;
+                }
             };
 
             // Audio only, under the exact transform the weights were trained on.
-            let computed = features.get(track.id)?;
-            let vector = build_feature_vector(&embedding, computed.as_ref(), &model.standardizer);
+            let vector = build_feature_vector(
+                &inputs.clap,
+                &inputs.muq,
+                Some(&inputs.computed),
+                &model.standardizer,
+            );
             let confidences = model.predict(&vector)?;
 
             let mut stored = Vec::new();
@@ -174,7 +188,7 @@ impl<'a> ClassifyTracks<'a> {
                     confidence,
                     attribution: weights
                         .as_ref()
-                        .map(|w| attribute(&model, w, index, &vector)),
+                        .map(|(w, bias)| attribute(&model, w, bias[index], index, &vector)),
                 });
             }
 
@@ -222,14 +236,20 @@ fn gate(verdicts: &[ReadinessVerdict], disable_gate: bool) -> Gate {
 }
 
 /// Attribute label `label`'s logit for `vector` to its features.
-fn attribute(model: &TrainedModel, weights: &[f32], label: usize, vector: &[f32]) -> Attribution {
+fn attribute(
+    model: &TrainedModel,
+    weights: &[f32],
+    bias: f32,
+    label: usize,
+    vector: &[f32],
+) -> Attribution {
     let row = &weights[label * model.feature_dim()..(label + 1) * model.feature_dim()];
-    let embedding = (0..EMBEDDING_DIM).map(|f| row[f] * vector[f]).sum();
+    let contribution = |block: Range<usize>| block.map(|f| row[f] * vector[f]).sum();
 
     let columns = model.standardizer.columns();
     let mut top_features: Vec<(String, f32)> = (0..model.standardizer.dim())
         .map(|j| {
-            let f = EMBEDDING_DIM + j;
+            let f = EMBEDDING_BLOCK_DIM + j;
             (columns[j].name.to_string(), row[f] * vector[f])
         })
         .filter(|(_, v)| v.abs() > 1e-6)
@@ -238,7 +258,10 @@ fn attribute(model: &TrainedModel, weights: &[f32], label: usize, vector: &[f32]
     top_features.truncate(ATTRIBUTED_FEATURES);
 
     Attribution {
-        embedding,
+        clap: contribution(0..EMBEDDING_DIM),
+        muq: contribution(EMBEDDING_DIM..EMBEDDING_BLOCK_DIM),
+        computed: contribution(EMBEDDING_BLOCK_DIM..vector.len()),
+        bias,
         top_features,
     }
 }

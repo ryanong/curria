@@ -11,5 +11,6 @@ pub mod readiness;
 pub mod repository;
 pub mod scores;
 pub mod suggest_candidates;
+pub mod track_inputs;
 pub mod train_model;
 pub mod trained_model;

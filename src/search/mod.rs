@@ -156,6 +156,7 @@ pub fn parse_tempo_range(spec: &str) -> anyhow::Result<TempoRange> {
 /// A track whose relevant computed feature is undefined is excluded from a
 /// computed filter rather than matched against a substituted value: a
 /// pulseless track has no tempo, and a tempo filter does not invent one for it.
+#[derive(Default)]
 pub struct SearchFilters {
     pub label: Option<String>,
     pub bpm_min: Option<f64>,

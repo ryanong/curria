@@ -8,9 +8,7 @@ use std::collections::BTreeSet;
 
 use crate::catalog::CatalogRepository;
 use crate::embedding::encoder::{ClapTextEncoder, cosine_similarity, describe_device, detect_device};
-use crate::embedding::repository::EmbeddingRepository;
 use crate::features::AudioFeatures;
-use crate::features::repository::FeatureRepository;
 use crate::infra::db::Db;
 use crate::infra::progress::Progress;
 use crate::modeling::classifier::{DEFAULT_WEIGHT_DECAY, MultiLabelClassifier};
@@ -19,7 +17,13 @@ use crate::modeling::evaluation::{self, EvalSample};
 use crate::modeling::featurization::{FeatureStandardizer, RETAINED_GROUPS, build_feature_vector};
 use crate::modeling::readiness::{self, ReadinessBar, ReadinessReport};
 use crate::modeling::repository::ModelRepository;
+use crate::modeling::track_inputs::{MissingInput, TrackInputReader};
 use crate::modeling::trained_model::{ModelId, TrainedModel};
+
+/// Training epochs chosen by `examples/sweep_training.rs`; re-run it before
+/// changing this or [`DEFAULT_LEARNING_RATE`].
+pub const DEFAULT_EPOCHS: usize = 500;
+pub const DEFAULT_LEARNING_RATE: f64 = 0.01;
 
 /// How to train.
 #[derive(Debug, Clone)]
@@ -32,16 +36,22 @@ pub struct TrainOptions {
     pub as_of: Option<String>,
 }
 
+impl Default for TrainOptions {
+    fn default() -> Self {
+        Self {
+            epochs: DEFAULT_EPOCHS,
+            learning_rate: DEFAULT_LEARNING_RATE,
+            zero_shot_baseline: false,
+            as_of: None,
+        }
+    }
+}
+
 /// What a training run did and measured.
 pub struct TrainOutcome {
     pub label_names: Vec<String>,
     /// Assigned examples per label, in `label_names` order.
     pub label_counts: Vec<usize>,
-    /// Labeled tracks skipped for having no embedding.
-    pub missing_embeddings: usize,
-    /// Labeled tracks trained on their embedding alone, having no computed
-    /// features.
-    pub missing_features: usize,
     /// Labeled tracks the model was trained on.
     pub trained_on: usize,
     /// Zero-shot accuracy per label, when requested.
@@ -106,31 +116,8 @@ impl<'a> TrainModel<'a> {
             None => catalog.now()?,
         };
         let historical = options.as_of.as_ref().map(|_| as_of.as_str());
-        let dataset = self.training_samples(&label_names, historical)?;
-        if dataset.missing_embeddings > 0 {
-            progress.warn(&format!(
-                "{} labeled tracks are missing embeddings. Run 'curria ingest' first.",
-                dataset.missing_embeddings
-            ));
-        }
-        if dataset.samples.is_empty() {
-            return Err(TrainingError::NoEmbeddings);
-        }
-        // A missing analysis row is a coverage failure, not a kind of track:
-        // it is reported so it can be fixed, and its computed block reads as
-        // all-zero rather than being filled from the tracks that do have one.
-        if dataset.missing_features > 0 {
-            progress.warn(&format!(
-                "{} labeled tracks have no computed audio features and will \
-                 train on their embedding alone. Run 'curria analyze'.",
-                dataset.missing_features
-            ));
-        }
-        let samples = dataset.samples;
-        progress.note(&format!(
-            "Training on {} labeled tracks with embeddings",
-            samples.len()
-        ));
+        let samples = self.training_samples(&label_names, historical)?;
+        progress.note(&format!("Training on {} labeled tracks", samples.len()));
 
         let zero_shot = if options.zero_shot_baseline {
             Some(zero_shot_baseline(&samples, &label_names, progress)?)
@@ -172,6 +159,7 @@ impl<'a> TrainModel<'a> {
         ) {
             Ok(report) => Some(report),
             Err(e) => {
+                ensure_not_cancelled(progress)?;
                 progress.note(&format!("\nSkipping readiness measurement: {e}"));
                 None
             }
@@ -209,8 +197,6 @@ impl<'a> TrainModel<'a> {
         Ok(TrainOutcome {
             label_names,
             label_counts,
-            missing_embeddings: dataset.missing_embeddings,
-            missing_features: dataset.missing_features,
             trained_on: samples.len(),
             zero_shot,
             bar: self.bar,
@@ -223,45 +209,66 @@ impl<'a> TrainModel<'a> {
     }
 
     /// One example per track with a positive or negative fit for any of
-    /// `label_names` (as of `as_of`, when given) and an embedding, built from
-    /// its audio source, embedding and computed features — never its tags.
-    /// Labels a track has no positive fit for are its zero targets, whether
-    /// rejected explicitly or never rated.
+    /// `label_names` (as of `as_of`, when given), built from its audio source,
+    /// embeddings and computed features — never its tags. Labels a track has
+    /// no positive fit for are its zero targets, whether rejected explicitly or
+    /// never rated. Fails when any of those tracks is missing an input.
     ///
     /// Each sample carries the *ingredients* of a feature vector:
     /// standardization cannot be fit until after the held-out split, so no
     /// vector is built here.
-    fn training_samples(&self, label_names: &[String], as_of: Option<&str>) -> Result<TrainingSet> {
-        let embeddings = EmbeddingRepository::new(self.db.conn());
-        let features = FeatureRepository::new(self.db.conn());
-        let mut set = TrainingSet::default();
+    fn training_samples(
+        &self,
+        label_names: &[String],
+        as_of: Option<&str>,
+    ) -> Result<Vec<EvalSample>, TrainingError> {
+        let inputs = TrackInputReader::new(self.db.conn())?;
+        let mut samples = Vec::new();
+        let mut without_embedding = Vec::new();
+        let mut without_features = Vec::new();
 
         for (source, examples) in CatalogRepository::new(self.db.conn()).training_set(as_of)? {
             let in_scope = |labels: &[String]| labels.iter().any(|l| label_names.contains(l));
             if !in_scope(&examples.positives) && !in_scope(&examples.negatives) {
                 continue;
             }
-            let Some(embedding) = embeddings.mean_embedding(source.id)? else {
-                set.missing_embeddings += 1;
-                continue;
+            let inputs = match inputs.read(source.id)? {
+                Ok(inputs) => inputs,
+                Err(MissingInput::Embedding) => {
+                    without_embedding.push(source.path);
+                    continue;
+                }
+                Err(MissingInput::Features) => {
+                    without_features.push(source.path);
+                    continue;
+                }
             };
-            let computed = features.get(source.id)?;
-            if computed.is_none() {
-                set.missing_features += 1;
-            }
-            let multi_hot = label_names
-                .iter()
-                .map(|name| if examples.positives.contains(name) { 1.0 } else { 0.0 })
-                .collect();
-            set.samples.push(EvalSample {
-                embedding,
-                computed,
-                labels: multi_hot,
+            samples.push(EvalSample {
+                clap: inputs.clap,
+                muq: inputs.muq,
+                computed: Some(inputs.computed),
+                labels: label_names
+                    .iter()
+                    .map(|name| if examples.positives.contains(name) { 1.0 } else { 0.0 })
+                    .collect(),
                 format: evaluation::format_of_path(&source.path),
                 duration_secs: source.duration_secs,
             });
         }
-        Ok(set)
+
+        if let Some(example) = without_embedding.first() {
+            return Err(TrainingError::MissingEmbeddings {
+                count: without_embedding.len(),
+                example: example.clone(),
+            });
+        }
+        if let Some(example) = without_features.first() {
+            return Err(TrainingError::MissingFeatures {
+                count: without_features.len(),
+                example: example.clone(),
+            });
+        }
+        Ok(samples)
     }
 
     /// Save the model, its label snapshot time and its readiness verdicts as
@@ -284,13 +291,6 @@ impl<'a> TrainModel<'a> {
     }
 }
 
-#[derive(Default)]
-struct TrainingSet {
-    samples: Vec<EvalSample>,
-    missing_embeddings: usize,
-    missing_features: usize,
-}
-
 fn ensure_not_cancelled(progress: &dyn Progress) -> Result<(), TrainingError> {
     if progress.is_cancelled() {
         return Err(TrainingError::Cancelled);
@@ -309,7 +309,7 @@ fn fit(
 ) -> Result<(MultiLabelClassifier, Vec<f64>)> {
     let features: Vec<f32> = samples
         .iter()
-        .flat_map(|s| build_feature_vector(&s.embedding, s.computed.as_ref(), standardizer))
+        .flat_map(|s| build_feature_vector(&s.clap, &s.muq, s.computed.as_ref(), standardizer))
         .collect();
     let labels: Vec<f32> = samples.iter().flat_map(|s| s.labels.clone()).collect();
     let feature_dim = features.len() / samples.len();
@@ -354,7 +354,7 @@ fn zero_shot_baseline(
         let best = label_embeddings
             .iter()
             .enumerate()
-            .map(|(i, label)| (i, cosine_similarity(&sample.embedding, label)))
+            .map(|(i, label)| (i, cosine_similarity(&sample.clap, label)))
             .fold((0, f32::NEG_INFINITY), |best, next| if next.1 > best.1 { next } else { best })
             .0;
         for (i, &carried) in sample.labels.iter().enumerate() {

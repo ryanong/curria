@@ -1,0 +1,142 @@
+use std::thread;
+
+use anyhow::Result;
+use curria::embedding::encoder::{ClapTextEncoder, detect_device};
+use curria::search::{RankMode, SearchFilters};
+use curria::{ExistingExamples, HomePlaylistId, Library, PlaylistWrite, SearchReport, TrackOrder};
+
+use super::events::{Event, RequestId};
+
+/// How many hits a search returns.
+const SEARCH_LIMIT: usize = 50;
+
+/// A fast operation for the query worker.
+pub enum QueryCommand {
+    ListTracks { request: RequestId, label: Option<String>, order: TrackOrder },
+    Search { request: RequestId, query: String, label: Option<String> },
+    Suggest { request: RequestId, label: String },
+    Label { request: RequestId, path: String, label: String, fit: Option<u8> },
+    ListPlaylists { request: RequestId },
+    MarkTrainingPlaylist {
+        request: RequestId,
+        playlist: HomePlaylistId,
+        label: Option<String>,
+        existing: Option<ExistingExamples>,
+    },
+    UnmarkTrainingPlaylist { request: RequestId, label: String },
+    /// Create an empty playlist at the top of the home library.
+    CreatePlaylist { request: RequestId, name: String },
+}
+
+/// Runs browsing, search and labelling on a thread that owns its own
+/// library, answering each command with one event.
+pub struct QueryWorker {
+    commands: flume::Sender<QueryCommand>,
+}
+
+impl QueryWorker {
+    pub fn spawn(library: Library, events: flume::Sender<Event>) -> Self {
+        let (commands, inbox) = flume::unbounded();
+        thread::Builder::new()
+            .name("curria-query".into())
+            .spawn(move || Answerer::new(library).serve(&inbox, &events))
+            .expect("failed to spawn the query worker");
+        Self { commands }
+    }
+
+    pub fn send(&self, command: QueryCommand) {
+        self.commands.send(command).expect("the query worker has stopped");
+    }
+}
+
+/// The query worker's state: its library, and the text encoder loaded by
+/// the first search and kept for every search after.
+struct Answerer {
+    library: Library,
+    text_encoder: Option<ClapTextEncoder>,
+}
+
+impl Answerer {
+    fn new(library: Library) -> Self {
+        Self { library, text_encoder: None }
+    }
+
+    fn serve(mut self, inbox: &flume::Receiver<QueryCommand>, events: &flume::Sender<Event>) {
+        for command in inbox.iter() {
+            if events.send(self.answer(command)).is_err() {
+                return;
+            }
+        }
+    }
+
+    fn answer(&mut self, command: QueryCommand) -> Event {
+        let library = &self.library;
+        match command {
+            QueryCommand::ListTracks { request, label, order } => reply(
+                request,
+                library.list_tracks().run(label.as_deref(), order),
+                |tracks| Event::Tracks { request, tracks },
+            ),
+            QueryCommand::Search { request, query, label } => {
+                reply(request, self.search(&query, label), |report| Event::SearchResults {
+                    request,
+                    report,
+                })
+            }
+            QueryCommand::Suggest { request, label } => {
+                reply(request, library.suggest_candidates().run(&label), |suggestions| {
+                    Event::Suggestions { request, label, suggestions }
+                })
+            }
+            QueryCommand::Label { request, path, label, fit } => {
+                reply(request, library.label_track().run(&path, &label, fit), |outcome| {
+                    Event::Labeled { request, outcome }
+                })
+            }
+            QueryCommand::ListPlaylists { request } => {
+                reply(request, library.list_home_playlists().run(), |playlists| {
+                    Event::Playlists { request, playlists }
+                })
+            }
+            QueryCommand::MarkTrainingPlaylist { request, playlist, label, existing } => reply(
+                request,
+                library.mark_training_playlist().run(&playlist, label.as_deref(), existing),
+                |outcome| Event::Marked { request, outcome },
+            ),
+            QueryCommand::UnmarkTrainingPlaylist { request, label } => {
+                reply(request, library.unmark_training_playlist().run(&label), |withdrawn| {
+                    Event::Unmarked { request, label, withdrawn }
+                })
+            }
+            QueryCommand::CreatePlaylist { request, name } => {
+                let write = PlaylistWrite::CreatePlaylist { parent: None, name: name.clone() };
+                reply(request, library.write_to_home().run(&[write]), |report| {
+                    Event::PlaylistCreated { request, name, report }
+                })
+            }
+        }
+    }
+
+    fn search(&mut self, query: &str, label: Option<String>) -> Result<SearchReport> {
+        let filters = SearchFilters { label, ..SearchFilters::default() };
+        let text_encoder = loaded(&mut self.text_encoder)?;
+        self.library
+            .search()
+            .run_with_encoder(text_encoder, query, SEARCH_LIMIT, &filters, RankMode::MeanPool)
+    }
+}
+
+/// The text encoder, loading it on first use.
+fn loaded(text_encoder: &mut Option<ClapTextEncoder>) -> Result<&ClapTextEncoder> {
+    if text_encoder.is_none() {
+        *text_encoder = Some(ClapTextEncoder::new(&detect_device()?)?);
+    }
+    Ok(text_encoder.as_ref().expect("text encoder was just loaded"))
+}
+
+fn reply<T>(request: RequestId, result: Result<T>, into_event: impl FnOnce(T) -> Event) -> Event {
+    match result {
+        Ok(value) => into_event(value),
+        Err(error) => Event::Error { request, error },
+    }
+}

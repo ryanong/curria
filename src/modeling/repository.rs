@@ -6,9 +6,10 @@ use candle_core::Device;
 use std::collections::HashMap;
 use rusqlite::{Connection, OptionalExtension, params};
 
+use crate::modeling::errors::ModelError;
 use crate::modeling::featurization::FeatureStandardizer;
 use crate::modeling::readiness::{LearningCurve, ReadinessVerdict};
-use crate::modeling::trained_model::{ModelId, TrainedModel};
+use crate::modeling::trained_model::{ModelId, TrainedModel, ensure_compatible};
 
 /// Reads and writes models and their readiness verdicts over a borrowed
 /// connection.
@@ -64,9 +65,9 @@ impl<'a> ModelRepository<'a> {
 
     /// The most recently trained model, loaded to predict on `device`.
     ///
-    /// A model stored before computed features existed has no statistics; its
-    /// vector was the bare embedding, which an empty standardizer reproduces.
-    pub fn latest(&self, device: &Device) -> Result<Option<TrainedModel>> {
+    /// An incompatible model is refused before its weights are read, so it
+    /// fails with what to do about it rather than with a weight-size mismatch.
+    pub fn latest(&self, device: &Device) -> Result<Option<TrainedModel>, ModelError> {
         let row = self
             .conn
             .query_row(
@@ -90,13 +91,13 @@ impl<'a> ModelRepository<'a> {
         let Some((id, label_map, weights, analyzer_version, stats, thresholds, layout)) = row else {
             return Ok(None);
         };
+        ensure_compatible(analyzer_version, layout.as_deref())?;
+
         let label_names: Vec<String> =
             serde_json::from_str(&label_map).context("Stored label map could not be parsed")?;
-        let standardizer = match stats {
-            Some(json) => serde_json::from_str(&json)
-                .context("Stored feature statistics could not be parsed")?,
-            None => FeatureStandardizer::fit(&[], &[]),
-        };
+        let stats = stats.context("The stored model has no feature statistics")?;
+        let standardizer: FeatureStandardizer =
+            serde_json::from_str(&stats).context("Stored feature statistics could not be parsed")?;
         let thresholds = thresholds
             .map(|json| serde_json::from_str(&json))
             .transpose()
@@ -107,8 +108,6 @@ impl<'a> ModelRepository<'a> {
             &weights,
             standardizer,
             thresholds,
-            layout,
-            analyzer_version,
             device,
         )?))
     }

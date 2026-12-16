@@ -1,12 +1,15 @@
-//! CLAP embeddings: the log-mel front end, the audio and text encoders, and
-//! the vectors stored for every track.
+//! The two embeddings stored for every track: CLAP's, from its log-mel front
+//! end and audio and text encoders, and MuQ's, which only the classifier reads.
 
 pub mod encoder;
+pub mod ingest_plan;
 pub mod ingest_tracks;
 pub mod mel;
+pub mod muq;
+pub mod muq_repository;
 pub mod repository;
 
-/// The analyzer version, recorded on every stored embedding.
+/// The analyzer version, recorded on every stored CLAP embedding.
 ///
 /// Every stored embedding records the analyzer version it was computed under,
 /// so a front-end change invalidates stale vectors explicitly instead of
@@ -27,6 +30,9 @@ pub mod repository;
 /// - the mel front-end in [`mel`]
 /// - the audio encoder or its weights in [`encoder`]
 ///
+/// MuQ embeds the same windows, so every rule above except the last two —
+/// CLAP's own front end and encoder — also requires bumping [`MUQ_VERSION`].
+///
 /// Bumping it makes `curria ingest` recompute every affected track without a
 /// flag, and makes models trained against older vectors be rejected rather
 /// than loaded against an incompatible feature space.
@@ -43,3 +49,23 @@ pub mod repository;
 ///   band-limited resampler that no longer folds ultrasonic content into the
 ///   mel band.
 pub const VERSION: i64 = 3;
+
+/// The version recorded on every stored MuQ embedding, separate from
+/// [`VERSION`] so that changing one encoder never recomputes the other's
+/// vectors.
+///
+/// # Increment rule
+///
+/// Bump [`MUQ_VERSION`] whenever **any** of the following changes:
+///
+/// - window placement or how a window's samples are obtained, which also
+///   requires bumping [`VERSION`]
+/// - how a window is resampled to MuQ's input rate in [`muq`]
+/// - how window embeddings are combined into the track's vector in [`muq`]
+/// - the model file written by `scripts/export_muq.py`: its weights, its layers
+///   or its front end
+///
+/// Bumping it makes `curria ingest` recompute every MuQ embedding and no CLAP
+/// embedding. It is part of the classifier's feature layout, so models trained
+/// on the older vectors are refused.
+pub const MUQ_VERSION: i64 = 1;

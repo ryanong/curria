@@ -1,55 +1,33 @@
-//! Compute and store CLAP embeddings for every track that needs them.
+//! Compute and store the embeddings every track is missing.
 //!
-//! Workers own no database handle: each owns one encoder, draws tracks from a
-//! shared cursor, and hands its result to a single writer on the calling
-//! thread. The writer commits one track per transaction, so an interrupted or
-//! cancelled run never leaves a track half-written, and re-running picks up
-//! exactly the tracks that did not commit.
+//! Workers own no database handle: each owns one CLAP encoder, shares the one
+//! MuQ encoder, draws tracks from a shared cursor, and hands its result to a
+//! single writer on the calling thread. The writer commits one track per
+//! transaction, so an interrupted or cancelled run never leaves a track
+//! half-written, and re-running picks up exactly the tracks that did not
+//! commit.
 
-use anyhow::Result;
+use anyhow::{Context, Result, anyhow, ensure};
 use candle_core::Device;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{SyncSender, sync_channel};
 
 use crate::catalog::dedup::compute_file_hash;
-use crate::catalog::{AudioSource, CatalogRepository, TrackId};
+use crate::catalog::{CatalogRepository, TrackId};
 use crate::embedding;
 use crate::embedding::encoder::ClapAudioEncoder;
+use crate::embedding::ingest_plan::{IngestPlan, PlannedTrack, track_duration};
+use crate::embedding::muq::{Accelerator, MuqEncoder};
+use crate::embedding::muq_repository::{MuqEmbedding, MuqRepository};
 use crate::embedding::repository::{ChunkEmbedding, EmbeddingRepository, TrackEmbedding};
 use crate::infra::db::Db;
+use crate::infra::paths;
 use crate::infra::progress::Progress;
-use crate::signal::{ExtractedChunks, chunk_count_for_duration, extract_chunks_from_file};
-
-/// Duration assumed for a track whose length is unknown, used only to weight
-/// progress.
-const ASSUMED_DURATION_SECS: f64 = 300.0;
-
-/// The tracks an ingest will embed, decided before any work starts so a
-/// client can show what it is about to cost.
-#[derive(Debug, Clone)]
-pub struct IngestPlan {
-    pub tracks: Vec<AudioSource>,
-    /// Present when some tracks were embedded under an older analyzer.
-    pub upgrade: Option<UpgradeCost>,
-}
-
-impl IngestPlan {
-    /// Total audio to process, in seconds; the unit progress is reported in.
-    pub fn total_secs(&self) -> f64 {
-        self.tracks.iter().map(track_duration).sum()
-    }
-}
-
-/// What a one-time analyzer upgrade is going to cost.
-#[derive(Debug, Clone)]
-pub struct UpgradeCost {
-    /// Tracks embedded under an older analyzer version.
-    pub stale_tracks: usize,
-    pub audio_secs: f64,
-    /// CLAP forward passes the recomputation needs.
-    pub clap_passes: usize,
-}
+use crate::signal::{
+    AudioChunk, ExtractedChunks, chunk_count_for_duration, extract_chunks_from_file,
+};
 
 /// What an ingest run did.
 #[derive(Debug, Clone, Default)]
@@ -57,55 +35,41 @@ pub struct IngestReport {
     pub total: usize,
     pub succeeded: usize,
     pub failed: usize,
+    /// CLAP chunk embeddings stored.
     pub chunks_written: usize,
+    /// Tracks that gained a MuQ embedding.
+    pub muq_written: usize,
     /// Whether the run stopped early at the caller's request.
     pub cancelled: bool,
 }
 
 pub struct IngestTracks<'a> {
     db: &'a Db,
+    muq_model: Option<PathBuf>,
 }
 
 impl<'a> IngestTracks<'a> {
     pub fn new(db: &'a Db) -> Self {
-        Self { db }
+        Self { db, muq_model: None }
     }
 
-    /// Decide which tracks to embed.
-    ///
-    /// A track needs work when it has no stored embedding, or one computed
-    /// under an older analyzer version. `reprocess` takes every track.
-    pub fn plan(&self, reprocess: bool) -> Result<IngestPlan> {
-        let embeddings = EmbeddingRepository::new(self.db.conn());
-        let tracks = if reprocess {
-            CatalogRepository::new(self.db.conn()).audio_sources()?
-        } else {
-            embeddings.tracks_needing_embeddings(embedding::VERSION)?
-        };
-        if tracks.is_empty() {
-            return Ok(IngestPlan {
-                tracks,
-                upgrade: None,
-            });
-        }
+    /// Read the MuQ model from `path` instead of its default location.
+    pub fn with_muq_model(self, path: PathBuf) -> Self {
+        Self { muq_model: Some(path), ..self }
+    }
 
-        let stale = embeddings.tracks_with_stale_embeddings(embedding::VERSION)?;
-        let upgrade = (!stale.is_empty()).then(|| UpgradeCost {
-            stale_tracks: stale.len(),
-            audio_secs: stale.iter().map(track_duration).sum(),
-            clap_passes: stale
-                .iter()
-                .map(|t| chunk_count_for_duration(track_duration(t)))
-                .sum(),
-        });
-        Ok(IngestPlan { tracks, upgrade })
+    /// Decide which embeddings each track needs: those it lacks, or has only
+    /// at an older version. `reprocess` takes every embedding of every track.
+    pub fn plan(&self, reprocess: bool) -> Result<IngestPlan> {
+        IngestPlan::new(self.db.conn(), reprocess)
     }
 
     /// Embed every planned track with `jobs` workers.
     ///
     /// Progress is weighted by audio seconds. Workers check for cancellation
     /// before taking each track; tracks already in flight still complete and
-    /// are written.
+    /// are written. Fails before the first track when the plan needs MuQ and
+    /// its model file is missing.
     pub fn run(
         &self,
         plan: &IngestPlan,
@@ -117,16 +81,11 @@ impl<'a> IngestTracks<'a> {
         let jobs = jobs.max(1);
         progress.start(plan.total_secs().round().max(1.0) as u64);
 
-        // One owned session per worker: each encoder is created here and moved
-        // into its worker thread, so no session is ever aliased.
-        let mut encoders = Vec::with_capacity(jobs);
-        for _ in 0..jobs {
-            let encoder = ClapAudioEncoder::new(device)?;
-            for note in encoder.notes() {
-                progress.note(note);
-            }
-            encoders.push(encoder);
-        }
+        let muq = self.load_muq(plan, progress)?;
+        let encoders = load_clap_per_worker(plan, jobs, device, progress)?
+            .into_iter()
+            .map(|clap| Encoders { clap, muq: muq.as_ref() })
+            .collect::<Vec<_>>();
 
         let next = AtomicUsize::new(0);
         // Bounded so a burst of fast tracks cannot queue unboundedly many
@@ -140,10 +99,10 @@ impl<'a> IngestTracks<'a> {
         let write_result = std::thread::scope(|scope| {
             let handles: Vec<_> = encoders
                 .into_iter()
-                .map(|encoder| {
+                .map(|encoders| {
                     let tx = tx.clone();
                     let next = &next;
-                    scope.spawn(move || worker(tracks, next, tx, encoder, progress))
+                    scope.spawn(move || worker(tracks, next, tx, encoders, progress))
                 })
                 .collect();
             // Drop the writer's own sender so the channel closes once every
@@ -171,8 +130,25 @@ impl<'a> IngestTracks<'a> {
         Ok(report)
     }
 
+    fn load_muq(
+        &self,
+        plan: &IngestPlan,
+        progress: &dyn Progress,
+    ) -> Result<Option<Mutex<MuqEncoder>>> {
+        if !plan.needs_muq() {
+            return Ok(None);
+        }
+        let path = match &self.muq_model {
+            Some(path) => path.clone(),
+            None => paths::muq_model_path()?,
+        };
+        let encoder = MuqEncoder::load(&path, Accelerator::platform_default())?;
+        report_notes(encoder.notes(), progress);
+        Ok(Some(Mutex::new(encoder)))
+    }
+
     /// Persist one outcome. The only place ingest writes the database: the
-    /// file hash and the embedding rows commit together or not at all.
+    /// file hash and every embedding row commit together or not at all.
     fn apply(
         &self,
         report: &mut IngestReport,
@@ -183,15 +159,16 @@ impl<'a> IngestTracks<'a> {
             TrackOutcome::Success {
                 track_id,
                 file_hash,
-                embedding,
+                embeddings,
                 warnings,
             } => {
                 for warning in &warnings {
                     progress.warn(warning);
                 }
-                record_track_embedding(self.db, track_id, &file_hash, &embedding)?;
+                record_embeddings(self.db, track_id, &file_hash, &embeddings)?;
                 report.succeeded += 1;
-                report.chunks_written += embedding.chunks.len();
+                report.chunks_written += embeddings.clap.map_or(0, |clap| clap.chunks.len());
+                report.muq_written += usize::from(embeddings.muq.is_some());
             }
             TrackOutcome::Missing { path } => {
                 progress.warn(&format!("File not found, skipping: {path}"));
@@ -206,19 +183,109 @@ impl<'a> IngestTracks<'a> {
     }
 }
 
+/// What one ingest computed for a track. `None` is an embedding that was
+/// already current, and stays as it is stored.
+#[derive(Debug, Clone, Default)]
+pub struct ComputedEmbeddings {
+    pub clap: Option<TrackEmbedding>,
+    pub muq: Option<MuqEmbedding>,
+}
+
 /// Persist one track's ingest result as a single unit of work: its file hash
-/// in the catalog and its embedding rows commit together or not at all.
-pub fn record_track_embedding(
+/// in the catalog and its computed embeddings commit together or not at all.
+pub fn record_embeddings(
     db: &Db,
     track_id: TrackId,
     file_hash: &str,
-    embedding: &TrackEmbedding,
+    embeddings: &ComputedEmbeddings,
 ) -> Result<()> {
     let tx = db.transaction()?;
     CatalogRepository::new(&tx).record_file_hash(track_id, file_hash)?;
-    EmbeddingRepository::new(&tx).write(track_id, embedding, embedding::VERSION)?;
+    if let Some(clap) = &embeddings.clap {
+        EmbeddingRepository::new(&tx).write(track_id, clap, embedding::VERSION)?;
+    }
+    if let Some(muq) = &embeddings.muq {
+        MuqRepository::new(&tx).write(track_id, muq, embedding::MUQ_VERSION)?;
+    }
     tx.commit()?;
     Ok(())
+}
+
+/// One owned CLAP session per worker, so no session is ever aliased — or none
+/// at all when every planned track already has its CLAP embedding.
+fn load_clap_per_worker(
+    plan: &IngestPlan,
+    jobs: usize,
+    device: &Device,
+    progress: &dyn Progress,
+) -> Result<Vec<Option<ClapAudioEncoder>>> {
+    let needs_clap = plan.needs_clap();
+    (0..jobs)
+        .map(|_| {
+            if !needs_clap {
+                return Ok(None);
+            }
+            let encoder = ClapAudioEncoder::new(device)?;
+            report_notes(encoder.notes(), progress);
+            Ok(Some(encoder))
+        })
+        .collect()
+}
+
+fn report_notes(notes: &[String], progress: &dyn Progress) {
+    for note in notes {
+        progress.note(note);
+    }
+}
+
+/// The encoders one worker embeds with.
+struct Encoders<'m> {
+    clap: Option<ClapAudioEncoder>,
+    /// Shared by every worker: a session each would cost about a gigabyte and
+    /// still compete for the same GPU.
+    muq: Option<&'m Mutex<MuqEncoder>>,
+}
+
+impl Encoders<'_> {
+    fn embed(&mut self, track: &PlannedTrack, chunks: &[AudioChunk]) -> Result<ComputedEmbeddings> {
+        Ok(ComputedEmbeddings {
+            clap: track.needs_clap.then(|| self.embed_clap(chunks)).transpose()?,
+            muq: track.needs_muq.then(|| self.embed_muq(chunks)).transpose()?,
+        })
+    }
+
+    fn embed_clap(&mut self, chunks: &[AudioChunk]) -> Result<TrackEmbedding> {
+        let encoder = self.clap.as_mut().context("The CLAP encoder was not loaded")?;
+        let embeddings = encoder.encode_chunks_individually(&waveforms(chunks))?;
+        let rows = chunks
+            .iter()
+            .zip(embeddings)
+            .enumerate()
+            .map(|(chunk_index, (chunk, embedding))| ChunkEmbedding {
+                chunk_index,
+                offset_secs: chunk.offset_secs,
+                embedding,
+            })
+            .collect();
+        Ok(TrackEmbedding::from_chunks(rows))
+    }
+
+    fn embed_muq(&self, chunks: &[AudioChunk]) -> Result<MuqEmbedding> {
+        let mut encoder = self
+            .muq
+            .context("The MuQ encoder was not loaded")?
+            .lock()
+            .map_err(|_| anyhow!("The MuQ encoder crashed on an earlier track"))?;
+        Ok(MuqEmbedding {
+            vector: encoder.encode_track(&waveforms(chunks))?,
+            window_count: chunks.len(),
+        })
+    }
+}
+
+/// Borrowed, not cloned: a chunk is 1.9 MB.
+fn waveforms(chunks: &[AudioChunk]) -> Vec<&[f32]> {
+    chunks.iter().map(|c| c.samples.as_slice()).collect()
 }
 
 /// The outcome of embedding one track, before any database write.
@@ -226,7 +293,7 @@ enum TrackOutcome {
     Success {
         track_id: TrackId,
         file_hash: String,
-        embedding: TrackEmbedding,
+        embeddings: ComputedEmbeddings,
         /// Diagnostic warnings collected while processing.
         warnings: Vec<String>,
     },
@@ -245,10 +312,10 @@ struct Job {
 /// Pull tracks from the shared cursor until exhausted or cancelled, sending
 /// each outcome to the writer.
 fn worker(
-    tracks: &[AudioSource],
+    tracks: &[PlannedTrack],
     next: &AtomicUsize,
     tx: SyncSender<Job>,
-    mut encoder: ClapAudioEncoder,
+    mut encoders: Encoders,
     progress: &dyn Progress,
 ) {
     while !progress.is_cancelled() {
@@ -256,35 +323,30 @@ fn worker(
         let Some(track) = tracks.get(index) else {
             break;
         };
-        let weight = track_duration(track).round() as u64;
-        let outcome = process_track(&mut encoder, track);
+        let weight = track_duration(&track.source).round() as u64;
+        let outcome = process_track(&mut encoders, track);
         if tx.send(Job { weight, outcome }).is_err() {
             break; // the writer is gone; stop pulling work
         }
     }
 }
 
-fn track_duration(track: &AudioSource) -> f64 {
-    track
-        .duration_secs
-        .filter(|d| d.is_finite() && *d > 0.0)
-        .unwrap_or(ASSUMED_DURATION_SECS)
-}
-
-/// Embed one track: hash, decode, chunk, encode. No database access, and no
-/// failure escapes: one bad track cannot abort the run.
-fn process_track(encoder: &mut ClapAudioEncoder, track: &AudioSource) -> TrackOutcome {
-    let path = Path::new(&track.path);
+/// Embed one track. No database access, and no failure escapes: one bad track
+/// cannot abort the run.
+fn process_track(encoders: &mut Encoders, track: &PlannedTrack) -> TrackOutcome {
+    let path = Path::new(&track.source.path);
     if !path.exists() {
         return TrackOutcome::Missing {
-            path: track.path.clone(),
+            path: track.source.path.clone(),
         };
     }
+    embed_file(encoders, track, path).unwrap_or_else(|e| TrackOutcome::Failed(format!("{e:#}")))
+}
 
-    let file_hash = match compute_file_hash(path) {
-        Ok(hash) => hash,
-        Err(e) => return TrackOutcome::Failed(format!("{e:#}")),
-    };
+/// Hash the file, decode the windows once, and compute what the track needs
+/// from them.
+fn embed_file(encoders: &mut Encoders, track: &PlannedTrack, path: &Path) -> Result<TrackOutcome> {
+    let file_hash = compute_file_hash(path)?;
 
     // Decode only the spans that get embedded: clamp(floor(duration / 45), 4,
     // 16) chunks across the 5%-95% span, placed from the container's duration.
@@ -292,13 +354,8 @@ fn process_track(encoder: &mut ClapAudioEncoder, track: &AudioSource) -> TrackOu
         chunks,
         duration_secs,
         mut warnings,
-    } = match extract_chunks_from_file(path) {
-        Ok(extracted) => extracted,
-        Err(e) => return TrackOutcome::Failed(format!("{e:#}")),
-    };
-    if chunks.is_empty() {
-        return TrackOutcome::Failed("Could not extract any audio chunks".to_string());
-    }
+    } = extract_chunks_from_file(path)?;
+    ensure!(!chunks.is_empty(), "Could not extract any audio chunks");
 
     let expected = chunk_count_for_duration(duration_secs);
     if chunks.len() < expected {
@@ -312,28 +369,10 @@ fn process_track(encoder: &mut ClapAudioEncoder, track: &AudioSource) -> TrackOu
         ));
     }
 
-    // One embedding per chunk. Borrowed, not cloned: a chunk is 1.9 MB.
-    let waveforms: Vec<&[f32]> = chunks.iter().map(|c| c.samples.as_slice()).collect();
-    let embeddings = match encoder.encode_chunks_individually(&waveforms) {
-        Ok(embeddings) => embeddings,
-        Err(e) => return TrackOutcome::Failed(format!("{e:#}")),
-    };
-
-    let chunk_rows: Vec<ChunkEmbedding> = chunks
-        .iter()
-        .zip(embeddings)
-        .enumerate()
-        .map(|(index, (chunk, embedding))| ChunkEmbedding {
-            chunk_index: index,
-            offset_secs: chunk.offset_secs,
-            embedding,
-        })
-        .collect();
-
-    TrackOutcome::Success {
-        track_id: track.id,
+    Ok(TrackOutcome::Success {
+        track_id: track.source.id,
         file_hash,
-        embedding: TrackEmbedding::from_chunks(chunk_rows),
+        embeddings: encoders.embed(track, &chunks)?,
         warnings,
-    }
+    })
 }

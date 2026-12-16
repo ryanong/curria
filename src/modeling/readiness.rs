@@ -654,7 +654,8 @@ pub fn evaluate_readiness(
 
     let thresholds = calibrate_thresholds(&probs, &test, num_labels);
 
-    let embeddings: Vec<Vec<f32>> = samples.iter().map(|s| s.embedding.clone()).collect();
+    // CLAP only: it answers "which tracks are similar?" better than MuQ does.
+    let embeddings: Vec<Vec<f32>> = samples.iter().map(|s| s.clap.clone()).collect();
     let label_matrix: Vec<Vec<f32>> = samples.iter().map(|s| s.labels.clone()).collect();
     let separabilities = separability(&embeddings, &label_matrix);
 
@@ -1020,10 +1021,10 @@ mod tests {
         // Positives score ~0.95, negatives ~0.05 for label 0.
         let probs = vec![vec![0.95f32], vec![0.95], vec![0.05], vec![0.05]];
         let samples: Vec<EvalSample> = vec![
-            EvalSample { embedding: vec![0.0; 2], computed: None, labels: vec![1.0], format: "mp3".into(), duration_secs: None },
-            EvalSample { embedding: vec![0.0; 2], computed: None, labels: vec![1.0], format: "mp3".into(), duration_secs: None },
-            EvalSample { embedding: vec![0.0; 2], computed: None, labels: vec![0.0], format: "mp3".into(), duration_secs: None },
-            EvalSample { embedding: vec![0.0; 2], computed: None, labels: vec![0.0], format: "mp3".into(), duration_secs: None },
+            EvalSample { clap: vec![0.0; 2], muq: Vec::new(), computed: None, labels: vec![1.0], format: "mp3".into(), duration_secs: None },
+            EvalSample { clap: vec![0.0; 2], muq: Vec::new(), computed: None, labels: vec![1.0], format: "mp3".into(), duration_secs: None },
+            EvalSample { clap: vec![0.0; 2], muq: Vec::new(), computed: None, labels: vec![0.0], format: "mp3".into(), duration_secs: None },
+            EvalSample { clap: vec![0.0; 2], muq: Vec::new(), computed: None, labels: vec![0.0], format: "mp3".into(), duration_secs: None },
         ];
         let test: Vec<&EvalSample> = samples.iter().collect();
 
@@ -1132,10 +1133,10 @@ mod tests {
     fn audit_accuracy_is_computed_separately_from_the_overall_figure() {
         // Two labels. True labels: A on samples 0/1, B on samples 2/3.
         let samples: Vec<EvalSample> = vec![
-            EvalSample { embedding: vec![0.0; 2], computed: None, labels: vec![1.0, 0.0], format: "mp3".into(), duration_secs: None },
-            EvalSample { embedding: vec![0.0; 2], computed: None, labels: vec![1.0, 0.0], format: "mp3".into(), duration_secs: None },
-            EvalSample { embedding: vec![0.0; 2], computed: None, labels: vec![0.0, 1.0], format: "mp3".into(), duration_secs: None },
-            EvalSample { embedding: vec![0.0; 2], computed: None, labels: vec![0.0, 1.0], format: "mp3".into(), duration_secs: None },
+            EvalSample { clap: vec![0.0; 2], muq: Vec::new(), computed: None, labels: vec![1.0, 0.0], format: "mp3".into(), duration_secs: None },
+            EvalSample { clap: vec![0.0; 2], muq: Vec::new(), computed: None, labels: vec![1.0, 0.0], format: "mp3".into(), duration_secs: None },
+            EvalSample { clap: vec![0.0; 2], muq: Vec::new(), computed: None, labels: vec![0.0, 1.0], format: "mp3".into(), duration_secs: None },
+            EvalSample { clap: vec![0.0; 2], muq: Vec::new(), computed: None, labels: vec![0.0, 1.0], format: "mp3".into(), duration_secs: None },
         ];
         let refs: Vec<&EvalSample> = samples.iter().collect();
         // Predictions: for label A, samples 0 and 3 fire (one TP, one FP); for
@@ -1166,12 +1167,56 @@ mod tests {
     #[test]
     fn audit_accuracy_ignores_indices_outside_the_samples() {
         let samples: Vec<EvalSample> = vec![
-            EvalSample { embedding: vec![0.0; 2], computed: None, labels: vec![1.0], format: "mp3".into(), duration_secs: None },
+            EvalSample { clap: vec![0.0; 2], muq: Vec::new(), computed: None, labels: vec![1.0], format: "mp3".into(), duration_secs: None },
         ];
         let refs: Vec<&EvalSample> = samples.iter().collect();
         let probs = vec![vec![0.9f32]];
         let acc = audit_accuracy(&probs, &refs, &[0, 5, 99], &["A".to_string()], &[0.5]);
         assert_eq!(acc.n, 1, "out-of-range indices must be skipped, not counted");
+    }
+
+    #[test]
+    fn separability_is_measured_on_clap_alone() {
+        // CLAP cannot tell the labels apart; MuQ separates them perfectly.
+        let with_muq: Vec<EvalSample> = (0..40)
+            .map(|i| {
+                let label = if i % 2 == 0 { vec![1.0, 0.0] } else { vec![0.0, 1.0] };
+                EvalSample {
+                    clap: vec![1.0, i as f32 / 40.0],
+                    muq: label.clone(),
+                    computed: None,
+                    labels: label,
+                    format: "mp3".into(),
+                    duration_secs: None,
+                }
+            })
+            .collect();
+        let without_muq: Vec<EvalSample> = with_muq
+            .iter()
+            .map(|s| EvalSample { muq: Vec::new(), ..s.clone() })
+            .collect();
+
+        let scores = |samples: &[EvalSample]| -> Vec<f64> {
+            let report = evaluate_readiness(
+                samples,
+                2,
+                &["A".to_string(), "B".to_string()],
+                &[],
+                5,
+                0.05,
+                0.0,
+                &Device::Cpu,
+                1,
+                &ReadinessBar::default(),
+                &[1.0],
+                1,
+                &crate::infra::progress::NoProgress,
+            )
+            .unwrap();
+            report.verdicts.iter().map(|v| v.separability.score()).collect()
+        };
+
+        assert_eq!(scores(&with_muq), scores(&without_muq));
     }
 
     #[test]
@@ -1188,7 +1233,8 @@ mod tests {
                 (vec![0.1 + jitter, 0.9 - jitter, 0.0, 0.0], vec![0.0f32, 1.0])
             };
             samples.push(EvalSample {
-                embedding,
+                clap: embedding,
+                muq: Vec::new(),
                 computed: None,
                 labels: label,
                 format: "mp3".to_string(),

@@ -20,14 +20,24 @@
 //! ```text
 //! cargo run --release --example feature_integration -- --db <db>
 //! ```
+//!
+//! `--compare-muq` instead measures what MuQ adds to CLAP: both are trained
+//! with the production settings on the same [`COMPARISON_SPLITS`] splits, and
+//! every label's recall and precision are reported side by side.
 
 use anyhow::{Context, Result};
 use candle_core::Device;
 use std::path::PathBuf;
 
+use curria::embedding::MUQ_VERSION;
 use curria::embedding::encoder::EMBEDDING_DIM;
+use curria::embedding::muq::MUQ_EMBEDDING_DIM;
+use curria::modeling::classifier;
 use curria::modeling::evaluation::{self, EvalReport, EvalSample, SPLIT_SEED};
 use curria::modeling::featurization::{FeatureGroup, RETAINED_GROUPS, columns_of};
+use curria::modeling::readiness::calibrate_thresholds;
+use curria::modeling::train_model;
+use curria::NoProgress;
 use curria::Library;
 use curria::cli::presenters::print_eval_report;
 use curria::lab::StderrProgress;
@@ -45,6 +55,9 @@ const DEFAULT_WEIGHT_DECAY: f64 = 0.01;
 
 /// Split seeds over which the headline number is averaged.
 const DEFAULT_SEEDS: usize = 5;
+
+/// Paired splits [`compare_muq`] averages over.
+const COMPARISON_SPLITS: u64 = 31;
 
 struct Config {
     db: PathBuf,
@@ -99,6 +112,10 @@ fn main() -> Result<()> {
     }
     let num_labels = label_names.len();
 
+    if args.iter().any(|a| a == "--compare-muq") {
+        return compare_muq(&samples, &label_names);
+    }
+
     // The final-accuracy report (task 10.3) must be measured on the same split
     // as the reference baseline — the stored `holdout` table — so it is
     // comparable to the 80.2% figure rather than to a freshly hashed split.
@@ -125,7 +142,7 @@ fn main() -> Result<()> {
 
     // The integration ladder: embedding only, then one group at a time.
     let ladder: Vec<(&str, Vec<FeatureGroup>)> = vec![
-        ("embedding only", vec![]),
+        ("embeddings only", vec![]),
         ("+ tempo", vec![FeatureGroup::Tempo]),
         (
             "+ articulation",
@@ -165,7 +182,7 @@ fn main() -> Result<()> {
 
     let mut rows: Vec<(String, usize, f64, f64, f64, Option<f64>, Option<f64>)> = Vec::new();
     for (name, groups) in &ladder {
-        let dim = EMBEDDING_DIM + columns_of(groups).len();
+        let dim = EMBEDDING_DIM + MUQ_EMBEDDING_DIM + columns_of(groups).len();
         let (in_sample, overall, in_scope_acc, format_gap, duration_gap) =
             average_over_seeds(
                 &samples,
@@ -232,6 +249,134 @@ fn main() -> Result<()> {
     );
 
     Ok(())
+}
+
+/// One label's held-out scores on every split. Recall and precision are at the
+/// 0.5 threshold; average precision does not depend on a threshold.
+#[derive(Default)]
+struct LabelScores {
+    recall: Vec<f64>,
+    precision: Vec<f64>,
+    average_precision: Vec<f64>,
+    /// At a cut-off calibrated on the other half of the held-out tracks.
+    calibrated_recall: Vec<f64>,
+    calibrated_precision: Vec<f64>,
+}
+
+/// CLAP + tempo against CLAP + MuQ + tempo, on identical splits.
+fn compare_muq(samples: &[EvalSample], label_names: &[String]) -> Result<()> {
+    let clap_only: Vec<EvalSample> = samples
+        .iter()
+        .map(|s| EvalSample { muq: Vec::new(), ..s.clone() })
+        .collect();
+
+    let (before, before_top1) = score_over_splits(&clap_only, label_names)?;
+    let (after, after_top1) = score_over_splits(samples, label_names)?;
+
+    println!("{} tracks, {COMPARISON_SPLITS} paired splits", samples.len());
+    println!("Overall top-1: {:.1}% -> {:.1}%", mean(&before_top1) * 100.0, mean(&after_top1) * 100.0);
+    for (i, label) in label_names.iter().enumerate() {
+        print_paired(label, "recall", &before[i].recall, &after[i].recall);
+        print_paired(label, "precision", &before[i].precision, &after[i].precision);
+        print_paired(label, "avg prec", &before[i].average_precision, &after[i].average_precision);
+        print_paired(label, "cal recall", &before[i].calibrated_recall, &after[i].calibrated_recall);
+        print_paired(label, "cal prec", &before[i].calibrated_precision, &after[i].calibrated_precision);
+    }
+    Ok(())
+}
+
+/// Per-label scores and overall top-1 accuracy, one entry per split.
+fn score_over_splits(
+    samples: &[EvalSample],
+    label_names: &[String],
+) -> Result<(Vec<LabelScores>, Vec<f64>)> {
+    let mut labels: Vec<LabelScores> = label_names.iter().map(|_| LabelScores::default()).collect();
+    let mut top1 = Vec::new();
+    for split in 0..COMPARISON_SPLITS {
+        let (report, probs, test) = evaluation::train_and_evaluate_detailed(
+            samples,
+            label_names.len(),
+            label_names,
+            RETAINED_GROUPS,
+            train_model::DEFAULT_EPOCHS,
+            train_model::DEFAULT_LEARNING_RATE,
+            &Device::Cpu,
+            SPLIT_SEED + split,
+            classifier::DEFAULT_WEIGHT_DECAY,
+            &NoProgress,
+        )?;
+        top1.push(report.overall);
+        for (i, (scores, metrics)) in labels.iter_mut().zip(&report.per_label).enumerate() {
+            scores.recall.push(metrics.recall);
+            scores.precision.push(metrics.precision);
+            scores.average_precision.push(average_precision(&probs, &test, i));
+            let (recall, precision) = calibrated_scores(&probs, &test, i);
+            scores.calibrated_recall.push(recall);
+            scores.calibrated_precision.push(precision);
+        }
+    }
+    Ok((labels, top1))
+}
+
+/// Mean precision at the rank of each track that carries `label`, over the
+/// held-out tracks ranked by their score for it.
+fn average_precision(probs: &[Vec<f32>], test: &[&EvalSample], label: usize) -> f64 {
+    let mut ranked: Vec<(f32, bool)> = probs
+        .iter()
+        .zip(test)
+        .map(|(row, sample)| (row[label], sample.labels[label] >= 0.5))
+        .collect();
+    ranked.sort_by(|a, b| b.0.total_cmp(&a.0));
+
+    let precisions: Vec<f64> = ranked
+        .iter()
+        .enumerate()
+        .filter(|(_, (_, carries_label))| *carries_label)
+        .enumerate()
+        .map(|(found, (rank, _))| (found + 1) as f64 / (rank + 1) as f64)
+        .collect();
+    mean(&precisions)
+}
+
+/// Recall and precision for `label` with its cut-off calibrated the way
+/// training does, but never on the tracks it is scored on: each half of the
+/// held-out set is scored at the cut-off the other half chose.
+fn calibrated_scores(probs: &[Vec<f32>], test: &[&EvalSample], label: usize) -> (f64, f64) {
+    let half = |parity: usize| -> (Vec<Vec<f32>>, Vec<&EvalSample>) {
+        let indices = (0..test.len()).filter(|i| i % 2 == parity);
+        indices.map(|i| (probs[i].clone(), test[i])).unzip()
+    };
+    let halves = [half(0), half(1)];
+
+    let (mut hits, mut predicted, mut carrying) = (0usize, 0usize, 0usize);
+    for (scored, calibrating) in [(&halves[0], &halves[1]), (&halves[1], &halves[0])] {
+        let cut_offs = calibrate_thresholds(&calibrating.0, &calibrating.1, probs[0].len());
+        for (row, sample) in scored.0.iter().zip(&scored.1) {
+            let fires = f64::from(row[label]) >= cut_offs[label];
+            let carries = sample.labels[label] >= 0.5;
+            hits += usize::from(fires && carries);
+            predicted += usize::from(fires);
+            carrying += usize::from(carries);
+        }
+    }
+    (hits as f64 / carrying.max(1) as f64, hits as f64 / predicted.max(1) as f64)
+}
+
+/// Both means, their difference in points, and on how many splits it rose.
+fn print_paired(label: &str, metric: &str, before: &[f64], after: &[f64]) {
+    let changes: Vec<f64> = after.iter().zip(before).map(|(a, b)| a - b).collect();
+    println!(
+        "{label:<10} {metric:<10} {:>5.1}% -> {:>5.1}%  {:>+5.1} pp  (higher on {} of {})",
+        mean(before) * 100.0,
+        mean(after) * 100.0,
+        mean(&changes) * 100.0,
+        changes.iter().filter(|c| **c > 0.0).count(),
+        changes.len(),
+    );
+}
+
+fn mean(values: &[f64]) -> f64 {
+    values.iter().sum::<f64>() / values.len() as f64
 }
 
 /// Mean of each metric over the requested split seeds.
@@ -428,12 +573,11 @@ fn load_samples(library: &Library) -> Result<(Vec<EvalSample>, Vec<String>, Vec<
     let mut missing_features = 0;
 
     for (track, labels) in &labeled {
-        let embedding = match library.embeddings().mean_embedding(track.id)? {
-            Some(e) => e,
-            None => {
-                missing_embeddings += 1;
-                continue;
-            }
+        let clap = library.embeddings().mean_embedding(track.id)?;
+        let muq = library.muq_embeddings().get(track.id, MUQ_VERSION)?;
+        let (Some(clap), Some(muq)) = (clap, muq) else {
+            missing_embeddings += 1;
+            continue;
         };
         let computed = library.features().get(track.id)?;
         if computed.is_none() {
@@ -448,7 +592,8 @@ fn load_samples(library: &Library) -> Result<(Vec<EvalSample>, Vec<String>, Vec<
         }
 
         samples.push(EvalSample {
-            embedding,
+            clap,
+            muq: muq.vector,
             computed,
             labels: multi_hot,
             format: evaluation::format_of_path(&track.path),
@@ -458,12 +603,12 @@ fn load_samples(library: &Library) -> Result<(Vec<EvalSample>, Vec<String>, Vec<
     }
 
     if missing_embeddings > 0 {
-        eprintln!("Skipped {missing_embeddings} labeled tracks with no embedding.");
+        eprintln!("Skipped {missing_embeddings} labeled tracks lacking a CLAP or MuQ embedding.");
     }
     if missing_features > 0 {
         eprintln!(
             "Warning: {missing_features} labeled tracks have no computed features and will \
-             train on their embedding alone."
+             train on their embeddings alone."
         );
     }
 

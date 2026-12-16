@@ -1,0 +1,50 @@
+use curria::{
+    AnalyzeReport, ClassifyReport, HomePlaylistEntry, IngestReport, LabelOutcome, ListedTrack,
+    MarkOutcome, SearchReport, Suggestions, SyncReport, TrainOutcome, WriteReport,
+};
+
+/// Identifies one query, so the UI can drop a result it no longer wants.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct RequestId(pub u64);
+
+/// Identifies one long-running job.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct JobId(pub u64);
+
+/// Everything a worker reports back to the UI.
+pub enum Event {
+    Tracks { request: RequestId, tracks: Vec<ListedTrack> },
+    SearchResults { request: RequestId, report: SearchReport },
+    Suggestions { request: RequestId, label: String, suggestions: Suggestions },
+    Labeled { request: RequestId, outcome: LabelOutcome },
+    Playlists { request: RequestId, playlists: Vec<HomePlaylistEntry> },
+    Marked { request: RequestId, outcome: MarkOutcome },
+    Unmarked { request: RequestId, label: String, withdrawn: usize },
+    PlaylistCreated { request: RequestId, name: String, report: WriteReport },
+    /// A query failed. The worker carries on with the next command.
+    Error { request: RequestId, error: anyhow::Error },
+
+    JobProgress { job: JobId, update: JobUpdate },
+    JobFinished { job: JobId, report: JobReport },
+    JobCancelled { job: JobId },
+    JobFailed { job: JobId, error: anyhow::Error },
+}
+
+/// One progress report from a running job, as `curria::Progress` reports it.
+#[derive(Debug, Clone, PartialEq)]
+pub enum JobUpdate {
+    Started { total_weight: u64 },
+    Advanced { completed_weight: u64 },
+    Note(String),
+    Warning(String),
+    Error(String),
+}
+
+/// What a finished job did.
+pub enum JobReport {
+    Synced(SyncReport),
+    Ingested(IngestReport),
+    Analyzed(AnalyzeReport),
+    Trained(TrainOutcome),
+    Classified(ClassifyReport),
+}

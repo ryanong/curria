@@ -239,12 +239,12 @@ impl<'a> EmbeddingRepository<'a> {
 }
 
 /// Convert an f32 embedding slice to bytes for SQLite BLOB storage.
-fn embedding_to_blob(embedding: &[f32]) -> Vec<u8> {
+pub(super) fn embedding_to_blob(embedding: &[f32]) -> Vec<u8> {
     embedding.iter().flat_map(|f| f.to_le_bytes()).collect()
 }
 
 /// Convert SQLite BLOB bytes back to an f32 embedding vector.
-fn blob_to_embedding(blob: &[u8]) -> Vec<f32> {
+pub(super) fn blob_to_embedding(blob: &[u8]) -> Vec<f32> {
     blob.chunks_exact(4)
         .map(|chunk| f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]))
         .collect()

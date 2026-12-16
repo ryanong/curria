@@ -1,0 +1,14 @@
+[package]
+name = "curria-gui"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+curria = { path = ".." }
+anyhow = "1"
+# Blocking sends and receives on the worker threads, async receives on the UI
+# thread: one channel type works from both sides.
+flume = "0.11"
+# Pinned exactly: GPUI and GPUI Kit are pre-1.0 and break between releases.
+# gpui-kit pins its own GPUI (`gpui-pre`), so this one pin fixes both.
+gpui-kit = "=0.8.1"

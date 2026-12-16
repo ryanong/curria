@@ -1,3 +1,9 @@
+[workspace]
+# The GUI lives in its own package so `cargo build` of the CLI never compiles
+# the GUI toolkit; the root package stays the default member.
+members = [".", "curria-gui"]
+default-members = ["."]
+
 [package]
 name = "curria"
 version = "0.1.0"
@@ -10,9 +16,10 @@ default = ["rekordbox"]
 rekordbox = ["dep:rbox"]
 metal = ["candle-core/metal", "candle-nn/metal", "candle-transformers/metal"]
 cuda = ["candle-core/cuda", "candle-nn/cuda", "candle-transformers/cuda"]
-# Run the CLAP encoders through Apple's CoreML execution provider. This is the
-# only feature that affects ingest throughput; `metal`/`cuda` above apply to the
-# classifier head, which is negligible work. See `src/embeddings.rs`.
+# Offer the CLAP encoders to Apple's CoreML execution provider, where they
+# measured slower than on the CPU. `metal`/`cuda` above apply to the classifier
+# head, which is negligible work. MuQ does not consult this feature: it uses
+# CoreML on every macOS build. See `src/embedding/encoder.rs` and `muq.rs`.
 coreml = ["ort/coreml"]
 # Research-only code the `examples/` harnesses use: reference-tempo and
 # holdout access, Traktor beatgrid reading, the audit subset, and evaluation
@@ -45,6 +52,10 @@ rubato = "5.0.0"
 audioadapter-buffers = "5.2.0"
 rayon = "1.12.0"
 
+# MuQ runs on CoreML by default on macOS, independently of the `coreml` feature.
+[target.'cfg(target_os = "macos")'.dependencies]
+ort = { version = "2.0.0-rc.13", features = ["coreml"] }
+
 [dev-dependencies]
 # Used by the schema-migration test to create a database in the *previous*
 # schema shape before opening it through `Store`.
@@ -67,6 +78,10 @@ required-features = ["lab"]
 
 [[example]]
 name = "loudness_itunnorm"
+required-features = ["lab"]
+
+[[example]]
+name = "muq_encoder"
 required-features = ["lab"]
 
 [[example]]

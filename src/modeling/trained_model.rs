@@ -6,11 +6,10 @@ use anyhow::Result;
 use candle_core::{Device, Tensor};
 
 use crate::embedding;
-use crate::embedding::encoder::EMBEDDING_DIM;
 use crate::modeling::classifier::MultiLabelClassifier;
 use crate::modeling::errors::ModelError;
 use crate::modeling::featurization::{
-    FeatureStandardizer, RETAINED_GROUPS, feature_layout_descriptor,
+    EMBEDDING_BLOCK_DIM, FeatureStandardizer, RETAINED_GROUPS, feature_layout_descriptor,
 };
 
 /// The decision threshold a label falls back to without calibration.
@@ -32,12 +31,33 @@ pub struct TrainedModel {
     /// Calibrated per-label thresholds, in label order. `None` for a model
     /// trained before calibration existed, or whose readiness run failed.
     pub thresholds: Option<Vec<f64>>,
-    /// The feature-layout descriptor the weights assume. `None` for a model
-    /// stored before layouts existed: the legacy embedding-only layout.
-    pub feature_layout: Option<String>,
-    /// The analyzer version of the embeddings it was fit to. `None` for a
-    /// model saved before analyzer versions were tracked.
-    pub analyzer_version: Option<i64>,
+    /// The feature-layout descriptor the weights assume.
+    pub feature_layout: String,
+    /// The analyzer version of the CLAP embeddings it was fit to.
+    pub analyzer_version: i64,
+}
+
+/// Refuse a stored model whose weights were fit to a different embedding space
+/// or feature layout: applying it would misread every vector. Either is `None`
+/// for a model saved before it was recorded.
+pub fn ensure_compatible(
+    analyzer_version: Option<i64>,
+    feature_layout: Option<&str>,
+) -> Result<(), ModelError> {
+    if analyzer_version != Some(embedding::VERSION) {
+        return Err(ModelError::IncompatibleAnalyzer {
+            stored: analyzer_version,
+            current: embedding::VERSION,
+        });
+    }
+    let current = feature_layout_descriptor(RETAINED_GROUPS);
+    if feature_layout != Some(current.as_str()) {
+        return Err(ModelError::IncompatibleLayout {
+            stored: feature_layout.map(str::to_string),
+            current,
+        });
+    }
+    Ok(())
 }
 
 impl TrainedModel {
@@ -52,63 +72,30 @@ impl TrainedModel {
             id: None,
             label_names,
             head,
-            feature_layout: Some(feature_layout_descriptor(&standardizer.groups)),
+            feature_layout: feature_layout_descriptor(&standardizer.groups),
             standardizer,
             thresholds,
-            analyzer_version: Some(embedding::VERSION),
+            analyzer_version: embedding::VERSION,
         }
     }
 
     /// Rebuild a stored model from its serialized weights, to predict on
-    /// `device`.
-    #[allow(clippy::too_many_arguments)]
+    /// `device`. The model must have passed [`ensure_compatible`].
     pub fn from_stored(
         id: ModelId,
         label_names: Vec<String>,
         weights: &[u8],
         standardizer: FeatureStandardizer,
         thresholds: Option<Vec<f64>>,
-        feature_layout: Option<String>,
-        analyzer_version: Option<i64>,
         device: &Device,
     ) -> Result<Self> {
-        let feature_dim = EMBEDDING_DIM + standardizer.dim();
+        let feature_dim = EMBEDDING_BLOCK_DIM + standardizer.dim();
         let head =
             MultiLabelClassifier::from_weights(weights, feature_dim, label_names.len(), device)?;
         Ok(Self {
             id: Some(id),
-            label_names,
-            head,
-            standardizer,
-            thresholds,
-            feature_layout,
-            analyzer_version,
+            ..Self::new(label_names, head, standardizer, thresholds)
         })
-    }
-
-    /// Refuse a model whose weights were fit to a different embedding space or
-    /// feature layout: applying it would misread every vector.
-    pub fn ensure_compatible(&self) -> Result<(), ModelError> {
-        if self.analyzer_version != Some(embedding::VERSION) {
-            return Err(ModelError::IncompatibleAnalyzer {
-                stored: self.analyzer_version,
-                current: embedding::VERSION,
-            });
-        }
-        let current = feature_layout_descriptor(RETAINED_GROUPS);
-        match &self.feature_layout {
-            Some(stored) if *stored != current => Err(ModelError::IncompatibleLayout {
-                stored: stored.clone(),
-                current,
-            }),
-            _ => Ok(()),
-        }
-    }
-
-    /// Whether the model predates feature-layout versioning, so its layout is
-    /// taken to be the legacy embedding-only one.
-    pub fn has_legacy_layout(&self) -> bool {
-        self.feature_layout.is_none()
     }
 
     /// The decision threshold for `label`: the override when given, else the
@@ -124,7 +111,7 @@ impl TrainedModel {
 
     /// Width of the feature vector the weights expect.
     pub fn feature_dim(&self) -> usize {
-        EMBEDDING_DIM + self.standardizer.dim()
+        EMBEDDING_BLOCK_DIM + self.standardizer.dim()
     }
 
     /// Per-label confidences for one feature vector.
@@ -133,9 +120,10 @@ impl TrainedModel {
         Ok(self.head.predict(&features)?.flatten_all()?.to_vec1::<f32>()?)
     }
 
-    /// The linear head's weights, row-major over `[label][feature]`.
-    pub fn linear_weights(&self) -> Result<Vec<f32>> {
-        Ok(self.head.linear_weights()?.0)
+    /// The linear head's weights, row-major over `[label][feature]`, and its
+    /// bias per label.
+    pub fn linear_weights(&self) -> Result<(Vec<f32>, Vec<f32>)> {
+        self.head.linear_weights()
     }
 
     pub fn serialize_weights(&self) -> Result<Vec<u8>> {

@@ -1,7 +1,7 @@
 use anyhow::Result;
 
 use crate::catalog::{CatalogRepository, TrackId};
-use crate::embedding::encoder::{EMBEDDING_DIM, describe_device, detect_device};
+use crate::embedding::encoder::{describe_device, detect_device};
 use crate::library::Library;
 use crate::modeling::classify_tracks::{ClassifyOptions, ClassifyReport, Gate};
 
@@ -26,12 +26,6 @@ pub fn run(
 }
 
 fn present(catalog: &CatalogRepository, report: &ClassifyReport, all: bool) -> Result<()> {
-    if report.legacy_layout {
-        eprintln!(
-            "Note: model predates feature-layout versioning; treating its layout as the \
-             legacy embedding-mean-512 layout."
-        );
-    }
     if report.uncalibrated {
         eprintln!(
             "Note: this model has no calibrated per-label thresholds; applying the 0.5 default \
@@ -47,10 +41,18 @@ fn present(catalog: &CatalogRepository, report: &ClassifyReport, all: bool) -> R
     }
     eprintln!("Classifying {} tracks...", report.considered);
 
-    for &track_id in &report.missing_embeddings {
+    if report.missing_embeddings > 0 {
         eprintln!(
-            "Warning: No embedding for '{}', skipping. Run 'curria ingest' first.",
-            title_of(catalog, track_id)?
+            "Warning: skipped {} track(s) without current CLAP and MuQ embeddings. \
+             Run 'curria ingest' first.",
+            report.missing_embeddings
+        );
+    }
+    if report.missing_features > 0 {
+        eprintln!(
+            "Warning: skipped {} track(s) without current audio features. \
+             Run 'curria analyze' first.",
+            report.missing_features
         );
     }
 
@@ -83,12 +85,16 @@ fn print_attributions(catalog: &CatalogRepository, report: &ClassifyReport) -> R
                 prediction.label,
                 prediction.confidence
             );
-            println!(
-                "      embedding ({} dims): {:+8.3}",
-                EMBEDDING_DIM, attribution.embedding
-            );
+            for (name, value) in [
+                ("CLAP embedding", attribution.clap),
+                ("MuQ embedding", attribution.muq),
+                ("bias", attribution.bias),
+                ("computed features", attribution.computed),
+            ] {
+                println!("      {name:<24} {value:+8.3}");
+            }
             for (name, value) in &attribution.top_features {
-                println!("      {:<24} {:+8.3}", name, value);
+                println!("        {name:<22} {value:+8.3}");
             }
         }
     }

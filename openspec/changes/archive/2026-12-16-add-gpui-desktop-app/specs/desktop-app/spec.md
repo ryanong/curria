@@ -1,0 +1,94 @@
+## ADDED Requirements
+
+### Requirement: The desktop app is a separate binary
+The GUI MUST be built as its own binary in a separate workspace package that depends on the `curria` library crate. Building or installing the CLI MUST NOT compile the GUI toolkit.
+
+#### Scenario: CLI build excludes the GUI toolkit
+- **WHEN** `cargo build -p curria` is run
+- **THEN** gpui and gpui-component are not compiled
+
+### Requirement: The UI stays responsive while use cases run
+Use cases MUST run on worker threads, never on the UI thread. Fast operations (list, search, suggest, label, mark and unmark) and long-running operations (sync, ingest, analyze, train, classify) MUST run on separate workers, so a long-running job does not delay browsing or labelling.
+
+#### Scenario: Browsing during ingest
+- **WHEN** an ingest job is running and the user scrolls the track table and runs a search
+- **THEN** the table scrolls without stalling and the search results appear without waiting for ingest to finish
+
+#### Scenario: Slow query shows a busy state
+- **WHEN** a search is waiting for its result
+- **THEN** the search area shows that a result is pending, and the rest of the window stays interactive
+
+### Requirement: Browse tracks in a virtualized table
+The app MUST show the library's tracks in a table that renders only visible rows, with columns for at least title, artist, labels and the top predicted label with its confidence. Clicking a column header MUST sort by that column. The table MUST be filterable by label.
+
+#### Scenario: Large library
+- **WHEN** the library holds 5,000 tracks
+- **THEN** the table opens with all tracks and scrolls smoothly
+
+#### Scenario: Filter by label
+- **WHEN** the user selects a label filter
+- **THEN** only tracks carrying that label are listed
+
+### Requirement: Search the library
+The app MUST let the user enter a free-text query and show ranked semantic search hits. Selecting a hit MUST select that track.
+
+#### Scenario: Search results replace a stale query
+- **WHEN** the user types a second query before the first query's results arrive
+- **THEN** only the second query's results are shown
+
+### Requirement: Inspect a track's predictions
+Selecting a track MUST show its labels with their fit, and its latest score per label. Provisional suggestions MUST be visually distinct from labels a ready model predicted.
+
+#### Scenario: Provisional suggestion
+- **WHEN** a selected track has an unrated label from a model that was not ready for it
+- **THEN** that label is shown as provisional, apart from confirmed labels
+
+### Requirement: Label tracks
+The app MUST let the user label the selected track and optionally grade its fit. A successful label MUST be reflected in the table without restarting the app.
+
+#### Scenario: Label a track
+- **WHEN** the user applies label `deep-house` with fit 3 to the selected track
+- **THEN** the label is persisted and the track's row shows `deep-house`
+
+### Requirement: Work through suggested candidates
+For a chosen label, the app MUST show the candidates suggested for labelling and let the user accept or reject each one in turn.
+
+#### Scenario: Labelling queue advances
+- **WHEN** the user labels the current candidate
+- **THEN** the next candidate becomes current
+
+### Requirement: Mark and unmark training playlists
+The app MUST list the home library's playlists and let the user mark a playlist as a training playlist for a label, or unmark it. It MUST show the outcome the library reports, including when the playlist already had examples.
+
+#### Scenario: Mark a playlist
+- **WHEN** the user marks a home playlist as training for `techno`
+- **THEN** the playlist is shown as a training playlist for `techno`
+
+### Requirement: Create a playlist in the home library
+The app MUST let the user create an empty playlist at the top of the home library by name, through the library's write-to-home use case. A failed write, for example while Rekordbox is running, MUST be shown as an error.
+
+#### Scenario: Create a playlist
+- **WHEN** the user enters `Warm-up` and presses New playlist
+- **THEN** the home library has an empty playlist named `Warm-up` and the playlist list shows it
+
+### Requirement: Run long jobs with progress and cancellation
+The app MUST let the user start sync, ingest, analyze, train and classify. While a job runs, it MUST show its progress, its latest note, and its warnings. A Cancel control MUST request cancellation through the job's progress reporter. When a job finishes, the app MUST show its report and refresh the track table.
+
+#### Scenario: Progress during ingest
+- **WHEN** ingest is running
+- **THEN** a progress bar advances as tracks complete
+
+#### Scenario: Cancel ingest
+- **WHEN** the user presses Cancel during ingest
+- **THEN** ingest stops after the tracks in flight, and the app shows the job as cancelled
+
+#### Scenario: Table refreshes after a job
+- **WHEN** a classify job finishes
+- **THEN** the track table shows the new predictions without user action
+
+### Requirement: Errors are shown, not fatal
+An error from any use case MUST be shown to the user, and MUST NOT close the window or stop either worker.
+
+#### Scenario: Train without labels
+- **WHEN** the user starts training with no labeled tracks
+- **THEN** the app shows that no labeled tracks are available, and remains usable

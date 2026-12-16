@@ -64,8 +64,23 @@ impl<'a> SearchLibrary<'a> {
     ) -> Result<SearchReport> {
         let device = detect_device()?;
         let text_encoder = ClapTextEncoder::new(&device)?;
-        let mut notes = vec![describe_device(&device).to_string()];
-        notes.extend_from_slice(text_encoder.notes());
+        let mut report = self.run_with_encoder(&text_encoder, query, limit, filters, mode)?;
+        report.notes.insert(0, describe_device(&device).to_string());
+        Ok(report)
+    }
+
+    /// As [`run`](Self::run), with a text encoder the caller has already
+    /// loaded. Loading takes seconds, so a client that searches repeatedly
+    /// keeps one encoder and passes it to every search.
+    pub fn run_with_encoder(
+        &self,
+        text_encoder: &ClapTextEncoder,
+        query: &str,
+        limit: usize,
+        filters: &SearchFilters,
+        mode: RankMode,
+    ) -> Result<SearchReport> {
+        let notes = text_encoder.notes().to_vec();
         let query_embedding = text_encoder.encode_text(query)?;
 
         let catalog = CatalogRepository::new(self.db.conn());

@@ -1,5 +1,5 @@
-//! The classifier's feature vector: the CLAP embedding plus standardized
-//! computed audio features.
+//! The classifier's feature vector: the CLAP and MuQ embeddings plus
+//! standardized computed audio features.
 //!
 //! Three rules govern everything here, and all three exist because of what the
 //! previous change had to remove.
@@ -23,6 +23,9 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::embedding::MUQ_VERSION;
+use crate::embedding::encoder::EMBEDDING_DIM;
+use crate::embedding::muq::MUQ_EMBEDDING_DIM;
 use crate::features::stats::quantile;
 use crate::features::{AudioFeatures, Mode};
 
@@ -436,17 +439,23 @@ pub fn columns_of(groups: &[FeatureGroup]) -> Vec<Column> {
     groups.iter().flat_map(|g| g.columns()).collect()
 }
 
+/// Width of the embedding block every feature vector starts with: CLAP's
+/// columns, then MuQ's.
+pub const EMBEDDING_BLOCK_DIM: usize = EMBEDDING_DIM + MUQ_EMBEDDING_DIM;
+
 /// A human- and machine-readable descriptor of the exact feature layout a
 /// model was trained on (task 5.1/5.2).
 ///
 /// Persisted alongside the weights so a model reloaded after the layout has
-/// changed — embedding dimensionality, enabled groups, or their column order —
-/// can be detected and rejected rather than silently fed a vector it was not
-/// trained to interpret. The legacy 512-d embedding-only layout is recognized
-/// by [`classify`](crate::cli::classify) as `embedding:512` and mapped
-/// onto this format rather than treated as a mismatch.
+/// changed — either embedding, the MuQ version, enabled groups, or their
+/// column order — can be detected and rejected rather than silently fed a
+/// vector it was not trained to interpret. CLAP's version is not repeated here:
+/// models store it separately, as their analyzer version.
 pub fn feature_layout_descriptor(groups: &[FeatureGroup]) -> String {
-    let mut parts = vec![format!("embedding:{}", crate::embedding::encoder::EMBEDDING_DIM)];
+    let mut parts = vec![
+        format!("clap:{EMBEDDING_DIM}"),
+        format!("muq:{MUQ_EMBEDDING_DIM}@v{MUQ_VERSION}"),
+    ];
     for group in groups {
         let columns: Vec<&str> = group.columns().iter().map(|c| c.name).collect();
         parts.push(format!("{}[{}]", group.name(), columns.join(",")));
@@ -459,8 +468,12 @@ fn raw_values(groups: &[FeatureGroup], features: &AudioFeatures) -> Vec<Option<f
     groups.iter().flat_map(|g| g.values(features)).collect()
 }
 
-/// Build the full classifier feature vector: embedding ++ standardized
+/// Build the full classifier feature vector: CLAP ++ MuQ ++ standardized
 /// computed features.
+///
+/// Both embeddings enter at the unit length they are stored at. Standardizing
+/// their columns without scaling them back down was measured to throw away
+/// most of what MuQ adds.
 ///
 /// No tag-derived value, and no indicator of whether a tag was present, may be
 /// added here: tag availability in this library is determined by container
@@ -472,11 +485,12 @@ fn raw_values(groups: &[FeatureGroup], features: &AudioFeatures) -> Vec<Option<f
 /// all-zero and the caller is expected to have warned; it must never be filled
 /// from other tracks.
 pub fn build_feature_vector(
-    embedding: &[f32],
+    clap: &[f32],
+    muq: &[f32],
     features: Option<&AudioFeatures>,
     standardizer: &FeatureStandardizer,
 ) -> Vec<f32> {
-    let mut vector = embedding.to_vec();
+    let mut vector = [clap, muq].concat();
     match features {
         Some(f) => vector.extend(standardizer.transform(f)),
         None => vector.extend(std::iter::repeat_n(0.0, standardizer.dim())),
@@ -713,18 +727,30 @@ mod tests {
     }
 
     #[test]
-    fn the_vector_is_the_embedding_followed_by_the_computed_block() {
+    fn the_vector_is_clap_then_muq_then_the_computed_block() {
         let cohort = vec![features(Some(120.0), 0.8)];
         let standardizer = FeatureStandardizer::fit(&FeatureGroup::ALL, &cohort);
-        let embedding = vec![0.5f32; 512];
+        let clap = vec![0.5f32; 512];
+        let muq = vec![0.25f32; 1024];
 
-        let vector = build_feature_vector(&embedding, Some(&cohort[0]), &standardizer);
-        assert_eq!(vector.len(), 512 + standardizer.dim());
-        assert_eq!(&vector[..512], &embedding[..]);
+        let vector = build_feature_vector(&clap, &muq, Some(&cohort[0]), &standardizer);
+        assert_eq!(&vector[..512], &clap[..]);
+        assert_eq!(&vector[512..1536], &muq[..]);
+        assert_eq!(&vector[1536..], &standardizer.transform(&cohort[0])[..]);
 
-        let unanalysed = build_feature_vector(&embedding, None, &standardizer);
+        let unanalysed = build_feature_vector(&clap, &muq, None, &standardizer);
         assert_eq!(unanalysed.len(), vector.len());
-        assert!(unanalysed[512..].iter().all(|v| *v == 0.0));
+        assert!(unanalysed[1536..].iter().all(|v| *v == 0.0));
+    }
+
+    #[test]
+    fn the_layout_names_both_embeddings_and_the_muq_version() {
+        let layout = feature_layout_descriptor(&[FeatureGroup::Articulation]);
+
+        assert_eq!(
+            layout,
+            format!("clap:512+muq:1024@v{MUQ_VERSION}+articulation[hpss_ratio,attack_sharpness]")
+        );
     }
 
     #[test]

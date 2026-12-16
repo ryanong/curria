@@ -9,12 +9,14 @@ use curria::embedding;
 use candle_core::Device;
 use curria::Library;
 use curria::catalog::{Fit, LabelExamples, Provenance};
-use curria::embedding::encoder::EMBEDDING_DIM;
 use curria::modeling::classifier::MultiLabelClassifier;
-use curria::modeling::featurization::FeatureStandardizer;
+use curria::embedding::muq_repository::MuqEmbedding;
+use curria::features::{AudioFeatures, TempoCandidate};
+use curria::ModelError;
+use curria::modeling::featurization::{EMBEDDING_BLOCK_DIM, FeatureStandardizer, RETAINED_GROUPS};
 use curria::modeling::trained_model::TrainedModel;
 use curria::catalog::TrackId;
-use curria::embedding::ingest_tracks::record_track_embedding;
+use curria::embedding::ingest_tracks::{ComputedEmbeddings, record_embeddings};
 use curria::embedding::repository::{ChunkEmbedding, TrackEmbedding};
 
 // ── Test helpers ────────────────────────────────────────────────────────
@@ -56,6 +58,11 @@ fn store_chunks(library: &Library, track_id: TrackId, chunks: &[(f64, Vec<f32>)]
         .unwrap();
 }
 
+/// An ingest result holding only a CLAP embedding.
+fn clap_only(chunks: Vec<ChunkEmbedding>) -> ComputedEmbeddings {
+    ComputedEmbeddings { clap: Some(TrackEmbedding::from_chunks(chunks)), muq: None }
+}
+
 /// Classify every track with the latest model, gate disabled.
 fn classify(library: &Library, reclassify_all: bool) {
     let options = curria::modeling::classify_tracks::ClassifyOptions {
@@ -78,21 +85,48 @@ fn analyze(library: &Library) {
         .unwrap();
 }
 
-/// A model over the bare embedding (the legacy layout) whose all-zero weights
-/// score every label at exactly 0.5.
+/// A model in the current layout whose all-zero weights score every label at
+/// exactly 0.5.
 fn zero_weight_model(labels: &[&str]) -> TrainedModel {
-    let weights = vec![0u8; (EMBEDDING_DIM * labels.len() + labels.len()) * 4];
-    let head =
-        MultiLabelClassifier::from_weights(&weights, EMBEDDING_DIM, labels.len(), &Device::Cpu)
-            .unwrap();
-    let mut model = TrainedModel::new(
-        labels.iter().map(|l| l.to_string()).collect(),
-        head,
-        FeatureStandardizer::fit(&[], &[]),
-        None,
-    );
-    model.feature_layout = None;
-    model
+    let standardizer = FeatureStandardizer::fit(RETAINED_GROUPS, &[]);
+    let feature_dim = EMBEDDING_BLOCK_DIM + standardizer.dim();
+    let weights = vec![0u8; (feature_dim + 1) * labels.len() * 4];
+    let head = MultiLabelClassifier::from_weights(&weights, feature_dim, labels.len(), &Device::Cpu)
+        .unwrap();
+    TrainedModel::new(labels.iter().map(|l| l.to_string()).collect(), head, standardizer, None)
+}
+
+/// A minimal computed record: a pulsed track at `bpm`, with everything else
+/// at its "undefined" sentinel.
+fn features_at(bpm: f32) -> AudioFeatures {
+    AudioFeatures {
+        analyzed_secs: 300.0,
+        tempo_candidates: vec![TempoCandidate {
+            bpm,
+            strength: 1.0,
+            octave_of_primary: Some(1),
+        }],
+        beat_confidence: 0.9,
+        tempo_stability: Some(0.8),
+        onset_rate: 2.0,
+        hpss_ratio: 0.5,
+        attack_sharpness: 0.0,
+        decay_time: None,
+        lufs: -20.0,
+        crest_factor: 10.0,
+        dynamic_range: 5.0,
+        key_sequence: Vec::new(),
+        key_confidence: 0.0,
+        mode: None,
+        modulation_count: 0,
+        spectral_centroid: 1000.0,
+        spectral_rolloff: 3000.0,
+        spectral_flatness: 0.1,
+        spectral_bandwidth: 1500.0,
+        stereo_width: 0.0,
+        low_end_energy: 0.2,
+        timbre_jitter: 0.05,
+    }
 }
 
 fn sample_metadata(path: &str) -> curria::catalog::TrackMetadata {
@@ -290,7 +324,7 @@ fn test_write_track_embedding_rolls_back_atomically() {
         offset_secs: 0.0,
         embedding: vec![0.1; 512],
     };
-    record_track_embedding(library.db(), id, "h1", &TrackEmbedding::from_chunks(vec![original])).unwrap();
+    record_embeddings(library.db(), id, "h1", &clap_only(vec![original])).unwrap();
     assert_eq!(library.embeddings().chunk_embeddings(id).unwrap().len(), 1);
     assert!(library.embeddings().mean_embedding(id).unwrap().is_some());
 
@@ -307,12 +341,7 @@ fn test_write_track_embedding_rolls_back_atomically() {
         offset_secs: 10.0,
         embedding: vec![0.4; 512],
     };
-    let result = record_track_embedding(
-        library.db(),
-        id,
-        "h2",
-        &TrackEmbedding::from_chunks(vec![chunk_a, chunk_b]),
-    );
+    let result = record_embeddings(library.db(), id, "h2", &clap_only(vec![chunk_a, chunk_b]));
     assert!(result.is_err(), "duplicate chunk index must fail the write");
 
     // Rollback: the pre-existing row, track-level row and file hash survive.
@@ -370,7 +399,7 @@ fn test_partial_chunk_state_is_recomputed_not_skipped() {
         offset_secs: 0.0,
         embedding: vec![0.7; 512],
     }];
-    record_track_embedding(library.db(), id, "h", &TrackEmbedding::from_chunks(rows)).unwrap();
+    record_embeddings(library.db(), id, "h", &clap_only(rows)).unwrap();
     assert!(library.embeddings().mean_embedding(id).unwrap().is_some());
     assert!(
         library
@@ -585,7 +614,7 @@ fn test_store_model_save_and_load() {
     assert_eq!(model.serialize_weights().unwrap(), saved.serialize_weights().unwrap());
     assert_eq!(
         model.analyzer_version,
-        Some(embedding::VERSION),
+        embedding::VERSION,
         "models must record the analyzer version they were trained under"
     );
 }
@@ -598,10 +627,14 @@ fn save_model_predicting_every_label(library: &Library, labels: &[&str]) -> i64 
     library.models().save(&zero_weight_model(labels)).unwrap()
 }
 
-/// A track with an embedding, so classification and suggestion can see it.
+/// A track with both embeddings and computed features, so classification and
+/// suggestion can see it.
 fn embedded_track(library: &Library, path: &str) -> TrackId {
     let id = library.catalog().upsert_track(&sample_metadata(path)).unwrap();
     store_mean_embedding(library, id, &vec![0.1; 512]);
+    let muq = MuqEmbedding { vector: vec![0.1; 1024], window_count: 1 };
+    library.muq_embeddings().write(id, &muq, embedding::MUQ_VERSION).unwrap();
+    library.features().upsert(id, &features_at(120.0), curria::features::VERSION).unwrap();
     id
 }
 
@@ -837,7 +870,7 @@ fn test_build_feature_vector_is_audio_only() {
     // embedding: no tag-derived dimensions (BPM, key, genre) are appended, so
     // the classifier cannot read provenance.
     let standardizer = curria::modeling::featurization::FeatureStandardizer::fit(&[], &[]);
-    let features = build_feature_vector(&embedding, None, &standardizer);
+    let features = build_feature_vector(&embedding, &[], None, &standardizer);
 
     assert_eq!(features.len(), curria::embedding::encoder::EMBEDDING_DIM);
     assert_eq!(features.len(), curria::embedding::encoder::EMBEDDING_DIM);
@@ -1036,43 +1069,9 @@ fn test_search_max_pool_finds_a_matching_section() {
 
 #[test]
 fn test_search_filters() {
-    use curria::features::{AudioFeatures, TempoCandidate};
     use curria::features;
 
     let library = test_library();
-
-    // A minimal computed record: a pulsed track at `bpm`, with everything else
-    // at its "undefined" sentinel so the filters branch on None.
-    fn features_at(bpm: f32) -> AudioFeatures {
-        AudioFeatures {
-            analyzed_secs: 300.0,
-            tempo_candidates: vec![TempoCandidate {
-                bpm,
-                strength: 1.0,
-                octave_of_primary: Some(1),
-            }],
-            beat_confidence: 0.9,
-            tempo_stability: Some(0.8),
-            onset_rate: 2.0,
-            hpss_ratio: 0.5,
-            attack_sharpness: 0.0,
-            decay_time: None,
-            lufs: -20.0,
-            crest_factor: 10.0,
-            dynamic_range: 5.0,
-            key_sequence: Vec::new(),
-            key_confidence: 0.0,
-            mode: None,
-            modulation_count: 0,
-            spectral_centroid: 1000.0,
-            spectral_rolloff: 3000.0,
-            spectral_flatness: 0.1,
-            spectral_bandwidth: 1500.0,
-            stereo_width: 0.0,
-            low_end_energy: 0.2,
-            timbre_jitter: 0.05,
-        }
-    }
 
     let mut meta1 = sample_metadata("/music/fast.mp3");
     meta1.bpm = Some(180.0);
@@ -1507,7 +1506,7 @@ fn test_end_to_end_import_label_classify_workflow() {
     // 5. Verify model loads
     let model = library.models().latest(&Device::Cpu).unwrap().unwrap();
     assert_eq!(model.label_names, vec!["house", "techno"]);
-    assert_eq!(model.analyzer_version, Some(embedding::VERSION));
+    assert_eq!(model.analyzer_version, embedding::VERSION);
 
     // 6. Store suggestions
     library.catalog().suggest(tracks[3].id(), "house").unwrap();
@@ -1533,6 +1532,23 @@ fn temp_db_path(name: &str) -> std::path::PathBuf {
         .unwrap()
         .as_nanos();
     std::env::temp_dir().join(format!("curria-test-{name}-{unique}.db"))
+}
+
+#[test]
+fn a_write_waits_for_another_librarys_write_lock() {
+    let path = temp_db_path("busy-wait");
+    let holder = Library::open_with(&path, curria::Config::default()).unwrap();
+    let writer = Library::open_with(&path, curria::Config::default()).unwrap();
+    holder.db().conn().execute_batch("BEGIN IMMEDIATE").unwrap();
+    let release = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        holder.db().conn().execute_batch("COMMIT").unwrap();
+    });
+
+    let written = writer.catalog().upsert_track(&sample_metadata("/music/queued.mp3"));
+
+    release.join().unwrap();
+    assert!(written.is_ok(), "write failed instead of waiting: {written:?}");
 }
 
 /// Opening a database written by the previous schema must preserve tracks,
@@ -1610,10 +1626,10 @@ fn test_migration_preserves_tracks_and_labels_but_clears_embeddings() {
     let labels = library.catalog().labels_for(tracks[0].id()).unwrap();
     assert_eq!(labels.len(), 1, "labels must survive migration");
 
-    let model = library.models().latest(&Device::Cpu).unwrap().unwrap();
-    assert_eq!(
-        model.analyzer_version, None,
-        "a pre-versioning model must report an unknown analyzer version rather than claiming the current one"
+    let refusal = library.models().latest(&Device::Cpu).err().unwrap();
+    assert!(
+        matches!(refusal, ModelError::IncompatibleAnalyzer { stored: None, .. }),
+        "a pre-versioning model must be refused as having an unknown analyzer version"
     );
 
     // Embeddings are cleared, so the track reappears as needing ingest.
@@ -1756,6 +1772,7 @@ fn test_richer_tags_do_not_change_classification() {
         let standardizer = curria::modeling::featurization::FeatureStandardizer::fit(&[], &[]);
         curria::modeling::featurization::build_feature_vector(
             &library.embeddings().mean_embedding(id).unwrap().unwrap(),
+            &[],
             None,
             &standardizer,
         )
@@ -1782,6 +1799,7 @@ fn test_richer_tags_do_not_change_classification() {
         let standardizer = curria::modeling::featurization::FeatureStandardizer::fit(&[], &[]);
         curria::modeling::featurization::build_feature_vector(
             &library.embeddings().mean_embedding(id).unwrap().unwrap(),
+            &[],
             None,
             &standardizer,
         )

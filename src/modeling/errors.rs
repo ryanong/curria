@@ -20,10 +20,15 @@ pub enum ModelError {
 
     /// The model's weights expect a different feature-vector layout.
     #[error(
-        "The stored model was trained under feature layout {stored:?} but this build \
-         produces {current:?}. Re-run 'curria train'."
+        "The stored model is out of date: it was trained under feature layout {} but this \
+         build produces {current}. Run 'curria train' again.",
+        stored.as_deref().unwrap_or("unknown (not recorded)")
     )]
-    IncompatibleLayout { stored: String, current: String },
+    IncompatibleLayout {
+        /// `None` for a model saved before layouts were recorded.
+        stored: Option<String>,
+        current: String,
+    },
 
     #[error(transparent)]
     Other(#[from] anyhow::Error),
@@ -37,8 +42,18 @@ pub enum TrainingError {
     )]
     NoLabeledTracks,
 
-    #[error("No labeled tracks have embeddings. Run 'curria ingest' first.")]
-    NoEmbeddings,
+    /// Training on the rest would silently drop examples the user labeled.
+    #[error(
+        "{count} labeled tracks lack a current CLAP or MuQ embedding, including {example}. \
+         Run 'curria ingest' first."
+    )]
+    MissingEmbeddings { count: usize, example: String },
+
+    #[error(
+        "{count} labeled tracks lack current audio features, including {example}. \
+         Run 'curria analyze' first."
+    )]
+    MissingFeatures { count: usize, example: String },
 
     #[error("Training was cancelled.")]
     Cancelled,

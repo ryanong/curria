@@ -33,7 +33,9 @@ pub const SPLIT_SEED: u64 = 0x5EED_2026;
 #[derive(Debug, Clone)]
 pub struct EvalSample {
     /// The track-level CLAP embedding.
-    pub embedding: Vec<f32>,
+    pub clap: Vec<f32>,
+    /// The MuQ embedding, read only by the classifier.
+    pub muq: Vec<f32>,
     /// Computed audio features, `None` for a track with no analysis row.
     pub computed: Option<AudioFeatures>,
     /// Multi-hot label vector.
@@ -187,7 +189,7 @@ fn stack(
 
     let rows: Vec<Vec<f32>> = samples
         .iter()
-        .map(|s| build_feature_vector(&s.embedding, s.computed.as_ref(), standardizer))
+        .map(|s| build_feature_vector(&s.clap, &s.muq, s.computed.as_ref(), standardizer))
         .collect();
     let feature_dim = rows[0].len();
 
@@ -540,7 +542,8 @@ mod tests {
 
     fn sample(i: usize, format: &str, duration: f64) -> EvalSample {
         EvalSample {
-            embedding: vec![i as f32; 4],
+            clap: vec![i as f32; 4],
+            muq: Vec::new(),
             computed: None,
             labels: vec![1.0, 0.0],
             format: format.to_string(),
@@ -558,7 +561,7 @@ mod tests {
         assert_eq!(test_a.len(), 20);
         assert_eq!(train_a.len(), 80);
 
-        let ids = |v: &Vec<&EvalSample>| v.iter().map(|s| s.embedding[0] as i32).collect::<Vec<_>>();
+        let ids = |v: &Vec<&EvalSample>| v.iter().map(|s| s.clap[0] as i32).collect::<Vec<_>>();
         assert_eq!(ids(&test_a), ids(&test_b), "split must be reproducible");
         assert_eq!(ids(&train_a), ids(&train_b));
 
@@ -574,7 +577,7 @@ mod tests {
         let (_, test_default) = deterministic_split(&samples, 0.2, SPLIT_SEED);
         let (_, test_other) = deterministic_split(&samples, 0.2, SPLIT_SEED ^ 1);
 
-        let ids = |v: &Vec<&EvalSample>| v.iter().map(|s| s.embedding[0] as i32).collect::<Vec<_>>();
+        let ids = |v: &Vec<&EvalSample>| v.iter().map(|s| s.clap[0] as i32).collect::<Vec<_>>();
         assert_eq!(test_default.len(), test_other.len());
         assert_ne!(
             ids(&test_default),
@@ -613,7 +616,8 @@ mod tests {
 
         let samples: Vec<EvalSample> = (0..n)
             .map(|i| EvalSample {
-                embedding: vec![0.0; 4],
+                clap: vec![0.0; 4],
+                muq: Vec::new(),
                 computed: None,
                 labels: vec![if i < n_positive { 1.0 } else { 0.0 }],
                 format: "mp3".to_string(),
@@ -644,10 +648,10 @@ mod tests {
         let names = vec!["A".to_string()];
         // True labels: positive, positive, negative, negative.
         let samples: Vec<EvalSample> = vec![
-            EvalSample { embedding: vec![0.0; 4], computed: None, labels: vec![1.0], format: "mp3".into(), duration_secs: Some(1.0) },
-            EvalSample { embedding: vec![0.0; 4], computed: None, labels: vec![1.0], format: "mp3".into(), duration_secs: Some(1.0) },
-            EvalSample { embedding: vec![0.0; 4], computed: None, labels: vec![0.0], format: "mp3".into(), duration_secs: Some(1.0) },
-            EvalSample { embedding: vec![0.0; 4], computed: None, labels: vec![0.0], format: "mp3".into(), duration_secs: Some(1.0) },
+            EvalSample { clap: vec![0.0; 4], muq: Vec::new(), computed: None, labels: vec![1.0], format: "mp3".into(), duration_secs: Some(1.0) },
+            EvalSample { clap: vec![0.0; 4], muq: Vec::new(), computed: None, labels: vec![1.0], format: "mp3".into(), duration_secs: Some(1.0) },
+            EvalSample { clap: vec![0.0; 4], muq: Vec::new(), computed: None, labels: vec![0.0], format: "mp3".into(), duration_secs: Some(1.0) },
+            EvalSample { clap: vec![0.0; 4], muq: Vec::new(), computed: None, labels: vec![0.0], format: "mp3".into(), duration_secs: Some(1.0) },
         ];
         let test: Vec<&EvalSample> = samples.iter().collect();
         let train: Vec<&EvalSample> = Vec::new();

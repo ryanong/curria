@@ -17,6 +17,7 @@ use crate::catalog::unmark_training_playlist::UnmarkTrainingPlaylist;
 use crate::catalog::write_to_home::WriteToHome;
 use crate::catalog::home::HomeRepository;
 use crate::embedding::ingest_tracks::IngestTracks;
+use crate::embedding::muq_repository::MuqRepository;
 use crate::embedding::repository::EmbeddingRepository;
 use crate::features::analyze_tracks::AnalyzeTracks;
 use crate::features::repository::FeatureRepository;
@@ -88,6 +89,10 @@ impl Library {
 
     pub fn embeddings(&self) -> EmbeddingRepository<'_> {
         EmbeddingRepository::new(self.db.conn())
+    }
+
+    pub fn muq_embeddings(&self) -> MuqRepository<'_> {
+        MuqRepository::new(self.db.conn())
     }
 
     pub fn features(&self) -> FeatureRepository<'_> {

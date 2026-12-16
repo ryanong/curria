@@ -4,6 +4,7 @@ use crate::cli::presenters::print_eval_report;
 use crate::cli::progress::TerminalProgress;
 use crate::embedding;
 use crate::embedding::encoder::EMBEDDING_DIM;
+use crate::embedding::muq::MUQ_EMBEDDING_DIM;
 use crate::library::Library;
 use crate::modeling::readiness::{ReadinessReport, Trend};
 use crate::modeling::train_model::{TrainOptions, TrainOutcome};
@@ -61,10 +62,12 @@ fn present(outcome: &TrainOutcome) {
     }
 
     println!(
-        "\nModel saved to database (analyzer version {}, \
-         {} embedding + {} computed feature dimensions over {} tracks with analysis).",
+        "\nModel saved to database (analyzer version {}, MuQ version {}, \
+         {} CLAP + {} MuQ + {} computed feature dimensions over {} tracks).",
         embedding::VERSION,
+        embedding::MUQ_VERSION,
         EMBEDDING_DIM,
+        MUQ_EMBEDDING_DIM,
         outcome.computed_dims,
         outcome.standardizer_fit_n,
     );

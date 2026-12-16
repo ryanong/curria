@@ -3,8 +3,15 @@
 use anyhow::{Context, Result};
 use rusqlite::{Connection, Transaction};
 use std::path::Path;
+use std::time::Duration;
 
 use crate::infra::migrations;
+
+/// How long a write waits for another connection's write lock before failing,
+/// so two libraries open on one database (as the GUI's workers are) queue
+/// their writes instead of erroring. rusqlite's default matches today, but
+/// its docs say that default may change.
+const WRITE_LOCK_WAIT: Duration = Duration::from_secs(5);
 
 /// An open, migrated library database.
 ///
@@ -29,6 +36,7 @@ impl Db {
         let conn = Connection::open(path)
             .with_context(|| format!("Failed to open database: {}", path.display()))?;
         conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")?;
+        conn.busy_timeout(WRITE_LOCK_WAIT)?;
 
         let migration_notices = migrations::run(&conn)?;
         Ok(Self {

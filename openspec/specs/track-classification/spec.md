@@ -5,13 +5,15 @@
 Define how a trained model is applied to unlabeled tracks: which tracks are
 classified, how confidence is thresholded and stored, when re-classification
 overwrites prior results, and the summary reported afterwards.
+
 ## Requirements
+
 ### Requirement: Batch classification of unlabeled tracks
-The classify command MUST apply the trained classifier to every track in the database, using their stored CLAP embeddings combined with their standardized computed audio features. It MUST record the model's score for every label on every track it classifies, keyed by the model, whether or not the score clears the threshold. For each label whose score clears its threshold, it MUST create a `suggested` row only when the track has no row for that label. It MUST NOT change the fit or provenance of any existing row: a label the user has rated is already the answer. The standardization statistics persisted with the model MUST be applied; statistics MUST NOT be recomputed from the tracks being classified.
+The classify command MUST apply the trained classifier to every track in the database, using their stored CLAP and tagging embeddings combined with their standardized computed audio features. It MUST record the model's score for every label on every track it classifies, keyed by the model, whether or not the score clears the threshold. For each label whose score clears its threshold, it MUST create a `suggested` row only when the track has no row for that label. It MUST NOT change the fit or provenance of any existing row: a label the user has rated is already the answer. The standardization statistics persisted with the model MUST be applied; statistics MUST NOT be recomputed from the tracks being classified.
 
 #### Scenario: Classify unbucketed tracks
 - **WHEN** `curria classify` is run and a trained model exists
-- **THEN** every track with an embedding has a score recorded for every label, and each label above its threshold for which the track has no row becomes a `suggested` row
+- **THEN** every track with both embeddings has a score recorded for every label, and each label above its threshold for which the track has no row becomes a `suggested` row
 
 #### Scenario: Manually labeled track receives predictions for its other labels
 - **WHEN** `curria classify` is run and a track has an `original` FLOWING row with fit 4, and the model scores it above threshold for both FLOWING and LYRICAL
@@ -32,6 +34,10 @@ The classify command MUST apply the trained classifier to every track in the dat
 #### Scenario: Missing feature records
 - **WHEN** `curria classify` is run and some tracks have no computed feature record
 - **THEN** an actionable error directs the user to run the analysis pass, and those tracks are not classified against substituted feature values
+
+#### Scenario: Track missing an embedding
+- **WHEN** `curria classify` is run and some tracks lack a CLAP embedding or a tagging embedding
+- **THEN** those tracks are not scored, the number skipped is reported with a direction to run `curria ingest`, and every other track is classified
 
 ### Requirement: Configurable confidence threshold
 The classify command MUST apply the per-label confidence threshold calibrated at training time for each label. Labels with confidence below their own threshold MUST NOT be assigned. The command MUST accept a `--threshold` flag that overrides the calibrated thresholds with a single value for every label, for diagnostic use.
@@ -123,4 +129,3 @@ A model against which no readiness measurement has been performed MUST be treate
 #### Scenario: Model predating readiness measurement
 - **WHEN** `curria classify` is run against a model with no stored readiness verdicts
 - **THEN** predictions are stored with ordinary provenance and the report states that label readiness is unverified
-

@@ -116,8 +116,8 @@ fn build_session(path: &PathBuf, notes: &mut Vec<String>) -> Result<Session> {
 }
 
 /// First line of an error chain, for a one-line diagnostic.
-#[cfg(feature = "coreml")]
-fn first_line(error: &anyhow::Error) -> String {
+#[cfg(any(feature = "coreml", target_os = "macos"))]
+pub(super) fn first_line(error: &anyhow::Error) -> String {
     error
         .chain()
         .last()
@@ -158,7 +158,7 @@ fn commit_session(path: &PathBuf, use_coreml: bool, notes: &mut Vec<String>) -> 
 /// the spinning sessions heat the SoC into thermal throttling that the
 /// compute it is supposedly hiding never pays for. `CURRIA_ALLOW_SPIN` restores
 /// ORT's default for re-measurement.
-fn allow_spinning() -> bool {
+pub(super) fn allow_spinning() -> bool {
     std::env::var_os("CURRIA_ALLOW_SPIN").is_some()
 }
 
@@ -204,8 +204,8 @@ fn with_coreml(
 }
 
 /// Directory for CoreML's compiled-model cache, created on demand.
-#[cfg(feature = "coreml")]
-fn coreml_cache_dir() -> Option<PathBuf> {
+#[cfg(any(feature = "coreml", target_os = "macos"))]
+pub(super) fn coreml_cache_dir() -> Option<PathBuf> {
     let dir = crate::infra::paths::coreml_cache_dir().ok()?;
     std::fs::create_dir_all(&dir).ok()?;
     Some(dir)
@@ -256,7 +256,7 @@ const MAX_ONNX_THREADS: usize = 8;
 ///
 /// `CURRIA_ONNX_THREADS` overrides it, which is how [`MAX_ONNX_THREADS`] was
 /// measured; unset or unparseable falls back to the pinned default.
-fn onnx_threads() -> usize {
+pub(super) fn onnx_threads() -> usize {
     std::env::var_os("CURRIA_ONNX_THREADS")
         .and_then(|v| v.to_str().and_then(|s| s.trim().parse::<usize>().ok()))
         .filter(|n| *n > 0)

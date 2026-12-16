@@ -3,6 +3,7 @@ use candle_core::{DType, Device, Tensor};
 use candle_nn::{Linear, Module, Optimizer, VarBuilder, VarMap, linear, ops};
 
 use crate::infra::progress::Progress;
+use crate::modeling::errors::TrainingError;
 
 
 /// Weight decay applied to the linear head by default.
@@ -117,6 +118,9 @@ impl MultiLabelClassifier {
         ));
 
         for epoch in 0..epochs {
+            if progress.is_cancelled() {
+                return Err(TrainingError::Cancelled.into());
+            }
             let logits = self.linear.forward(features)?;
             let probs = ops::sigmoid(&logits)?;
 
@@ -252,6 +256,26 @@ mod tests {
         // And it must actually discriminate the two classes.
         assert!(original[0] > 0.5 && original[1] < 0.5);
 
+        Ok(())
+    }
+
+    struct Cancelled;
+
+    impl Progress for Cancelled {
+        fn is_cancelled(&self) -> bool {
+            true
+        }
+    }
+
+    #[test]
+    fn a_cancelled_training_stops_with_cancelled() -> Result<()> {
+        let device = Device::Cpu;
+        let (features, labels) = synthetic_dataset(&device)?;
+        let classifier = MultiLabelClassifier::new(EMBEDDING_DIM, 2, &device)?;
+
+        let error = classifier.train(&features, &labels, 300, 0.05, 0.0, &Cancelled).unwrap_err();
+
+        assert!(matches!(error.downcast_ref(), Some(TrainingError::Cancelled)));
         Ok(())
     }
 }
