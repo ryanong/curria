@@ -32,15 +32,19 @@ Every label row MUST carry exactly one provenance that records how the pair came
 A row's fit MUST be an integer from 1 to 5, or absent. Each level has one meaning:
 - 5: a perfect example of the label.
 - 4: belongs to the label, but is not a perfect example.
-- 3: borderline.
+- 3: partly belongs.
 - 2: mostly does not belong.
 - 1: does not belong.
 
-Absent means no one has judged the pair. A fit outside 1–5 MUST be rejected with an error.
+Absent means no one has judged the pair. A fit outside 1–5 MUST be rejected with an error. Where a client offers only Yes, Partly and No, they MUST be saved as 5, 3 and 1.
 
 #### Scenario: Out-of-range fit rejected
 - **WHEN** the user sets a fit of 6
 - **THEN** an error is returned and the row is unchanged
+
+#### Scenario: Partly saved
+- **WHEN** the user answers Partly for LYRICAL on a track
+- **THEN** the track's LYRICAL fit is 3 and a `user` event with fit 3 is recorded
 
 ### Requirement: Default fit by provenance
 A row MUST be created with a fit that depends on its provenance: `original` rows MUST start at 4, `assigned` rows MUST start at 5 unless the user gives another value, and `suggested` rows MUST start with no fit.
@@ -75,20 +79,20 @@ Seeding a label from a set of tracks MUST create `original` rows only for pairs 
 - **WHEN** the user has rated a seeded LYRICAL row 2 and the same labels CSV is imported again
 - **THEN** the row's fit remains 2
 
-### Requirement: Fit determines training role
-Training MUST derive each pair's role from its fit: fit ≥ 4 is a positive example, fit ≤ 2 is a negative example, and fit 3 or absent fit MUST be excluded from the label's training data. Provenance MUST NOT affect the role.
+### Requirement: Fit sets the training role
+Training MUST derive each pair's role from its fit: fit ≥ 4 is a positive example, fit 3 is a partly example, fit ≤ 2 is a negative example, and a row with no fit MUST be excluded from the label's training data. A partly example MUST teach the model a target halfway between a positive and a negative. Provenance MUST NOT affect the role.
 
 #### Scenario: Rejected suggestion trains as a negative
 - **WHEN** a track's `suggested` LYRICAL row has fit 1 and a model is trained
 - **THEN** the track is a negative example for LYRICAL
 
-#### Scenario: Borderline excluded
-- **WHEN** a track's LYRICAL row has fit 3
-- **THEN** the track is neither a positive nor a negative example for LYRICAL
+#### Scenario: Partly trains halfway
+- **WHEN** a track's LYRICAL row has fit 3 and a model is trained
+- **THEN** the track is a partly example for LYRICAL, neither a full positive nor a negative
 
 #### Scenario: Unreviewed suggestion excluded
 - **WHEN** a track's LYRICAL row is `suggested` with no fit
-- **THEN** the track is neither a positive nor a negative example for LYRICAL
+- **THEN** the track is not an example of any kind for LYRICAL, even when another of its labels is rated
 
 ### Requirement: Existing labels migrated
 Opening a database whose labels predate this change MUST convert them. Each `manual` label MUST become an `original` row with fit 4, recorded as a `migration` event dated at the label's original `created_at`. Each `predicted` label MUST become a `suggested` row with no fit, and its confidence MUST be recorded as a score for the model that was latest at migration time, carrying its provisional marker. Where a pair had both a manual and a predicted label, the manual one MUST determine the row and the prediction MUST be kept only as a score.
