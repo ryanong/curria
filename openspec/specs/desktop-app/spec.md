@@ -6,6 +6,7 @@ training playlists, and running long jobs, in a window that stays responsive
 while the library works.
 
 ## Requirements
+
 ### Requirement: The desktop app is a separate binary
 The GUI MUST be built as its own binary in a separate workspace package that depends on the `curria` library crate. Building or installing the CLI MUST NOT compile the GUI toolkit.
 
@@ -25,7 +26,7 @@ Use cases MUST run on worker threads, never on the UI thread. Fast operations (l
 - **THEN** the search area shows that a result is pending, and the rest of the window stays interactive
 
 ### Requirement: Browse tracks in a virtualized table
-The app MUST show the library's tracks in a table that renders only visible rows, with columns for at least title, artist, labels and the top predicted label with its confidence. Clicking a column header MUST sort by that column. The table MUST be filterable by label.
+The app MUST show the library's tracks in a table that renders only visible rows, with at least title, artist, tags, unrated suggestion, intensity, key and length. Clicking a column header MUST sort by that column. The table MUST be filterable by label.
 
 #### Scenario: Large library
 - **WHEN** the library holds 5,000 tracks
@@ -43,11 +44,11 @@ The app MUST let the user enter a free-text query and show ranked semantic searc
 - **THEN** only the second query's results are shown
 
 ### Requirement: Inspect a track's predictions
-Selecting a track MUST show its labels with their fit, and its latest score per label. Provisional suggestions MUST be visually distinct from labels a ready model predicted.
+A track's tags and its unrated suggestions MUST be visible in the track table and, while it is playing, in the player. Partly tags MUST be shown as partly. Suggestions MUST be visually distinct from tags the user has rated.
 
 #### Scenario: Provisional suggestion
-- **WHEN** a selected track has an unrated label from a model that was not ready for it
-- **THEN** that label is shown as provisional, apart from confirmed labels
+- **WHEN** a track has an unrated label from a model that was not ready for it
+- **THEN** that label is shown as a question, apart from confirmed labels
 
 ### Requirement: Label tracks
 The app MUST let the user label the selected track and optionally grade its fit. A successful label MUST be reflected in the table without restarting the app.
@@ -98,3 +99,10 @@ An error from any use case MUST be shown to the user, and MUST NOT close the win
 #### Scenario: Train without labels
 - **WHEN** the user starts training with no labeled tracks
 - **THEN** the app shows that no labeled tracks are available, and remains usable
+
+### Requirement: Navigate between areas
+The app MUST let the user move between Library, New songs, Tags and Sources, MUST show which one is open, and MUST open on Library. Moving MUST NOT interrupt running jobs or playback, and returning MUST show the area as it was left.
+
+#### Scenario: Returning to a search
+- **WHEN** the user searches in Library, opens Tags, and returns
+- **THEN** the search and its results are still there

@@ -7,6 +7,7 @@ label, how the pair came to exist (seeded, suggested, assigned), the user's
 and reviewing set it.
 
 ## Requirements
+
 ### Requirement: One label row per track and label
 The catalog MUST hold at most one label row for each (track, label) pair. A row MUST record its provenance and MAY record a fit. The user's judgment and the model's score MUST NOT be stored as separate rows for the same pair.
 
@@ -105,3 +106,17 @@ Opening a database whose labels predate this change MUST convert them. Each `man
 - **WHEN** a database with a predicted STILL label at confidence 0.82 is opened
 - **THEN** the track has a `suggested` STILL row with no fit and a STILL score of 0.82
 
+### Requirement: Withdraw a rating
+The user MUST be able to undo a rating. Undoing MUST put the pair back as it was before that rating: its earlier fit, an unrated suggestion, or no row. It MUST be recorded in the label history, and the undone rating MUST NOT train.
+
+#### Scenario: Answered suggestion undone
+- **WHEN** the user answers Yes to a STILL suggestion and undoes it
+- **THEN** STILL is an unrated suggestion on that track again, and the history holds both the answer and its withdrawal
+
+#### Scenario: Changed rating undone
+- **WHEN** the user changes a fit of 4 to 1 and undoes it
+- **THEN** the fit is 4
+
+#### Scenario: Added tag undone
+- **WHEN** the user adds LYRICAL to a track that had no LYRICAL row and undoes it
+- **THEN** the track has no LYRICAL row
