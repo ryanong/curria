@@ -70,7 +70,7 @@ pub fn report_ranking(tracks: &TrackList, ids: &[i64]) -> SearchReport {
         .map(|&id| curria::SearchHit {
             result: curria::search::SearchResult {
                 track: tracks.find(curria::catalog::TrackId(id)).unwrap().track.clone(),
-                score: 0.5,
+                score: Some(0.5),
                 matched_offset_secs: None,
             },
             computed: None,
@@ -78,5 +78,5 @@ pub fn report_ranking(tracks: &TrackList, ids: &[i64]) -> SearchReport {
             homogeneity: None,
         })
         .collect();
-    SearchReport { notes: Vec::new(), outcome: SearchOutcome::Ranked(hits) }
+    SearchReport { notes: Vec::new(), unwanted: Vec::new(), outcome: SearchOutcome::Ranked(hits) }
 }

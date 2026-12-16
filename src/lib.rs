@@ -49,4 +49,5 @@ pub use modeling::errors::{ModelError, TrainingError};
 pub use modeling::suggest_candidates::{SuggestCandidates, Suggestions};
 pub use modeling::train_model::{Check, TrainModel, TrainOptions, TrainOutcome};
 pub use modeling::update_model::{UpdateModel, UpdateReport};
+pub use search::query::Unwanted;
 pub use search::search_library::{SearchHit, SearchLibrary, SearchOutcome, SearchReport};

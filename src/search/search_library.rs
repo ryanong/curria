@@ -1,6 +1,6 @@
 //! Semantic search: rank the library against a natural-language query.
 
-use anyhow::Result;
+use anyhow::{Result, bail};
 use std::collections::{HashMap, HashSet};
 
 use crate::catalog::{CatalogRepository, Label, Track, TrackId};
@@ -9,7 +9,12 @@ use crate::embedding::repository::EmbeddingRepository;
 use crate::features::AudioFeatures;
 use crate::features::repository::FeatureRepository;
 use crate::infra::db::Db;
-use crate::search::{RankMode, SearchFilters, SearchResult, rank_by_max_pool, rank_by_similarity};
+use crate::search::query::{ParsedQuery, Unwanted};
+use crate::search::ranking::{
+    Similarity, UnwantedSounds, best_section_similarities, rank_by_least_unwanted,
+    rank_by_similarity, whole_track_similarities,
+};
+use crate::search::{RankMode, SearchFilters, SearchResult};
 
 /// One ranked match, with what a client needs to show it.
 #[derive(Debug)]
@@ -38,6 +43,8 @@ pub struct SearchReport {
     /// Where the classifier head and text encoder run, and any session
     /// fallbacks.
     pub notes: Vec<String>,
+    /// How each unwanted term in the query was read.
+    pub unwanted: Vec<Unwanted>,
     pub outcome: SearchOutcome,
 }
 
@@ -80,81 +87,344 @@ impl<'a> SearchLibrary<'a> {
         filters: &SearchFilters,
         mode: RankMode,
     ) -> Result<SearchReport> {
-        let notes = text_encoder.notes().to_vec();
-        let query_embedding = text_encoder.encode_text(query)?;
+        let encode = |text: &str| text_encoder.encode_text(text);
+        let mut report = self.run_with_encoding(&encode, query, limit, filters, mode)?;
+        report.notes = text_encoder.notes().to_vec();
+        Ok(report)
+    }
 
-        let catalog = CatalogRepository::new(self.db.conn());
-        let embeddings = EmbeddingRepository::new(self.db.conn());
-        let mut computed: HashMap<TrackId, AudioFeatures> = FeatureRepository::new(self.db.conn())
+    fn run_with_encoding(
+        &self,
+        encode: &dyn Fn(&str) -> Result<Vec<f32>>,
+        query: &str,
+        limit: usize,
+        filters: &SearchFilters,
+        mode: RankMode,
+    ) -> Result<SearchReport> {
+        let query = ParsedQuery::parse(query);
+        let unwanted = query.interpret_unwanted(&self.catalog().labels_in_creation_order()?);
+        let sounds = unwanted_sounds(&unwanted);
+        let only_unwanted = query.wanted.is_empty() && !unwanted.is_empty();
+        if only_unwanted && sounds.is_empty() {
+            bail!("Describe the sound you want as well: an unwanted tag only excludes tracks.");
+        }
+
+        let mut computed = self.computed_features()?;
+        let candidates = self.candidates(filters, &unwanted, &computed)?;
+        let unwanted_sounds = self.unwanted_similarities(encode, &sounds)?;
+        let results = if only_unwanted {
+            rank_by_least_unwanted(&unwanted_sounds, &candidates, limit)
+        } else {
+            let wanted = self.similarities(&encode(&query.wanted)?, mode)?;
+            rank_by_similarity(&wanted, &unwanted_sounds, &candidates, limit)
+        };
+
+        let outcome = if results.is_empty() && limit > 0 {
+            SearchOutcome::NoEmbeddings
+        } else {
+            SearchOutcome::Ranked(self.hits(results, &mut computed)?)
+        };
+        Ok(SearchReport { notes: Vec::new(), unwanted, outcome })
+    }
+
+    fn catalog(&self) -> CatalogRepository<'_> {
+        CatalogRepository::new(self.db.conn())
+    }
+
+    fn embeddings(&self) -> EmbeddingRepository<'_> {
+        EmbeddingRepository::new(self.db.conn())
+    }
+
+    fn computed_features(&self) -> Result<HashMap<TrackId, AudioFeatures>> {
+        Ok(FeatureRepository::new(self.db.conn())
             .all()?
             .into_iter()
             .map(|(id, _version, features)| (id, features))
-            .collect();
+            .collect())
+    }
 
-        let candidates: Vec<Track> = match &filters.label {
-            Some(label) => catalog.tracks_with_label(label)?,
-            None => catalog.tracks()?,
+    /// The tracks that pass the filters and hold no unwanted tag.
+    fn candidates(
+        &self,
+        filters: &SearchFilters,
+        unwanted: &[Unwanted],
+        computed: &HashMap<TrackId, AudioFeatures>,
+    ) -> Result<Vec<Track>> {
+        let excluded = self.tracks_with_unwanted_tags(unwanted)?;
+        let tracks = match &filters.label {
+            Some(label) => self.catalog().tracks_with_label(label)?,
+            None => self.catalog().tracks()?,
+        };
+        Ok(tracks
+            .into_iter()
+            .filter(|track| !excluded.contains(&track.id()))
+            .filter(|track| filters.matches(track, computed.get(&track.id())))
+            .collect())
+    }
+
+    /// Only a positive fit excludes a track: a suggestion is a guess, and a
+    /// guess should not hide it.
+    fn tracks_with_unwanted_tags(&self, unwanted: &[Unwanted]) -> Result<HashSet<TrackId>> {
+        let mut excluded = HashSet::new();
+        for term in unwanted {
+            if let Unwanted::Tag(name) = term {
+                excluded.extend(self.catalog().positive_tracks(name)?);
+            }
         }
-        .into_iter()
-        .filter(|t| filters.matches(t, computed.get(&t.id())))
-        .collect();
-        let candidate_ids: HashSet<TrackId> = candidates.iter().map(Track::id).collect();
+        Ok(excluded)
+    }
 
-        let results = match mode {
+    /// The whole library's similarities to the wanted words.
+    fn similarities(&self, text_embedding: &[f32], mode: RankMode) -> Result<Vec<Similarity>> {
+        Ok(match mode {
+            // Track-level means only: no per-chunk rows are read.
             RankMode::MeanPool => {
-                // Track-level means only: no per-chunk rows are read.
-                let means: Vec<_> = embeddings
-                    .all_mean_embeddings()?
-                    .into_iter()
-                    .filter(|(id, _)| candidate_ids.contains(id))
-                    .collect();
-                if means.is_empty() {
-                    return Ok(no_embeddings(notes));
-                }
-                rank_by_similarity(&query_embedding, &means, &candidates, limit)
+                whole_track_similarities(text_embedding, &self.embeddings().all_mean_embeddings()?)
             }
             RankMode::MaxPool => {
-                let chunks: Vec<_> = embeddings
-                    .all_chunk_embeddings()?
-                    .into_iter()
-                    .filter(|c| candidate_ids.contains(&c.track_id))
-                    .collect();
-                if chunks.is_empty() {
-                    return Ok(no_embeddings(notes));
-                }
-                rank_by_max_pool(&query_embedding, &chunks, &candidates, limit)
+                best_section_similarities(text_embedding, &self.embeddings().all_chunk_embeddings()?)
             }
-        };
+        })
+    }
 
-        let hits = results
+    /// Unwanted sounds are judged on the whole track in either ranking mode:
+    /// one section without vocals does not make a track free of them.
+    fn unwanted_similarities(
+        &self,
+        encode: &dyn Fn(&str) -> Result<Vec<f32>>,
+        sounds: &[&str],
+    ) -> Result<UnwantedSounds> {
+        if sounds.is_empty() {
+            return Ok(UnwantedSounds::default());
+        }
+        let means = self.embeddings().all_mean_embeddings()?;
+        let similarities = sounds
+            .iter()
+            .map(|sound| Ok(whole_track_similarities(&encode(sound)?, &means)))
+            .collect::<Result<Vec<_>>>()?;
+        Ok(UnwantedSounds::from_similarities(&similarities))
+    }
+
+    fn hits(
+        &self,
+        results: Vec<SearchResult>,
+        computed: &mut HashMap<TrackId, AudioFeatures>,
+    ) -> Result<Vec<SearchHit>> {
+        results
             .into_iter()
             .map(|result| {
                 let id = result.track.id();
                 Ok(SearchHit {
-                    labels: belonging_labels(&catalog, id)?,
-                    homogeneity: embeddings.info(id)?.and_then(|info| info.homogeneity),
+                    labels: belonging_labels(&self.catalog(), id)?,
+                    homogeneity: self.embeddings().info(id)?.and_then(|info| info.homogeneity),
                     computed: computed.remove(&id),
                     result,
                 })
             })
-            .collect::<Result<_>>()?;
-
-        Ok(SearchReport {
-            notes,
-            outcome: SearchOutcome::Ranked(hits),
-        })
+            .collect()
     }
 }
 
-fn no_embeddings(notes: Vec<String>) -> SearchReport {
-    SearchReport {
-        notes,
-        outcome: SearchOutcome::NoEmbeddings,
-    }
+fn unwanted_sounds(unwanted: &[Unwanted]) -> Vec<&str> {
+    unwanted
+        .iter()
+        .filter_map(|term| match term {
+            Unwanted::Sound(sound) => Some(sound.as_str()),
+            Unwanted::Tag(_) => None,
+        })
+        .collect()
 }
 
 /// The labels a track belongs to: fits of 3 or more and unrated suggestions,
 /// never a label the user judged it not to fit.
 fn belonging_labels(catalog: &CatalogRepository, id: TrackId) -> Result<Vec<Label>> {
     Ok(catalog.labels_for(id)?.into_iter().filter(Label::belongs).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::catalog::{Fit, TrackMetadata};
+    use crate::embedding::VERSION;
+    use crate::embedding::repository::{ChunkEmbedding, TrackEmbedding};
+    use crate::library::Library;
+
+    /// Tiny embeddings whose axes are: piano, vocals, drums, anything else.
+    fn encode(text: &str) -> Result<Vec<f32>> {
+        Ok(match text {
+            "piano" => vec![1.0, 0.0, 0.0, 0.0],
+            "vocals" => vec![0.0, 1.0, 0.0, 0.0],
+            "drums" => vec![0.0, 0.0, 1.0, 0.0],
+            _ => panic!("unexpected text {text:?}"),
+        })
+    }
+
+    fn add_track(library: &Library, name: &str, sections: &[[f32; 4]]) -> TrackId {
+        let metadata = TrackMetadata { path: format!("/music/{name}.mp3"), ..Default::default() };
+        let id = library.catalog().upsert_track(&metadata).unwrap();
+        let chunks = sections
+            .iter()
+            .enumerate()
+            .map(|(index, section)| ChunkEmbedding {
+                chunk_index: index,
+                offset_secs: index as f64 * 60.0,
+                embedding: section.to_vec(),
+            })
+            .collect();
+        library.embeddings().write(id, &TrackEmbedding::from_chunks(chunks), VERSION).unwrap();
+        id
+    }
+
+    fn search_in(library: &Library, query: &str, filters: &SearchFilters, mode: RankMode) -> SearchReport {
+        library.search().run_with_encoding(&encode, query, 10, filters, mode).unwrap()
+    }
+
+    fn search(library: &Library, query: &str) -> SearchReport {
+        search_in(library, query, &SearchFilters::default(), RankMode::MeanPool)
+    }
+
+    fn results(report: SearchReport) -> Vec<(TrackId, Option<f32>)> {
+        match report.outcome {
+            SearchOutcome::Ranked(hits) => {
+                hits.iter().map(|hit| (hit.result.track.id(), hit.result.score)).collect()
+            }
+            SearchOutcome::NoEmbeddings => Vec::new(),
+        }
+    }
+
+    fn ids(report: SearchReport) -> Vec<TrackId> {
+        results(report).into_iter().map(|(id, _)| id).collect()
+    }
+
+    #[test]
+    fn an_unwanted_sound_ranks_an_equal_match_lower_without_removing_it() {
+        let library = Library::in_memory().unwrap();
+        let vocal = add_track(&library, "vocal", &[[0.6, 0.8, 0.0, 0.0]]);
+        let instrumental = add_track(&library, "instrumental", &[[0.6, 0.0, 0.0, 0.8]]);
+        add_track(&library, "other", &[[0.0, 0.0, 0.0, 1.0]]);
+
+        let ranked = ids(search(&library, "piano -vocals"));
+
+        assert_eq!(ranked[0], instrumental);
+        assert!(ranked.contains(&vocal));
+    }
+
+    #[test]
+    fn the_shown_score_is_the_similarity_to_the_wanted_words() {
+        let library = Library::in_memory().unwrap();
+        add_track(&library, "vocal", &[[0.6, 0.8, 0.0, 0.0]]);
+
+        assert_eq!(results(search(&library, "piano -vocals")), results(search(&library, "piano")));
+    }
+
+    #[test]
+    fn a_track_is_judged_by_the_unwanted_sound_it_resembles_most() {
+        let library = Library::in_memory().unwrap();
+        let one_strongly = add_track(&library, "one strongly", &[[0.6, 0.8, 0.0, 0.0]]);
+        let both_slightly = add_track(&library, "both slightly", &[[0.6, 0.5, 0.5, 0.374]]);
+        add_track(&library, "drums", &[[0.0, 0.0, 1.0, 0.0]]);
+        add_track(&library, "other", &[[0.0, 0.0, 0.0, 1.0]]);
+
+        let ranked = ids(search(&library, "piano -vocals -drums"));
+
+        assert_eq!(ranked[..2], [both_slightly, one_strongly]);
+    }
+
+    #[test]
+    fn a_filter_does_not_change_the_order_of_the_tracks_it_keeps() {
+        let library = Library::in_memory().unwrap();
+        let vocal_match = add_track(&library, "vocal match", &[[0.62, 0.7, 0.0, 0.354]]);
+        let instrumental_match = add_track(&library, "instrumental match", &[[0.6, 0.0, 0.0, 0.8]]);
+        add_track(&library, "vocal", &[[0.0, 1.0, 0.0, 0.0]]);
+        add_track(&library, "other", &[[0.1, 0.0, 0.0, 0.995]]);
+        for id in [vocal_match, instrumental_match] {
+            library.catalog().assign(id, "KEPT", Fit::ASSIGNED).unwrap();
+        }
+        let filters = SearchFilters { label: Some("KEPT".into()), ..Default::default() };
+
+        let filtered = ids(search_in(&library, "piano -vocals", &filters, RankMode::MeanPool));
+        let mut unfiltered = ids(search(&library, "piano -vocals"));
+        unfiltered.retain(|id| filtered.contains(id));
+
+        assert_eq!(filtered, [instrumental_match, vocal_match]);
+        assert_eq!(unfiltered, filtered);
+    }
+
+    #[test]
+    fn section_search_judges_unwanted_sounds_on_the_whole_track() {
+        let library = Library::in_memory().unwrap();
+        let mostly_vocal = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0]];
+        let instrumental = [[1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0], [0.0, 0.0, 0.0, 1.0]];
+        let mostly_vocal = add_track(&library, "mostly vocal", &mostly_vocal);
+        let instrumental = add_track(&library, "instrumental", &instrumental);
+
+        let report = search_in(&library, "piano -vocals", &SearchFilters::default(), RankMode::MaxPool);
+
+        assert_eq!(results(report), [(instrumental, Some(1.0)), (mostly_vocal, Some(1.0))]);
+    }
+
+    #[test]
+    fn only_unwanted_sounds_rank_the_least_similar_first_without_a_score() {
+        let library = Library::in_memory().unwrap();
+        let vocal = add_track(&library, "vocal", &[[0.0, 1.0, 0.0, 0.0]]);
+        let instrumental = add_track(&library, "instrumental", &[[1.0, 0.0, 0.0, 0.0]]);
+
+        let ranked = results(search(&library, "-vocals"));
+
+        assert_eq!(ranked, [(instrumental, None), (vocal, None)]);
+    }
+
+    #[test]
+    fn an_unwanted_tag_excludes_only_tracks_the_user_placed_in_it() {
+        let library = Library::in_memory().unwrap();
+        let [perfect, belongs, partly, suggested] = ["perfect", "belongs", "partly", "suggested"]
+            .map(|name| add_track(&library, name, &[[1.0, 0.0, 0.0, 0.0]]));
+        library.catalog().assign(perfect, "STILL", Fit::new(5).unwrap()).unwrap();
+        library.catalog().assign(belongs, "STILL", Fit::new(4).unwrap()).unwrap();
+        library.catalog().assign(partly, "STILL", Fit::new(3).unwrap()).unwrap();
+        library.catalog().suggest(suggested, "STILL").unwrap();
+
+        assert_eq!(ids(search(&library, "piano -still")), [partly, suggested]);
+    }
+
+    #[test]
+    fn only_unwanted_tags_ask_for_a_description() {
+        let library = Library::in_memory().unwrap();
+        let track = add_track(&library, "still", &[[1.0, 0.0, 0.0, 0.0]]);
+        library.catalog().assign(track, "STILL", Fit::ASSIGNED).unwrap();
+
+        let error = library
+            .search()
+            .run_with_encoding(&encode, "-STILL", 10, &SearchFilters::default(), RankMode::MeanPool)
+            .unwrap_err();
+
+        assert!(error.to_string().contains("Describe the sound you want"), "{error}");
+    }
+
+    #[test]
+    fn a_query_without_unwanted_terms_ranks_and_scores_by_plain_similarity() {
+        let library = Library::in_memory().unwrap();
+        let weak = add_track(&library, "weak", &[[0.6, 0.8, 0.0, 0.0]]);
+        let strong = add_track(&library, "strong", &[[0.8, 0.6, 0.0, 0.0]]);
+
+        for mode in [RankMode::MeanPool, RankMode::MaxPool] {
+            let ranked = results(search_in(&library, "piano", &SearchFilters::default(), mode));
+            let order: Vec<_> = ranked.iter().map(|(id, _)| *id).collect();
+            let scores: Vec<_> = ranked.iter().map(|(_, score)| score.unwrap()).collect();
+
+            assert_eq!(order, [strong, weak], "{mode:?}");
+            assert!((scores[0] - 0.8).abs() < 1e-6 && (scores[1] - 0.6).abs() < 1e-6, "{scores:?}");
+        }
+    }
+
+    #[test]
+    fn the_report_says_how_each_unwanted_term_was_read() {
+        let library = Library::in_memory().unwrap();
+        let track = add_track(&library, "still", &[[1.0, 0.0, 0.0, 0.0]]);
+        library.catalog().assign(track, "STILL", Fit::ASSIGNED).unwrap();
+
+        let report = search(&library, "piano -vocals -still");
+
+        assert_eq!(report.unwanted, [Unwanted::Sound("vocals".into()), Unwanted::Tag("STILL".into())]);
+    }
 }

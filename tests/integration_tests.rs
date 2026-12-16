@@ -15,7 +15,11 @@ use curria::features::{AudioFeatures, TempoCandidate};
 use curria::{ModelError, TrackOrder};
 use curria::modeling::featurization::{EMBEDDING_BLOCK_DIM, FeatureStandardizer, RETAINED_GROUPS};
 use curria::modeling::trained_model::TrainedModel;
-use curria::catalog::TrackId;
+use curria::catalog::{Track, TrackId};
+use curria::search::SearchResult;
+use curria::search::ranking::{
+    UnwantedSounds, best_section_similarities, rank_by_similarity, whole_track_similarities,
+};
 use curria::embedding::ingest_tracks::{ComputedEmbeddings, record_embeddings};
 use curria::embedding::repository::{ChunkEmbedding, TrackEmbedding};
 
@@ -56,6 +60,16 @@ fn store_chunks(library: &Library, track_id: TrackId, chunks: &[(f64, Vec<f32>)]
         .embeddings()
         .write(track_id, &TrackEmbedding::from_chunks(rows), embedding::VERSION)
         .unwrap();
+}
+
+/// The library ranked by whole-track similarity, with nothing unwanted.
+fn rank_whole_tracks(
+    query: &[f32],
+    embeddings: &[(TrackId, Vec<f32>)],
+    tracks: &[Track],
+) -> Vec<SearchResult> {
+    let similarities = whole_track_similarities(query, embeddings);
+    rank_by_similarity(&similarities, &UnwantedSounds::default(), tracks, 10)
 }
 
 /// An ingest result holding only a CLAP embedding.
@@ -1048,7 +1062,7 @@ fn test_search_ranking_by_similarity() {
     ];
     let tracks = library.catalog().tracks().unwrap();
 
-    let results = curria::search::rank_by_similarity(&query, &track_embeddings, &tracks, 10);
+    let results = rank_whole_tracks(&query, &track_embeddings, &tracks);
 
     assert_eq!(results.len(), 3);
     // Results should be sorted by descending similarity
@@ -1099,12 +1113,17 @@ fn test_search_max_pool_finds_a_matching_section() {
 
     // Whole-track ranking prefers the uniformly mid-similar track...
     let mean_results =
-        curria::search::rank_by_similarity(&query, &library.embeddings().all_mean_embeddings().unwrap(), &tracks, 10);
+        rank_whole_tracks(&query, &library.embeddings().all_mean_embeddings().unwrap(), &tracks);
     assert_eq!(mean_results[0].track.id(), quiet);
 
     // ...while section ranking surfaces the track containing the moment, and
     // reports where it is.
-    let max_results = curria::search::rank_by_max_pool(&query, &chunks, &tracks, 10);
+    let max_results = rank_by_similarity(
+        &best_section_similarities(&query, &chunks),
+        &UnwantedSounds::default(),
+        &tracks,
+        10,
+    );
     assert_eq!(max_results[0].track.id(), varied);
     assert_eq!(max_results[0].matched_offset_secs, Some(180.0));
 }
@@ -1922,8 +1941,7 @@ fn test_ranking_latency_at_10k_tracks() {
     let tracks = library.catalog().tracks().unwrap();
 
     let started = Instant::now();
-    let mean_results =
-        curria::search::rank_by_similarity(&query, &track_embeddings, &tracks, 10);
+    let mean_results = rank_whole_tracks(&query, &track_embeddings, &tracks);
     let mean_elapsed = started.elapsed();
     assert_eq!(mean_results.len(), 10);
     assert!(
@@ -1932,7 +1950,12 @@ fn test_ranking_latency_at_10k_tracks() {
     );
 
     let started = Instant::now();
-    let max_results = curria::search::rank_by_max_pool(&query, &chunk_embeddings, &tracks, 10);
+    let max_results = rank_by_similarity(
+        &best_section_similarities(&query, &chunk_embeddings),
+        &UnwantedSounds::default(),
+        &tracks,
+        10,
+    );
     let max_elapsed = started.elapsed();
     assert_eq!(max_results.len(), 10);
     assert!(

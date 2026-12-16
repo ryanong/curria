@@ -178,7 +178,13 @@ pub enum Commands {
 
     /// Semantic search over the library using natural language
     Search {
-        /// Natural language search query
+        /// What to look for, in your own words
+        ///
+        /// Put a minus before a word or quoted phrase you don't want, as in
+        /// 'flowing and ethereal -vocals -"male voice"'. Tracks that sound
+        /// like it rank lower, but may still appear. If it is the name of a
+        /// tag, as in '-STILL', the tracks you tagged with it are excluded.
+        #[arg(allow_hyphen_values = true)]
         query: String,
 
         /// Maximum number of results to return
@@ -390,5 +396,21 @@ mod tests {
         let settings = train_settings(&["curria", "train", "--epochs", "100", "--lr", "0.001"]);
 
         assert_eq!(settings, (100, 0.001));
+    }
+
+    #[test]
+    fn a_search_query_may_start_with_a_minus() {
+        let cases: [&[&str]; 3] = [
+            &["curria", "search", "-vocals flowing", "--limit", "5", "--match-section"],
+            &["curria", "search", "--limit", "5", "--match-section", "-vocals flowing"],
+            &["curria", "search", "--match-section", "-vocals flowing", "--limit=5"],
+        ];
+        for args in cases {
+            let cli = Cli::try_parse_from(args).unwrap();
+            let Commands::Search { query, limit, match_section, .. } = cli.command else {
+                panic!("expected the search command");
+            };
+            assert_eq!((query.as_str(), limit, match_section), ("-vocals flowing", 5, true), "{args:?}");
+        }
     }
 }

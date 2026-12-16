@@ -1,20 +1,20 @@
+pub mod query;
+pub mod ranking;
 pub mod search_library;
-
-use std::collections::HashMap;
 
 use anyhow::Context;
 
 use crate::features::audio_features::key_name;
 use crate::features::AudioFeatures;
-use crate::embedding::encoder::cosine_similarity;
-use crate::catalog::{Track, TrackId};
-use crate::embedding::repository::TrackChunkEmbedding;
+use crate::catalog::Track;
 
-/// A search result containing a track and its similarity score.
+/// A search result containing a track and its similarity to the wanted words.
 #[derive(Debug)]
 pub struct SearchResult {
     pub track: Track,
-    pub score: f32,
+    /// `None` when the query only says what is unwanted. Unwanted sounds also
+    /// affect the order, so scores may not fall steadily down the results.
+    pub score: Option<f32>,
     /// Offset of the best-matching chunk, for section-level ranking.
     pub matched_offset_secs: Option<f64>,
 }
@@ -28,76 +28,6 @@ pub enum RankMode {
     /// Best single-chunk similarity: "does this track contain a moment like
     /// the query."
     MaxPool,
-}
-
-/// Rank tracks by cosine similarity to a query embedding.
-///
-/// Reads track-level mean embeddings only, so no per-chunk rows are loaded.
-///
-/// Returns the top `limit` results sorted by descending similarity.
-pub fn rank_by_similarity(
-    query_embedding: &[f32],
-    track_embeddings: &[(TrackId, Vec<f32>)],
-    tracks: &[Track],
-    limit: usize,
-) -> Vec<SearchResult> {
-    let scored: Vec<(TrackId, f32, Option<f64>)> = track_embeddings
-        .iter()
-        .map(|(id, emb)| (*id, cosine_similarity(query_embedding, emb), None))
-        .collect();
-
-    collect_top(scored, tracks, limit)
-}
-
-/// Rank tracks by the maximum cosine similarity achieved by any one of their
-/// chunk embeddings, reporting the offset of the chunk that matched.
-pub fn rank_by_max_pool(
-    query_embedding: &[f32],
-    chunk_embeddings: &[TrackChunkEmbedding],
-    tracks: &[Track],
-    limit: usize,
-) -> Vec<SearchResult> {
-    let mut best: HashMap<TrackId, (f32, f64)> = HashMap::new();
-
-    for chunk in chunk_embeddings {
-        let score = cosine_similarity(query_embedding, &chunk.embedding);
-        let entry = best.entry(chunk.track_id).or_insert((f32::MIN, chunk.offset_secs));
-        if score > entry.0 {
-            *entry = (score, chunk.offset_secs);
-        }
-    }
-
-    let scored: Vec<(TrackId, f32, Option<f64>)> = best
-        .into_iter()
-        .map(|(id, (score, offset))| (id, score, Some(offset)))
-        .collect();
-
-    collect_top(scored, tracks, limit)
-}
-
-fn collect_top(
-    mut scored: Vec<(TrackId, f32, Option<f64>)>,
-    tracks: &[Track],
-    limit: usize,
-) -> Vec<SearchResult> {
-    // Sort by similarity descending, breaking ties on id so ordering is stable.
-    scored.sort_by(|a, b| {
-        b.1.partial_cmp(&a.1)
-            .unwrap_or(std::cmp::Ordering::Equal)
-            .then(a.0.cmp(&b.0))
-    });
-
-    scored
-        .into_iter()
-        .take(limit)
-        .filter_map(|(id, score, matched_offset_secs)| {
-            tracks.iter().find(|t| t.id() == id).map(|track| SearchResult {
-                track: track.clone(),
-                score,
-                matched_offset_secs,
-            })
-        })
-        .collect()
 }
 
 /// A tempo filter target, parsed from `--tempo`.

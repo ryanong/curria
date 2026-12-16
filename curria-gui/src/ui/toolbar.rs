@@ -10,7 +10,7 @@ use crate::state::LibraryState;
 use crate::ui::controls::{filled_button, plain_button};
 
 const ANY_TAG: &str = "Any tag";
-const HINT: &str = "What are you looking for? Use your own words.";
+const HINT: &str = "Use your own words, and a minus for what you don't want, like -vocals or -STILL.";
 
 /// The search box, what the search found, and the tag filter.
 pub struct Toolbar {
