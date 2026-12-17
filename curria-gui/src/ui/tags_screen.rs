@@ -1,0 +1,211 @@
+use gpui_kit::base::{h_flex, v_flex};
+use gpui_kit::{
+    AnyElement, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
+    Subscription, Window, div, px, rgb,
+};
+
+use crate::look::{
+    self, ACCENT, BACKGROUND, ON_ACCENT, OUTLINE, PAGE_MARGIN, SELECTED, SURFACE, TEXT, TEXT_MUTED,
+    TEXT_SOFT,
+};
+use crate::state::{LibraryState, NextStep, SongCount, TagStanding, TagStatus, songs};
+use crate::ui::controls::filled_button;
+use crate::ui::new_tag_screen::NewTagScreen;
+use crate::ui::words::headline;
+
+const BUTTON_HEIGHT: f32 = 52.0;
+const ROW_PADDING: f32 = 28.0;
+
+/// Every tag with how well curria knows it, or the tag being created.
+pub struct TagsScreen {
+    state: Entity<LibraryState>,
+    new_tag: Option<Entity<NewTagScreen>>,
+    _state_changes: Subscription,
+}
+
+impl TagsScreen {
+    pub fn new(state: Entity<LibraryState>, cx: &mut Context<Self>) -> Self {
+        let state_changes = cx.observe(&state, |this, state, cx| {
+            if state.read(cx).tag_draft().is_none() {
+                this.new_tag = None;
+            }
+            cx.notify();
+        });
+        Self {
+            state,
+            new_tag: None,
+            _state_changes: state_changes,
+        }
+    }
+
+    /// Begin on a tag with empty inputs, whichever tag was open before.
+    fn open_tag(
+        &mut self,
+        start: impl FnOnce(&mut LibraryState),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.state.update(cx, |state, cx| {
+            start(state);
+            cx.notify();
+        });
+        let state = self.state.clone();
+        self.new_tag = Some(cx.new(|cx| NewTagScreen::new(state, window, cx)));
+        cx.notify();
+    }
+
+    fn take_step(
+        &mut self,
+        step: NextStep,
+        tag: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match step {
+            NextStep::KeepTeaching => self.open_tag(|state| state.keep_teaching(tag), window, cx),
+            NextStep::AnswerSongs | NextStep::ListenToNewFinds => {
+                self.state.update(cx, |state, cx| {
+                    state.teach(tag);
+                    cx.notify();
+                })
+            }
+        }
+    }
+
+    fn render_heading(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        h_flex()
+            .flex_none()
+            .items_end()
+            .gap(px(40.))
+            .px(px(ROW_PADDING))
+            .pb(px(12.))
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        div()
+                            .text_size(px(look::size::BRAND))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child("Your tags"),
+                    )
+                    .child(div().text_color(rgb(TEXT_MUTED)).child(
+                        "Use any words you like. A song can have several, fully or partly.",
+                    )),
+            )
+            .child(
+                filled_button("new-tag", "Create a tag", TEXT, BACKGROUND, cx)
+                    .h(px(BUTTON_HEIGHT))
+                    .px(px(24.))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.open_tag(LibraryState::start_new_tag, window, cx)
+                    })),
+            )
+    }
+
+    fn render_next_step(
+        &self,
+        standing: &TagStanding,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let (step, tag) = (standing.next_step, standing.tag.clone());
+        let (fill, ink) = match step {
+            NextStep::AnswerSongs => (ACCENT, ON_ACCENT),
+            NextStep::KeepTeaching | NextStep::ListenToNewFinds => (SELECTED, TEXT),
+        };
+        let id = SharedString::from(format!("next-{tag}"));
+        filled_button(id, step.words(), fill, ink, cx)
+            .accessibility_label(format!("{} for {tag}", step.words()))
+            .h(px(BUTTON_HEIGHT))
+            .px(px(24.))
+            .on_click(
+                cx.listener(move |this, _, window, cx| {
+                    this.take_step(step, tag.clone(), window, cx)
+                }),
+            )
+    }
+
+    fn render_tag(&self, standing: &TagStanding, cx: &mut Context<Self>) -> AnyElement {
+        let row = h_flex()
+            .flex_none()
+            .gap(px(32.))
+            .px(px(ROW_PADDING))
+            .rounded(px(18.));
+        let (row, name_size) = match standing.status {
+            TagStatus::JustStarted => (
+                row.py(px(22.))
+                    .border_2()
+                    .border_dashed()
+                    .border_color(rgb(OUTLINE)),
+                look::size::TAG,
+            ),
+            TagStatus::StillLearning => (row.py(px(32.)).bg(rgb(SURFACE)), look::size::TAG_LARGE),
+            TagStatus::Reliable => (row.py(px(22.)), look::size::TAG),
+        };
+        row.child(
+            div()
+                .flex_none()
+                .w(px(280.))
+                .overflow_hidden()
+                .child(headline(standing.tag.clone(), name_size)),
+        )
+        .child(render_knowledge(standing))
+        .child(render_songs(standing.songs))
+        .child(self.render_next_step(standing, cx))
+        .into_any_element()
+    }
+}
+
+fn render_knowledge(standing: &TagStanding) -> impl IntoElement + use<> {
+    v_flex()
+        .flex_1()
+        .min_w_0()
+        .child(
+            div()
+                .text_size(px(look::size::TITLE))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(standing.status.words()),
+        )
+        .child(
+            div()
+                .max_w(px(460.))
+                .text_color(rgb(TEXT_MUTED))
+                .child(standing.explanation.clone()),
+        )
+}
+
+fn render_songs(count: SongCount) -> impl IntoElement {
+    let partly = (count.partly > 0).then(|| format!("and {} partly", count.partly));
+    v_flex()
+        .flex_none()
+        .w(px(130.))
+        .text_color(rgb(TEXT_SOFT))
+        .child(songs(count.clear))
+        .children(partly)
+        .child(div().text_color(rgb(TEXT_MUTED)).child("tagged by you"))
+}
+
+impl Render for TagsScreen {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(new_tag) = &self.new_tag {
+            return new_tag.clone().into_any_element();
+        }
+        let standings = self.state.read(cx).tag_standings();
+        let rows: Vec<_> = standings
+            .iter()
+            .map(|standing| self.render_tag(standing, cx))
+            .collect();
+        v_flex()
+            .id("tags")
+            .size_full()
+            .overflow_y_scroll()
+            .px(px(PAGE_MARGIN))
+            .pt(px(28.))
+            .pb(px(40.))
+            .gap(px(12.))
+            .child(self.render_heading(cx))
+            .children(rows)
+            .into_any_element()
+    }
+}

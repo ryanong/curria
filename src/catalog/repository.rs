@@ -427,6 +427,24 @@ impl<'a> CatalogRepository<'a> {
         })
     }
 
+    /// The user rates several tracks for one label, after withdrawing their
+    /// latest rating of the tracks in `withdrawn`. All of it is saved, or none.
+    pub fn rate_tracks(
+        &self,
+        label: &str,
+        withdrawn: &[TrackId],
+        ratings: &[(TrackId, Fit)],
+    ) -> Result<()> {
+        self.atomically(|| {
+            for &track_id in withdrawn {
+                self.undo_rating(track_id, label)?;
+            }
+            ratings
+                .iter()
+                .try_for_each(|&(track_id, fit)| self.assign(track_id, label, fit))
+        })
+    }
+
     /// Withdraw the user's latest rating of each of `labels`, all or none.
     pub fn undo_ratings(&self, track_id: TrackId, labels: &[String]) -> Result<()> {
         self.atomically(|| {

@@ -1,0 +1,306 @@
+//! The Tags screen: how well each tag is known, and creating and teaching one.
+
+use std::collections::HashMap;
+
+use curria::catalog::{Example, Fit, Label, TrackId};
+use curria::{HomePlaylistEntry, MarkOutcome, PlaylistKind};
+
+use super::tag_draft::AfterSaving;
+use super::tag_standing::SongCount;
+use super::{Answer, LibraryState, TagDraft, TagStanding, TeachWay};
+use crate::workers::{JobKind, JobReport, QueryCommand, RequestId, UpdateSignal};
+
+impl LibraryState {
+    /// Every tag, those with the most left to learn first.
+    pub fn tag_standings(&self) -> Vec<TagStanding> {
+        let songs = self.songs_by_tag();
+        let mut standings: Vec<_> = self
+            .tag_colours
+            .names()
+            .iter()
+            .map(|tag| {
+                let songs = songs.get(tag.as_str()).copied().unwrap_or_default();
+                TagStanding::of(tag, songs, self.tag_readiness.evidence_for(tag))
+            })
+            .collect();
+        standings.sort_by_key(|standing| standing.status);
+        standings
+    }
+
+    fn songs_by_tag(&self) -> HashMap<&str, SongCount> {
+        let mut songs: HashMap<&str, SongCount> = HashMap::new();
+        for label in self.tracks.all().iter().flat_map(|listed| &listed.labels) {
+            let count = songs.entry(&label.name).or_default();
+            count.clear += usize::from(label.is_positive());
+            count.partly += usize::from(label.is_partly());
+        }
+        songs
+    }
+
+    /// How many songs curria needs before it can check itself on a tag.
+    pub fn examples_needed(&self) -> usize {
+        self.tag_readiness.examples_needed()
+    }
+
+    pub fn refresh_readiness(&mut self) {
+        let request = self.take_request_id();
+        self.tag_readiness.awaiting(request);
+        self.queries.send(QueryCommand::AssessReadiness { request });
+    }
+
+    // ── Creating and teaching ───────────────────────────────────────────
+
+    pub fn tag_draft(&self) -> Option<&TagDraft> {
+        self.tag_draft.as_ref()
+    }
+
+    pub fn start_new_tag(&mut self) {
+        self.tag_draft = Some(TagDraft::new());
+        self.refresh_playlists();
+    }
+
+    /// Teach a tag the library has by describing it.
+    pub fn keep_teaching(&mut self, tag: String) {
+        let answers: Vec<_> = self
+            .tracks
+            .all()
+            .iter()
+            .filter_map(|listed| {
+                let label = listed.labels.iter().find(|label| label.name == tag)?;
+                Some((listed.track.id(), answer_held_by(label)?))
+            })
+            .collect();
+        self.tag_draft = Some(TagDraft::of_existing(tag, answers));
+    }
+
+    pub fn typing_tag_name(&mut self) {
+        self.change_draft(TagDraft::typing_name);
+    }
+
+    pub fn name_tag(&mut self, typed: &str) {
+        let taken = self.taken_names();
+        self.change_draft(|draft| draft.name(typed, &taken));
+    }
+
+    pub fn change_tag_name(&mut self) {
+        self.change_draft(TagDraft::change_name);
+    }
+
+    pub fn teach_by(&mut self, way: TeachWay) {
+        self.change_draft(|draft| draft.teach_by(way));
+    }
+
+    /// List the songs closest to the description, or none while it is blank.
+    pub fn describe_tag(&mut self, description: &str) {
+        let description = description.trim().to_string();
+        let request = self.take_request_id();
+        let Some(draft) = &mut self.tag_draft else {
+            return;
+        };
+        if description.is_empty() {
+            return draft.clear_songs();
+        }
+        draft.searching(request);
+        self.queries.send(QueryCommand::FindClosest {
+            request,
+            description,
+        });
+    }
+
+    pub fn show_more_closest_songs(&mut self) {
+        self.change_draft(TagDraft::show_more_songs);
+    }
+
+    pub fn answer_for_tag(&mut self, song: TrackId, answer: Answer) {
+        self.change_draft(|draft| draft.answer(song, answer));
+    }
+
+    pub fn teach_tag_more(&mut self) {
+        self.change_draft(TagDraft::teach_more);
+    }
+
+    /// The home's playlists that can teach a new tag.
+    pub fn playlists_to_teach_from(&self) -> Vec<HomePlaylistEntry> {
+        self.playlists
+            .entries()
+            .iter()
+            .filter(|entry| entry.kind != PlaylistKind::Folder && entry.training_label.is_none())
+            .cloned()
+            .collect()
+    }
+
+    pub fn choose_playlist_for_tag(&mut self, playlist: HomePlaylistEntry) {
+        self.change_draft(|draft| draft.choose_playlist(playlist));
+    }
+
+    pub fn create_tag(&mut self) {
+        let can_create = self.tag_draft.as_ref().is_some_and(TagDraft::can_create);
+        if !can_create || !self.draft_name_is_free() {
+            return;
+        }
+        let playlist = self.tag_draft.as_ref().and_then(TagDraft::playlist_to_link);
+        match playlist.cloned() {
+            Some(playlist) => self.link_draft_to(playlist),
+            None => self.save_draft(AfterSaving::ShowCreated),
+        }
+    }
+
+    /// Leave the tag for later, keeping any answers.
+    pub fn leave_tag(&mut self) {
+        let Some(draft) = &self.tag_draft else {
+            return;
+        };
+        if draft.is_saving() {
+            return;
+        }
+        if !draft.has_unsaved_answers() {
+            self.tag_draft = None;
+        } else if self.draft_name_is_free() {
+            self.save_draft(AfterSaving::Leave);
+        }
+    }
+
+    fn change_draft(&mut self, change: impl FnOnce(&mut TagDraft)) {
+        if let Some(draft) = &mut self.tag_draft {
+            change(draft);
+        }
+    }
+
+    fn draft_name_is_free(&mut self) -> bool {
+        let taken = self.taken_names();
+        self.tag_draft
+            .as_mut()
+            .is_some_and(|draft| draft.check_name(&taken))
+    }
+
+    /// A tag linked to a playlist has its name before it has any songs.
+    fn taken_names(&self) -> Vec<String> {
+        let linked = self
+            .playlists
+            .entries()
+            .iter()
+            .filter_map(|entry| entry.training_label.clone());
+        self.tag_colours
+            .names()
+            .iter()
+            .cloned()
+            .chain(linked)
+            .collect()
+    }
+
+    /// The playlist is linked before any answers are saved: linking a tag that
+    /// has songs needs a decision about those outside the playlist.
+    fn link_draft_to(&mut self, playlist: HomePlaylistEntry) {
+        let request = self.take_request_id();
+        let Some(draft) = &mut self.tag_draft else {
+            return;
+        };
+        draft.saving(request, AfterSaving::ShowCreated);
+        self.queries.send(QueryCommand::MarkTrainingPlaylist {
+            request,
+            playlist: playlist.id,
+            label: Some(draft.tag().to_string()),
+            existing: None,
+        });
+    }
+
+    fn save_draft(&mut self, then: AfterSaving) {
+        let request = self.take_request_id();
+        let Some(draft) = &mut self.tag_draft else {
+            return;
+        };
+        draft.saving(request, then);
+        let unsaved = draft.unsaved_answers();
+        if unsaved.is_empty() {
+            return self.draft_saved();
+        }
+        self.queries.send(QueryCommand::RateTracks {
+            request,
+            label: draft.tag().to_string(),
+            withdrawn: unsaved.withdrawn,
+            ratings: unsaved
+                .ratings
+                .into_iter()
+                .map(|(song, answer)| (song, fit_of(answer)))
+                .collect(),
+        });
+    }
+
+    fn draft_saved(&mut self) {
+        let then = self.tag_draft.as_mut().and_then(TagDraft::saved);
+        if then == Some(AfterSaving::Leave) {
+            self.tag_draft = None;
+        }
+    }
+
+    // ── Events ──────────────────────────────────────────────────────────
+
+    pub(super) fn draft_owns(&self, request: RequestId) -> bool {
+        self.tag_draft
+            .as_ref()
+            .is_some_and(|draft| draft.owns(request))
+    }
+
+    pub(super) fn closest_songs_found(
+        &mut self,
+        request: RequestId,
+        songs: Vec<TrackId>,
+        searchable: bool,
+    ) {
+        self.change_draft(|draft| draft.receive_songs(request, songs, searchable));
+    }
+
+    pub(super) fn draft_answers_saved(&mut self, request: RequestId, tracks: Vec<TrackId>) {
+        if self.draft_owns(request) {
+            self.draft_saved();
+        }
+        for track in tracks {
+            self.new_songs.rated_elsewhere(track);
+        }
+        self.rating_changed();
+    }
+
+    pub(super) fn draft_playlist_marked(&mut self, outcome: MarkOutcome) {
+        match outcome {
+            MarkOutcome::Linked { .. } => {
+                self.change_draft(TagDraft::linked);
+                self.sync_is_wanted = true;
+                self.sync_if_wanted();
+                self.refresh_playlists();
+                self.save_draft(AfterSaving::ShowCreated);
+            }
+            // Only a tag that got songs of its own meanwhile needs a decision.
+            MarkOutcome::NeedsDecision { .. } => self.change_draft(TagDraft::name_was_taken),
+        }
+    }
+
+    /// Reading the home gives the tag its playlist's songs. A job that is
+    /// already running finishes first.
+    pub(super) fn sync_if_wanted(&mut self) {
+        if self.sync_is_wanted && self.running_job.is_none() {
+            self.sync_is_wanted = false;
+            self.start_job(JobKind::Sync);
+        }
+    }
+
+    pub(super) fn learn_from_changed_playlists(&self, report: &JobReport) {
+        let JobReport::Synced(report) = report else {
+            return;
+        };
+        if report.training.iter().any(|change| change.changed()) {
+            self.updates.send(UpdateSignal::Rated);
+        }
+    }
+}
+
+fn answer_held_by(label: &Label) -> Option<Answer> {
+    Some(match label.fit?.role() {
+        Example::Positive => Answer::Yes,
+        Example::Partly => Answer::Partly,
+        Example::Negative => Answer::No,
+    })
+}
+
+fn fit_of(answer: Answer) -> Fit {
+    Fit::new(answer.fit()).expect("every answer is a fit")
+}

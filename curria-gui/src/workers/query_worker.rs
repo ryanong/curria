@@ -1,10 +1,14 @@
+use std::collections::HashSet;
 use std::thread;
 
 use anyhow::Result;
 use curria::catalog::{Fit, TrackId};
 use curria::embedding::encoder::{ClapTextEncoder, detect_device};
 use curria::search::{RankMode, SearchFilters};
-use curria::{ExistingExamples, HomePlaylistId, Library, PlaylistWrite, SearchReport, TrackOrder};
+use curria::{
+    ExistingExamples, HomePlaylistId, Library, PlaylistWrite, SearchOutcome, SearchReport,
+    TrackOrder,
+};
 
 use super::events::{Event, RequestId};
 use crate::state::SONGS_PER_RUN;
@@ -23,6 +27,11 @@ pub enum QueryCommand {
         request: RequestId,
         query: String,
         label: Option<String>,
+    },
+    /// The songs closest to a description, each song once.
+    FindClosest {
+        request: RequestId,
+        description: String,
     },
     /// Different songs nobody has rated for a label, closest to its examples first.
     Suggest {
@@ -56,7 +65,18 @@ pub enum QueryCommand {
         track: TrackId,
         labels: Vec<String>,
     },
+    /// Rate tracks for one label, after taking back the latest rating of the
+    /// `withdrawn` ones, saving all of it or none.
+    RateTracks {
+        request: RequestId,
+        label: String,
+        withdrawn: Vec<TrackId>,
+        ratings: Vec<(TrackId, Fit)>,
+    },
     ListTags {
+        request: RequestId,
+    },
+    AssessReadiness {
         request: RequestId,
     },
     ListPlaylists {
@@ -144,6 +164,17 @@ impl Answerer {
             } => reply(request, self.search(&query, label), |report| {
                 Event::SearchResults { request, report }
             }),
+            QueryCommand::FindClosest {
+                request,
+                description,
+            } => match self.closest_songs(&description) {
+                Ok(songs) => Event::ClosestSongs {
+                    request,
+                    searchable: songs.is_some(),
+                    songs: songs.unwrap_or_default(),
+                },
+                Err(error) => Event::Error { request, error },
+            },
             QueryCommand::Suggest { request, label } => reply(
                 request,
                 library
@@ -199,6 +230,28 @@ impl Answerer {
                 library.catalog().undo_ratings(track, &labels),
                 |()| Event::RatingsUndone { request, track },
             ),
+            QueryCommand::RateTracks {
+                request,
+                label,
+                withdrawn,
+                ratings,
+            } => reply(
+                request,
+                library.catalog().rate_tracks(&label, &withdrawn, &ratings),
+                |()| Event::TracksRated {
+                    request,
+                    tracks: ratings.iter().map(|(track, _)| *track).collect(),
+                },
+            ),
+            QueryCommand::AssessReadiness { request } => {
+                reply(request, library.assess_readiness().run(), |assessment| {
+                    Event::Readiness {
+                        request,
+                        assessment,
+                        examples_needed: library.readiness_bar().min_examples,
+                    }
+                })
+            }
             QueryCommand::ListTags { request } => reply(
                 request,
                 library.catalog().labels_in_creation_order(),
@@ -244,6 +297,23 @@ impl Answerer {
                 })
             }
         }
+    }
+
+    /// `None` when no song can be searched yet. Copies of one song are listed
+    /// once, as the closest copy.
+    fn closest_songs(&mut self, description: &str) -> Result<Option<Vec<TrackId>>> {
+        let report = self.search(description, None)?;
+        let SearchOutcome::Ranked(hits) = report.outcome else {
+            return Ok(None);
+        };
+        let songs = self.library.catalog().song_keys()?;
+        let mut listed = HashSet::new();
+        Ok(Some(
+            hits.iter()
+                .map(|hit| hit.result.track.id())
+                .filter(|id| songs.get(id).is_none_or(|song| listed.insert(song.clone())))
+                .collect(),
+        ))
     }
 
     fn search(&mut self, query: &str, label: Option<String>) -> Result<SearchReport> {

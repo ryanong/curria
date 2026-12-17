@@ -1,8 +1,8 @@
 use curria::catalog::TrackId;
 use curria::{
     AnalyzeReport, Check, ClassifyReport, HomePlaylistEntry, IngestReport, LabelOutcome,
-    ListedTrack, MarkOutcome, SearchReport, Suggestions, SyncReport, TrainOutcome, UpdateReport,
-    WriteReport,
+    ListedTrack, MarkOutcome, ReadinessAssessment, SearchReport, Suggestions, SyncReport,
+    TrainOutcome, UpdateReport, WriteReport,
 };
 
 use crate::playback::PlaybackEvent;
@@ -54,6 +54,25 @@ pub enum Event {
     RatingsUndone {
         request: RequestId,
         track: TrackId,
+    },
+    /// The different songs closest to a description, closest first.
+    ClosestSongs {
+        request: RequestId,
+        songs: Vec<TrackId>,
+        /// Whether the library has any song that can be searched.
+        searchable: bool,
+    },
+    /// Songs were rated for one label at once.
+    TracksRated {
+        request: RequestId,
+        tracks: Vec<TrackId>,
+    },
+    /// How well the latest model knows each label.
+    Readiness {
+        request: RequestId,
+        assessment: ReadinessAssessment,
+        /// Examples a label needs before it can be measured.
+        examples_needed: usize,
     },
     /// Every tag, in the order they were created.
     Tags {

@@ -41,6 +41,10 @@ pub mod size {
     pub const SEARCH: f32 = 46.0;
     pub const ARTIST: f32 = 22.0;
     pub const ANSWER: f32 = 34.0;
+    pub const TAG: f32 = 40.0;
+    pub const TAG_LARGE: f32 = 56.0;
+    pub const TAG_NAME_INPUT: f32 = 44.0;
+    pub const DESCRIPTION: f32 = 22.0;
     pub const HEADLINE: f32 = 72.0;
 }
 

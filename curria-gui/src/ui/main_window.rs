@@ -15,7 +15,7 @@ use crate::ui::nav_bar::NavBar;
 use crate::ui::new_songs_screen::NewSongsScreen;
 use crate::ui::player_bar::PlayerBar;
 use crate::ui::playlists_panel::PlaylistsPanel;
-use crate::ui::teach_chooser::TeachChooser;
+use crate::ui::tags_screen::TagsScreen;
 use crate::ui::teach_screen::TeachScreen;
 
 pub struct MainWindow {
@@ -24,7 +24,7 @@ pub struct MainWindow {
     job_bar: Entity<JobBar>,
     library: Entity<LibraryScreen>,
     new_songs: Entity<NewSongsScreen>,
-    teach_chooser: Entity<TeachChooser>,
+    tags: Entity<TagsScreen>,
     teach: Entity<TeachScreen>,
     playlists: Entity<PlaylistsPanel>,
     player: Entity<PlayerBar>,
@@ -37,13 +37,14 @@ impl MainWindow {
         state.update(cx, |state, _| {
             state.refresh_tracks();
             state.refresh_playlists();
+            state.refresh_readiness();
         });
         Self {
             nav_bar: cx.new(|cx| NavBar::new(state.clone(), cx)),
             job_bar: cx.new(|cx| JobBar::new(state.clone(), cx)),
             library: cx.new(|cx| LibraryScreen::new(state.clone(), window, cx)),
             new_songs: cx.new(|cx| NewSongsScreen::new(state.clone(), window, cx)),
-            teach_chooser: cx.new(|cx| TeachChooser::new(state.clone(), cx)),
+            tags: cx.new(|cx| TagsScreen::new(state.clone(), cx)),
             teach: cx.new(|cx| TeachScreen::new(state.clone(), cx)),
             playlists: cx.new(|cx| PlaylistsPanel::new(state.clone(), window, cx)),
             player: cx.new(|cx| PlayerBar::new(state.clone(), window, cx)),
@@ -77,13 +78,13 @@ impl MainWindow {
         match area {
             Area::Library => self.library.clone().into_any_element(),
             Area::NewSongs => self.new_songs.clone().into_any_element(),
-            Area::Tags => on_page(
+            Area::Tags => self.tags.clone().into_any_element(),
+            Area::Sources => on_page(
                 v_flex()
                     .size_full()
-                    .child(self.teach_chooser.clone())
+                    .child(self.job_bar.clone())
                     .child(div().flex_1().min_h_0().child(self.playlists.clone())),
             ),
-            Area::Sources => on_page(self.job_bar.clone()),
         }
     }
 

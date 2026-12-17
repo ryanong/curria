@@ -3,6 +3,7 @@
 //! depends on the toolkit.
 
 mod answers;
+mod creating_tag;
 mod job_status;
 mod learning;
 mod navigation;
@@ -15,6 +16,10 @@ mod reviewed_song;
 mod reviewing;
 mod search;
 mod tag_colours;
+mod tag_draft;
+mod tag_outcome;
+mod tag_readiness;
+mod tag_standing;
 mod teach_key;
 mod teach_run;
 mod teaching;
@@ -43,10 +48,15 @@ pub use review_action::{KeyPress, ReviewAction};
 pub use reviewed_song::{ReviewedSong, Standing};
 pub use search::Search;
 pub use tag_colours::TagColours;
+pub use tag_draft::{TagDraft, TagStep, TeachWay};
+pub use tag_outcome::songs;
+pub use tag_standing::{NextStep, SongCount, TagStanding, TagStatus};
 pub use teach_key::TeachAction;
 pub use teach_run::{SONGS_PER_RUN, TeachRun, Verdict};
 pub use track_list::TrackList;
 pub use track_row::{RowTag, SHAPE_PARTS, Suggestion, TrackRow};
+
+use tag_readiness::TagReadiness;
 
 use crate::playback::PlaybackEvent;
 use crate::workers::{
@@ -69,8 +79,12 @@ pub struct LibraryState {
     last_rating: Option<Undoable>,
     teaching: Option<TeachRun>,
     new_songs: NewSongs,
+    tag_readiness: TagReadiness,
+    tag_draft: Option<TagDraft>,
     playlists: Playlists,
     running_job: Option<RunningJob>,
+    /// A playlist was chosen to teach a tag, and its songs are still to be read.
+    sync_is_wanted: bool,
     learning: Learning,
     notices: Vec<Notice>,
 }
@@ -97,8 +111,11 @@ impl LibraryState {
             last_rating: None,
             teaching: None,
             new_songs: NewSongs::default(),
+            tag_readiness: TagReadiness::default(),
+            tag_draft: None,
             playlists: Playlists::default(),
             running_job: None,
+            sync_is_wanted: false,
             learning: Learning::default(),
             notices: Vec::new(),
         }
@@ -400,6 +417,19 @@ impl LibraryState {
             Event::SearchResults { request, report } => {
                 self.search.receive(request, report, &self.tracks)
             }
+            Event::ClosestSongs {
+                request,
+                songs,
+                searchable,
+            } => self.closest_songs_found(request, songs, searchable),
+            Event::TracksRated { request, tracks } => self.draft_answers_saved(request, tracks),
+            Event::Readiness {
+                request,
+                assessment,
+                examples_needed,
+            } => self
+                .tag_readiness
+                .receive(request, assessment, examples_needed),
             Event::Tags { tags, .. } => self.tag_colours.know(tags),
             Event::Unrated { request, songs } => {
                 let (reviewing, before) = (self.is_reviewing(), self.open_new_song());
@@ -418,7 +448,7 @@ impl LibraryState {
             } => self.songs_to_teach(request, suggestions),
             Event::Labeled { outcome, .. } => self.labeled(outcome),
             Event::Playlists { request, playlists } => self.playlists.receive(request, playlists),
-            Event::Marked { outcome, .. } => self.marked(outcome),
+            Event::Marked { request, outcome } => self.marked(request, outcome),
             Event::Unmarked {
                 label, withdrawn, ..
             } => {
@@ -436,6 +466,7 @@ impl LibraryState {
                 }
             }
             Event::JobFinished { report, .. } => {
+                self.learn_from_changed_playlists(&report);
                 self.inform(summarize(&report));
                 self.end_job();
             }
@@ -451,6 +482,7 @@ impl LibraryState {
             Event::Updated { .. } => {
                 self.learning = Learning::Updated;
                 self.refresh_tracks();
+                self.refresh_readiness();
             }
             Event::UpdateStopped => self.learning = Learning::Waiting,
             Event::UpdateFailed { error } => self.learning = Learning::Failed(describe(&error)),
@@ -492,7 +524,10 @@ impl LibraryState {
         self.shown = shown_tracks_of(&self.tracks, &self.search);
     }
 
-    fn marked(&mut self, outcome: MarkOutcome) {
+    fn marked(&mut self, request: RequestId, outcome: MarkOutcome) {
+        if self.draft_owns(request) {
+            return self.draft_playlist_marked(outcome);
+        }
         match outcome {
             MarkOutcome::Linked { label } => {
                 self.playlists.marked();
@@ -511,6 +546,9 @@ impl LibraryState {
             self.playlists.fail(request, message);
             return;
         }
+        if let Some(draft) = self.tag_draft.as_mut() {
+            draft.failed(request);
+        }
         if self.confirmation_failed(request) {
             self.refresh_tracks();
         }
@@ -527,6 +565,8 @@ impl LibraryState {
     fn end_job(&mut self) {
         self.running_job = None;
         self.refresh_after_catalog_change();
+        self.refresh_readiness();
+        self.sync_if_wanted();
     }
 
     fn refresh_after_catalog_change(&mut self) {

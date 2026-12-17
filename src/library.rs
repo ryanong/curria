@@ -73,6 +73,11 @@ impl Library {
         &self.config
     }
 
+    /// What a label must reach to count as ready, as configured.
+    pub fn readiness_bar(&self) -> ReadinessBar {
+        ReadinessBar::from(&self.config.readiness)
+    }
+
     /// The underlying connection, for writes that span repositories.
     pub fn db(&self) -> &Db {
         &self.db
@@ -154,12 +159,12 @@ impl Library {
 
     /// Training measures readiness against the configured bar.
     pub fn train(&self) -> TrainModel<'_> {
-        TrainModel::new(&self.db, ReadinessBar::from(&self.config.readiness))
+        TrainModel::new(&self.db, self.readiness_bar())
     }
 
     /// Training and suggestions brought up to date with the ratings.
     pub fn update_model(&self) -> UpdateModel<'_> {
-        UpdateModel::new(&self.db, ReadinessBar::from(&self.config.readiness))
+        UpdateModel::new(&self.db, self.readiness_bar())
     }
 
     pub fn label_track(&self) -> LabelTrack<'_> {

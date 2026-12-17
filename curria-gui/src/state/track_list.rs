@@ -56,6 +56,10 @@ impl TrackList {
         )
     }
 
+    pub fn all(&self) -> &[ListedTrack] {
+        &self.all
+    }
+
     pub fn len(&self) -> usize {
         self.all.len()
     }
