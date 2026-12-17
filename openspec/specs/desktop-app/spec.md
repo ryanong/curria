@@ -72,14 +72,14 @@ The app MUST list the home library's playlists and let the user mark a playlist 
 - **THEN** the playlist is shown as a training playlist for `techno`
 
 ### Requirement: Create a playlist in the home library
-The app MUST let the user create an empty playlist at the top of the home library by name, through the library's write-to-home use case. A failed write, for example while Rekordbox is running, MUST be shown as an error.
+The app MUST let the user create a playlist at the top of the home library by name, as a change that waits for approval. A failed write, for example while Rekordbox is running, MUST be shown as an error.
 
 #### Scenario: Create a playlist
-- **WHEN** the user enters `Warm-up` and presses New playlist
+- **WHEN** the user enters `Warm-up`, creates the playlist and approves the change
 - **THEN** the home library has an empty playlist named `Warm-up` and the playlist list shows it
 
 ### Requirement: Run long jobs with progress and cancellation
-The app MUST let the user start sync, ingest, analyze, train and classify. While a job runs, it MUST show its progress, its latest note, and its warnings. A Cancel control MUST request cancellation through the job's progress reporter. When a job finishes, the app MUST show its report and refresh the track table.
+The app MUST let the user bring the library up to date as one update covering sync, ingest, analyze, train and classify. While it runs, it MUST show its progress, its latest note, and its warnings. A Cancel control MUST request cancellation through the job's progress reporter. When it finishes, the app MUST show its report and refresh the track table.
 
 #### Scenario: Progress during ingest
 - **WHEN** ingest is running
