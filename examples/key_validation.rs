@@ -199,12 +199,12 @@ fn main() -> anyhow::Result<()> {
                 p.confidence,
                 key_name(p.tag.0, p.tag.1),
                 format!("{} ({})", key_name(tonic, major), camelot_of(tonic, major)),
-                file_name(&tracks[&p.track_id].path()),
+                file_name(tracks[&p.track_id].path()),
             ))
         })
         .collect();
     disagreements.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap());
-    println!("  {:>5} {:>8} {:>14}  {}", "conf", "tag", "ours", "track");
+    println!("  {:>5} {:>8} {:>14}  track", "conf", "tag", "ours");
     for (confidence, tag, ours, name) in disagreements.iter().take(12) {
         println!("  {confidence:>5.2} {tag:>8} {ours:>14}  {name}");
     }
@@ -336,7 +336,7 @@ fn parse_key(raw: &str) -> Option<(u8, bool)> {
         Some('b') => -1,
         _ => 0,
     };
-    let tonic = ((base as i32 + accidental) + 12) % 12;
+    let tonic = ((base + accidental) + 12) % 12;
     Some((tonic as u8, !minor))
 }
 

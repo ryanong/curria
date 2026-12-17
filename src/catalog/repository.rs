@@ -376,11 +376,11 @@ impl<'a> CatalogRepository<'a> {
     /// the rating it withdrew. Returns the fit the pair has again.
     pub fn undo_rating(&self, track_id: TrackId, label: &str) -> Result<Option<Fit>> {
         self.atomically(|| {
-            let (latest, earlier) = self.latest_two_events(track_id, label)?;
-            if latest.is_none() {
+            let latest_fits = self.latest_two_fits(track_id, label)?;
+            if latest_fits.is_empty() {
                 bail!("Track {track_id} has no rating of '{label}' to undo");
             }
-            let restored = match earlier {
+            let restored = match latest_fits.get(1).copied() {
                 Some(earlier) => {
                     self.restore_fit(track_id, label, earlier)?;
                     earlier
@@ -576,17 +576,17 @@ impl<'a> CatalogRepository<'a> {
         Ok(inserted > 0)
     }
 
-    /// The fit of a pair's latest event and of the one before it; `None` for
-    /// an event that does not exist, `Some(None)` for one that held no fit.
-    fn latest_two_events(&self, track_id: TrackId, label: &str) -> Result<(Option<Option<Fit>>, Option<Option<Fit>>)> {
+    /// The fits a pair's last two events recorded, newest first; `None` for an
+    /// event that held no fit. Shorter when there are fewer events.
+    fn latest_two_fits(&self, track_id: TrackId, label: &str) -> Result<Vec<Option<Fit>>> {
         let mut stmt = self.conn.prepare(
             "SELECT fit FROM label_events WHERE track_id = ?1 AND label = ?2
              ORDER BY at DESC, id DESC LIMIT 2",
         )?;
-        let fits: Vec<Option<Fit>> = stmt
+        let fits = stmt
             .query_map(params![track_id, label], |row| Ok(Fit::from_column(row.get(0)?)))?
             .collect::<rusqlite::Result<_>>()?;
-        Ok((fits.first().copied(), fits.get(1).copied()))
+        Ok(fits)
     }
 
     fn is_suggested(&self, track_id: TrackId, label: &str) -> Result<bool> {

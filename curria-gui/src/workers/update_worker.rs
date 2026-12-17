@@ -31,6 +31,9 @@ impl UpdateWorker {
     }
 }
 
+/// Nothing listens for events any more: the app has closed.
+struct AppGone;
+
 struct Updater {
     library: Library,
     events: flume::Sender<Event>,
@@ -49,24 +52,28 @@ impl Updater {
     }
 
     /// Run `update` and report how it ended. Fails once the app has gone.
-    fn run(&self, update: Update) -> Result<(), flume::SendError<Event>> {
+    fn run(&self, update: Update) -> Result<(), AppGone> {
         match self.is_needed(update) {
             Ok(true) => {}
             Ok(false) => return Ok(()),
-            Err(error) => return self.events.send(Event::UpdateFailed { error }),
+            Err(error) => return self.report(Event::UpdateFailed { error }),
         }
 
-        self.events.send(Event::Updating { check: update.check() })?;
+        self.report(Event::Updating { check: update.check() })?;
         let progress = UpdateProgress { signals: &self.signals, update };
         let outcome = match self.library.update_model().run(update.check(), &progress) {
-            Ok(report) => Event::Updated { report },
+            Ok(report) => Event::Updated { report: Box::new(report) },
             Err(TrainingError::Cancelled) => {
                 self.signals.schedule().stopped(update);
                 Event::UpdateStopped
             }
             Err(error) => Event::UpdateFailed { error: error.into() },
         };
-        self.events.send(outcome)
+        self.report(outcome)
+    }
+
+    fn report(&self, event: Event) -> Result<(), AppGone> {
+        self.events.send(event).map_err(|_| AppGone)
     }
 
     /// An idle check has nothing to measure unless ratings are newer than the

@@ -41,7 +41,7 @@ pub enum Event {
 
     /// The model is being brought up to date with the ratings.
     Updating { check: Check },
-    Updated { report: UpdateReport },
+    Updated { report: Box<UpdateReport> },
     /// The update gave way to a newer rating or the user's return. Nothing it
     /// did was kept.
     UpdateStopped,
@@ -64,6 +64,6 @@ pub enum JobReport {
     Synced(SyncReport),
     Ingested(IngestReport),
     Analyzed(AnalyzeReport),
-    Trained(TrainOutcome),
+    Trained(Box<TrainOutcome>),
     Classified(ClassifyReport),
 }

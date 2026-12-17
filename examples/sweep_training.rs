@@ -22,7 +22,7 @@ use std::path::PathBuf;
 use curria::Library;
 use curria::infra::progress::NoProgress;
 use curria::embedding::MUQ_VERSION;
-use curria::modeling::evaluation::{self, EvalSample, SPLIT_SEED};
+use curria::modeling::evaluation::{self, EvalSample, Evaluation, SPLIT_SEED, TrainingSettings};
 use curria::modeling::featurization::RETAINED_GROUPS;
 
 const EPOCHS: &[usize] = &[250, 500, 1000, 2000, 4000];
@@ -115,16 +115,13 @@ fn measure(
         per_label: vec![(0.0, 0.0, 0.0); n_labels],
     };
     for &seed in seeds {
-        let (report, probs, test) = evaluation::train_and_evaluate_detailed(
+        let Evaluation { report, predictions: probs, held_out: test } = evaluation::train_and_evaluate_detailed(
             samples,
-            n_labels,
             label_names,
             RETAINED_GROUPS,
-            epochs,
-            learning_rate,
+            TrainingSettings { epochs, learning_rate, weight_decay },
             &Device::Cpu,
             seed,
-            weight_decay,
             &NoProgress,
         )?;
         cell.log_loss += held_out_log_loss(&probs, &test);

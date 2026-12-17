@@ -31,7 +31,7 @@ use serde::{Deserialize, Serialize};
 use crate::catalog::TrackId;
 use crate::embedding::encoder::{centroid, cosine_similarity};
 use crate::modeling::evaluation::{
-    EvalReport, EvalSample, HOLDOUT_FRACTION, deterministic_split, train_and_evaluate_split,
+    EvalReport, EvalSample, Evaluation, HOLDOUT_FRACTION, TrainingSettings, deterministic_split, train_and_evaluate_split,
 };
 use crate::modeling::featurization::FeatureGroup;
 use crate::infra::config::ReadinessConfig;
@@ -424,18 +424,9 @@ pub fn learning_curve(
                 train_set.push(positives[idx]);
             }
 
-            let (report, _, _) = train_and_evaluate_split(
-                &train_set,
-                &test,
-                label_names.len(),
-                label_names,
-                groups,
-                epochs,
-                learning_rate,
-                weight_decay,
-                device,
-                progress,
-            )?;
+            let settings = TrainingSettings { epochs, learning_rate, weight_decay };
+            let report =
+                train_and_evaluate_split(&train_set, &test, label_names, groups, settings, device, progress)?.report;
 
             match report.per_label.get(label_index) {
                 Some(m) => {
@@ -561,7 +552,7 @@ fn f1_at(probs: &[Vec<f32>], test: &[&EvalSample], label: usize, threshold: f64)
 pub fn calibrate_thresholds(probs: &[Vec<f32>], test: &[&EvalSample], num_labels: usize) -> Vec<f64> {
     let mut thresholds = vec![0.5f64; num_labels];
 
-    for label in 0..num_labels {
+    for (label, threshold) in thresholds.iter_mut().enumerate() {
         let has_positive = test
             .iter()
             .any(|s| s.is_positive(label));
@@ -580,7 +571,7 @@ pub fn calibrate_thresholds(probs: &[Vec<f32>], test: &[&EvalSample], num_labels
                 best_t = candidate;
             }
         }
-        thresholds[label] = best_t;
+        *threshold = best_t;
     }
 
     thresholds
@@ -646,18 +637,9 @@ pub fn evaluate_readiness(
     progress: &dyn Progress,
 ) -> Result<ReadinessReport> {
     let (train, test) = deterministic_split(samples, HOLDOUT_FRACTION, split_seed);
-    let (report, probs, _) = train_and_evaluate_split(
-        &train,
-        &test,
-        num_labels,
-        label_names,
-        groups,
-        epochs,
-        learning_rate,
-        weight_decay,
-        device,
-        progress,
-    )?;
+    let settings = TrainingSettings { epochs, learning_rate, weight_decay };
+    let Evaluation { report, predictions: probs, .. } =
+        train_and_evaluate_split(&train, &test, label_names, groups, settings, device, progress)?;
 
     let thresholds = calibrate_thresholds(&probs, &test, num_labels);
 

@@ -149,11 +149,10 @@ fn find_chunk<'a>(buf: &'a [u8], want: &[u8; 4], depth: usize) -> Option<&'a [u8
         if &id == want {
             return Some(body);
         }
-        if &id == CHUNK_TRMD || &id == CHUNK_DATA {
-            if let Some(found) = find_chunk(body, want, depth + 1) {
+        if (&id == CHUNK_TRMD || &id == CHUNK_DATA)
+            && let Some(found) = find_chunk(body, want, depth + 1) {
                 return Some(found);
             }
-        }
         at += CHUNK_HEADER + len;
     }
     None

@@ -23,7 +23,7 @@ impl App {
         let (state, events) = state_on(&path);
         let mut app = Self { state, events, path };
         app.state.refresh_tracks();
-        app.until(|state| state.tracks().len() > 0);
+        app.until(|state| !state.tracks().is_empty());
         app
     }
 

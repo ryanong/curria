@@ -102,8 +102,8 @@ impl MultiLabelClassifier {
         let vb = VarBuilder::from_varmap(&var_map, DType::F32, device);
         let linear = linear(feature_dim, num_labels, vb.pp("classifier"))?;
         let weight_values: Vec<f32> = weights_data
-            .chunks_exact(4)
-            .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+            .as_chunks::<4>().0.iter()
+            .map(|&bytes| f32::from_le_bytes(bytes))
             .collect();
 
         let weight_size = feature_dim * num_labels;

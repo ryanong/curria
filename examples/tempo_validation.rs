@@ -132,7 +132,7 @@ fn main() -> anyhow::Result<()> {
     for r in &reference {
         let (Some(ref_bpm), Some(est)) = (
             r.traktor_bpm,
-            features.get(&r.track_id).and_then(|f| pulsed_tempo(f)),
+            features.get(&r.track_id).and_then(pulsed_tempo),
         ) else {
             continue;
         };
@@ -148,7 +148,7 @@ fn main() -> anyhow::Result<()> {
     for (error, r, est) in misses.iter().take(10) {
         let name = tracks
             .get(&r.track_id)
-            .map(|t| t.path().rsplit('/').next().unwrap_or(&t.path()).to_string())
+            .map(|t| t.path().rsplit('/').next().unwrap_or(t.path()).to_string())
             .unwrap_or_default();
         println!(
             "  ours {:>7.1}, Traktor {:>7.2}, off by {:>5.1}%  {}",
@@ -201,7 +201,7 @@ fn report_abstentions(
         }
         let name = tracks
             .get(&r.track_id)
-            .map(|t| t.path().rsplit('/').next().unwrap_or(&t.path()).to_string())
+            .map(|t| t.path().rsplit('/').next().unwrap_or(t.path()).to_string())
             .unwrap_or_default();
         rows.push((
             f.beat_confidence as f64,
@@ -231,7 +231,7 @@ fn report_abstentions(
          none of these can be checked for a withheld-but-correct tempo.",
         PULSE_THRESHOLD
     );
-    println!("\n  {:<8} {:>5} {:>8}  {}", "label", "conf", "Traktor", "track");
+    println!("\n  {:<8} {:>5} {:>8}  track", "label", "conf", "Traktor");
     for (conf, label, name, ref_bpm) in &rows {
         println!("  {:<8} {:>5.3} {:>8.1}  {}", label, conf, ref_bpm, name);
     }
@@ -352,7 +352,7 @@ fn report_hard_cases(
         rows.push((
             f.beat_confidence as f64,
             labels.get(id).cloned().unwrap_or_else(|| "-".into()),
-            track.path().rsplit('/').next().unwrap_or(&track.path()).to_string(),
+            track.path().rsplit('/').next().unwrap_or(track.path()).to_string(),
             f.primary_tempo()
                 .map(|b| format!("{b:.1}"))
                 .unwrap_or_else(|| "none".into()),
@@ -363,8 +363,8 @@ fn report_hard_cases(
 
     println!("\n## Hard cases, no ground truth (4.6)\n");
     println!(
-        "  {:<8} {:>5} {:>7} {:>7}  {}",
-        "label", "conf", "bpm", "onset/s", "track"
+        "  {:<8} {:>5} {:>7} {:>7}  track",
+        "label", "conf", "bpm", "onset/s"
     );
     for (conf, label, name, bpm, onset_rate) in &rows {
         println!(

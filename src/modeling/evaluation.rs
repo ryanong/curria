@@ -26,6 +26,22 @@ pub const HOLDOUT_FRACTION: f64 = 0.2;
 /// before/after accuracy numbers are measured on the same partition.
 pub const SPLIT_SEED: u64 = 0x5EED_2026;
 
+/// How a classifier is trained for evaluation.
+#[derive(Debug, Clone, Copy)]
+pub struct TrainingSettings {
+    pub epochs: usize,
+    pub learning_rate: f64,
+    pub weight_decay: f64,
+}
+
+/// A held-out evaluation, with the predictions it was measured on.
+pub struct Evaluation<'a> {
+    pub report: EvalReport,
+    /// One row per held-out sample, one score per label.
+    pub predictions: Vec<Vec<f32>>,
+    pub held_out: Vec<&'a EvalSample>,
+}
+
 /// One labeled example, plus the confounding variables to stratify by.
 ///
 /// The sample holds the *ingredients* of a feature vector rather than the
@@ -313,7 +329,7 @@ fn per_label_metrics(
     }
 
     let mut metrics = Vec::with_capacity(n_labels);
-    for i in 0..n_labels {
+    for (i, name) in label_names.iter().enumerate() {
         let mut tp = 0usize;
         let mut fp = 0usize;
         let mut fn_count = 0usize;
@@ -362,7 +378,7 @@ fn per_label_metrics(
         };
 
         metrics.push(LabelMetrics {
-            name: label_names[i].clone(),
+            name: name.clone(),
             n_train_positive,
             n_test_positive,
             accuracy: (tp + tn) as f64 / n_test.max(1) as f64,
@@ -386,21 +402,17 @@ fn per_label_metrics(
 /// within split luck, and a single partition cannot show that.
 pub fn train_and_evaluate(
     samples: &[EvalSample],
-    num_labels: usize,
     label_names: &[String],
     groups: &[FeatureGroup],
-    epochs: usize,
-    learning_rate: f64,
+    settings: TrainingSettings,
     device: &Device,
     progress: &dyn Progress,
 ) -> Result<EvalReport> {
     train_and_evaluate_seeded(
         samples,
-        num_labels,
         label_names,
         groups,
-        epochs,
-        learning_rate,
+        settings,
         device,
         SPLIT_SEED,
         progress,
@@ -415,28 +427,23 @@ pub fn train_and_evaluate(
 /// exposes how much of a difference between them is split luck.
 pub fn train_and_evaluate_seeded(
     samples: &[EvalSample],
-    num_labels: usize,
     label_names: &[String],
     groups: &[FeatureGroup],
-    epochs: usize,
-    learning_rate: f64,
+    settings: TrainingSettings,
     device: &Device,
     split_seed: u64,
     progress: &dyn Progress,
 ) -> Result<EvalReport> {
-    let (report, _, _) = train_and_evaluate_detailed(
+    let evaluation = train_and_evaluate_detailed(
         samples,
-        num_labels,
         label_names,
         groups,
-        epochs,
-        learning_rate,
+        settings,
         device,
         split_seed,
-        crate::modeling::classifier::DEFAULT_WEIGHT_DECAY,
         progress,
     )?;
-    Ok(report)
+    Ok(evaluation.report)
 }
 
 #[cfg(feature = "lab")]
@@ -449,16 +456,13 @@ pub fn train_and_evaluate_seeded(
 /// top prediction is one of its in-scope labels needs the raw predictions.
 pub fn train_and_evaluate_detailed<'a>(
     samples: &'a [EvalSample],
-    num_labels: usize,
     label_names: &[String],
     groups: &[FeatureGroup],
-    epochs: usize,
-    learning_rate: f64,
+    settings: TrainingSettings,
     device: &Device,
     split_seed: u64,
-    weight_decay: f64,
     progress: &dyn Progress,
-) -> Result<(EvalReport, Vec<Vec<f32>>, Vec<&'a EvalSample>)> {
+) -> Result<Evaluation<'a>> {
     if samples.len() < 5 {
         bail!(
             "Need at least 5 labeled samples to evaluate a held-out split, got {}",
@@ -467,10 +471,7 @@ pub fn train_and_evaluate_detailed<'a>(
     }
 
     let (train, test) = deterministic_split(samples, HOLDOUT_FRACTION, split_seed);
-    train_and_evaluate_split(
-        &train, &test, num_labels, label_names, groups, epochs, learning_rate, weight_decay, device,
-        progress,
-    )
+    train_and_evaluate_split(&train, &test, label_names, groups, settings, device, progress)
 }
 
 /// Train and evaluate on an explicit train/test partition of the samples.
@@ -483,15 +484,13 @@ pub fn train_and_evaluate_detailed<'a>(
 pub fn train_and_evaluate_split<'a>(
     train: &[&'a EvalSample],
     test: &[&'a EvalSample],
-    num_labels: usize,
     label_names: &[String],
     groups: &[FeatureGroup],
-    epochs: usize,
-    learning_rate: f64,
-    weight_decay: f64,
+    settings: TrainingSettings,
     device: &Device,
     progress: &dyn Progress,
-) -> Result<(EvalReport, Vec<Vec<f32>>, Vec<&'a EvalSample>)> {
+) -> Result<Evaluation<'a>> {
+    let num_labels = label_names.len();
     if train.len() < 5 {
         bail!(
             "Need at least 5 training samples to evaluate a held-out split, got {}",
@@ -510,7 +509,14 @@ pub fn train_and_evaluate_split<'a>(
     let (train_features, train_labels) = stack(train, num_labels, &standardizer, device)?;
     let classifier =
         MultiLabelClassifier::new(train_features.dims()[1], num_labels, device)?;
-    classifier.train(&train_features, &train_labels, epochs, learning_rate, weight_decay, progress)?;
+    classifier.train(
+        &train_features,
+        &train_labels,
+        settings.epochs,
+        settings.learning_rate,
+        settings.weight_decay,
+        progress,
+    )?;
 
     // In-sample top-1, so the train/held-out gap is visible and overfitting
     // (task 8.8) is not mistaken for a feature gain.
@@ -545,8 +551,8 @@ pub fn train_and_evaluate_split<'a>(
 
     let (label_names_out, per_label) = per_label_metrics(&rows, test, train, label_names);
 
-    Ok((
-        EvalReport {
+    Ok(Evaluation {
+        report: EvalReport {
             n_train: train.len(),
             n_test: test.len(),
             overall: top1_accuracy(&rows, test),
@@ -557,9 +563,9 @@ pub fn train_and_evaluate_split<'a>(
             label_names: label_names_out,
             per_label,
         },
-        rows,
-        test.to_vec(),
-    ))
+        predictions: rows,
+        held_out: test.to_vec(),
+    })
 }
 
 #[cfg(test)]

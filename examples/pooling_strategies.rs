@@ -157,11 +157,10 @@ fn main() -> Result<()> {
 
     let mut results: Vec<Outcome> = Vec::new();
     for strategy in strategies() {
-        if let Some(names) = &only {
-            if !names.iter().any(|n| n == strategy.name) {
+        if let Some(names) = &only
+            && !names.iter().any(|n| n == strategy.name) {
                 continue;
             }
-        }
         eprintln!("=== {} ===", strategy.name);
         let samples = build_samples(&tracks, &strategy);
         let dim = samples[0].clap.len();
@@ -675,15 +674,18 @@ fn calibrate(
     println!("Calibration: local model vs production `evaluation::train_and_evaluate_seeded`");
     println!("{:=<72}", "");
     println!("{:<14} {:>10} {:>12} {:>10}", "seed", "local", "production", "diff");
+    let settings = evaluation::TrainingSettings {
+        epochs: config.epochs,
+        learning_rate: config.learning_rate,
+        weight_decay: curria::modeling::classifier::DEFAULT_WEIGHT_DECAY,
+    };
     for &seed in seeds {
         let local = evaluate(&samples, label_names, device, config, seed)?.overall;
         let production = evaluation::train_and_evaluate_seeded(
             &samples,
-            label_names.len(),
             label_names,
             &[],
-            config.epochs,
-            config.learning_rate,
+            settings,
             device,
             seed,
             &StderrProgress,
@@ -799,7 +801,7 @@ fn report(results: &[Outcome], label_names: &[String], seeds: &[u64]) {
     println!("\n{:=<95}", "");
     println!("Paired deltas against `all`, the strategy in production today");
     println!("{:=<95}", "");
-    println!("{:<20} {:>9} {:>19} {:>8}   {}", "strategy", "mean", "per-split range", "wins", "tests");
+    println!("{:<20} {:>9} {:>19} {:>8}   tests", "strategy", "mean", "per-split range", "wins");
 
     for o in results.iter().filter(|r| r.name != "all") {
         let deltas: Vec<f64> = o

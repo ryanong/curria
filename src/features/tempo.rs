@@ -187,7 +187,7 @@ pub fn estimate(series: &FrameSeries) -> Tempo {
         };
     };
 
-    let beat_confidence = median(&mut windows.best_scores.clone()).max(0.0).min(1.0) as f32;
+    let beat_confidence = median(&mut windows.best_scores.clone()).clamp(0.0, 1.0) as f32;
 
     // Below the threshold the track has no pulse, so it gets no tempo at all —
     // not a low-confidence guess, and certainly not a default.
@@ -537,11 +537,10 @@ fn pick_onsets(envelope: &[f32]) -> Vec<usize> {
         if envelope[lo..hi].iter().any(|&o| o > v) {
             continue;
         }
-        if let Some(prev) = last {
-            if i - prev < PEAK_WAIT {
+        if let Some(prev) = last
+            && i - prev < PEAK_WAIT {
                 continue;
             }
-        }
         onsets.push(i);
         last = Some(i);
     }
@@ -597,7 +596,8 @@ impl Autocorrelator {
         self.inverse.process(&mut self.buffer);
 
         let zero = self.buffer[0].re;
-        if !(zero > 0.0) {
+        // Silence, or a NaN from bad samples.
+        if zero.is_nan() || zero <= 0.0 {
             return None;
         }
         let lags = (max_lag + 2).min(self.n);

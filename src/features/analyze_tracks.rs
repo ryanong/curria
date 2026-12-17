@@ -150,7 +150,7 @@ enum TrackOutcome {
     Success {
         track_id: TrackId,
         features: Option<Box<AudioFeatures>>,
-        intensity: Option<IntensityCurve>,
+        intensity: Option<Box<IntensityCurve>>,
         warnings: Vec<String>,
     },
     /// The file is absent from disk; the track is skipped.
@@ -200,7 +200,7 @@ fn process_track(track: &PlannedAnalysis) -> TrackOutcome {
         Ok(analysis) => TrackOutcome::Success {
             track_id: source.id,
             features: track.needs_features.then(|| Box::new(analysis.features)),
-            intensity: track.needs_intensity.then_some(analysis.intensity),
+            intensity: track.needs_intensity.then(|| Box::new(analysis.intensity)),
             warnings: analysis.warnings,
         },
         Err(e) => TrackOutcome::Failed(format!("{}: {e:#}", source.path)),

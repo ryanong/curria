@@ -52,6 +52,10 @@ impl TrackList {
         self.all.len()
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.all.is_empty()
+    }
+
     pub fn find(&self, id: TrackId) -> Option<&ListedTrack> {
         self.all.iter().find(|listed| listed.track.id() == id)
     }
@@ -122,6 +126,6 @@ mod tests {
 
         list.receive(RequestId(1), vec![listed(1, &[])]);
 
-        assert_eq!(list.len(), 0);
+        assert!(list.is_empty());
     }
 }

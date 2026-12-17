@@ -33,7 +33,7 @@ use curria::embedding::MUQ_VERSION;
 use curria::embedding::encoder::EMBEDDING_DIM;
 use curria::embedding::muq::MUQ_EMBEDDING_DIM;
 use curria::modeling::classifier;
-use curria::modeling::evaluation::{self, EvalReport, EvalSample, SPLIT_SEED};
+use curria::modeling::evaluation::{self, EvalReport, EvalSample, Evaluation, SPLIT_SEED, TrainingSettings};
 use curria::modeling::featurization::{FeatureGroup, RETAINED_GROUPS, columns_of};
 use curria::modeling::readiness::calibrate_thresholds;
 use curria::modeling::train_model;
@@ -66,6 +66,16 @@ struct Config {
     weight_decay: f64,
     seeds: usize,
     holdout: bool,
+}
+
+impl Config {
+    fn training(&self) -> TrainingSettings {
+        TrainingSettings {
+            epochs: self.epochs,
+            learning_rate: self.learning_rate,
+            weight_decay: self.weight_decay,
+        }
+    }
 }
 
 fn main() -> Result<()> {
@@ -180,13 +190,12 @@ fn main() -> Result<()> {
     println!("\n{:<22} {:>5} {:>9} {:>9} {:>9} {:>13} {:>10} {:>13} {:>13}", "feature set", "dim", "in-samp", "overall", "in-scope", "format gap", "dur gap", "Δ overall", "gap");
     println!("{:-<22} {:-<5} {:-<9} {:-<9} {:-<9} {:-<13} {:-<10} {:-<13} {:-<13}", "", "", "", "", "", "", "", "", "");
 
-    let mut rows: Vec<(String, usize, f64, f64, f64, Option<f64>, Option<f64>)> = Vec::new();
+    let mut rows = Vec::new();
     for (name, groups) in &ladder {
         let dim = EMBEDDING_DIM + MUQ_EMBEDDING_DIM + columns_of(groups).len();
-        let (in_sample, overall, in_scope_acc, format_gap, duration_gap) =
+        let averages =
             average_over_seeds(
                 &samples,
-                num_labels,
                 &label_names,
                 groups,
                 &in_scope,
@@ -194,26 +203,28 @@ fn main() -> Result<()> {
                 &device,
                 &config,
             )?;
-        rows.push((name.to_string(), dim, in_sample, overall, in_scope_acc, format_gap, duration_gap));
+        rows.push((name, dim, averages));
     }
 
-    let baseline_overall = rows[0].3;
-    for (name, dim, in_sample, overall, in_scope_acc, format_gap, duration_gap) in &rows {
+    let baseline_overall = rows[0].2.overall;
+    for (name, dim, averages) in &rows {
         println!(
             "{:<22} {:>5} {:>8.1}% {:>8.1}% {:>8.1}% {:>13} {:>10} {:>+12.1} pp {:>12.1} pp",
             name,
             dim,
-            in_sample * 100.0,
-            overall * 100.0,
-            in_scope_acc * 100.0,
-            format_gap
+            averages.in_sample * 100.0,
+            averages.overall * 100.0,
+            averages.in_scope * 100.0,
+            averages
+                .format_gap
                 .map(|g| format!("{:.1} pp", g * 100.0))
                 .unwrap_or_else(|| "n/a".into()),
-            duration_gap
+            averages
+                .duration_gap
                 .map(|g| format!("{:.1} pp", g * 100.0))
                 .unwrap_or_else(|| "n/a".into()),
-            (overall - baseline_overall) * 100.0,
-            (in_sample - overall) * 100.0,
+            (averages.overall - baseline_overall) * 100.0,
+            (averages.in_sample - averages.overall) * 100.0,
         );
     }
 
@@ -222,16 +233,13 @@ fn main() -> Result<()> {
     println!("\nThe two ends of the ladder, on the primary split seed:");
     let primary = seeds[0];
     for (name, groups) in [&ladder[0], &ladder[ladder.len() - 1]] {
-        let (report, probs, test) = evaluation::train_and_evaluate_detailed(
+        let Evaluation { report, predictions: probs, held_out: test } = evaluation::train_and_evaluate_detailed(
             &samples,
-            num_labels,
             &label_names,
             groups,
-            config.epochs,
-            config.learning_rate,
+            config.training(),
             &device,
             primary,
-            config.weight_decay,
             &StderrProgress,
         )?;
         print_eval_report(&report, &format!("{name} (seed {primary})"));
@@ -292,17 +300,19 @@ fn score_over_splits(
 ) -> Result<(Vec<LabelScores>, Vec<f64>)> {
     let mut labels: Vec<LabelScores> = label_names.iter().map(|_| LabelScores::default()).collect();
     let mut top1 = Vec::new();
+    let settings = TrainingSettings {
+        epochs: train_model::DEFAULT_EPOCHS,
+        learning_rate: train_model::DEFAULT_LEARNING_RATE,
+        weight_decay: classifier::DEFAULT_WEIGHT_DECAY,
+    };
     for split in 0..COMPARISON_SPLITS {
-        let (report, probs, test) = evaluation::train_and_evaluate_detailed(
+        let Evaluation { report, predictions: probs, held_out: test } = evaluation::train_and_evaluate_detailed(
             samples,
-            label_names.len(),
             label_names,
             RETAINED_GROUPS,
-            train_model::DEFAULT_EPOCHS,
-            train_model::DEFAULT_LEARNING_RATE,
+            settings,
             &Device::Cpu,
             SPLIT_SEED + split,
-            classifier::DEFAULT_WEIGHT_DECAY,
             &NoProgress,
         )?;
         top1.push(report.overall);
@@ -379,18 +389,25 @@ fn mean(values: &[f64]) -> f64 {
     values.iter().sum::<f64>() / values.len() as f64
 }
 
+/// Each metric averaged over the split seeds.
+struct Averages {
+    in_sample: f64,
+    overall: f64,
+    in_scope: f64,
+    format_gap: Option<f64>,
+    duration_gap: Option<f64>,
+}
+
 /// Mean of each metric over the requested split seeds.
-#[allow(clippy::too_many_arguments)]
 fn average_over_seeds(
     samples: &[EvalSample],
-    num_labels: usize,
     label_names: &[String],
     groups: &[FeatureGroup],
     in_scope: &[usize],
     seeds: &[u64],
     device: &Device,
     config: &Config,
-) -> Result<(f64, f64, f64, Option<f64>, Option<f64>)> {
+) -> Result<Averages> {
     let mut in_sample = 0.0;
     let mut overall = 0.0;
     let mut in_scope_acc = 0.0;
@@ -398,16 +415,13 @@ fn average_over_seeds(
     let mut duration_gaps: Vec<f64> = Vec::new();
 
     for seed in seeds {
-        let (report, probs, test) = evaluation::train_and_evaluate_detailed(
+        let Evaluation { report, predictions: probs, held_out: test } = evaluation::train_and_evaluate_detailed(
             samples,
-            num_labels,
             label_names,
             groups,
-            config.epochs,
-            config.learning_rate,
+            config.training(),
             device,
             *seed,
-            config.weight_decay,
             &StderrProgress,
         )?;
         in_sample += report.in_sample;
@@ -429,13 +443,13 @@ fn average_over_seeds(
             Some(v.iter().sum::<f64>() / v.len() as f64)
         }
     };
-    Ok((
-        in_sample / n,
-        overall / n,
-        in_scope_acc / n,
-        mean(&format_gaps),
-        mean(&duration_gaps),
-    ))
+    Ok(Averages {
+        in_sample: in_sample / n,
+        overall: overall / n,
+        in_scope: in_scope_acc / n,
+        format_gap: mean(&format_gaps),
+        duration_gap: mean(&duration_gaps),
+    })
 }
 
 /// Top-1 accuracy over samples that have at least one in-scope true label,
@@ -520,15 +534,12 @@ fn run_holdout_comparison(
     // cleared the bar and the other five were dropped. Measuring ALL here
     // would report a feature set the shipped classifier never uses.
     let groups = RETAINED_GROUPS;
-    let (report, probs, test_samples) = evaluation::train_and_evaluate_split(
+    let Evaluation { report, predictions: probs, held_out: test_samples } = evaluation::train_and_evaluate_split(
         &train,
         &test,
-        num_labels,
         label_names,
         groups,
-        config.epochs,
-        config.learning_rate,
-        config.weight_decay,
+        config.training(),
         &device,
         &StderrProgress,
     )?;

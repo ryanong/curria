@@ -77,7 +77,10 @@ fn run(library: &Library, kind: JobKind, progress: &ChannelProgress) -> Result<J
             let plan = analyze.plan(reprocess)?;
             Ok(JobReport::Analyzed(analyze.run(&plan, default_analyze_jobs(), progress)?))
         }
-        JobKind::Train => Ok(JobReport::Trained(library.train().run(&TrainOptions::default(), progress)?)),
+        JobKind::Train => {
+            let outcome = library.train().run(&TrainOptions::default(), progress)?;
+            Ok(JobReport::Trained(Box::new(outcome)))
+        }
         JobKind::Classify { reclassify_all } => {
             let options = ClassifyOptions { reclassify_all, ..ClassifyOptions::default() };
             Ok(JobReport::Classified(library.classify().run(&options, &detect_device()?)?))

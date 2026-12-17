@@ -248,10 +248,8 @@ fn encode_musical_key(key: &str) -> Option<usize> {
         "Bb" => "A#".to_string(),
         other => {
             let mut chars = other.chars();
-            match chars.next() {
-                Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
-                None => return None,
-            }
+            let first = chars.next()?;
+            first.to_uppercase().collect::<String>() + chars.as_str()
         }
     };
 
@@ -541,8 +539,8 @@ fn load_samples(conn: &Connection) -> Result<(Vec<Sample>, Vec<String>, bool)> {
 
         let blob: Vec<u8> = row.get(5)?;
         let embedding: Vec<f32> = blob
-            .chunks_exact(4)
-            .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+            .as_chunks::<4>().0.iter()
+            .map(|&bytes| f32::from_le_bytes(bytes))
             .collect();
 
         let mut multi_hot = vec![0.0f32; label_names.len()];

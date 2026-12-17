@@ -2026,7 +2026,7 @@ fn ingest_fingerprint(library: &Library) -> Vec<u8> {
     let mut out = Vec::new();
 
     let mut tracks = library.catalog().tracks().unwrap();
-    tracks.sort_by(|a, b| a.path().cmp(&b.path()));
+    tracks.sort_by(|a, b| a.path().cmp(b.path()));
 
     for track in &tracks {
         out.extend_from_slice(track.path().as_bytes());

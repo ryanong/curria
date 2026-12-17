@@ -46,8 +46,8 @@ fn print_changed_since_training(labels: &[String]) {
 fn print_report(verdicts: &[ReadinessVerdict], curve_findings: &HashMap<String, CurveFindings>) {
     println!("\nReadiness Report:");
     println!(
-        "{:<16} {:>9} {:>9} {:>9} {:>10} {:>13} {:>10} {:>10}  {}",
-        "Label", "Examples", "Recall", "Precision", "Baseline", "Separability", "Threshold", "Verdict", "Trend (last full check)"
+        "{:<16} {:>9} {:>9} {:>9} {:>10} {:>13} {:>10} {:>10}  Trend (last full check)",
+        "Label", "Examples", "Recall", "Precision", "Baseline", "Separability", "Threshold", "Verdict"
     );
     println!("{:-<122}", "");
 

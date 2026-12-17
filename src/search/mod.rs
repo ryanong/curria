@@ -121,11 +121,10 @@ impl SearchFilters {
             if self.bpm_max.is_some_and(|max| bpm > max) {
                 return false;
             }
-            if let Some(range) = &self.tempo {
-                if bpm < range.min_bpm || bpm > range.max_bpm {
+            if let Some(range) = &self.tempo
+                && (bpm < range.min_bpm || bpm > range.max_bpm) {
                     return false;
                 }
-            }
         }
 
         // Camelot filter on the computed key (9.2). A key the estimator is
@@ -162,21 +161,19 @@ impl SearchFilters {
             }
         }
 
-        if let Some(ref key_filter) = self.key {
-            if track.tags.key.as_deref().is_none_or(|k| {
+        if let Some(ref key_filter) = self.key
+            && track.tags.key.as_deref().is_none_or(|k| {
                 k.to_uppercase() != key_filter.to_uppercase()
             }) {
                 return false;
             }
-        }
 
-        if let Some(ref genre_filter) = self.genre {
-            if track.tags.genre.as_deref().is_none_or(|g| {
+        if let Some(ref genre_filter) = self.genre
+            && track.tags.genre.as_deref().is_none_or(|g| {
                 !g.to_lowercase().contains(&genre_filter.to_lowercase())
             }) {
                 return false;
             }
-        }
 
         true
     }
@@ -202,11 +199,10 @@ pub fn explain_track(f: &AudioFeatures) -> String {
 
     parts.push(format!("onset {:.1}/s", f.onset_rate));
 
-    if let Some(camelot) = f.camelot() {
-        if let Some((tonic, major)) = f.overall_key() {
+    if let Some(camelot) = f.camelot()
+        && let Some((tonic, major)) = f.overall_key() {
             parts.push(format!("{camelot} ({})", key_name(tonic, major)));
         }
-    }
 
     parts.push(format!("dyn range {:.1} dB", f.dynamic_range));
     parts.push(format!("{:.0}% harmonic", f.hpss_ratio * 100.0));

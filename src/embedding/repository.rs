@@ -245,7 +245,7 @@ pub(super) fn embedding_to_blob(embedding: &[f32]) -> Vec<u8> {
 
 /// Convert SQLite BLOB bytes back to an f32 embedding vector.
 pub(super) fn blob_to_embedding(blob: &[u8]) -> Vec<f32> {
-    blob.chunks_exact(4)
-        .map(|chunk| f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]))
+    blob.as_chunks::<4>().0.iter()
+        .map(|&bytes| f32::from_le_bytes(bytes))
         .collect()
 }
