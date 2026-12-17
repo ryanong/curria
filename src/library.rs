@@ -4,6 +4,7 @@
 use anyhow::Result;
 use std::path::Path;
 
+use crate::catalog::approve_changes::ApproveChanges;
 use crate::catalog::choose_home::ChooseHome;
 use crate::catalog::find_duplicates::FindDuplicates;
 use crate::catalog::home::HomeRepository;
@@ -14,6 +15,7 @@ use crate::catalog::mark_training_playlist::MarkTrainingPlaylist;
 use crate::catalog::playlists_from_folders::PlaylistsFromFolders;
 use crate::catalog::sync_library::SyncLibrary;
 use crate::catalog::unmark_training_playlist::UnmarkTrainingPlaylist;
+use crate::catalog::waiting_changes::WaitingChanges;
 use crate::catalog::write_to_home::WriteToHome;
 use crate::catalog::{CatalogRepository, Fit, TrackId};
 use crate::embedding::ingest_tracks::IngestTracks;
@@ -34,6 +36,8 @@ use crate::modeling::suggest_candidates::SuggestCandidates;
 use crate::modeling::train_model::TrainModel;
 use crate::modeling::update_model::UpdateModel;
 use crate::search::search_library::SearchLibrary;
+use crate::updating::library_standing::ReviewStanding;
+use crate::updating::update_library::UpdateLibrary;
 
 /// An open library.
 ///
@@ -141,6 +145,15 @@ impl Library {
         WriteToHome::new(&self.db)
     }
 
+    /// Changes to the home that wait for the user's approval.
+    pub fn waiting_changes(&self) -> WaitingChanges<'_> {
+        WaitingChanges::new(&self.db)
+    }
+
+    pub fn approve_changes(&self) -> ApproveChanges<'_> {
+        ApproveChanges::new(&self.db)
+    }
+
     pub fn list_home_playlists(&self) -> ListHomePlaylists<'_> {
         ListHomePlaylists::new(&self.db)
     }
@@ -165,6 +178,16 @@ impl Library {
     /// Training and suggestions brought up to date with the ratings.
     pub fn update_model(&self) -> UpdateModel<'_> {
         UpdateModel::new(&self.db, self.readiness_bar())
+    }
+
+    /// Every step that brings the library up to date, as one update.
+    pub fn update(&self) -> UpdateLibrary<'_> {
+        UpdateLibrary::new(&self.db, self.readiness_bar())
+    }
+
+    /// How up to date the library is.
+    pub fn standing(&self) -> ReviewStanding<'_> {
+        ReviewStanding::new(&self.db)
     }
 
     pub fn label_track(&self) -> LabelTrack<'_> {

@@ -1,7 +1,7 @@
 //! The SQLite connection every context's repository reads and writes through.
 
 use anyhow::{Context, Result};
-use rusqlite::{Connection, Transaction};
+use rusqlite::{Connection, Transaction, TransactionBehavior};
 use std::path::Path;
 use std::time::Duration;
 
@@ -52,6 +52,16 @@ impl Db {
     /// Begin a transaction. Dropping it without committing rolls it back.
     pub fn transaction(&self) -> Result<Transaction<'_>> {
         Ok(self.conn.unchecked_transaction()?)
+    }
+
+    /// Begin a transaction that holds the write lock from the start, for work
+    /// that reads before it writes. SQLite refuses, rather than waits for, one
+    /// that reads first and then finds another connection writing.
+    pub fn write_transaction(&self) -> Result<Transaction<'_>> {
+        Ok(Transaction::new_unchecked(
+            &self.conn,
+            TransactionBehavior::Immediate,
+        )?)
     }
 
     /// Messages a migration produced while opening, for the caller to show.

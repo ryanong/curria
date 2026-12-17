@@ -165,6 +165,14 @@ impl PlaylistFileHome {
         Ok(dir.join(name))
     }
 
+    fn track_file(&self, track: &HomeTrackId) -> Result<PathBuf> {
+        let file = self.music_root()?.join(&track.0);
+        if !file.is_file() {
+            bail!("No track '{}' in the music directory", track.0);
+        }
+        Ok(file)
+    }
+
     /// The text a new entry for `track` takes in `playlist`, matching the
     /// path style the playlist already uses.
     fn entry_for(&self, playlist: &Path, m3u: &M3u, track: &Path) -> String {
@@ -207,10 +215,7 @@ impl HomeLibrary for PlaylistFileHome {
         if !is_playlist_file(&path) || !path.is_file() {
             bail!("No playlist '{}'", playlist.0);
         }
-        let track_file = self.music_root()?.join(&track.0);
-        if !track_file.is_file() {
-            bail!("No track '{}' in the music directory", track.0);
-        }
+        let track_file = self.track_file(track)?;
         let mut m3u = read_m3u(&path, true).with_context(|| {
             format!(
                 "Re-save '{}' as UTF-8 .m3u8 to let curria add to it",
@@ -227,12 +232,29 @@ impl HomeLibrary for PlaylistFileHome {
         parent: Option<&HomePlaylistId>,
         name: &str,
     ) -> Result<HomePlaylistId> {
+        self.create_playlist_of(parent, name, &[])
+    }
+
+    /// Writes the file once, so the playlist has all of its tracks or is not
+    /// created.
+    fn create_playlist_of(
+        &mut self,
+        parent: Option<&HomePlaylistId>,
+        name: &str,
+        tracks: &[HomeTrackId],
+    ) -> Result<HomePlaylistId> {
         ensure_writable(self)?;
         let path = self.child_path(parent, &format!("{name}.m3u8"))?;
         if path.exists() {
             bail!("A playlist named '{name}' already exists there");
         }
-        write_atomically(&path, M3u::new_extended().text())?;
+        let mut m3u = M3u::new_extended();
+        for track in tracks {
+            let track_file = self.track_file(track)?;
+            let entry = self.entry_for(&path, &m3u, &track_file);
+            m3u.append(&entry, Some(&extinf(&track_file)));
+        }
+        write_atomically(&path, m3u.text())?;
         self.playlist_id(&path)
     }
 

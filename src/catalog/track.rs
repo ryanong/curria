@@ -6,10 +6,11 @@
 //! never receive, so no tag value can reach the classifier.
 
 use rusqlite::types::{FromSql, FromSqlResult, ToSql, ToSqlOutput, ValueRef};
+use serde::{Deserialize, Serialize};
 use std::fmt;
 
 /// A track's identity: the `tracks.id` primary key.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct TrackId(pub i64);
 
 impl fmt::Display for TrackId {

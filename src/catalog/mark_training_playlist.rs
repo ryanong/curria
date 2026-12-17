@@ -6,6 +6,7 @@ use anyhow::{Result, anyhow, bail};
 use crate::catalog::home::{
     HomeLocation, HomePlaylistId, HomeRepository, HomeTrackId, PlaylistKind, PlaylistNode,
 };
+use crate::catalog::waiting_changes::{HomeChange, WaitingChanges};
 use crate::catalog::write_to_home::{PlaylistWrite, apply};
 use crate::catalog::{CatalogRepository, TrackId};
 use crate::infra::db::Db;
@@ -16,6 +17,9 @@ use crate::infra::db::Db;
 pub enum ExistingExamples {
     /// Add those tracks to the playlist in the home, keeping their examples.
     AddToPlaylist,
+    /// Keep their examples, and ask to add those tracks to the playlist once
+    /// the user approves the change.
+    AddWhenApproved,
     /// Withdraw their positive examples.
     Withdraw,
 }
@@ -65,6 +69,9 @@ impl<'a> MarkTrainingPlaylist<'a> {
             (false, Some(ExistingExamples::AddToPlaylist)) => {
                 self.add_to_playlist(&location, playlist, &outside)?
             }
+            (false, Some(ExistingExamples::AddWhenApproved)) => {
+                return self.link_and_queue(label, &node, outside);
+            }
         }
         HomeRepository::new(self.db.conn()).link(&label, playlist)?;
         Ok(MarkOutcome::Linked { label })
@@ -113,6 +120,29 @@ impl<'a> MarkTrainingPlaylist<'a> {
             CatalogRepository::new(&tx).withdraw_positive(track_id, label)?;
         }
         Ok(tx.commit()?)
+    }
+
+    fn link_and_queue(
+        &self,
+        label: String,
+        playlist: &PlaylistNode,
+        outside: Vec<TrackId>,
+    ) -> Result<MarkOutcome> {
+        if playlist.kind == PlaylistKind::Smart {
+            bail!(
+                "'{}' follows rules, so songs cannot be added to it",
+                playlist.name
+            );
+        }
+        let tx = self.db.transaction()?;
+        WaitingChanges::over(&tx).queue(&HomeChange::AddToPlaylist {
+            playlist: playlist.id.clone(),
+            name: playlist.name.clone(),
+            songs: outside,
+        })?;
+        HomeRepository::new(&tx).link(&label, &playlist.id)?;
+        tx.commit()?;
+        Ok(MarkOutcome::Linked { label })
     }
 
     fn add_to_playlist(

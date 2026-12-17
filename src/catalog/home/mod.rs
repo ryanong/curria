@@ -12,6 +12,7 @@ pub mod rekordbox;
 pub mod repository;
 
 use anyhow::Result;
+use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 use crate::catalog::track_metadata::TrackMetadata;
@@ -25,7 +26,7 @@ pub use repository::{HomeRepository, TrainingPlaylist};
 pub struct HomeTrackId(pub String);
 
 /// A playlist's or folder's identity in its home.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct HomePlaylistId(pub String);
 
 /// One local track the home holds.
@@ -108,11 +109,80 @@ pub trait HomeLibrary {
         name: &str,
     ) -> Result<HomePlaylistId>;
 
+    /// Create a playlist that holds `tracks` in this order. When some of them
+    /// cannot be added, fails with [`PartlyWritten`].
+    fn create_playlist_of(
+        &mut self,
+        parent: Option<&HomePlaylistId>,
+        name: &str,
+        tracks: &[HomeTrackId],
+    ) -> Result<HomePlaylistId> {
+        let playlist = self.create_playlist(parent, name)?;
+        self.add_all_to_playlist(&playlist, tracks)
+            .map_err(PartlyWritten::also_created)?;
+        Ok(playlist)
+    }
+
+    /// Append `tracks` to the end of `playlist`, in this order. When only some
+    /// of them could be added, fails with [`PartlyWritten`].
+    fn add_all_to_playlist(
+        &mut self,
+        playlist: &HomePlaylistId,
+        tracks: &[HomeTrackId],
+    ) -> Result<(), PartlyWritten> {
+        for (added, track) in tracks.iter().enumerate() {
+            self.add_to_playlist(playlist, track)
+                .map_err(|reason| PartlyWritten {
+                    created: false,
+                    added,
+                    wanted: tracks.len(),
+                    reason,
+                })?;
+        }
+        Ok(())
+    }
+
     fn create_folder(
         &mut self,
         parent: Option<&HomePlaylistId>,
         name: &str,
     ) -> Result<HomePlaylistId>;
+}
+
+/// A write that failed before all of a playlist's songs were in it.
+#[derive(Debug, thiserror::Error)]
+#[error("It was started but not finished, with {added} of {wanted} songs added: {reason:#}")]
+pub struct PartlyWritten {
+    /// The playlist itself was created.
+    pub created: bool,
+    pub added: usize,
+    pub wanted: usize,
+    pub reason: anyhow::Error,
+}
+
+impl PartlyWritten {
+    /// The playlist is in the home, but something about it went wrong.
+    #[cfg(feature = "rekordbox")]
+    fn only_created(reason: anyhow::Error) -> Self {
+        Self {
+            created: true,
+            added: 0,
+            wanted: 0,
+            reason,
+        }
+    }
+
+    fn also_created(self) -> Self {
+        Self {
+            created: true,
+            ..self
+        }
+    }
+
+    /// Whether the home is different from before the write.
+    pub fn changed_the_home(&self) -> bool {
+        self.created || self.added > 0
+    }
 }
 
 /// Fail unless `home` is ready to write.

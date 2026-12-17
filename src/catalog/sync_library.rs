@@ -46,7 +46,7 @@ impl<'a> SyncLibrary<'a> {
 
     /// Bring the catalog in step with `snapshot`, in one transaction.
     fn apply(&self, snapshot: &HomeSnapshot) -> Result<SyncReport> {
-        let tx = self.db.transaction()?;
+        let tx = self.db.write_transaction()?;
         let catalog = CatalogRepository::new(&tx);
         let mut report = SyncReport {
             skipped: snapshot.skipped.clone(),
@@ -67,6 +67,7 @@ impl<'a> SyncLibrary<'a> {
         let seen: HashSet<_> = catalog_ids.values().copied().collect();
         report.marked_absent = catalog.mark_absent_except(&seen)?;
         report.training = reconcile_all(&tx, snapshot, &catalog_ids)?;
+        HomeRepository::new(&tx).record_read()?;
 
         tx.commit()?;
         Ok(report)

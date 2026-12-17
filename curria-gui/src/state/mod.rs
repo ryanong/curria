@@ -3,6 +3,8 @@
 //! depends on the toolkit.
 
 mod answers;
+mod approvals;
+mod counts;
 mod creating_tag;
 mod job_status;
 mod learning;
@@ -15,6 +17,7 @@ mod review_action;
 mod reviewed_song;
 mod reviewing;
 mod search;
+mod sources;
 mod tag_colours;
 mod tag_draft;
 mod tag_outcome;
@@ -23,38 +26,41 @@ mod tag_standing;
 mod teach_key;
 mod teach_run;
 mod teaching;
+mod teaching_playlists;
 #[cfg(test)]
 pub(crate) mod test_tracks;
 mod track_list;
 mod track_row;
+mod update_steps;
 
 use std::sync::Arc;
 
 use curria::catalog::{AudioSource, TrackId};
-use curria::{
-    ExistingExamples, HomePlaylistId, LabelOutcome, ListedTrack, MarkOutcome, TrackOrder,
-    WriteReport,
-};
+use curria::{LabelOutcome, ListedTrack, MarkOutcome, TrackOrder};
 
 pub use answers::{Answer, Undoable, tag_to_add};
-pub use job_status::{RunningJob, job_name, summarize};
+pub use approvals::{Approvals, describe_change};
+pub use counts::{counted, songs, with_thousands};
+pub use job_status::{RunningJob, can_stop, job_name};
 pub use learning::Learning;
 pub use navigation::{Area, Navigation};
 pub use new_songs::{Confirmation, NewSongs};
 pub use notices::{Notice, describe};
 pub use player::{Loaded, Player, position_of_click};
-pub use playlists::{PendingDecision, Playlists};
+pub use playlists::Playlists;
 pub use review_action::{KeyPress, ReviewAction};
 pub use reviewed_song::{ReviewedSong, Standing};
 pub use search::Search;
+pub use sources::{HomeFolders, Sources};
 pub use tag_colours::TagColours;
 pub use tag_draft::{TagDraft, TagStep, TeachWay};
-pub use tag_outcome::songs;
 pub use tag_standing::{NextStep, SongCount, TagStanding, TagStatus};
 pub use teach_key::TeachAction;
 pub use teach_run::{SONGS_PER_RUN, TeachRun, Verdict};
+pub use teaching_playlists::{NewTeacher, Teacher, TeacherChange};
 pub use track_list::TrackList;
 pub use track_row::{RowTag, SHAPE_PARTS, Suggestion, TrackRow};
+pub use update_steps::{StepRow, StepState};
 
 use tag_readiness::TagReadiness;
 
@@ -82,6 +88,7 @@ pub struct LibraryState {
     tag_readiness: TagReadiness,
     tag_draft: Option<TagDraft>,
     playlists: Playlists,
+    sources: Sources,
     running_job: Option<RunningJob>,
     /// A playlist was chosen to teach a tag, and its songs are still to be read.
     sync_is_wanted: bool,
@@ -114,6 +121,7 @@ impl LibraryState {
             tag_readiness: TagReadiness::default(),
             tag_draft: None,
             playlists: Playlists::default(),
+            sources: Sources::default(),
             running_job: None,
             sync_is_wanted: false,
             learning: Learning::default(),
@@ -209,6 +217,10 @@ impl LibraryState {
         self.navigation.open(area);
         if self.is_reviewing() {
             self.start_reviewing();
+        }
+        if area == Area::Sources {
+            self.refresh_playlists();
+            self.refresh_sources();
         }
     }
 
@@ -338,51 +350,20 @@ impl LibraryState {
         });
     }
 
-    // ── Training playlists ──────────────────────────────────────────────
-
     pub fn refresh_playlists(&mut self) {
         let request = self.take_request_id();
         self.playlists.awaiting(request);
         self.queries.send(QueryCommand::ListPlaylists { request });
     }
 
-    /// Mark a playlist as training for the label named after it.
-    pub fn mark_playlist(&mut self, playlist: HomePlaylistId, existing: Option<ExistingExamples>) {
-        let request = self.take_request_id();
-        self.playlists.marking(playlist.clone());
-        self.queries.send(QueryCommand::MarkTrainingPlaylist {
-            request,
-            playlist,
-            label: None,
-            existing,
-        });
-    }
-
-    pub fn unmark_playlist(&mut self, label: String) {
-        let request = self.take_request_id();
-        self.queries
-            .send(QueryCommand::UnmarkTrainingPlaylist { request, label });
-    }
-
-    /// Create an empty playlist in the home library, ignoring a blank name.
-    pub fn create_playlist(&mut self, name: String) {
-        let name = name.trim().to_string();
-        if name.is_empty() {
-            return;
-        }
-        let request = self.take_request_id();
-        self.queries
-            .send(QueryCommand::CreatePlaylist { request, name });
-    }
-
     // ── Jobs ────────────────────────────────────────────────────────────
 
     /// Start a job unless one is already running; jobs run one at a time.
-    pub fn start_job(&mut self, kind: JobKind) {
+    fn start_job(&mut self, kind: JobKind) {
         if self.running_job.is_some() {
             return;
         }
-        let job = RunningJob::new(JobId(self.take_id()), kind);
+        let job = RunningJob::new(JobId(self.take_id()), kind.clone());
         self.jobs.send(JobCommand {
             job: job.id,
             kind,
@@ -398,11 +379,6 @@ impl LibraryState {
     }
 
     // ── Learning ────────────────────────────────────────────────────────
-
-    /// Measure whether more examples would help each label.
-    pub fn request_full_check(&self) {
-        self.updates.send(UpdateSignal::FullCheckRequested);
-    }
 
     /// The user is working, so a check that waited for them to leave stops.
     pub fn user_is_active(&self) {
@@ -452,13 +428,23 @@ impl LibraryState {
             Event::Unmarked {
                 label, withdrawn, ..
             } => {
-                self.inform(format!("'{label}' is no longer trained from a playlist ({withdrawn} examples withdrawn)"));
+                self.inform(format!(
+                    "No playlist teaches {label} now. {} no longer tagged {label}.",
+                    match withdrawn {
+                        1 => "1 song is".into(),
+                        count => format!("{} are", songs(count)),
+                    }
+                ));
                 self.refresh_after_catalog_change();
+                self.refresh_sources();
             }
-            Event::PlaylistCreated { name, report, .. } => {
-                self.inform(created_message(&name, &report));
-                self.refresh_playlists();
-            }
+            Event::Standing { request, standing } => self.standing_reviewed(request, standing),
+            Event::WaitingChanges {
+                request,
+                changes,
+                blocked_by,
+            } => self.changes_listed(request, changes, blocked_by),
+            Event::HomeChosen { report, .. } => self.home_chosen(&report),
             Event::Error { request, error } => self.query_failed(request, error),
             Event::JobProgress { update, .. } => {
                 if let Some(job) = &mut self.running_job {
@@ -466,16 +452,15 @@ impl LibraryState {
                 }
             }
             Event::JobFinished { report, .. } => {
-                self.learn_from_changed_playlists(&report);
-                self.inform(summarize(&report));
+                self.job_reported(&report);
                 self.end_job();
             }
             Event::JobCancelled { .. } => {
-                self.inform(format!("{} was cancelled", self.running_job_name()));
+                self.job_ended_early(None);
                 self.end_job();
             }
             Event::JobFailed { error, .. } => {
-                self.notices.push(Notice::Error(describe(&error)));
+                self.job_ended_early(Some(describe(&error)));
                 self.end_job();
             }
             Event::Updating { check } => self.learning = Learning::Updating(check),
@@ -483,6 +468,7 @@ impl LibraryState {
                 self.learning = Learning::Updated;
                 self.refresh_tracks();
                 self.refresh_readiness();
+                self.refresh_sources();
             }
             Event::UpdateStopped => self.learning = Learning::Waiting,
             Event::UpdateFailed { error } => self.learning = Learning::Failed(describe(&error)),
@@ -528,16 +514,7 @@ impl LibraryState {
         if self.draft_owns(request) {
             return self.draft_playlist_marked(outcome);
         }
-        match outcome {
-            MarkOutcome::Linked { label } => {
-                self.playlists.marked();
-                self.inform(format!("Training '{label}' from its playlist"));
-                self.refresh_after_catalog_change();
-            }
-            MarkOutcome::NeedsDecision { label, outside } => {
-                self.playlists.needs_decision(label, outside.len());
-            }
-        }
+        self.teacher_marked(outcome);
     }
 
     fn query_failed(&mut self, request: RequestId, error: anyhow::Error) {
@@ -549,6 +526,7 @@ impl LibraryState {
         if let Some(draft) = self.tag_draft.as_mut() {
             draft.failed(request);
         }
+        self.adding_teacher_failed(request);
         if self.confirmation_failed(request) {
             self.refresh_tracks();
         }
@@ -563,21 +541,17 @@ impl LibraryState {
 
     /// A job may have changed any track or playlist, so both are fetched again.
     fn end_job(&mut self) {
+        self.keep_warnings();
         self.running_job = None;
         self.refresh_after_catalog_change();
         self.refresh_readiness();
+        self.refresh_sources();
         self.sync_if_wanted();
     }
 
     fn refresh_after_catalog_change(&mut self) {
         self.refresh_tracks();
         self.refresh_playlists();
-    }
-
-    fn running_job_name(&self) -> &'static str {
-        self.running_job
-            .as_ref()
-            .map_or("The job", |job| job_name(job.kind))
     }
 
     fn inform(&mut self, message: String) {
@@ -601,16 +575,6 @@ fn shown_tracks_of(tracks: &TrackList, search: &Search) -> Arc<Vec<ListedTrack>>
         Some(hits) => tracks.within_filter(hits),
         None if search.is_active() => Arc::default(),
         None => tracks.shown().clone(),
-    }
-}
-
-fn created_message(name: &str, report: &WriteReport) -> String {
-    match &report.backup {
-        Some(backup) => format!(
-            "Created playlist '{name}' (home library backed up to {})",
-            backup.display()
-        ),
-        None => format!("Created playlist '{name}'"),
     }
 }
 

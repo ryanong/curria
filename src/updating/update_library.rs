@@ -1,0 +1,140 @@
+//! Bring the library up to date: read the home, listen to new songs, learn
+//! from the user's tags and suggest tags, skipping what has nothing to do.
+//! Each step saves its own work, so a stopped update is continued by the next.
+
+use anyhow::Result;
+
+use crate::catalog::home::HomeRepository;
+use crate::catalog::sync_library::{SyncLibrary, SyncReport};
+use crate::embedding::encoder::detect_device;
+use crate::infra::db::Db;
+use crate::infra::progress::{NoProgress, Progress};
+use crate::modeling::classify_tracks::{ClassifyOptions, ClassifyReport, ClassifyTracks};
+use crate::modeling::errors::TrainingError;
+use crate::modeling::readiness::ReadinessBar;
+use crate::modeling::train_model::{TrainModel, TrainOptions, TrainOutcome};
+use crate::updating::listen_to_songs::{ListenReport, ListenToSongs, Listener};
+use crate::updating::pending_steps::PendingSteps;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum UpdateStep {
+    ReadHome,
+    Listen,
+    Learn,
+    Suggest,
+}
+
+impl UpdateStep {
+    /// Every step, in the order an update takes them.
+    pub const ALL: [UpdateStep; 4] = [Self::ReadHome, Self::Listen, Self::Learn, Self::Suggest];
+}
+
+/// Receives an update's progress, and which step it is for.
+pub trait UpdateProgress: Progress {
+    /// `step` is starting. The weights reported from here on are its own.
+    fn step(&self, _step: UpdateStep) {}
+}
+
+impl UpdateProgress for NoProgress {}
+
+/// What each step did, or `None` for one that was skipped or not reached.
+#[derive(Default)]
+pub struct LibraryUpdateReport {
+    pub read: Option<SyncReport>,
+    pub listened: Option<ListenReport>,
+    pub learned: Option<TrainOutcome>,
+    pub suggested: Option<ClassifyReport>,
+    pub cancelled: bool,
+}
+
+pub struct UpdateLibrary<'a> {
+    db: &'a Db,
+    bar: ReadinessBar,
+    listener: Box<dyn Listener + 'a>,
+}
+
+impl<'a> UpdateLibrary<'a> {
+    pub fn new(db: &'a Db, bar: ReadinessBar) -> Self {
+        Self {
+            db,
+            bar,
+            listener: Box::new(ListenToSongs::new(db)),
+        }
+    }
+
+    pub fn with_listener(self, listener: impl Listener + 'a) -> Self {
+        Self {
+            listener: Box::new(listener),
+            ..self
+        }
+    }
+
+    /// Take every step that has something to do. A step that fails ends the
+    /// update, keeping what the steps before it did.
+    pub fn run(&self, progress: &dyn UpdateProgress) -> Result<LibraryUpdateReport> {
+        let mut report = LibraryUpdateReport::default();
+        for step in UpdateStep::ALL {
+            if progress.is_cancelled() {
+                break;
+            }
+            if self.is_due(step)? {
+                progress.step(step);
+                self.take(step, &mut report, progress)?;
+            }
+        }
+        report.cancelled = progress.is_cancelled();
+        Ok(report)
+    }
+
+    fn is_due(&self, step: UpdateStep) -> Result<bool> {
+        let pending = PendingSteps::new(self.db);
+        match step {
+            UpdateStep::ReadHome => Ok(HomeRepository::new(self.db.conn()).home()?.is_some()),
+            UpdateStep::Listen => Ok(!self.listener.waiting()?.is_empty()),
+            UpdateStep::Learn => pending.learning_is_due(),
+            UpdateStep::Suggest => pending.suggesting_is_due(&self.listener.waiting()?),
+        }
+    }
+
+    fn take(
+        &self,
+        step: UpdateStep,
+        report: &mut LibraryUpdateReport,
+        progress: &dyn UpdateProgress,
+    ) -> Result<()> {
+        match step {
+            UpdateStep::ReadHome => report.read = Some(SyncLibrary::new(self.db).run()?),
+            UpdateStep::Listen => report.listened = Some(self.listen(progress)?),
+            UpdateStep::Learn => report.learned = self.learn(progress)?,
+            UpdateStep::Suggest => report.suggested = Some(self.suggest()?),
+        }
+        Ok(())
+    }
+
+    fn listen(&self, progress: &dyn UpdateProgress) -> Result<ListenReport> {
+        let waiting = self.listener.waiting()?;
+        self.listener.listen(progress)?;
+        let remaining = self.listener.waiting()?.len();
+        Ok(ListenReport {
+            heard: waiting.len().saturating_sub(remaining),
+            remaining,
+        })
+    }
+
+    /// `None` when the user stopped it: an unfinished model is not kept.
+    fn learn(&self, progress: &dyn UpdateProgress) -> Result<Option<TrainOutcome>> {
+        match TrainModel::new(self.db, self.bar).run(&TrainOptions::default(), progress) {
+            Ok(outcome) => Ok(Some(outcome)),
+            Err(TrainingError::Cancelled) => Ok(None),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    fn suggest(&self) -> Result<ClassifyReport> {
+        let options = ClassifyOptions {
+            reclassify_all: true,
+            ..ClassifyOptions::default()
+        };
+        Ok(ClassifyTracks::new(self.db).run(&options, &detect_device()?)?)
+    }
+}

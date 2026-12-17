@@ -1,6 +1,7 @@
 //! The catalog: what the user asserts about their library — the tracks, their
 //! tags, and how well they fit each label.
 
+pub mod approve_changes;
 pub mod choose_home;
 pub mod dedup;
 pub mod find_duplicates;
@@ -17,6 +18,7 @@ pub mod track;
 pub mod track_metadata;
 pub mod training_playlists;
 pub mod unmark_training_playlist;
+pub mod waiting_changes;
 pub mod write_to_home;
 
 pub use labels::{Example, Fit, Label, LabelExamples, Provenance};

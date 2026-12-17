@@ -14,6 +14,6 @@ pub use channel_progress::{CancelFlag, ChannelProgress};
 pub use events::{Event, JobId, JobReport, JobUpdate, RequestId};
 pub use job_worker::{JobCommand, JobKind, JobWorker};
 pub use playback_worker::{PlaybackCommand, PlaybackWorker};
-pub use query_worker::{QueryCommand, QueryWorker};
+pub use query_worker::{ChosenHome, QueryCommand, QueryWorker};
 pub use update_schedule::{UpdateSignal, UpdateTiming};
 pub use update_worker::UpdateWorker;

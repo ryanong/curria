@@ -2,11 +2,11 @@ use gpui_kit::base::v_flex;
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_kit::component::{Disableable as _, Sizable as _};
 use gpui_kit::{
-    App, ElementId, FontWeight, Hsla, ParentElement as _, SharedString, Styled as _, div, px, rgb,
-    svg, transparent_black,
+    App, ElementId, FontWeight, Hsla, IntoElement, ParentElement as _, SharedString, Styled as _,
+    div, px, relative, rgb, svg, transparent_black,
 };
 
-use crate::look::{self, BACKGROUND, OUTLINE, Rgb, TEXT, TEXT_MUTED};
+use crate::look::{self, ACCENT, BACKGROUND, OUTLINE, Rgb, SELECTED, TEXT, TEXT_MUTED};
 use crate::ui::assets::{PAUSE, PLAY};
 
 const CONTROL_HEIGHT: f32 = 44.0;
@@ -138,6 +138,23 @@ impl PlayButton {
                     .text_color(rgb(self.ink)),
             )
     }
+}
+
+/// How much of something is done, from 0 to 1.
+pub fn progress_bar(filled: f32) -> impl IntoElement {
+    div()
+        .w_full()
+        .h(px(12.))
+        .rounded(px(6.))
+        .overflow_hidden()
+        .bg(rgb(SELECTED))
+        .child(
+            div()
+                .h_full()
+                .w(relative(filled))
+                .rounded(px(6.))
+                .bg(rgb(ACCENT)),
+        )
 }
 
 fn worded(button: Button, label: impl Into<SharedString>) -> Button {

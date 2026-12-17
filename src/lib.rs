@@ -15,6 +15,7 @@ mod library;
 pub mod modeling;
 pub mod search;
 pub mod signal;
+pub mod updating;
 
 pub use library::Library;
 
@@ -22,9 +23,12 @@ pub use infra::config::Config;
 pub use infra::paths::Paths;
 pub use infra::progress::{NoProgress, Progress};
 
+pub use catalog::approve_changes::{ApprovalReport, ApproveChanges, WrittenChange};
 pub use catalog::choose_home::{ChooseHome, ChooseHomeReport};
 pub use catalog::find_duplicates::{DuplicateReport, FindDuplicates};
-pub use catalog::home::{HomeLocation, HomePlaylistId, HomeTrackId, PlaylistKind, WriteReadiness};
+pub use catalog::home::{
+    HomeLocation, HomePlaylistId, HomeTrackId, PlaylistKind, TrainingPlaylist, WriteReadiness,
+};
 pub use catalog::label_track::{LabelOutcome, LabelTrack};
 pub use catalog::list_home_playlists::{HomePlaylistEntry, ListHomePlaylists};
 pub use catalog::list_tracks::{ListTracks, ListedTrack, TrackOrder};
@@ -33,6 +37,7 @@ pub use catalog::playlists_from_folders::{FolderPlaylist, PlaylistsFromFolders};
 pub use catalog::sync_library::{SyncLibrary, SyncReport};
 pub use catalog::training_playlists::TrainingPlaylistChange;
 pub use catalog::unmark_training_playlist::UnmarkTrainingPlaylist;
+pub use catalog::waiting_changes::{ChangeId, HomeChange, WaitingChange, WaitingChanges};
 pub use catalog::write_to_home::{PlaylistWrite, WriteReport, WriteToHome};
 pub use embedding::ingest_plan::{IngestPlan, MuqTopUpCost, PlannedTrack, UpgradeCost};
 pub use embedding::ingest_tracks::{IngestReport, IngestTracks};
@@ -51,3 +56,8 @@ pub use modeling::train_model::{Check, TrainModel, TrainOptions, TrainOutcome};
 pub use modeling::update_model::{UpdateModel, UpdateReport};
 pub use search::query::Unwanted;
 pub use search::search_library::{SearchHit, SearchLibrary, SearchOutcome, SearchReport};
+pub use updating::library_standing::{LibraryStanding, ReviewStanding};
+pub use updating::listen_to_songs::{ListenReport, Listener};
+pub use updating::update_library::{
+    LibraryUpdateReport, UpdateLibrary, UpdateProgress, UpdateStep,
+};

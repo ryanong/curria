@@ -1,5 +1,7 @@
 use curria::{ModelError, TrainingError};
 
+use super::songs;
+
 /// A message for the window to show once, as a notification.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Notice {
@@ -21,13 +23,15 @@ pub fn describe(error: &anyhow::Error) -> String {
 
 fn describe_model_error(error: &ModelError) -> String {
     match error {
-        ModelError::NotFound => "There is no trained model yet. Run Train first.".into(),
+        ModelError::NotFound => {
+            "Curria has not learned from your tags yet. Update in Sources first.".into()
+        }
         ModelError::IncompatibleAnalyzer { .. } => {
-            "The model was trained on embeddings from an older analyzer. Run Ingest, then Train."
+            "Curria now listens in a newer way than when it learned your tags. Update in Sources."
                 .into()
         }
         ModelError::IncompatibleLayout { .. } => {
-            "The model is out of date: it was trained on different inputs. Run Train again.".into()
+            "Curria now learns in a newer way. Update in Sources to learn your tags again.".into()
         }
         ModelError::Other(error) => format!("{error:#}"),
     }
@@ -36,20 +40,23 @@ fn describe_model_error(error: &ModelError) -> String {
 fn describe_training_error(error: &TrainingError) -> String {
     match error {
         TrainingError::NoLabeledTracks => {
-            "No labeled tracks are available. Label some tracks or mark a training playlist first."
-                .into()
+            "No songs are tagged yet. Tag some, or let a playlist teach a tag.".into()
         }
         TrainingError::MissingEmbeddings { count, example } => {
             format!(
-                "{count} labeled tracks lack current embeddings, including {example}. Run Ingest first."
+                "Curria has not listened to {} you tagged, including {example}, so it cannot learn \
+                 from your tags. Check that the file is there, then update in Sources.",
+                songs(*count)
             )
         }
         TrainingError::MissingFeatures { count, example } => {
             format!(
-                "{count} labeled tracks lack current audio features, including {example}. Run Analyze first."
+                "Curria has not listened to {} you tagged, including {example}, so it cannot learn \
+                 from your tags. Check that the file is there, then update in Sources.",
+                songs(*count)
             )
         }
-        TrainingError::Cancelled => "Training was cancelled.".into(),
+        TrainingError::Cancelled => "Learning was stopped.".into(),
         TrainingError::Other(error) => format!("{error:#}"),
     }
 }
@@ -64,7 +71,7 @@ mod tests {
 
         assert_eq!(
             describe(&error),
-            "No labeled tracks are available. Label some tracks or mark a training playlist first."
+            "No songs are tagged yet. Tag some, or let a playlist teach a tag."
         );
     }
 }

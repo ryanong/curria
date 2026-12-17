@@ -3,6 +3,7 @@
 //! home's current tree before anything changes.
 
 use anyhow::{Result, anyhow, bail};
+use std::collections::HashSet;
 use std::path::PathBuf;
 
 use crate::catalog::home::{
@@ -22,6 +23,13 @@ pub enum PlaylistWrite {
         parent: Option<HomePlaylistId>,
         name: String,
     },
+    /// Create a playlist that holds `tracks` in this order. Tracks the home
+    /// does not have are left out, and reported.
+    CreatePlaylistOf {
+        parent: Option<HomePlaylistId>,
+        name: String,
+        tracks: Vec<HomeTrackId>,
+    },
     CreateFolder {
         parent: Option<HomePlaylistId>,
         name: String,
@@ -36,6 +44,8 @@ pub struct WriteReport {
     pub applied: usize,
     /// IDs the home gave created playlists and folders, in batch order.
     pub created: Vec<HomePlaylistId>,
+    /// Tracks of a new playlist that the home does not have.
+    pub left_out: Vec<HomeTrackId>,
 }
 
 pub struct WriteToHome<'a> {
@@ -73,6 +83,17 @@ pub fn apply(home: &mut dyn HomeLibrary, writes: &[PlaylistWrite]) -> Result<Wri
             PlaylistWrite::CreatePlaylist { parent, name } => report
                 .created
                 .push(home.create_playlist(parent.as_ref(), name)?),
+            PlaylistWrite::CreatePlaylistOf {
+                parent,
+                name,
+                tracks,
+            } => {
+                let (held, left_out) = split_by_presence(&snapshot, tracks);
+                report
+                    .created
+                    .push(home.create_playlist_of(parent.as_ref(), name, &held)?);
+                report.left_out.extend(left_out);
+            }
             PlaylistWrite::CreateFolder { parent, name } => report
                 .created
                 .push(home.create_folder(parent.as_ref(), name)?),
@@ -82,20 +103,27 @@ pub fn apply(home: &mut dyn HomeLibrary, writes: &[PlaylistWrite]) -> Result<Wri
     Ok(report)
 }
 
+/// The tracks the home has, and those it does not, each in their given order.
+pub(super) fn split_by_presence(
+    snapshot: &HomeSnapshot,
+    tracks: &[HomeTrackId],
+) -> (Vec<HomeTrackId>, Vec<HomeTrackId>) {
+    let held: HashSet<&HomeTrackId> = snapshot.tracks.iter().map(|track| &track.id).collect();
+    tracks
+        .iter()
+        .cloned()
+        .partition(|track| held.contains(track))
+}
+
 /// Refuse a write whose target cannot take it, before any write is made.
 fn check_target(snapshot: &HomeSnapshot, write: &PlaylistWrite) -> Result<()> {
     match write {
-        PlaylistWrite::AddTrack { playlist, .. } => match kind_of(snapshot, playlist)? {
-            PlaylistKind::Playlist => Ok(()),
-            PlaylistKind::Smart => {
-                bail!(
-                    "'{}': smart playlists are rule-based and cannot be added to",
-                    playlist.0
-                )
-            }
-            PlaylistKind::Folder => bail!("'{}' is a folder, not a playlist", playlist.0),
-        },
+        PlaylistWrite::AddTrack { playlist, .. } => check_takes_tracks(snapshot, playlist),
         PlaylistWrite::CreatePlaylist {
+            parent: Some(parent),
+            ..
+        }
+        | PlaylistWrite::CreatePlaylistOf {
             parent: Some(parent),
             ..
         }
@@ -107,6 +135,20 @@ fn check_target(snapshot: &HomeSnapshot, write: &PlaylistWrite) -> Result<()> {
             _ => bail!("'{}' is not a folder", parent.0),
         },
         _ => Ok(()),
+    }
+}
+
+/// Refuse a playlist that is gone, or that tracks cannot be added to.
+pub(super) fn check_takes_tracks(snapshot: &HomeSnapshot, playlist: &HomePlaylistId) -> Result<()> {
+    match kind_of(snapshot, playlist)? {
+        PlaylistKind::Playlist => Ok(()),
+        PlaylistKind::Smart => {
+            bail!(
+                "'{}': smart playlists are rule-based and cannot be added to",
+                playlist.0
+            )
+        }
+        PlaylistKind::Folder => bail!("'{}' is a folder, not a playlist", playlist.0),
     }
 }
 

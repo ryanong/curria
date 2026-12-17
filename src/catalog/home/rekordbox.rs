@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 
 use crate::catalog::home::lexical_path::normalize;
 use crate::catalog::home::{
-    HomeLibrary, HomePlaylistId, HomeSnapshot, HomeTrack, HomeTrackId, PlaylistKind, PlaylistNode,
-    SkipReason, SkippedEntry, WriteReadiness, ensure_writable,
+    HomeLibrary, HomePlaylistId, HomeSnapshot, HomeTrack, HomeTrackId, PartlyWritten, PlaylistKind,
+    PlaylistNode, SkipReason, SkippedEntry, WriteReadiness, ensure_writable,
 };
 use crate::catalog::track_metadata::TrackMetadata;
 
@@ -126,7 +126,8 @@ impl RekordboxHome {
             self.db
                 .create_playlist(name.to_string(), parent_id, None, None, None)?
         };
-        self.check_playlist_xml(&created.id)?;
+        self.check_playlist_xml(&created.id)
+            .map_err(PartlyWritten::only_created)?;
         Ok(HomePlaylistId(created.id))
     }
 

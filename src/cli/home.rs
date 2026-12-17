@@ -2,7 +2,6 @@ use anyhow::{Result, bail};
 use std::path::PathBuf;
 
 use crate::catalog::home::HomeLocation;
-use crate::infra::paths;
 use crate::library::Library;
 
 /// The playlist directory a playlist-file home uses unless told otherwise.
@@ -17,10 +16,8 @@ pub fn set(
     playlist_dir: Option<PathBuf>,
 ) -> Result<()> {
     let location = match (rekordbox, music_dir) {
-        (Some(master_db), None) => HomeLocation::Rekordbox {
-            master_db: master_db.map(Ok).unwrap_or_else(installed_rekordbox)?,
-            backup_dir: paths::data_dir()?.join("backups").join("rekordbox"),
-        },
+        (Some(Some(master_db)), None) => HomeLocation::rekordbox_at(master_db)?,
+        (Some(None), None) => HomeLocation::installed_rekordbox()?,
         (None, Some(music_dir)) => HomeLocation::PlaylistFiles {
             playlist_dir: playlist_dir.unwrap_or_else(|| music_dir.join(DEFAULT_PLAYLIST_DIR)),
             music_dir,
@@ -72,14 +69,4 @@ fn describe(location: &HomeLocation) -> String {
         ),
         HomeLocation::Rekordbox { master_db, .. } => format!("Rekordbox — {}", master_db.display()),
     }
-}
-
-#[cfg(feature = "rekordbox")]
-fn installed_rekordbox() -> Result<PathBuf> {
-    Ok(rbox::core::locate_library()?.db_path)
-}
-
-#[cfg(not(feature = "rekordbox"))]
-fn installed_rekordbox() -> Result<PathBuf> {
-    bail!("This build of curria has no Rekordbox support")
 }

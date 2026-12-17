@@ -14,7 +14,7 @@ use crate::ui::library_screen::LibraryScreen;
 use crate::ui::nav_bar::NavBar;
 use crate::ui::new_songs_screen::NewSongsScreen;
 use crate::ui::player_bar::PlayerBar;
-use crate::ui::playlists_panel::PlaylistsPanel;
+use crate::ui::sources_screen::SourcesScreen;
 use crate::ui::tags_screen::TagsScreen;
 use crate::ui::teach_screen::TeachScreen;
 
@@ -26,7 +26,7 @@ pub struct MainWindow {
     new_songs: Entity<NewSongsScreen>,
     tags: Entity<TagsScreen>,
     teach: Entity<TeachScreen>,
-    playlists: Entity<PlaylistsPanel>,
+    sources: Entity<SourcesScreen>,
     player: Entity<PlayerBar>,
     _subscriptions: Vec<Subscription>,
 }
@@ -39,14 +39,15 @@ impl MainWindow {
             state.refresh_playlists();
             state.refresh_readiness();
         });
+        let job_bar = cx.new(|cx| JobBar::new(state.clone(), cx));
         Self {
             nav_bar: cx.new(|cx| NavBar::new(state.clone(), cx)),
-            job_bar: cx.new(|cx| JobBar::new(state.clone(), cx)),
+            sources: cx.new(|cx| SourcesScreen::new(state.clone(), job_bar.clone(), window, cx)),
+            job_bar,
             library: cx.new(|cx| LibraryScreen::new(state.clone(), window, cx)),
             new_songs: cx.new(|cx| NewSongsScreen::new(state.clone(), window, cx)),
             tags: cx.new(|cx| TagsScreen::new(state.clone(), cx)),
             teach: cx.new(|cx| TeachScreen::new(state.clone(), cx)),
-            playlists: cx.new(|cx| PlaylistsPanel::new(state.clone(), window, cx)),
             player: cx.new(|cx| PlayerBar::new(state.clone(), window, cx)),
             state,
             _subscriptions: subscriptions,
@@ -73,25 +74,25 @@ impl MainWindow {
         cx.notify();
     }
 
-    /// The panels the app already had, until each area's own screen replaces them.
     fn area(&self, area: Area) -> AnyElement {
         match area {
             Area::Library => self.library.clone().into_any_element(),
             Area::NewSongs => self.new_songs.clone().into_any_element(),
             Area::Tags => self.tags.clone().into_any_element(),
-            Area::Sources => on_page(
-                v_flex()
-                    .size_full()
-                    .child(self.job_bar.clone())
-                    .child(div().flex_1().min_h_0().child(self.playlists.clone())),
-            ),
+            Area::Sources => self.sources.clone().into_any_element(),
         }
     }
 
-    /// A running job stays in sight, with its Cancel button, wherever the user goes.
+    /// A running job stays in sight, with its Stop button, wherever the user goes.
     fn job_in_progress(&self, open: Area, cx: &App) -> Option<AnyElement> {
         let running = self.state.read(cx).running_job().is_some();
-        (running && open != Area::Sources).then(|| on_page(self.job_bar.clone()))
+        (running && open != Area::Sources).then(|| {
+            div()
+                .px(px(PAGE_MARGIN))
+                .pb(px(8.))
+                .child(self.job_bar.clone())
+                .into_any_element()
+        })
     }
 
     fn render_areas(&self, window: Div, cx: &App) -> Div {
@@ -111,14 +112,6 @@ impl MainWindow {
                 window.child(self.player.clone())
             })
     }
-}
-
-/// Line a panel up with the page. The panels already have 8px of their own.
-fn on_page(panel: impl IntoElement) -> AnyElement {
-    div()
-        .px(px(PAGE_MARGIN - 8.0))
-        .child(panel)
-        .into_any_element()
 }
 
 fn notification(notice: Notice) -> Notification {

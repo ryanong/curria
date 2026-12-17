@@ -1,0 +1,184 @@
+use curria::{ChangeId, WaitingChange};
+use gpui_kit::base::{Disableable as _, h_flex, v_flex};
+use gpui_kit::component::checkbox::Checkbox;
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::{
+    AnyElement, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
+    SharedString, Styled, Subscription, Window, div, px, rgb,
+};
+
+use crate::look::{self, ACCENT, BACKGROUND, SELECTED, TEXT, TEXT_MUTED};
+use crate::state::{LibraryState, describe_change};
+use crate::ui::controls::{filled_button, plain_button};
+use crate::ui::words::section;
+
+/// Changes to the user's music library, kept until they say yes or no.
+pub struct WaitingChangesPanel {
+    state: Entity<LibraryState>,
+    playlist_name: Entity<InputState>,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl WaitingChangesPanel {
+    pub fn new(state: Entity<LibraryState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let playlist_name =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Name of a new playlist"));
+        let subscriptions = vec![
+            cx.observe(&state, |_, _, cx| cx.notify()),
+            cx.subscribe_in(&playlist_name, window, Self::on_name_input),
+        ];
+        Self {
+            state,
+            playlist_name,
+            _subscriptions: subscriptions,
+        }
+    }
+
+    fn on_name_input(
+        &mut self,
+        _: &Entity<InputState>,
+        event: &InputEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let InputEvent::PressEnter { .. } = event {
+            self.create_playlist(window, cx);
+        }
+    }
+
+    fn create_playlist(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let name = self.playlist_name.read(cx).value().to_string();
+        self.change(cx, |state| state.create_playlist(&name));
+        self.playlist_name
+            .update(cx, |input, cx| input.set_value("", window, cx));
+    }
+
+    fn change(&self, cx: &mut Context<Self>, change: impl FnOnce(&mut LibraryState)) {
+        self.state.update(cx, |state, cx| {
+            change(state);
+            cx.notify();
+        });
+    }
+
+    fn render_change(&self, change: &WaitingChange, cx: &mut Context<Self>) -> AnyElement {
+        let ChangeId(number) = change.id;
+        let id = change.id;
+        let words = describe_change(&change.change);
+        let ticked = self.state.read(cx).sources().approvals().is_ticked(change);
+        let problem = change.problem.clone().map(|reason| {
+            div()
+                .pl(px(30.))
+                .text_size(px(look::size::SMALL))
+                .text_color(rgb(ACCENT))
+                .child(if change.partly_written {
+                    format!("{reason}. Look at it in your music library before approving again.")
+                } else {
+                    reason
+                })
+        });
+        v_flex()
+            .child(
+                h_flex()
+                    .gap(px(14.))
+                    .min_h(px(48.))
+                    .child(
+                        div().flex_1().min_w_0().child(
+                            Checkbox::new(SharedString::from(format!("change-{number}")))
+                                .label(words.clone())
+                                .checked(ticked)
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.change(cx, |state| state.flip_change(id))
+                                })),
+                        ),
+                    )
+                    .child(
+                        plain_button(
+                            SharedString::from(format!("discard-{number}")),
+                            "Discard",
+                            TEXT_MUTED,
+                            cx,
+                        )
+                        .accessibility_label(format!("Discard: {words}"))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.change(cx, |state| state.discard_change(id))
+                        })),
+                    ),
+            )
+            .children(problem)
+            .into_any_element()
+    }
+
+    fn render_approve(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let state = self.state.read(cx);
+        let can_approve = state.can_approve();
+        let hint = if state.running_job().is_some() {
+            Some("You can approve these once the update has finished.".to_string())
+        } else {
+            let reason = state.sources().approvals().blocked_by();
+            reason.map(|reason| format!("{reason} to approve these."))
+        };
+        let (fill, ink) = if can_approve {
+            (TEXT, BACKGROUND)
+        } else {
+            (SELECTED, TEXT_MUTED)
+        };
+        v_flex()
+            .mt(px(12.))
+            .gap(px(8.))
+            .items_start()
+            .children(hint.map(|hint| div().text_color(rgb(ACCENT)).child(hint)))
+            .child(
+                filled_button("approve-changes", "Approve changes", fill, ink, cx)
+                    .h(px(48.))
+                    .px(px(20.))
+                    .disabled(!can_approve)
+                    .on_click(
+                        cx.listener(|this, _, _, cx| {
+                            this.change(cx, LibraryState::approve_changes)
+                        }),
+                    ),
+            )
+    }
+
+    fn render_new_playlist(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        h_flex()
+            .mt(px(16.))
+            .gap(px(12.))
+            .child(
+                div().flex_1().min_w_0().child(
+                    Styled::h(Input::new(&self.playlist_name), px(44.))
+                        .aria_label("Name of a new playlist"),
+                ),
+            )
+            .child(
+                filled_button("create-playlist", "Create a playlist", SELECTED, TEXT, cx)
+                    .on_click(cx.listener(|this, _, window, cx| this.create_playlist(window, cx))),
+            )
+    }
+}
+
+impl Render for WaitingChangesPanel {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let sources = self.state.read(cx).sources();
+        let home = sources.home_name().unwrap_or("Your music library");
+        let changes = sources.approvals().changes().to_vec();
+        let rows: Vec<_> = changes
+            .iter()
+            .map(|change| self.render_change(change, cx))
+            .collect();
+        let nothing = changes.is_empty().then(|| {
+            div()
+                .text_color(rgb(TEXT_MUTED))
+                .child("Nothing is waiting.")
+        });
+        let approve = (!changes.is_empty()).then(|| self.render_approve(cx));
+        v_flex()
+            .child(section(
+                "Changes waiting for you",
+                format!("{home} stays in charge. Nothing there changes until you approve it."),
+            ))
+            .child(v_flex().mt(px(12.)).children(nothing).children(rows))
+            .children(approve)
+            .child(self.render_new_playlist(cx))
+    }
+}

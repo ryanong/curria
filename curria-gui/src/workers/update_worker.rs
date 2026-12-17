@@ -76,10 +76,7 @@ impl Updater {
             Ok(report) => Event::Updated {
                 report: Box::new(report),
             },
-            Err(TrainingError::Cancelled) => {
-                self.signals.schedule().stopped(update);
-                Event::UpdateStopped
-            }
+            Err(TrainingError::Cancelled) => Event::UpdateStopped,
             Err(error) => Event::UpdateFailed {
                 error: error.into(),
             },
@@ -96,7 +93,7 @@ impl Updater {
     fn is_needed(&self, update: Update) -> anyhow::Result<bool> {
         match update {
             Update::IdleCheck => self.library.assess_readiness().full_check_is_stale(),
-            Update::AfterRatings | Update::RequestedCheck => Ok(true),
+            Update::AfterRatings => Ok(true),
         }
     }
 }

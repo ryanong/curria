@@ -118,7 +118,7 @@ impl<'a> ClassifyTracks<'a> {
         device: &Device,
     ) -> Result<ClassifyReport, ModelError> {
         // One transaction for the run: every label is scored for every track.
-        let tx = self.db.transaction()?;
+        let tx = self.db.write_transaction()?;
         let report = classify(&tx, options, device)?;
         tx.commit()?;
         Ok(report)

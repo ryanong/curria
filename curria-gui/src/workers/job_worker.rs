@@ -1,21 +1,21 @@
 use std::thread;
 
 use anyhow::Result;
-use curria::embedding::encoder::{default_ingest_jobs, detect_device};
-use curria::features::analyze_tracks::default_analyze_jobs;
-use curria::{ClassifyOptions, IngestReport, Library, Progress, TrainOptions};
+use curria::{ChangeId, Library};
 
 use super::channel_progress::{CancelFlag, ChannelProgress};
 use super::events::{Event, JobId, JobReport};
 
 /// A long-running operation for the job worker.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum JobKind {
+    /// Bring the whole library up to date.
+    Update,
+    /// Read the home alone, for a playlist that was just chosen to teach a tag.
     Sync,
-    Ingest { reprocess: bool },
-    Analyze { reprocess: bool },
-    Train,
-    Classify { reclassify_all: bool },
+    /// Write these waiting changes to the home. Being a job, it never runs at
+    /// the same time as anything that reads the home.
+    Approve(Vec<ChangeId>),
 }
 
 pub struct JobCommand {
@@ -71,52 +71,9 @@ fn conclude(job: JobId, cancel: &CancelFlag, result: Result<JobReport>) -> Event
 }
 
 fn run(library: &Library, kind: JobKind, progress: &ChannelProgress) -> Result<JobReport> {
-    match kind {
-        JobKind::Sync => Ok(JobReport::Synced(library.sync().run()?)),
-        JobKind::Ingest { reprocess } => {
-            Ok(JobReport::Ingested(ingest(library, reprocess, progress)?))
-        }
-        JobKind::Analyze { reprocess } => {
-            let analyze = library.analyze();
-            let plan = analyze.plan(reprocess)?;
-            Ok(JobReport::Analyzed(analyze.run(
-                &plan,
-                default_analyze_jobs(),
-                progress,
-            )?))
-        }
-        JobKind::Train => {
-            let outcome = library.train().run(&TrainOptions::default(), progress)?;
-            Ok(JobReport::Trained(Box::new(outcome)))
-        }
-        JobKind::Classify { reclassify_all } => {
-            let options = ClassifyOptions {
-                reclassify_all,
-                ..ClassifyOptions::default()
-            };
-            Ok(JobReport::Classified(
-                library.classify().run(&options, &detect_device()?)?,
-            ))
-        }
-    }
-}
-
-fn ingest(library: &Library, reprocess: bool, progress: &ChannelProgress) -> Result<IngestReport> {
-    let ingest = library.ingest();
-    let plan = ingest.plan(reprocess)?;
-    if let Some(upgrade) = &plan.upgrade {
-        progress.warn(&format!(
-            "{} track(s) were embedded under an older analyzer and will be recomputed. \
-             Back up the database first: there is no way back to the old schema.",
-            upgrade.stale_tracks
-        ));
-    }
-    if let Some(top_up) = &plan.muq_top_up {
-        progress.warn(&format!(
-            "{} track(s) need a MuQ embedding: {:.1} hours of audio to process once.",
-            top_up.tracks,
-            top_up.audio_secs / 3600.0
-        ));
-    }
-    ingest.run(&plan, &detect_device()?, default_ingest_jobs(), progress)
+    Ok(match kind {
+        JobKind::Update => JobReport::Updated(Box::new(library.update().run(progress)?)),
+        JobKind::Sync => JobReport::Synced(library.sync().run()?),
+        JobKind::Approve(changes) => JobReport::Approved(library.approve_changes().run(&changes)?),
+    })
 }

@@ -2,6 +2,7 @@
 
 mod appearance;
 mod assets;
+mod choose_home;
 mod controls;
 mod job_bar;
 mod library_screen;
@@ -12,15 +13,17 @@ mod new_songs_screen;
 mod new_tag_screen;
 mod new_tag_songs;
 mod player_bar;
-mod playlists_panel;
 mod shape;
 mod song_list;
+mod sources_screen;
 mod tag_chip;
 mod tag_tile;
 mod tags_screen;
 mod teach_aside;
 mod teach_screen;
+mod teaching_playlists;
 mod toolbar;
+mod waiting_changes;
 mod words;
 
 pub use appearance::dress;

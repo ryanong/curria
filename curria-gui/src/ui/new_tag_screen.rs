@@ -8,7 +8,7 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
     IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled,
-    Subscription, Task, Window, div, px, relative, rgb,
+    Subscription, Task, Window, div, px, rgb,
 };
 
 use crate::look::{
@@ -16,7 +16,7 @@ use crate::look::{
     TEXT_MUTED, TEXT_SOFT,
 };
 use crate::state::{Answer, LibraryState, TagDraft, TagStep, TeachWay, songs};
-use crate::ui::controls::{filled_button, plain_button};
+use crate::ui::controls::{filled_button, plain_button, progress_bar};
 use crate::ui::new_tag_songs::closest_songs;
 use crate::ui::words::headline;
 
@@ -256,7 +256,7 @@ impl NewTagScreen {
         let hint = if draft.is_searching() {
             "Looking for the closest songs…".to_string()
         } else if !draft.is_searchable() {
-            "No songs can be searched yet. Run Ingest in Sources first.".to_string()
+            "No songs can be searched yet. Update in Sources first.".to_string()
         } else if draft.shown_songs().is_empty() {
             "Say how it sounds, and the closest songs in your library are listed here.".to_string()
         } else {
@@ -539,22 +539,6 @@ fn large(button: Button) -> Button {
         .px(px(28.))
         .rounded(px(12.))
         .text_size(px(look::size::TITLE))
-}
-
-fn progress_bar(filled: f32) -> impl IntoElement {
-    div()
-        .w_full()
-        .h(px(12.))
-        .rounded(px(6.))
-        .overflow_hidden()
-        .bg(rgb(SELECTED))
-        .child(
-            div()
-                .h_full()
-                .w(relative(filled))
-                .rounded(px(6.))
-                .bg(rgb(ACCENT)),
-        )
 }
 
 fn existing_tags(names: &[String]) -> Option<String> {

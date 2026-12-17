@@ -6,6 +6,7 @@ use std::path::PathBuf;
 
 use crate::catalog::home::HomeLibrary;
 use crate::catalog::home::playlist_files::PlaylistFileHome;
+use crate::infra::paths;
 
 /// A home kind and the paths it needs.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -25,6 +26,20 @@ pub enum HomeLocation {
 }
 
 impl HomeLocation {
+    /// The Rekordbox library installed on this computer.
+    pub fn installed_rekordbox() -> Result<Self> {
+        Self::rekordbox_at(installed_master_db()?)
+    }
+
+    /// The Rekordbox library at `master_db`, backed up where curria keeps its
+    /// own files.
+    pub fn rekordbox_at(master_db: PathBuf) -> Result<Self> {
+        Ok(Self::Rekordbox {
+            master_db,
+            backup_dir: paths::data_dir()?.join("backups").join("rekordbox"),
+        })
+    }
+
     /// The name stored in `home.kind`.
     pub fn kind(&self) -> &'static str {
         match self {
@@ -79,4 +94,14 @@ fn open_rekordbox(_: &std::path::Path, _: &std::path::Path) -> Result<Box<dyn Ho
     anyhow::bail!(
         "This build of curria has no Rekordbox support; rebuild with the `rekordbox` feature"
     )
+}
+
+#[cfg(feature = "rekordbox")]
+fn installed_master_db() -> Result<PathBuf> {
+    Ok(rbox::core::locate_library()?.db_path)
+}
+
+#[cfg(not(feature = "rekordbox"))]
+fn installed_master_db() -> Result<PathBuf> {
+    anyhow::bail!("This build of curria has no Rekordbox support")
 }

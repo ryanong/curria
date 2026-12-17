@@ -1,14 +1,6 @@
 //! What the user is told once a tag has been taught.
 
-use super::{Answer, TagDraft};
-
-pub fn songs(count: usize) -> String {
-    if count == 1 {
-        "1 song".into()
-    } else {
-        format!("{count} songs")
-    }
-}
+use super::{Answer, TagDraft, songs};
 
 impl TagDraft {
     pub fn answers_in_words(&self) -> String {
@@ -32,7 +24,7 @@ impl TagDraft {
     pub fn created_result(&self) -> String {
         match self.playlist() {
             Some(playlist) if playlist.members == 0 => format!(
-                "{} is empty. Add songs to it in your DJ app, then run Sync in Sources, and \
+                "{} is empty. Add songs to it in your DJ app, then update in Sources, and \
                  Curria learns the tag from them.",
                 playlist.path
             ),

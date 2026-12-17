@@ -1,8 +1,8 @@
 # curria-gui
 
 The curria desktop app: browse and search the library, review predictions,
-label tracks, train labels from home playlists, and run the pipeline's jobs
-with progress and cancel.
+label tracks, and keep everything up to date with one update. Changes to the
+home library wait on the Sources screen until the user approves them.
 
 ## Running
 
@@ -26,8 +26,9 @@ cargo run -p curria-gui -- path.db # another library
 
 - `src/workers/`: threads that each own a `Library` and run use cases off
   the UI thread. Queries, long jobs and model updates run on separate workers.
-  An update follows each pause in rating; a full check runs on request, or
-  after five idle minutes when ratings are newer than the last one.
+  An update follows each pause in rating; a full check runs as part of
+  an update from the Sources screen, or after five idle minutes when ratings are
+  newer than the last one.
 - `src/state/`: what the window shows, updated from worker events. No
   toolkit code, so it is unit-tested directly.
 - `src/keyboard/`: which letters the user's keyboard layout has at the

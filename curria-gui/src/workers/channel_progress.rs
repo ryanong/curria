@@ -2,7 +2,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use curria::Progress;
+use curria::{Progress, UpdateProgress, UpdateStep};
 
 use super::events::{Event, JobId, JobUpdate};
 
@@ -92,5 +92,11 @@ impl Progress for ChannelProgress {
 
     fn is_cancelled(&self) -> bool {
         self.cancel.is_cancelled()
+    }
+}
+
+impl UpdateProgress for ChannelProgress {
+    fn step(&self, step: UpdateStep) {
+        self.report(JobUpdate::Step(step));
     }
 }

@@ -120,7 +120,7 @@ impl Toolbar {
         let status = if search.is_pending() {
             "Searching…".to_string()
         } else if search.found_no_embeddings() {
-            "No songs can be searched yet. Run Ingest in Sources first.".to_string()
+            "No songs can be searched yet. Update in Sources first.".to_string()
         } else {
             format!(
                 "{} songs for \"{}\"",

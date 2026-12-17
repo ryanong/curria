@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::path::PathBuf;
 use std::thread;
 
 use anyhow::Result;
@@ -6,8 +7,8 @@ use curria::catalog::{Fit, TrackId};
 use curria::embedding::encoder::{ClapTextEncoder, detect_device};
 use curria::search::{RankMode, SearchFilters};
 use curria::{
-    ExistingExamples, HomePlaylistId, Library, PlaylistWrite, SearchOutcome, SearchReport,
-    TrackOrder,
+    ChangeId, ExistingExamples, HomeChange, HomeLocation, HomePlaylistId, Library, SearchOutcome,
+    SearchReport, TrackOrder,
 };
 
 use super::events::{Event, RequestId};
@@ -92,11 +93,50 @@ pub enum QueryCommand {
         request: RequestId,
         label: String,
     },
-    /// Create an empty playlist at the top of the home library.
-    CreatePlaylist {
+    ReviewStanding {
         request: RequestId,
-        name: String,
     },
+    ListWaitingChanges {
+        request: RequestId,
+    },
+    /// Keep a change to the home until the user approves it.
+    QueueChange {
+        request: RequestId,
+        change: HomeChange,
+    },
+    DiscardChange {
+        request: RequestId,
+        change: ChangeId,
+    },
+    ChooseHome {
+        request: RequestId,
+        home: ChosenHome,
+    },
+}
+
+/// The music library the user picked to keep curria in step with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ChosenHome {
+    InstalledRekordbox,
+    Folders {
+        music_dir: PathBuf,
+        playlist_dir: PathBuf,
+    },
+}
+
+impl ChosenHome {
+    fn location(self) -> Result<HomeLocation> {
+        match self {
+            Self::InstalledRekordbox => HomeLocation::installed_rekordbox(),
+            Self::Folders {
+                music_dir,
+                playlist_dir,
+            } => Ok(HomeLocation::PlaylistFiles {
+                music_dir,
+                playlist_dir,
+            }),
+        }
+    }
 }
 
 /// Runs browsing, search and labelling on a thread that owns its own
@@ -283,20 +323,45 @@ impl Answerer {
                     withdrawn,
                 },
             ),
-            QueryCommand::CreatePlaylist { request, name } => {
-                let write = PlaylistWrite::CreatePlaylist {
-                    parent: None,
-                    name: name.clone(),
-                };
-                reply(request, library.write_to_home().run(&[write]), |report| {
-                    Event::PlaylistCreated {
-                        request,
-                        name,
-                        report,
-                    }
+            QueryCommand::ReviewStanding { request } => {
+                reply(request, library.standing().run(), |standing| {
+                    Event::Standing { request, standing }
                 })
             }
+            QueryCommand::ListWaitingChanges { request } => self.waiting_changes(request),
+            QueryCommand::QueueChange { request, change } => {
+                match library.waiting_changes().queue(&change) {
+                    Ok(_) => self.waiting_changes(request),
+                    Err(error) => Event::Error { request, error },
+                }
+            }
+            QueryCommand::DiscardChange { request, change } => {
+                match library.waiting_changes().discard(change) {
+                    Ok(()) => self.waiting_changes(request),
+                    Err(error) => Event::Error { request, error },
+                }
+            }
+            QueryCommand::ChooseHome { request, home } => reply(
+                request,
+                home.location()
+                    .and_then(|location| library.choose_home().run(&location)),
+                |report| Event::HomeChosen { request, report },
+            ),
         }
+    }
+
+    fn waiting_changes(&self, request: RequestId) -> Event {
+        let listed = self.library.waiting_changes().list().and_then(|changes| {
+            let blocked_by = self.library.approve_changes().blocked_by()?;
+            Ok((changes, blocked_by))
+        });
+        reply(request, listed, |(changes, blocked_by)| {
+            Event::WaitingChanges {
+                request,
+                changes,
+                blocked_by,
+            }
+        })
     }
 
     /// `None` when no song can be searched yet. Copies of one song are listed

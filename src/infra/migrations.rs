@@ -129,6 +129,16 @@ pub const STEPS: &[Step] = &[
         description: "quick models, and readiness verdicts without a learning curve",
         run: allow_quick_checks,
     },
+    Step {
+        owner: Owner::Catalog,
+        description: "when the home was last read",
+        run: add_home_read_time,
+    },
+    Step {
+        owner: Owner::Catalog,
+        description: "changes to the home waiting for approval",
+        run: create_waiting_changes_table,
+    },
 ];
 
 /// Run every step. Returns any notices a step produced for the user.
@@ -637,6 +647,26 @@ fn allow_quick_checks(conn: &Connection, _: &mut Vec<String>) -> Result<()> {
         )
         .context("Failed to rebuild label_readiness for optional curves")?;
     Ok(rebuild.commit()?)
+}
+
+fn add_home_read_time(conn: &Connection, _: &mut Vec<String>) -> Result<()> {
+    add_column_if_missing(conn, "home", "read_at", "TEXT")
+}
+
+/// Changes the user asked for, kept until they approve or discard them.
+fn create_waiting_changes_table(conn: &Connection, _: &mut Vec<String>) -> Result<()> {
+    conn.execute_batch(
+        "
+            CREATE TABLE IF NOT EXISTS waiting_changes (
+                id             INTEGER PRIMARY KEY AUTOINCREMENT,
+                change         TEXT NOT NULL,  -- JSON: HomeChange
+                problem        TEXT,           -- why it could not be written, if tried
+                partly_written INTEGER NOT NULL DEFAULT 0,
+                queued_at      TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+            ",
+    )
+    .context("Failed to create the waiting changes table")
 }
 
 fn column_is_required(conn: &Connection, table: &str, column: &str) -> Result<bool> {

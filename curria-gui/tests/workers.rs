@@ -9,7 +9,7 @@ use curria::embedding::muq_repository::MuqEmbedding;
 use curria::embedding::repository::{ChunkEmbedding, TrackEmbedding};
 use curria::embedding::{MUQ_VERSION, VERSION};
 use curria::features::{self, AudioFeatures};
-use curria::{Check, HomeLocation, Library, TrackOrder};
+use curria::{Check, Library, TrackOrder};
 use curria_gui::workers::{
     CancelFlag, Event, JobCommand, JobId, JobKind, JobWorker, QueryCommand, QueryWorker, RequestId,
     UpdateSignal, UpdateTiming, UpdateWorker,
@@ -113,7 +113,7 @@ fn a_cancelled_job_reports_cancelled() {
 
     worker.send(JobCommand {
         job: JobId(7),
-        kind: JobKind::Analyze { reprocess: false },
+        kind: JobKind::Update,
         cancel,
     });
 
@@ -130,12 +130,12 @@ fn a_failed_job_is_reported_and_the_worker_takes_the_next_job() {
 
     worker.send(JobCommand {
         job: JobId(1),
-        kind: JobKind::Train,
+        kind: JobKind::Sync,
         cancel: CancelFlag::default(),
     });
     worker.send(JobCommand {
         job: JobId(2),
-        kind: JobKind::Analyze { reprocess: false },
+        kind: JobKind::Update,
         cancel: CancelFlag::default(),
     });
 
@@ -147,36 +147,6 @@ fn a_failed_job_is_reported_and_the_worker_takes_the_next_job() {
         job_outcome(&events),
         Event::JobFinished { job: JobId(2), .. }
     ));
-}
-
-#[test]
-fn a_create_playlist_command_adds_an_empty_playlist_to_the_home() {
-    let unique = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    let root = std::env::temp_dir().join(format!("curria-gui-home-{unique}"));
-    let playlist_dir = root.join("Playlists");
-    std::fs::create_dir_all(&playlist_dir).unwrap();
-    std::fs::create_dir_all(root.join("Music")).unwrap();
-    let library = Library::in_memory().unwrap();
-    let home = HomeLocation::PlaylistFiles {
-        music_dir: root.join("Music"),
-        playlist_dir: playlist_dir.clone(),
-    };
-    library.choose_home().run(&home).unwrap();
-    let (sender, events) = flume::unbounded();
-    let worker = QueryWorker::spawn(library, sender);
-
-    worker.send(QueryCommand::CreatePlaylist {
-        request: RequestId(1),
-        name: "Warm-up".into(),
-    });
-
-    let Event::PlaylistCreated { .. } = next_event(&events) else {
-        panic!("expected the playlist to be created")
-    };
-    assert!(playlist_dir.join("Warm-up.m3u8").exists());
 }
 
 // ── Updates that follow the ratings ─────────────────────────────────────
@@ -361,19 +331,6 @@ fn a_failed_update_is_reported_and_leaves_the_previous_model_in_use() {
         library.catalog().labels_for(not_ingested).unwrap()[0].fit,
         Some(Fit::new(5).unwrap())
     );
-}
-
-#[test]
-fn a_full_check_runs_on_request() {
-    let path = tagged_library("requested-check");
-    let (worker, events) = update_worker(&path, NEVER);
-
-    worker.send(UpdateSignal::FullCheckRequested);
-
-    assert!(matches!(
-        next_event(&events),
-        Event::Updating { check: Check::Full }
-    ));
 }
 
 #[test]

@@ -1,8 +1,8 @@
 use curria::catalog::TrackId;
 use curria::{
-    AnalyzeReport, Check, ClassifyReport, HomePlaylistEntry, IngestReport, LabelOutcome,
-    ListedTrack, MarkOutcome, ReadinessAssessment, SearchReport, Suggestions, SyncReport,
-    TrainOutcome, UpdateReport, WriteReport,
+    ApprovalReport, Check, ChooseHomeReport, HomePlaylistEntry, LabelOutcome, LibraryStanding,
+    LibraryUpdateReport, ListedTrack, MarkOutcome, ReadinessAssessment, SearchReport, Suggestions,
+    SyncReport, UpdateReport, UpdateStep, WaitingChange,
 };
 
 use crate::playback::PlaybackEvent;
@@ -92,10 +92,21 @@ pub enum Event {
         label: String,
         withdrawn: usize,
     },
-    PlaylistCreated {
+    /// How up to date the library is.
+    Standing {
         request: RequestId,
-        name: String,
-        report: WriteReport,
+        standing: LibraryStanding,
+    },
+    /// The changes to the home that wait for approval.
+    WaitingChanges {
+        request: RequestId,
+        changes: Vec<WaitingChange>,
+        /// Why the home cannot be written right now, if so.
+        blocked_by: Option<String>,
+    },
+    HomeChosen {
+        request: RequestId,
+        report: ChooseHomeReport,
     },
     /// A query failed. The worker carries on with the next command.
     Error {
@@ -140,8 +151,14 @@ pub enum Event {
 /// One progress report from a running job, as `curria::Progress` reports it.
 #[derive(Debug, Clone, PartialEq)]
 pub enum JobUpdate {
-    Started { total_weight: u64 },
-    Advanced { completed_weight: u64 },
+    /// An update went on to this step; the weights that follow are its own.
+    Step(UpdateStep),
+    Started {
+        total_weight: u64,
+    },
+    Advanced {
+        completed_weight: u64,
+    },
     Note(String),
     Warning(String),
     Error(String),
@@ -149,9 +166,7 @@ pub enum JobUpdate {
 
 /// What a finished job did.
 pub enum JobReport {
+    Updated(Box<LibraryUpdateReport>),
     Synced(SyncReport),
-    Ingested(IngestReport),
-    Analyzed(AnalyzeReport),
-    Trained(Box<TrainOutcome>),
-    Classified(ClassifyReport),
+    Approved(ApprovalReport),
 }

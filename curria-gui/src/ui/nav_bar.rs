@@ -5,7 +5,7 @@ use gpui_kit::{
 };
 
 use crate::look::{self, ACCENT, BACKGROUND, PAGE_MARGIN, SELECTED, TEXT, TEXT_MUTED};
-use crate::state::{Area, LibraryState};
+use crate::state::{Area, LibraryState, songs, with_thousands};
 use crate::ui::controls::filled_button;
 
 /// The four areas, with the open one marked, and how the library stands.
@@ -51,8 +51,7 @@ impl NavBar {
 
     fn standing(&self, cx: &Context<Self>) -> String {
         let state = self.state.read(cx);
-        let songs = format!("{} songs", with_thousands(state.tracks().len()));
-        std::iter::once(songs)
+        std::iter::once(songs(state.tracks().len()))
             .chain(state.learning().describe())
             .collect::<Vec<_>>()
             .join(" · ")
@@ -90,28 +89,5 @@ impl Render for NavBar {
                     .text_color(rgb(TEXT_MUTED))
                     .child(self.standing(cx)),
             )
-    }
-}
-
-fn with_thousands(count: usize) -> String {
-    let digits = count.to_string();
-    let groups: Vec<_> = digits
-        .as_bytes()
-        .rchunks(3)
-        .rev()
-        .map(String::from_utf8_lossy)
-        .collect();
-    groups.join(",")
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn large_counts_are_grouped_in_thousands() {
-        assert_eq!(with_thousands(94), "94");
-        assert_eq!(with_thousands(1011), "1,011");
-        assert_eq!(with_thousands(1200345), "1,200,345");
     }
 }

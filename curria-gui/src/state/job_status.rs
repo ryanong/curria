@@ -1,6 +1,6 @@
-use curria::ClassifyReport;
+use curria::UpdateStep;
 
-use crate::workers::{CancelFlag, JobId, JobKind, JobReport, JobUpdate};
+use crate::workers::{CancelFlag, JobId, JobKind, JobUpdate};
 
 /// The job in flight and how far it has got.
 #[derive(Clone)]
@@ -8,6 +8,8 @@ pub struct RunningJob {
     pub id: JobId,
     pub kind: JobKind,
     pub cancel: CancelFlag,
+    /// The step an update is at.
+    pub step: Option<UpdateStep>,
     pub total_weight: u64,
     pub completed_weight: u64,
     pub note: Option<String>,
@@ -20,6 +22,7 @@ impl RunningJob {
             id,
             kind,
             cancel: CancelFlag::default(),
+            step: None,
             total_weight: 0,
             completed_weight: 0,
             note: None,
@@ -34,6 +37,12 @@ impl RunningJob {
 
     pub fn record(&mut self, update: JobUpdate) {
         match update {
+            JobUpdate::Step(step) => {
+                self.step = Some(step);
+                self.total_weight = 0;
+                self.completed_weight = 0;
+                self.note = None;
+            }
             JobUpdate::Started { total_weight } => self.total_weight = total_weight,
             JobUpdate::Advanced { completed_weight } => self.completed_weight = completed_weight,
             JobUpdate::Note(note) => self.note = Some(note),
@@ -42,75 +51,37 @@ impl RunningJob {
     }
 }
 
-pub fn job_name(kind: JobKind) -> &'static str {
+/// What a running job is doing, in plain words.
+pub fn job_name(kind: &JobKind) -> &'static str {
     match kind {
-        JobKind::Sync => "Sync",
-        JobKind::Ingest { .. } => "Ingest",
-        JobKind::Analyze { .. } => "Analyze",
-        JobKind::Train => "Train",
-        JobKind::Classify { .. } => "Classify",
+        JobKind::Update => "Updating your library",
+        JobKind::Sync => "Reading your music library",
+        JobKind::Approve(_) => "Changing your music library",
     }
 }
 
-/// One line saying what a finished job did.
-pub fn summarize(report: &JobReport) -> String {
-    match report {
-        JobReport::Synced(sync) => format!(
-            "Sync: {} added, {} updated, {} missing from the home library",
-            sync.added, sync.updated, sync.marked_absent
-        ),
-        JobReport::Ingested(ingest) => format!(
-            "Ingest: {} of {} tracks embedded, {} failed",
-            ingest.succeeded, ingest.total, ingest.failed
-        ),
-        JobReport::Analyzed(analyze) => format!(
-            "Analyze: {} of {} tracks analysed, {} failed",
-            analyze.succeeded, analyze.total, analyze.failed
-        ),
-        JobReport::Trained(train) => format!(
-            "Train: {} labels trained on {} tracks",
-            train.label_names.len(),
-            train.trained_on
-        ),
-        JobReport::Classified(classify) => classify_summary(classify),
-    }
-}
-
-/// Tracks skipped for want of an input are named, since nothing else in the
-/// window says why they have no scores.
-fn classify_summary(report: &ClassifyReport) -> String {
-    let scored = format!("Classify: {} tracks scored", report.classified.len());
-    match (report.missing_embeddings, report.missing_features) {
-        (0, 0) => scored,
-        (embeddings, 0) => format!("{scored}, {embeddings} skipped until Ingest is run"),
-        (0, features) => format!("{scored}, {features} skipped until Analyze is run"),
-        (embeddings, features) => format!(
-            "{scored}, {} skipped until Ingest and Analyze are run",
-            embeddings + features
-        ),
-    }
+/// Stopping halfway through writing would leave a playlist with some of its
+/// songs, so that job has no Stop.
+pub fn can_stop(kind: &JobKind) -> bool {
+    !matches!(kind, JobKind::Approve(_))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use curria::Gate;
 
     #[test]
-    fn a_classify_summary_says_what_skipped_tracks_need() {
-        let report = ClassifyReport {
-            uncalibrated: false,
-            considered: 3,
-            missing_embeddings: 3,
-            missing_features: 0,
-            classified: Vec::new(),
-            label_counts: Default::default(),
-            gate: Gate::Disabled,
-        };
+    fn a_new_step_starts_its_own_progress() {
+        let mut job = RunningJob::new(JobId(1), JobKind::Update);
+        job.record(JobUpdate::Step(UpdateStep::Listen));
+        job.record(JobUpdate::Started { total_weight: 10 });
+        job.record(JobUpdate::Advanced {
+            completed_weight: 5,
+        });
 
-        assert_eq!(
-            summarize(&JobReport::Classified(report)),
-            "Classify: 0 tracks scored, 3 skipped until Ingest is run"
-        );
+        job.record(JobUpdate::Step(UpdateStep::Learn));
+
+        assert_eq!(job.step, Some(UpdateStep::Learn));
+        assert_eq!(job.fraction(), None);
     }
 }

@@ -1,29 +1,15 @@
-use gpui_kit::base::{Disableable as _, h_flex, v_flex};
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::progress::Progress;
+use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px,
+    Context, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px, rgb,
 };
 
-use curria::Check;
+use crate::look::{self, RAISED, TEXT, TEXT_MUTED};
+use crate::state::{LibraryState, RunningJob, can_stop, counted, job_name};
+use crate::ui::controls::{filled_button, plain_button, progress_bar};
 
-use crate::state::{Learning, LibraryState, RunningJob, job_name};
-use crate::workers::JobKind;
-
-/// The jobs a user can start, in pipeline order.
-const JOBS: [JobKind; 5] = [
-    JobKind::Sync,
-    JobKind::Ingest { reprocess: false },
-    JobKind::Analyze { reprocess: false },
-    JobKind::Train,
-    JobKind::Classify {
-        reclassify_all: false,
-    },
-];
-
-/// Buttons to start each job and a full check, and the running job's progress.
+/// How far the running job has got, with a way to stop it. Draws nothing while
+/// no job runs.
 pub struct JobBar {
     state: Entity<LibraryState>,
     warnings_open: bool,
@@ -40,105 +26,83 @@ impl JobBar {
         }
     }
 
-    fn render_job_button(&self, kind: JobKind, running: bool, cx: &mut Context<Self>) -> Button {
-        let name = job_name(kind);
-        Button::new(SharedString::from(name))
-            .label(name)
-            .disabled(running)
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.state.update(cx, |state, _| state.start_job(kind))
-            }))
-    }
-
-    fn render_full_check_button(&self, cx: &mut Context<Self>) -> Button {
-        let checking = *self.state.read(cx).learning() == Learning::Updating(Check::Full);
-        Button::new("full-check")
-            .label("Full check")
-            .disabled(checking)
-            .on_click(cx.listener(|this, _, _, cx| this.state.read(cx).request_full_check()))
-    }
-
-    fn render_progress(&self, job: &RunningJob, cx: &mut Context<Self>) -> AnyElement {
+    fn render_job(&self, job: &RunningJob, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let stopping = job.cancel.is_cancelled();
         let status = match job.fraction() {
-            Some(fraction) => format!("{}: {:.0}%", job_name(job.kind), fraction * 100.0),
-            None => format!("{}: working…", job_name(job.kind)),
+            _ if stopping => "Stopping after the songs it is on…".to_string(),
+            Some(fraction) => format!("{}: {:.0}%", job_name(&job.kind), fraction * 100.0),
+            None => format!("{}…", job_name(&job.kind)),
         };
-        let warnings = job.warnings.len();
-
-        h_flex()
-            .gap_2()
-            .flex_1()
-            .child(
-                div().w(px(220.)).child(
-                    Progress::new("job-progress").value(job.fraction().unwrap_or(0.0) * 100.0),
-                ),
-            )
-            .child(div().child(status))
-            .children(job.note.clone().map(|note| {
-                div()
-                    .text_color(cx.theme().muted_foreground)
-                    .truncate()
-                    .child(note)
-            }))
-            .children((warnings > 0).then(|| {
-                Button::new("warnings")
-                    .label(format!("{warnings} warnings"))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.warnings_open = !this.warnings_open;
-                        cx.notify();
-                    }))
-            }))
-            .child(
-                Button::new("cancel")
-                    .danger()
-                    .label("Cancel")
-                    .on_click(cx.listener(|this, _, _, cx| this.state.read(cx).cancel_job())),
-            )
-            .into_any_element()
-    }
-
-    fn render_warnings(&self, job: &RunningJob, cx: &mut Context<Self>) -> AnyElement {
+        let stop = (can_stop(&job.kind) && !stopping).then(|| {
+            filled_button("stop-job", "Stop", RAISED, TEXT, cx).on_click(cx.listener(
+                |this, _, _, cx| {
+                    this.state.read(cx).cancel_job();
+                    cx.notify();
+                },
+            ))
+        });
         v_flex()
-            .id("job-warnings")
-            .max_h(px(160.))
-            .overflow_y_scroll()
-            .px_2()
-            .text_color(cx.theme().muted_foreground)
-            .children(
-                job.warnings
-                    .iter()
-                    .map(|warning| div().child(warning.clone())),
+            .gap(px(8.))
+            .child(
+                h_flex()
+                    .gap(px(16.))
+                    .min_h(px(44.))
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .child(div().font_weight(FontWeight::SEMIBOLD).child(status))
+                            .children(job.note.clone().map(note)),
+                    )
+                    .children(self.render_warnings_button(job.warnings.len(), cx))
+                    .children(stop),
             )
-            .into_any_element()
+            .child(progress_bar(job.fraction().unwrap_or(0.0)))
+            .children(self.warnings_open.then(|| list_of_warnings(&job.warnings)))
     }
+
+    fn render_warnings_button(
+        &self,
+        warnings: usize,
+        cx: &mut Context<Self>,
+    ) -> Option<impl IntoElement + use<>> {
+        (warnings > 0).then(|| {
+            plain_button(
+                "job-warnings-button",
+                counted(warnings, "problem"),
+                TEXT_MUTED,
+                cx,
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.warnings_open = !this.warnings_open;
+                cx.notify();
+            }))
+        })
+    }
+}
+
+fn note(note: String) -> impl IntoElement {
+    div()
+        .truncate()
+        .text_size(px(look::size::SMALL))
+        .text_color(rgb(TEXT_MUTED))
+        .child(note.trim().to_string())
+}
+
+pub fn list_of_warnings(warnings: &[String]) -> impl IntoElement + use<> {
+    v_flex()
+        .id("job-warnings")
+        .max_h(px(160.))
+        .overflow_y_scroll()
+        .gap(px(4.))
+        .text_size(px(look::size::SMALL))
+        .text_color(rgb(TEXT_MUTED))
+        .children(warnings.iter().map(|warning| div().child(warning.clone())))
 }
 
 impl Render for JobBar {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let job = self.state.read(cx).running_job().cloned();
-        let running = job.is_some();
-        let buttons: Vec<_> = JOBS
-            .iter()
-            .map(|&kind| self.render_job_button(kind, running, cx))
-            .collect();
-        let full_check = self.render_full_check_button(cx);
-        let progress = job.as_ref().map(|job| self.render_progress(job, cx));
-        let warnings = job
-            .as_ref()
-            .filter(|_| self.warnings_open)
-            .map(|job| self.render_warnings(job, cx));
-
-        v_flex()
-            .border_b_1()
-            .border_color(cx.theme().border)
-            .child(
-                h_flex()
-                    .gap_2()
-                    .p_2()
-                    .children(buttons)
-                    .child(full_check)
-                    .children(progress),
-            )
-            .children(warnings)
+        div().children(job.map(|job| self.render_job(&job, cx)))
     }
 }

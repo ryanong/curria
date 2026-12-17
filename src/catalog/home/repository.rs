@@ -40,9 +40,17 @@ impl<'a> HomeRepository<'a> {
     pub fn set_home(&self, location: &HomeLocation) -> Result<()> {
         self.conn.execute(
             "INSERT INTO home (id, kind, location, chosen_at) VALUES (1, ?1, ?2, datetime('now'))
-             ON CONFLICT(id) DO UPDATE SET kind = ?1, location = ?2, chosen_at = datetime('now')",
+             ON CONFLICT(id) DO UPDATE SET kind = ?1, location = ?2, chosen_at = datetime('now'),
+                 read_at = NULL",
             params![location.kind(), serde_json::to_string(location)?],
         )?;
+        Ok(())
+    }
+
+    /// Note that the home was read just now.
+    pub fn record_read(&self) -> Result<()> {
+        self.conn
+            .execute("UPDATE home SET read_at = datetime('now')", [])?;
         Ok(())
     }
 

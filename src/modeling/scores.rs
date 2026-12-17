@@ -96,6 +96,18 @@ impl<'a> ScoreRepository<'a> {
             .optional()?)
     }
 
+    /// Tracks `model_id` has not scored for any label.
+    pub fn tracks_unscored_by(&self, model_id: ModelId) -> Result<Vec<TrackId>> {
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT t.id FROM tracks t
+                 WHERE {PRESENT_IN_HOME} AND t.id NOT IN (
+                     SELECT track_id FROM label_scores WHERE model_id = ?1
+                 )"
+        ))?;
+        let rows = stmt.query_map(params![model_id], |row| row.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// Tracks `model_id` has not scored for `label`.
     pub fn unscored_tracks(&self, model_id: ModelId, label: &str) -> Result<Vec<TrackId>> {
         let mut stmt = self.conn.prepare(&format!(

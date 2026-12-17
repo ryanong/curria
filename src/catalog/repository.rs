@@ -308,6 +308,17 @@ impl<'a> CatalogRepository<'a> {
         self.query_tracks(&sql, [label])
     }
 
+    /// How many suggested labels nobody has rated yet.
+    pub fn unanswered_suggestions(&self) -> Result<usize> {
+        let sql = format!(
+            "SELECT COUNT(*) FROM track_labels l
+             INNER JOIN tracks t ON t.id = l.track_id
+             WHERE {PRESENT_IN_HOME} AND l.fit IS NULL AND l.provenance = 'suggested'"
+        );
+        let count: i64 = self.conn.query_row(&sql, [], |row| row.get(0))?;
+        Ok(count as usize)
+    }
+
     /// Tracks nobody has judged for any label, most recently added first.
     pub fn unrated_tracks(&self) -> Result<Vec<Track>> {
         let sql = format!(
