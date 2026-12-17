@@ -25,8 +25,9 @@
 use std::path::{Path, PathBuf};
 
 use curria::Library;
-use lofty::file::TaggedFileExt;
-use lofty::tag::ItemKey;
+use lofty::config::ParseOptions;
+use lofty::file::AudioFile;
+use lofty::mp4::{AtomData, AtomIdent, Ilst, Mp4File};
 
 /// Sound Check's reference level, in dBFS. Only the offset depends on it.
 const SOUND_CHECK_TARGET_DB: f64 = -16.5;
@@ -109,17 +110,12 @@ fn main() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Loudness implied by a file's `iTunNORM` tag, in dBFS, if it carries one.
+/// Loudness implied by an MP4 file's `iTunNORM` atom, in dBFS, if it carries
+/// one.
 fn itunnorm_loudness(path: &Path) -> Option<f64> {
-    let tagged = lofty::read_from_path(path).ok()?;
-    let raw = tagged.tags().iter().find_map(|tag| {
-        tag.items().find_map(|item| match item.key() {
-            ItemKey::Unknown(name) if name.to_ascii_lowercase().contains("itunnorm") => {
-                item.value().text()
-            }
-            _ => None,
-        })
-    })?;
+    let mut file = std::fs::File::open(path).ok()?;
+    let mp4 = Mp4File::read_from(&mut file, ParseOptions::new()).ok()?;
+    let raw = itunnorm(mp4.ilst()?)?;
 
     // " 00000A2B 00000A2B ..." — nine hex fields, the first two of which are
     // the left and right volume adjustments.
@@ -130,6 +126,16 @@ fn itunnorm_loudness(path: &Path) -> Option<f64> {
     }
     let gain_db = -10.0 * (value / 1000.0).log10();
     Some(SOUND_CHECK_TARGET_DB - gain_db)
+}
+
+fn itunnorm(atoms: &Ilst) -> Option<&str> {
+    let atom = atoms.into_iter().find(|atom| {
+        matches!(atom.ident(), AtomIdent::Freeform { name, .. } if name.eq_ignore_ascii_case("iTunNORM"))
+    })?;
+    atom.data().find_map(|data| match data {
+        AtomData::UTF8(text) | AtomData::UTF16(text) => Some(text.as_str()),
+        _ => None,
+    })
 }
 
 fn pearson(a: &[f64], b: &[f64]) -> f64 {

@@ -36,33 +36,35 @@ lab = []
 
 [dependencies]
 clap = { version = "4.6", features = ["derive"] }
-candle-core = "0.10"
-candle-nn = "0.10"
+candle-core = "0.11"
+candle-nn = "0.11"
 # With the TLS `ort` already builds it with, so it adds next to nothing.
 ureq = { version = "3", default-features = false, features = ["native-tls"] }
 symphonia = { version = "0.6", features = ["mp3", "wav", "aiff", "flac", "isomp4", "aac", "alac"] }
+# Held at 0.40: rbox needs the SQLite it bundles, and only one can be linked.
 rusqlite = { version = "0.40", features = ["bundled"] }
 # Pinned exactly: rbox is pre-1.0 and writes to the user's Rekordbox library.
-rbox = { version = "=0.2.0", default-features = false, features = ["master-db", "bundled-vendored-openssl"], optional = true }
-ort = "2.0.0-rc.13"
+rbox = { version = "=0.3.2", default-features = false, features = ["master-db", "bundled-vendored-openssl"], optional = true }
+# Pinned exactly: on rc.15 (ONNX Runtime 1.31), MuQ embeds to NaN on CoreML.
+# Before moving it, run `cargo test --release --lib -- --ignored muq`.
+ort = "=2.0.0-rc.13"
 rustfft = "6"
-lofty = "0.22"
-quick-xml = { version = "0.40", features = ["serialize"] }
+lofty = "0.26"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-toml = "0.8"
+toml = "1.2"
 indicatif = "0.18"
 anyhow = "1"
 thiserror = "2"
 sha2 = "0.11"
-tokenizers = { version = "0.23", default-features = false, features = ["onig"] }
+tokenizers = { version = "1", default-features = false, features = ["bpe", "convert"] }
 rubato = "5.0.0"
 audioadapter-buffers = "5.2.0"
 rayon = "1.12.0"
 
 # MuQ runs on CoreML by default on macOS, independently of the `coreml` feature.
 [target.'cfg(target_os = "macos")'.dependencies]
-ort = { version = "2.0.0-rc.13", features = ["coreml"] }
+ort = { version = "=2.0.0-rc.13", features = ["coreml"] }
 
 [dev-dependencies]
 # Used by the schema-migration test to create a database in the *previous*

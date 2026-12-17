@@ -2,7 +2,7 @@
 //! metadata is the files themselves.
 
 use lofty::file::{AudioFile, TaggedFileExt};
-use lofty::tag::{Accessor, ItemKey};
+use lofty::tag::{Accessor, ItemKey, Tag};
 use std::path::Path;
 
 use crate::catalog::track_metadata::TrackMetadata;
@@ -50,45 +50,48 @@ pub(crate) fn read_file_tags(path: &Path) -> TrackMetadata {
     // never touched, so no personally identifying tag content enters the
     // database.
     meta.album_artist = tag
-        .get_string(&ItemKey::AlbumArtist)
+        .get_string(ItemKey::AlbumArtist)
         .map(|v| v.trim().to_string())
         .filter(|v| !v.is_empty());
 
     meta.composer = tag
-        .get_string(&ItemKey::Composer)
+        .get_string(ItemKey::Composer)
         .map(|v| v.trim().to_string())
         .filter(|v| !v.is_empty());
 
     meta.year = tag
-        .get_string(&ItemKey::Year)
-        .or_else(|| tag.get_string(&ItemKey::RecordingDate))
-        .or_else(|| tag.get_string(&ItemKey::ReleaseDate))
+        .get_string(ItemKey::Year)
+        .or_else(|| tag.get_string(ItemKey::RecordingDate))
+        .or_else(|| tag.get_string(ItemKey::ReleaseDate))
         .and_then(parse_year);
 
     meta.track_number = tag
-        .get_string(&ItemKey::TrackNumber)
+        .get_string(ItemKey::TrackNumber)
         .and_then(parse_leading_number);
 
     meta.disc_number = tag
-        .get_string(&ItemKey::DiscNumber)
+        .get_string(ItemKey::DiscNumber)
         .and_then(parse_leading_number);
 
     meta.bpm = tag
-        .get_string(&ItemKey::Bpm)
-        .or_else(|| tag.get_string(&ItemKey::IntegerBpm))
+        .get_string(ItemKey::Bpm)
+        .or_else(|| tag.get_string(ItemKey::IntegerBpm))
         .and_then(|v| v.trim().parse::<f64>().ok())
         .filter(|b| *b > 0.0);
 
     meta.key = tag
-        .get_string(&ItemKey::InitialKey)
+        .get_string(ItemKey::InitialKey)
         .map(|k| k.trim().to_string())
         .filter(|k| !k.is_empty());
 
-    meta.rating = tag
-        .get_string(&ItemKey::Popularimeter)
-        .and_then(|v| v.trim().parse::<i32>().ok());
+    meta.rating = star_rating(tag);
 
     meta
+}
+
+/// The file's first rating as 1 to 5 stars, the scale Rekordbox uses too.
+fn star_rating(tag: &Tag) -> Option<i32> {
+    tag.ratings().next().map(|popularimeter| i32::from(u8::from(popularimeter.rating)))
 }
 
 /// Parse a year from a tag value, tolerating full dates like `1998-04-21`.
@@ -103,3 +106,17 @@ fn parse_leading_number(raw: &str) -> Option<i32> {
     digits.parse::<i32>().ok()
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lofty::tag::TagType;
+    use lofty::tag::items::popularimeter::{Popularimeter, StarRating};
+
+    #[test]
+    fn a_rating_is_read_as_stars() {
+        let mut tag = Tag::new(TagType::Id3v2);
+        tag.insert_text(ItemKey::Popularimeter, Popularimeter::musicbee(StarRating::Four, 0).to_string());
+
+        assert_eq!(star_rating(&tag), Some(4));
+    }
+}

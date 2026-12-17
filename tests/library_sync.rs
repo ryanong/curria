@@ -482,7 +482,7 @@ mod rekordbox_home {
     }
 
     fn relocate_collection(master_db: &Path, music_dir: &Path) {
-        let mut db = MasterDb::new(master_db).unwrap();
+        let db = MasterDb::new(master_db).unwrap();
         for mut content in db.get_contents().unwrap() {
             let original = content.folder_path.clone().unwrap_or_default();
             if original.contains("Sampler") {
@@ -624,7 +624,7 @@ mod rekordbox_home {
         let id = library.catalog().track_id_for_home_id("253529738").unwrap().unwrap();
         let moved = master_db.parent().unwrap().join("moved.mp3");
         std::fs::write(&moved, "").unwrap();
-        let mut db = MasterDb::new(&master_db).unwrap();
+        let db = MasterDb::new(&master_db).unwrap();
         let mut content = db.get_content_by_id("253529738").unwrap().unwrap();
         content.folder_path = Some(moved.to_string_lossy().into_owned());
         db.update_content(&content).unwrap();

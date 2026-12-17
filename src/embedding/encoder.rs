@@ -508,7 +508,7 @@ impl ClapTextEncoder {
     pub fn new(_device: &Device) -> Result<Self> {
         let path = model_files::TEXT_MODEL.locate()?;
         let tokenizer_path = model_files::TOKENIZER.locate()?;
-        let tokenizer = tokenizers::Tokenizer::from_file(&tokenizer_path)
+        let tokenizer = tokenizers::from_file(&tokenizer_path)
             .map_err(|e| anyhow::anyhow!("Failed to load CLAP tokenizer: {e}"))?;
         let mut notes = Vec::new();
         let session = build_session(&path, &mut notes)?;
@@ -535,19 +535,21 @@ impl ClapTextEncoder {
         &self.notes
     }
 
+    fn token_ids(&self, query: &str) -> Result<Vec<i64>> {
+        let encodings = self
+            .tokenizer
+            .encode(query, &tokenizers::EncodeOptions::default())
+            .wait()
+            .map_err(|e| anyhow::anyhow!("Failed to tokenize query: {e}"))?;
+        let encoding = encodings.first().context("The tokenizer returned no encoding")?;
+        Ok(encoding.ids().iter().map(|&id| i64::from(id)).collect())
+    }
+
     /// Embed a natural-language query into the shared 512-d CLAP space.
     pub fn encode_text(&self, query: &str) -> Result<Vec<f32>> {
-        let encoding = self
-            .tokenizer
-            .encode(query, true)
-            .map_err(|e| anyhow::anyhow!("Failed to tokenize query: {e}"))?;
-
-        let ids: Vec<i64> = encoding.get_ids().iter().map(|&i| i as i64).collect();
-        let mask: Vec<i64> = encoding
-            .get_attention_mask()
-            .iter()
-            .map(|&m| m as i64)
-            .collect();
+        let ids = self.token_ids(query)?;
+        // A single query is never padded, so the model attends to every token.
+        let mask = vec![1i64; ids.len()];
         let len = ids.len() as i64;
 
         let mut feeds = ort::inputs! {

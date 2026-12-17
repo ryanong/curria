@@ -1,3 +1,3 @@
-# GPUI's macOS backend (via gpui-kit) needs APIs stabilized after 1.96.
+# GPUI's macOS backend (via gpui-kit) needs APIs stabilized after 1.99.
 [toolchain]
-channel = "1.99.1"
+channel = "1.100.1"

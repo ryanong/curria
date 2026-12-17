@@ -55,7 +55,7 @@ impl RekordboxHome {
     }
 
     fn read_playlists(&self, tracks: &HashSet<&HomeTrackId>) -> Result<Vec<PlaylistNode>> {
-        let mut db = self.db.clone();
+        let db = self.db.clone();
         let mut nodes = Vec::new();
         for playlist in db.get_playlists()? {
             if playlist.rb_local_deleted != 0 {
@@ -230,9 +230,9 @@ impl Names {
             album: lookup(&self.albums, &content.album_id),
             genre: lookup(&self.genres, &content.genre_id),
             year: content.release_year.filter(|y| *y > 0),
-            track_number: content.track_no.filter(|n| *n > 0),
+            track_number: content.track_no.and_then(|n| i32::try_from(n).ok()).filter(|n| *n > 0),
             disc_number: content.disc_no.filter(|n| *n > 0),
-            bpm: content.bpm.filter(|b| *b > 0).map(|b| f64::from(b) / 100.0),
+            bpm: content.bpm.filter(|b| *b > 0).map(|b| b as f64 / 100.0),
             key: lookup(&self.keys, &content.key_id),
             rating: content.rating,
             duration_secs: content.length.filter(|l| *l > 0).map(f64::from),

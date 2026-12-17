@@ -6,7 +6,7 @@ use curria_gui::look::SMALLEST_WINDOW;
 use curria_gui::state::LibraryState;
 use curria_gui::ui::MainWindow;
 use curria_gui::workers::{Event, JobWorker, PlaybackWorker, QueryWorker, UpdateTiming, UpdateWorker};
-use gpui_kit::{App, AppContext as _, Bounds, WeakEntity, WindowBounds, WindowOptions, px, size};
+use gpui_kit::{App, AppContext as _, Bounds, Entity, WeakEntity, WindowBounds, WindowOptions, px, size};
 
 /// `curria-gui [DB]`: open the library at DB, or the default library.
 fn main() -> Result<()> {
@@ -22,10 +22,7 @@ fn main() -> Result<()> {
         curria_gui::ui::dress(cx).expect("failed to load the fonts");
         let state = cx.new(|_| LibraryState::new(queries, jobs, updates, playback));
         forward_events(inbox, state.downgrade(), cx);
-        gpui_kit::open_window(window_options(cx), cx, |window, cx| {
-            cx.new(|cx| MainWindow::new(state, window, cx))
-        })
-        .expect("failed to open the main window");
+        open_main_window(state, cx);
         cx.on_window_closed(|cx, _| cx.quit()).detach();
         cx.activate(true);
     });
@@ -44,6 +41,16 @@ fn forward_events(inbox: flume::Receiver<Event>, state: WeakEntity<LibraryState>
                 return;
             }
         }
+    })
+    .detach();
+}
+
+fn open_main_window(state: Entity<LibraryState>, cx: &mut App) {
+    let opening = gpui_kit::open_window(window_options(cx), cx, |window, cx| {
+        cx.new(|cx| MainWindow::new(state, window, cx))
+    });
+    cx.spawn(async move |_| {
+        opening.await.expect("failed to open the main window");
     })
     .detach();
 }

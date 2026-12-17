@@ -8,10 +8,10 @@ curria = { path = ".." }
 anyhow = "1"
 # Blocking sends and receives on the worker threads, async receives on the UI
 # thread: one channel type works from both sides.
-flume = "0.11"
-# Pinned exactly: GPUI and GPUI Kit are pre-1.0 and break between releases.
-# gpui-kit pins its own GPUI (`gpui-pre`), so this one pin fixes both.
-gpui-kit = "=0.8.1"
+flume = "0.12"
+# Pinned exactly: GPUI is pre-1.0 and breaks between releases.
+# gpui-kit pins its own GPUI, so this one pin fixes both.
+gpui-kit = "=1.0.0"
 
 # Audio output for playback; decoding stays with the library's Symphonia.
 cpal = "0.18"
