@@ -15,6 +15,15 @@ impl Answer {
             Self::Yes => 5,
         }
     }
+
+    /// The answer a press moves on to: no, yes, partly, and no again.
+    pub fn next(self) -> Self {
+        match self {
+            Self::No => Self::Yes,
+            Self::Yes => Self::Partly,
+            Self::Partly => Self::No,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

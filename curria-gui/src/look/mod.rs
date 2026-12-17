@@ -51,6 +51,15 @@ pub fn title_size(title: &str) -> f32 {
     }
 }
 
+/// A song's title on the New songs screen, which has tags below it.
+pub fn new_song_title_size(title: &str) -> f32 {
+    match title.chars().count() {
+        0..14 => 84.0,
+        14..24 => 64.0,
+        _ => 50.0,
+    }
+}
+
 pub mod font {
     pub const BODY: &str = "Instrument Sans";
     pub const DISPLAY: &str = "Bricolage Grotesque";

@@ -40,6 +40,21 @@ pub enum Event {
         track: TrackId,
         label: String,
     },
+    /// The songs with no rating yet, most recently added first.
+    Unrated {
+        request: RequestId,
+        songs: Vec<ListedTrack>,
+    },
+    /// A track was rated for several labels at once.
+    RatedTogether {
+        request: RequestId,
+        track: TrackId,
+    },
+    /// Ratings made at once were taken back.
+    RatingsUndone {
+        request: RequestId,
+        track: TrackId,
+    },
     /// Every tag, in the order they were created.
     Tags {
         request: RequestId,

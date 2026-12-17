@@ -1772,6 +1772,7 @@ dependencies = [
  "curria",
  "flume",
  "gpui-kit",
+ "objc2-core-foundation",
 ]
 
 [[package]]

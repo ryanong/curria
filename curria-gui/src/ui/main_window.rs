@@ -12,6 +12,7 @@ use crate::state::{Area, LibraryState, Notice};
 use crate::ui::job_bar::JobBar;
 use crate::ui::library_screen::LibraryScreen;
 use crate::ui::nav_bar::NavBar;
+use crate::ui::new_songs_screen::NewSongsScreen;
 use crate::ui::player_bar::PlayerBar;
 use crate::ui::playlists_panel::PlaylistsPanel;
 use crate::ui::teach_chooser::TeachChooser;
@@ -22,6 +23,7 @@ pub struct MainWindow {
     nav_bar: Entity<NavBar>,
     job_bar: Entity<JobBar>,
     library: Entity<LibraryScreen>,
+    new_songs: Entity<NewSongsScreen>,
     teach_chooser: Entity<TeachChooser>,
     teach: Entity<TeachScreen>,
     playlists: Entity<PlaylistsPanel>,
@@ -40,6 +42,7 @@ impl MainWindow {
             nav_bar: cx.new(|cx| NavBar::new(state.clone(), cx)),
             job_bar: cx.new(|cx| JobBar::new(state.clone(), cx)),
             library: cx.new(|cx| LibraryScreen::new(state.clone(), window, cx)),
+            new_songs: cx.new(|cx| NewSongsScreen::new(state.clone(), window, cx)),
             teach_chooser: cx.new(|cx| TeachChooser::new(state.clone(), cx)),
             teach: cx.new(|cx| TeachScreen::new(state.clone(), cx)),
             playlists: cx.new(|cx| PlaylistsPanel::new(state.clone(), window, cx)),
@@ -62,6 +65,9 @@ impl MainWindow {
         if state.read(cx).teaching().is_some() {
             self.teach
                 .update(cx, |teach, cx| teach.take_keys(window, cx));
+        } else if state.read(cx).is_reviewing() {
+            self.new_songs
+                .update(cx, |new_songs, cx| new_songs.take_keys(window, cx));
         }
         cx.notify();
     }
@@ -70,8 +76,13 @@ impl MainWindow {
     fn area(&self, area: Area) -> AnyElement {
         match area {
             Area::Library => self.library.clone().into_any_element(),
-            Area::NewSongs => on_page(self.teach_chooser.clone()),
-            Area::Tags => on_page(self.playlists.clone()),
+            Area::NewSongs => self.new_songs.clone().into_any_element(),
+            Area::Tags => on_page(
+                v_flex()
+                    .size_full()
+                    .child(self.teach_chooser.clone())
+                    .child(div().flex_1().min_h_0().child(self.playlists.clone())),
+            ),
             Area::Sources => on_page(self.job_bar.clone()),
         }
     }
@@ -94,7 +105,10 @@ impl MainWindow {
                     .overflow_hidden()
                     .child(self.area(open)),
             )
-            .child(self.player.clone())
+            // The New songs screen has a player of its own.
+            .when(open != Area::NewSongs, |window| {
+                window.child(self.player.clone())
+            })
     }
 }
 

@@ -15,3 +15,11 @@ gpui-kit = "=1.0.0"
 
 # Audio output for playback; decoding stays with the library's Symphonia.
 cpal = "0.18"
+
+# Asks macOS which letters the user's keyboard layout has at each position.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-core-foundation = "0.3"
+
+[[test]]
+name = "keyboard_layouts"
+harness = false

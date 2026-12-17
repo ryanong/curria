@@ -68,12 +68,22 @@ impl<'a> ListTracks<'a> {
     /// Every track, or only those belonging to `label`.
     pub fn run(&self, label: Option<&str>, order: TrackOrder) -> Result<Vec<ListedTrack>> {
         let catalog = CatalogRepository::new(self.db.conn());
-        let scores = ScoreRepository::new(self.db.conn());
         let mut tracks = match label {
             Some(label) => catalog.tracks_with_label(label)?,
             None => catalog.tracks()?,
         };
         sort(&mut tracks, order);
+        self.with_details(tracks)
+    }
+
+    /// Tracks with no rating for any label, most recently added first.
+    pub fn unrated(&self) -> Result<Vec<ListedTrack>> {
+        self.with_details(CatalogRepository::new(self.db.conn()).unrated_tracks()?)
+    }
+
+    fn with_details(&self, tracks: Vec<Track>) -> Result<Vec<ListedTrack>> {
+        let catalog = CatalogRepository::new(self.db.conn());
+        let scores = ScoreRepository::new(self.db.conn());
         let ids: Vec<_> = tracks.iter().map(Track::id).collect();
         let mut curves = IntensityRepository::new(self.db.conn()).for_tracks(&ids)?;
 

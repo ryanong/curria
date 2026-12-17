@@ -16,6 +16,7 @@ use crate::state::{Answer, LibraryState, TeachAction, TeachRun, TrackRow, Verdic
 use crate::ui::controls::{AnswerButton, PlayButton, filled_button, keyed_button};
 use crate::ui::shape::{IntensityShape, Pick, Progress};
 use crate::ui::teach_aside::{PickSong, teach_aside, verdict_word};
+use crate::ui::words::{clock, headline};
 
 const SHAPE_HEIGHT: f32 = 112.0;
 
@@ -321,15 +322,6 @@ impl TeachScreen {
     }
 }
 
-fn headline(words: String, size: f32) -> impl IntoElement {
-    div()
-        .font_family(look::font::DISPLAY)
-        .font_weight(FontWeight::BOLD)
-        .text_size(px(size))
-        .line_height(px(size))
-        .child(words)
-}
-
 fn total(count: usize, word: &'static str) -> impl IntoElement {
     h_flex()
         .gap(px(5.))
@@ -368,11 +360,6 @@ fn what_is_known(row: &TrackRow, tag: &str, score: Option<f64>) -> String {
         Some(score) => format!("{tagged} Curria hears {:.0}% {tag} in it.", score * 100.0),
         None => tagged,
     }
-}
-
-fn clock(secs: f64) -> String {
-    let whole = secs as u64;
-    format!("{}:{:02}", whole / 60, whole % 60)
 }
 
 impl Render for TeachScreen {

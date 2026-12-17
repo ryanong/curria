@@ -1,7 +1,7 @@
 use std::thread;
 
 use anyhow::Result;
-use curria::catalog::TrackId;
+use curria::catalog::{Fit, TrackId};
 use curria::embedding::encoder::{ClapTextEncoder, detect_device};
 use curria::search::{RankMode, SearchFilters};
 use curria::{ExistingExamples, HomePlaylistId, Library, PlaylistWrite, SearchReport, TrackOrder};
@@ -40,6 +40,21 @@ pub enum QueryCommand {
         request: RequestId,
         track: TrackId,
         label: String,
+    },
+    ListUnrated {
+        request: RequestId,
+    },
+    /// Rate a track for several labels, saving all of the ratings or none.
+    RateTogether {
+        request: RequestId,
+        track: TrackId,
+        ratings: Vec<(String, Fit)>,
+    },
+    /// Take back the user's latest rating of each of these labels.
+    UndoRatings {
+        request: RequestId,
+        track: TrackId,
+        labels: Vec<String>,
     },
     ListTags {
         request: RequestId,
@@ -161,6 +176,29 @@ impl Answerer {
                     label,
                 }
             }),
+            QueryCommand::ListUnrated { request } => {
+                reply(request, library.list_tracks().unrated(), |songs| {
+                    Event::Unrated { request, songs }
+                })
+            }
+            QueryCommand::RateTogether {
+                request,
+                track,
+                ratings,
+            } => reply(
+                request,
+                library.catalog().rate_together(track, &ratings),
+                |()| Event::RatedTogether { request, track },
+            ),
+            QueryCommand::UndoRatings {
+                request,
+                track,
+                labels,
+            } => reply(
+                request,
+                library.catalog().undo_ratings(track, &labels),
+                |()| Event::RatingsUndone { request, track },
+            ),
             QueryCommand::ListTags { request } => reply(
                 request,
                 library.catalog().labels_in_creation_order(),

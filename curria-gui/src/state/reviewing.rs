@@ -1,0 +1,166 @@
+//! Rating the songs that have no rating yet: what confirming saves, and which
+//! song plays.
+
+use curria::catalog::TrackId;
+
+use super::new_songs::ToSave;
+use super::teaching::JUMP_SECS;
+use super::{Area, LibraryState, NewSongs, ReviewAction, ReviewedSong};
+use crate::workers::{PlaybackCommand, QueryCommand, RequestId};
+
+impl LibraryState {
+    pub fn new_songs(&self) -> &NewSongs {
+        &self.new_songs
+    }
+
+    /// Every tag the New songs screen shows, in the order they were created.
+    pub fn review_tags(&self) -> Vec<String> {
+        self.new_songs.tags(self.tag_colours.names())
+    }
+
+    pub fn is_reviewing(&self) -> bool {
+        self.navigation.current() == Area::NewSongs && self.teaching.is_none()
+    }
+
+    pub fn do_while_reviewing(&mut self, action: ReviewAction) {
+        match action {
+            ReviewAction::StepTag(nth) => {
+                if let Some(tag) = self.review_tags().get(nth) {
+                    self.new_songs.step_tag(tag);
+                }
+            }
+            ReviewAction::Confirm => {
+                if let Some(id) = self.open_new_song() {
+                    self.confirm_new_song(id);
+                }
+            }
+            ReviewAction::Skip => self.change_queue(NewSongs::skip),
+            ReviewAction::ClearAnswer => self.withdraw_confirmation(NewSongs::clear),
+            ReviewAction::PreviousSong => self.change_queue(NewSongs::go_to_previous),
+            ReviewAction::NextSong => self.change_queue(NewSongs::go_to_next),
+            ReviewAction::PlayOrPause => self.play_or_pause_new_song(),
+            ReviewAction::JumpBack => self.jump_in_new_song(-JUMP_SECS),
+            ReviewAction::JumpForward => self.jump_in_new_song(JUMP_SECS),
+        }
+    }
+
+    pub fn create_tag_while_reviewing(&mut self, typed: &str) {
+        self.new_songs.create_tag(self.tag_colours.names(), typed);
+    }
+
+    pub fn review_song(&mut self, id: TrackId) {
+        self.change_queue(|queue| queue.open_song(id));
+    }
+
+    /// Save every tag shown as the song's rating. The open song gives way to
+    /// the next, also when it was confirmed already.
+    pub fn confirm_new_song(&mut self, id: TrackId) {
+        let request = self.take_request_id();
+        let known = self.tag_colours.names();
+        if let Some(to_save) = self.new_songs.confirm(id, known, request) {
+            self.save_confirmation(request, id, to_save);
+        }
+        let is_done = self
+            .new_songs
+            .open()
+            .is_some_and(|open| open.id() == id && open.is_settled());
+        if is_done {
+            self.change_queue(NewSongs::open_next_waiting);
+        }
+    }
+
+    fn save_confirmation(&mut self, request: RequestId, track: TrackId, to_save: ToSave) {
+        if !to_save.withdrawn.is_empty() {
+            let request = self.take_request_id();
+            self.queries.send(QueryCommand::UndoRatings {
+                request,
+                track,
+                labels: to_save.withdrawn,
+            });
+        }
+        self.queries.send(QueryCommand::RateTogether {
+            request,
+            track,
+            ratings: to_save.ratings,
+        });
+    }
+
+    pub fn undo_confirmation(&mut self) {
+        self.withdraw_confirmation(NewSongs::undo);
+    }
+
+    fn withdraw_confirmation(
+        &mut self,
+        take_back: impl FnOnce(&mut NewSongs, RequestId) -> Option<(TrackId, Vec<String>)>,
+    ) {
+        let request = self.take_request_id();
+        let before = self.open_new_song();
+        let Some((track, labels)) = take_back(&mut self.new_songs, request) else {
+            return;
+        };
+        self.queries.send(QueryCommand::UndoRatings {
+            request,
+            track,
+            labels,
+        });
+        self.play_open_song_unless(before);
+    }
+
+    fn play_or_pause_new_song(&mut self) {
+        let Some(id) = self.open_new_song() else {
+            return;
+        };
+        if self.player.has_loaded(id) {
+            self.toggle_playback();
+        } else {
+            self.play_open_song();
+        }
+    }
+
+    fn jump_in_new_song(&mut self, by_secs: f64) {
+        if let Some(song) = self.new_songs.open() {
+            self.jump_in(song.listed().track.source.clone(), by_secs);
+        }
+    }
+
+    /// Change the queue, and play the song that is open afterwards if it is another.
+    fn change_queue(&mut self, change: impl FnOnce(&mut NewSongs)) {
+        let before = self.open_new_song();
+        change(&mut self.new_songs);
+        self.play_open_song_unless(before);
+    }
+
+    /// Returns whether `request` was saving or undoing a confirmation.
+    pub(super) fn confirmation_failed(&mut self, request: RequestId) -> bool {
+        let before = self.open_new_song();
+        let failed = self.new_songs.failed(request);
+        self.play_open_song_unless(before);
+        failed
+    }
+
+    /// Play the open song on arriving at the screen, unless it already is.
+    pub(super) fn start_reviewing(&mut self) {
+        let loaded = self.player.loaded().map(|loaded| loaded.track);
+        if self.open_new_song().is_some() {
+            self.play_open_song_unless(loaded);
+        }
+    }
+
+    pub(super) fn open_new_song(&self) -> Option<TrackId> {
+        self.new_songs.open().map(ReviewedSong::id)
+    }
+
+    pub(super) fn play_open_song_unless(&mut self, already: Option<TrackId>) {
+        if self.is_reviewing() && self.open_new_song() != already {
+            self.play_open_song();
+        }
+    }
+
+    /// Nothing plays once no song is left.
+    fn play_open_song(&mut self) {
+        match self.new_songs.open() {
+            Some(song) => self.play_past_intro(song.listed().track.source.clone()),
+            None => self.playback.send(PlaybackCommand::Pause),
+        }
+    }
+}

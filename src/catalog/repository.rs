@@ -308,6 +308,20 @@ impl<'a> CatalogRepository<'a> {
         self.query_tracks(&sql, [label])
     }
 
+    /// Tracks nobody has judged for any label, most recently added first.
+    pub fn unrated_tracks(&self) -> Result<Vec<Track>> {
+        let sql = format!(
+            "SELECT {}
+             FROM tracks t
+             WHERE {PRESENT_IN_HOME} AND NOT EXISTS (
+                 SELECT 1 FROM track_labels l WHERE l.track_id = t.id AND l.fit IS NOT NULL
+             )
+             ORDER BY t.id DESC",
+            track_columns("t.")
+        );
+        self.query_tracks(&sql, [])
+    }
+
     /// Tracks nobody has judged for `label`: the candidates for rating it
     /// next. A judgment either way removes a track, while an unrated
     /// suggestion does not, since a suggestion is not an answer.
@@ -403,6 +417,25 @@ impl<'a> CatalogRepository<'a> {
         })
     }
 
+    /// The user rates a track for several labels at once. All of the ratings
+    /// are saved, or none.
+    pub fn rate_together(&self, track_id: TrackId, ratings: &[(String, Fit)]) -> Result<()> {
+        self.atomically(|| {
+            ratings
+                .iter()
+                .try_for_each(|(label, fit)| self.assign(track_id, label, *fit))
+        })
+    }
+
+    /// Withdraw the user's latest rating of each of `labels`, all or none.
+    pub fn undo_ratings(&self, track_id: TrackId, labels: &[String]) -> Result<()> {
+        self.atomically(|| {
+            labels
+                .iter()
+                .try_for_each(|label| self.undo_rating(track_id, label).map(drop))
+        })
+    }
+
     /// Withdraw the user's latest rating of a pair, putting the pair back as
     /// it was before: its earlier fit, an unrated suggestion, or no row.
     /// The withdrawal is recorded in the label history, so the history keeps
@@ -414,11 +447,16 @@ impl<'a> CatalogRepository<'a> {
                 bail!("Track {track_id} has no rating of '{label}' to undo");
             }
             let restored = match latest_fits.get(1).copied() {
+                // Only an undone rating leaves the user's own row without a fit.
+                Some(None) if self.has_provenance(track_id, label, Provenance::Assigned)? => {
+                    self.remove_row(track_id, label)?;
+                    None
+                }
                 Some(earlier) => {
                     self.restore_fit(track_id, label, earlier)?;
                     earlier
                 }
-                None if self.is_suggested(track_id, label)? => {
+                None if self.has_provenance(track_id, label, Provenance::Suggested)? => {
                     self.restore_fit(track_id, label, None)?;
                     None
                 }
@@ -633,16 +671,21 @@ impl<'a> CatalogRepository<'a> {
         Ok(fits)
     }
 
-    fn is_suggested(&self, track_id: TrackId, label: &str) -> Result<bool> {
-        let suggested: Option<bool> = self
+    fn has_provenance(
+        &self,
+        track_id: TrackId,
+        label: &str,
+        provenance: Provenance,
+    ) -> Result<bool> {
+        let matches: Option<bool> = self
             .conn
             .query_row(
-                "SELECT provenance = 'suggested' FROM track_labels WHERE track_id = ?1 AND label = ?2",
-                params![track_id, label],
+                "SELECT provenance = ?3 FROM track_labels WHERE track_id = ?1 AND label = ?2",
+                params![track_id, label, provenance.as_str()],
                 |row| row.get(0),
             )
             .optional()?;
-        Ok(suggested.unwrap_or(false))
+        Ok(matches.unwrap_or(false))
     }
 
     fn restore_fit(&self, track_id: TrackId, label: &str, fit: Option<Fit>) -> Result<()> {

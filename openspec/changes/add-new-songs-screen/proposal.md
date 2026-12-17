@@ -7,7 +7,8 @@ New music arrives untagged, and curria's guesses for it are scattered through th
 - The [New songs screen](https://claude.ai/artifact/TNMNxmT6w5S1nvmXzY4uoV#artboard-New) plays one unrated song at a time, with curria's suggested tags already filled in.
 - Every tag has a button that steps through yes, partly and no. Nothing counts until the user confirms the song.
 - Tags have keys on the left hand, five to a row: **Q W E R T, A S D F G, Z X C V B**, for the first 15 tags in the order they were created. The letters shown match the user's keyboard.
-- Enter confirms. Later moves the song to the back. Undo brings the last one back.
+- Enter confirms. Skip goes on without rating. Undo takes the last confirmation back.
+- The list works like a teaching run: songs keep their places, confirmed ones too, until the app restarts, and the user can go back to any of them.
 - Songs further down the queue can be confirmed without opening them.
 - The number of songs waiting is shown in the navigation.
 

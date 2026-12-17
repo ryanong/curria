@@ -153,7 +153,7 @@ fn worded(button: Button, label: impl Into<SharedString>) -> Button {
 
 /// The toolkit fades a custom colour until it is hovered, so callers that want
 /// the colour itself also set it as the background.
-fn variant(fill: Hsla, ink: Rgb, cx: &App) -> ButtonCustomVariant {
+pub fn variant(fill: Hsla, ink: Rgb, cx: &App) -> ButtonCustomVariant {
     let hover = if fill.is_transparent() {
         rgb(BACKGROUND).into()
     } else {

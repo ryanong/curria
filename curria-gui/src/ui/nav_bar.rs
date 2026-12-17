@@ -4,7 +4,7 @@ use gpui_kit::{
     Subscription, Window, div, px, rgb,
 };
 
-use crate::look::{self, BACKGROUND, PAGE_MARGIN, SELECTED, TEXT, TEXT_MUTED};
+use crate::look::{self, ACCENT, BACKGROUND, PAGE_MARGIN, SELECTED, TEXT, TEXT_MUTED};
 use crate::state::{Area, LibraryState};
 use crate::ui::controls::filled_button;
 
@@ -29,14 +29,24 @@ impl NavBar {
         } else {
             (BACKGROUND, TEXT_MUTED)
         };
-        filled_button(area.name(), area.name(), fill, ink, cx).on_click(cx.listener(
-            move |this, _, _, cx| {
+        filled_button(area.name(), area.name(), fill, ink, cx)
+            .children(self.waiting_in(area, cx))
+            .on_click(cx.listener(move |this, _, _, cx| {
                 this.state.update(cx, |state, cx| {
                     state.open_area(area);
                     cx.notify();
                 });
-            },
-        ))
+            }))
+    }
+
+    fn waiting_in(&self, area: Area, cx: &Context<Self>) -> Option<impl IntoElement + use<>> {
+        let waiting = self.state.read(cx).new_songs().waiting();
+        (area == Area::NewSongs && waiting > 0).then(|| {
+            div()
+                .ml_1()
+                .text_color(rgb(ACCENT))
+                .child(with_thousands(waiting))
+        })
     }
 
     fn standing(&self, cx: &Context<Self>) -> String {

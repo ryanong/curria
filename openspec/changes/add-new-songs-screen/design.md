@@ -15,7 +15,9 @@ A song is unrated when no tag on it has a fit. Suggestions are rows without a fi
 
 **New means unrated, not recently added.** It needs no extra storage, and a song cannot slip out of the queue without an answer. Newest additions come first.
 
-**Confirming saves every tag shown.** Yes is 5, partly 3, no 1. The user saw all of them and pressed Confirm, so a no is a real answer, and the song leaves the queue because it now has ratings. A tag created later has no row on the song and stays unanswered.
+**Confirming saves every tag shown.** Yes is 5, partly 3, no 1. The user saw all of them and pressed Confirm, so a no is a real answer, and the song no longer waits because it now has ratings. A tag created later has no row on the song and stays unanswered.
+
+**The list works like a teaching run.** Songs keep their places and show what became of them, so nothing moves while the user works through it. What was confirmed or skipped is remembered only while the app runs; after a restart the list is the unrated songs again.
 
 **Ready suggestions are filled in as yes, unready ones as partly.** Curria already separates the two. Filling in a yes for LYRICAL, which fails its readiness check, would invite the user to confirm a weak guess with Enter.
 

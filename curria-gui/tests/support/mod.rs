@@ -1,6 +1,9 @@
 //! A library of made-up songs, and the app's state on it with a player that
 //! makes no sound.
 
+// Each test binary uses its own part of this.
+#![allow(dead_code)]
+
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 

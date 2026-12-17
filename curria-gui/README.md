@@ -30,6 +30,8 @@ cargo run -p curria-gui -- path.db # another library
   after five idle minutes when ratings are newer than the last one.
 - `src/state/`: what the window shows, updated from worker events. No
   toolkit code, so it is unit-tested directly.
+- `src/keyboard/`: which letters the user's keyboard layout has at the
+  positions of the tag keys.
 - `src/ui/`: the GPUI views. All toolkit code lives here.
 
 `gpui-kit` is pinned exactly in `Cargo.toml`. GPUI is pre-1.0, so upgrade it

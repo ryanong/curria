@@ -8,9 +8,9 @@ use super::{Answer, LibraryState, TeachAction, TeachRun, Verdict, position_of_cl
 use crate::playback::PlaybackEvent;
 use crate::workers::{PlaybackCommand, QueryCommand, RequestId};
 
-/// Where in a song teaching starts playing it: past the intro.
-const TEACH_FROM: f32 = 1.0 / 3.0;
-const JUMP_SECS: f64 = 10.0;
+/// Where in a song to start playing it for an answer: past the intro.
+const PAST_INTRO: f32 = 1.0 / 3.0;
+pub(super) const JUMP_SECS: f64 = 10.0;
 /// A jump forward stops this far from the end, so there is something to hear.
 const LAST_SECS: f64 = 1.0;
 
@@ -120,14 +120,16 @@ impl LibraryState {
     /// Play the song being asked about, or nothing once the run is over.
     fn play_taught_song(&mut self) {
         match self.taught_song() {
-            Some(source) => {
-                let from_secs = source
-                    .duration_secs
-                    .map_or(0.0, |duration| position_of_click(duration, TEACH_FROM));
-                self.play_from(source, from_secs);
-            }
+            Some(source) => self.play_past_intro(source),
             None => self.playback.send(PlaybackCommand::Pause),
         }
+    }
+
+    pub(super) fn play_past_intro(&mut self, source: AudioSource) {
+        let from_secs = source
+            .duration_secs
+            .map_or(0.0, |duration| position_of_click(duration, PAST_INTRO));
+        self.play_from(source, from_secs);
     }
 
     fn play_or_pause_taught_song(&mut self) {
@@ -142,9 +144,13 @@ impl LibraryState {
     }
 
     fn jump_in_taught_song(&mut self, by_secs: f64) {
-        let Some(source) = self.taught_song() else {
-            return;
-        };
+        if let Some(source) = self.taught_song() {
+            self.jump_in(source, by_secs);
+        }
+    }
+
+    /// Jump in a song, if it is the one that is loaded.
+    pub(super) fn jump_in(&mut self, source: AudioSource, by_secs: f64) {
         let Some(loaded) = self
             .player
             .loaded()

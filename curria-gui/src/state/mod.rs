@@ -6,9 +6,13 @@ mod answers;
 mod job_status;
 mod learning;
 mod navigation;
+mod new_songs;
 mod notices;
 mod player;
 mod playlists;
+mod review_action;
+mod reviewed_song;
+mod reviewing;
 mod search;
 mod tag_colours;
 mod teach_key;
@@ -31,9 +35,12 @@ pub use answers::{Answer, Undoable, tag_to_add};
 pub use job_status::{RunningJob, job_name, summarize};
 pub use learning::Learning;
 pub use navigation::{Area, Navigation};
+pub use new_songs::{Confirmation, NewSongs};
 pub use notices::{Notice, describe};
 pub use player::{Loaded, Player, position_of_click};
 pub use playlists::{PendingDecision, Playlists};
+pub use review_action::{KeyPress, ReviewAction};
+pub use reviewed_song::{ReviewedSong, Standing};
 pub use search::Search;
 pub use tag_colours::TagColours;
 pub use teach_key::TeachAction;
@@ -61,6 +68,7 @@ pub struct LibraryState {
     player: Player,
     last_rating: Option<Undoable>,
     teaching: Option<TeachRun>,
+    new_songs: NewSongs,
     playlists: Playlists,
     running_job: Option<RunningJob>,
     learning: Learning,
@@ -88,6 +96,7 @@ impl LibraryState {
             player: Player::default(),
             last_rating: None,
             teaching: None,
+            new_songs: NewSongs::default(),
             playlists: Playlists::default(),
             running_job: None,
             learning: Learning::default(),
@@ -169,6 +178,9 @@ impl LibraryState {
         });
         let request = self.take_request_id();
         self.queries.send(QueryCommand::ListTags { request });
+        let request = self.take_request_id();
+        self.new_songs.awaiting(request);
+        self.queries.send(QueryCommand::ListUnrated { request });
     }
 
     pub fn filter_by_label(&mut self, label: Option<String>) {
@@ -178,6 +190,9 @@ impl LibraryState {
 
     pub fn open_area(&mut self, area: Area) {
         self.navigation.open(area);
+        if self.is_reviewing() {
+            self.start_reviewing();
+        }
     }
 
     /// Search within the label filter; an empty query clears the search.
@@ -386,7 +401,15 @@ impl LibraryState {
                 self.search.receive(request, report, &self.tracks)
             }
             Event::Tags { tags, .. } => self.tag_colours.know(tags),
-            Event::RatingUndone { .. } => self.rating_changed(),
+            Event::Unrated { request, songs } => {
+                let (reviewing, before) = (self.is_reviewing(), self.open_new_song());
+                self.new_songs
+                    .receive(request, songs, &self.tracks, reviewing);
+                self.play_open_song_unless(before);
+            }
+            Event::RatingUndone { .. }
+            | Event::RatedTogether { .. }
+            | Event::RatingsUndone { .. } => self.rating_changed(),
             Event::Playback(event) => self.playback_happened(event),
             Event::Suggestions {
                 request,
@@ -435,7 +458,10 @@ impl LibraryState {
         self.rebuild_shown();
     }
 
-    fn labeled(&mut self, _: LabelOutcome) {
+    fn labeled(&mut self, outcome: LabelOutcome) {
+        let (LabelOutcome::Assigned { track_id, .. } | LabelOutcome::Rated { track_id, .. }) =
+            outcome;
+        self.new_songs.rated_elsewhere(track_id);
         self.rating_changed();
     }
 
@@ -484,6 +510,9 @@ impl LibraryState {
         if self.playlists.owns(request) {
             self.playlists.fail(request, message);
             return;
+        }
+        if self.confirmation_failed(request) {
+            self.refresh_tracks();
         }
         if self.teaching.as_ref().is_some_and(|run| run.owns(request)) {
             self.teaching = None;
