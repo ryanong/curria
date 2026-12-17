@@ -1,9 +1,11 @@
 mod intensity_colour;
 mod shape;
+mod soft_edge;
 mod tag_palette;
 
 pub use intensity_colour::{INTENSITY_FROM, INTENSITY_TO, intensity_colour};
-pub use shape::{Column, columns};
+pub use shape::{Slice, slice_at};
+pub use soft_edge::SoftEdge;
 pub use tag_palette::tag_colour;
 
 pub type Rgb = u32;

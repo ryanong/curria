@@ -2,24 +2,25 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui_kit::{
-    App, Bounds, ClickEvent, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
-    StatefulInteractiveElement as _, Styled as _, Window, canvas, div, fill, point, px, rgb, size,
-    white,
+    App, Bounds, ClickEvent, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
+    Pixels, StatefulInteractiveElement as _, Styled as _, Window, canvas, div, fill, point, px,
+    rgb, size, white,
 };
 
-use crate::look::{self, RAISED, Rgb, TEXT_MUTED};
+use crate::look::{self, RAISED, SoftEdge, TEXT_MUTED};
 use crate::state::SHAPE_PARTS;
 
 const UNPLAYED_OPACITY: f32 = 0.38;
 
 pub type Pick = Rc<dyn Fn(f32, &mut Window, &mut App)>;
 
-/// How a shape shows the part that has been played.
+/// How a shape shows the part that has been played, besides a line where the
+/// song is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Progress {
-    /// A line where the song is.
+    /// The line alone.
     Playhead,
-    /// The part still to come is dimmed.
+    /// The part still to come is dimmed as well.
     Dimmed,
 }
 
@@ -49,13 +50,13 @@ impl IntensityShape {
                 let Some(intensity) = intensity else {
                     return paint_unmeasured(bounds, window);
                 };
-                paint_columns(
+                paint_shape(
                     centred(bounds, height),
                     &intensity,
                     unplayed_from(played, progress),
                     window,
                 );
-                if let (Progress::Playhead, Some(played)) = (progress, played) {
+                if let Some(played) = played {
                     paint_playhead(bounds, played, window);
                 }
             },
@@ -114,42 +115,37 @@ fn centred(bounds: Bounds<Pixels>, height: f32) -> Bounds<Pixels> {
     )
 }
 
-fn paint_columns(
-    bounds: Bounds<Pixels>,
-    intensity: &[f32],
-    unplayed_from: f32,
-    window: &mut Window,
-) {
-    let columns = look::columns(Some(intensity));
-    let count = columns.len() as f32;
+/// One slice for each device pixel across, so the colours run on without steps
+/// and the part that has been played ends exactly where the song is.
+fn paint_shape(bounds: Bounds<Pixels>, intensity: &[f32], unplayed_from: f32, window: &mut Window) {
     let scale = window.scale_factor();
-    // Edges on whole device pixels, so neighbouring columns meet without a seam.
-    let edge = |index: f32| {
-        let x = f32::from(bounds.origin.x) + f32::from(bounds.size.width) * index / count;
-        (x * scale).round() / scale
-    };
-    for (index, column) in columns.iter().enumerate() {
-        let (left, right) = (edge(index as f32), edge(index as f32 + 1.0));
-        let tall = bounds.size.height * column.height;
-        let area = Bounds::new(
-            point(px(left), bounds.bottom() - tall),
-            size(px(right - left), tall),
-        );
-        let played = (index as f32 + 0.5) / count <= unplayed_from;
-        paint_column(
-            area,
-            column.colour,
-            if played { 1.0 } else { UNPLAYED_OPACITY },
-            window,
-        );
+    let first = (f32::from(bounds.left()) * scale).round();
+    let across = (f32::from(bounds.right()) * scale).round() - first;
+    let bottom = (f32::from(bounds.bottom()) * scale).round();
+    let tall = f32::from(bounds.size.height) * scale;
+    let top_at = |x: f32| bottom - tall * look::slice_at(intensity, x / across).height;
+    for nth in 0..across as usize {
+        let left = nth as f32;
+        let moment = (left + 0.5) / across;
+        let opacity = if moment <= unplayed_from {
+            1.0
+        } else {
+            UNPLAYED_OPACITY
+        };
+        let colour = Hsla::from(rgb(look::slice_at(intensity, moment).colour)).opacity(opacity);
+        let edge = SoftEdge::between(top_at(left), top_at(left + 1.0));
+        let mut paint = |from: f32, to: f32, covered: f32| {
+            let area = Bounds::new(
+                point(px((first + left) / scale), px(from / scale)),
+                size(px(1.0 / scale), px((to - from) / scale)),
+            );
+            window.paint_quad(fill(area, colour.opacity(covered)));
+        };
+        paint(edge.solid_from(), bottom, 1.0);
+        for (row, covered) in edge.partly_covered() {
+            paint(row, row + 1.0, covered);
+        }
     }
-}
-
-fn paint_column(area: Bounds<Pixels>, colour: Rgb, opacity: f32, window: &mut Window) {
-    window.paint_quad(fill(
-        area,
-        gpui_kit::Hsla::from(rgb(colour)).opacity(opacity),
-    ));
 }
 
 fn paint_playhead(bounds: Bounds<Pixels>, played: f32, window: &mut Window) {
