@@ -34,7 +34,9 @@ impl DeviceOutput {
         let device = cpal::default_host()
             .default_output_device()
             .ok_or("There is no audio output")?;
-        let supported = device.default_output_config().map_err(|error| error.to_string())?;
+        let supported = device
+            .default_output_config()
+            .map_err(|error| error.to_string())?;
         let format = supported.sample_format();
         let config = supported.config();
         let stream = match format {
@@ -42,10 +44,15 @@ impl DeviceOutput {
             SampleFormat::I16 => self.build::<i16>(&device, config),
             SampleFormat::I32 => self.build::<i32>(&device, config),
             SampleFormat::U16 => self.build::<u16>(&device, config),
-            other => Err(format!("The audio output uses {other}, which is not supported")),
+            other => Err(format!(
+                "The audio output uses {other}, which is not supported"
+            )),
         }?;
         stream.play().map_err(|error| error.to_string())?;
-        Ok(OpenDevice { _stream: stream, sample_rate: config.sample_rate })
+        Ok(OpenDevice {
+            _stream: stream,
+            sample_rate: config.sample_rate,
+        })
     }
 
     fn build<T>(&self, device: &cpal::Device, config: StreamConfig) -> Result<Stream, String>
@@ -59,7 +66,10 @@ impl DeviceOutput {
                 config,
                 move |data: &mut [T], _| fill(data, channels, &queue, &running),
                 move |error| {
-                    if matches!(error.kind(), ErrorKind::DeviceNotAvailable | ErrorKind::StreamInvalidated) {
+                    if matches!(
+                        error.kind(),
+                        ErrorKind::DeviceNotAvailable | ErrorKind::StreamInvalidated
+                    ) {
                         lost.store(true, Ordering::SeqCst);
                     }
                 },
@@ -87,7 +97,10 @@ fn fill<T: SizedSample + FromSample<f32>>(
     let playing = running.load(Ordering::SeqCst);
     for frame in data.chunks_mut(channels) {
         let (left, right) = match playing && queue.len() >= 2 {
-            true => (queue.pop_front().unwrap_or(0.0), queue.pop_front().unwrap_or(0.0)),
+            true => (
+                queue.pop_front().unwrap_or(0.0),
+                queue.pop_front().unwrap_or(0.0),
+            ),
             false => (0.0, 0.0),
         };
         for (index, sample) in frame.iter_mut().enumerate() {
@@ -115,15 +128,25 @@ impl Output for DeviceOutput {
     }
 
     fn queued_frames(&self) -> usize {
-        self.queue.lock().expect("the queue lock is never poisoned").len() / 2
+        self.queue
+            .lock()
+            .expect("the queue lock is never poisoned")
+            .len()
+            / 2
     }
 
     fn push(&mut self, stereo: &[f32]) {
-        self.queue.lock().expect("the queue lock is never poisoned").extend(stereo);
+        self.queue
+            .lock()
+            .expect("the queue lock is never poisoned")
+            .extend(stereo);
     }
 
     fn clear(&mut self) {
-        self.queue.lock().expect("the queue lock is never poisoned").clear();
+        self.queue
+            .lock()
+            .expect("the queue lock is never poisoned")
+            .clear();
     }
 
     fn set_running(&mut self, running: bool) {

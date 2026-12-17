@@ -36,8 +36,17 @@ impl Candidate {
     fn load(name: &'static str, accelerator: Accelerator) -> Result<Self> {
         let start = Instant::now();
         let encoder = MuqEncoder::load(&muq_model_path()?, accelerator)?;
-        println!("{name}: loaded in {:.1} s {:?}", start.elapsed().as_secs_f64(), encoder.notes());
-        Ok(Self { name, encoder, elapsed: Duration::ZERO, first_track: None })
+        println!(
+            "{name}: loaded in {:.1} s {:?}",
+            start.elapsed().as_secs_f64(),
+            encoder.notes()
+        );
+        Ok(Self {
+            name,
+            encoder,
+            elapsed: Duration::ZERO,
+            first_track: None,
+        })
     }
 
     fn embed(&mut self, windows: &[Vec<f32>]) -> Result<Vec<f32>> {
@@ -54,10 +63,17 @@ impl Candidate {
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().collect();
     let flag = |name: &str| {
-        args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned()
+        args.iter()
+            .position(|a| a == name)
+            .and_then(|i| args.get(i + 1))
+            .cloned()
     };
-    let db = flag("--db").context("usage: --db <library.db> [--limit N] [--only cpu|coreml] [--dump DIR]")?;
-    let limit = flag("--limit").map(|v| v.parse()).transpose()?.unwrap_or(DEFAULT_LIMIT);
+    let db = flag("--db")
+        .context("usage: --db <library.db> [--limit N] [--only cpu|coreml] [--dump DIR]")?;
+    let limit = flag("--limit")
+        .map(|v| v.parse())
+        .transpose()?
+        .unwrap_or(DEFAULT_LIMIT);
     let dump = flag("--dump").map(PathBuf::from);
 
     let mut candidates = candidates(flag("--only").as_deref())?;
@@ -65,7 +81,10 @@ fn main() -> Result<()> {
 
     let mut timed_windows = 0usize;
     let mut lowest_agreement = vec![f32::INFINITY; candidates.len()];
-    for (index, track) in spread(library.catalog().audio_sources()?, limit).iter().enumerate() {
+    for (index, track) in spread(library.catalog().audio_sources()?, limit)
+        .iter()
+        .enumerate()
+    {
         let windows: Vec<Vec<f32>> = extract_chunks_from_file(Path::new(&track.path))?
             .chunks
             .into_iter()
@@ -123,8 +142,14 @@ fn write_dump(dir: &Path, index: usize, windows: &[Vec<f32>], embedding: &[f32])
     for window in windows {
         audio.extend(to_muq_rate(window)?);
     }
-    std::fs::write(dir.join(format!("{index:03}.windows.f32")), le_bytes(&audio))?;
-    std::fs::write(dir.join(format!("{index:03}.embedding.f32")), le_bytes(embedding))?;
+    std::fs::write(
+        dir.join(format!("{index:03}.windows.f32")),
+        le_bytes(&audio),
+    )?;
+    std::fs::write(
+        dir.join(format!("{index:03}.embedding.f32")),
+        le_bytes(embedding),
+    )?;
     Ok(())
 }
 

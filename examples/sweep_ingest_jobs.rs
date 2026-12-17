@@ -33,11 +33,11 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use anyhow::{Context, Result};
-use curria::signal::extract_chunks_from_file;
-use curria::catalog::dedup::compute_file_hash;
-use curria::embedding::encoder::{ClapAudioEncoder, detect_device};
 use curria::Library;
 use curria::catalog::AudioSource;
+use curria::catalog::dedup::compute_file_hash;
+use curria::embedding::encoder::{ClapAudioEncoder, detect_device};
+use curria::signal::extract_chunks_from_file;
 
 /// Peak resident set size so far, in bytes, for this process.
 ///
@@ -105,12 +105,10 @@ fn main() -> Result<()> {
             .cloned()
     };
 
-    let db = flag("--db").context("usage: --db <library.db> [--strategy owned|mutex] [--jobs N] [--limit N]")?;
+    let db = flag("--db")
+        .context("usage: --db <library.db> [--strategy owned|mutex] [--jobs N] [--limit N]")?;
     let strategy = flag("--strategy").unwrap_or_else(|| "owned".to_string());
-    let jobs: usize = flag("--jobs")
-        .map(|v| v.parse())
-        .transpose()?
-        .unwrap_or(1);
+    let jobs: usize = flag("--jobs").map(|v| v.parse()).transpose()?.unwrap_or(1);
     let limit: usize = flag("--limit")
         .map(|v| v.parse())
         .transpose()?
@@ -149,12 +147,14 @@ fn main() -> Result<()> {
                 for mut encoder in encoders {
                     let tracks = Arc::clone(&tracks);
                     let cursor = &cursor;
-                    scope.spawn(move || loop {
-                        let i = cursor.fetch_add(1, Ordering::SeqCst);
-                        if i >= tracks.len() {
-                            break;
+                    scope.spawn(move || {
+                        loop {
+                            let i = cursor.fetch_add(1, Ordering::SeqCst);
+                            if i >= tracks.len() {
+                                break;
+                            }
+                            process_track(&tracks[i], &mut encoder);
                         }
-                        process_track(&tracks[i], &mut encoder);
                     });
                 }
             });
@@ -173,13 +173,15 @@ fn main() -> Result<()> {
                     let shared = Arc::clone(&shared);
                     let tracks = Arc::clone(&tracks);
                     let cursor = &cursor;
-                    scope.spawn(move || loop {
-                        let i = cursor.fetch_add(1, Ordering::SeqCst);
-                        if i >= tracks.len() {
-                            break;
+                    scope.spawn(move || {
+                        loop {
+                            let i = cursor.fetch_add(1, Ordering::SeqCst);
+                            if i >= tracks.len() {
+                                break;
+                            }
+                            let mut encoder = shared.lock().unwrap();
+                            process_track(&tracks[i], &mut encoder);
                         }
-                        let mut encoder = shared.lock().unwrap();
-                        process_track(&tracks[i], &mut encoder);
                     });
                 }
             });

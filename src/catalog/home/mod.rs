@@ -7,9 +7,9 @@ pub(crate) mod lexical_path;
 pub mod location;
 mod m3u;
 pub mod playlist_files;
-pub mod repository;
 #[cfg(feature = "rekordbox")]
 pub mod rekordbox;
+pub mod repository;
 
 use anyhow::Result;
 use std::path::PathBuf;
@@ -102,16 +102,28 @@ pub trait HomeLibrary {
     /// Append `track` to the end of `playlist`.
     fn add_to_playlist(&mut self, playlist: &HomePlaylistId, track: &HomeTrackId) -> Result<()>;
 
-    fn create_playlist(&mut self, parent: Option<&HomePlaylistId>, name: &str) -> Result<HomePlaylistId>;
+    fn create_playlist(
+        &mut self,
+        parent: Option<&HomePlaylistId>,
+        name: &str,
+    ) -> Result<HomePlaylistId>;
 
-    fn create_folder(&mut self, parent: Option<&HomePlaylistId>, name: &str) -> Result<HomePlaylistId>;
+    fn create_folder(
+        &mut self,
+        parent: Option<&HomePlaylistId>,
+        name: &str,
+    ) -> Result<HomePlaylistId>;
 }
 
 /// Fail unless `home` is ready to write.
 pub(crate) fn ensure_writable(home: &dyn HomeLibrary) -> Result<()> {
     match home.write_readiness() {
         WriteReadiness::Ready => Ok(()),
-        WriteReadiness::Blocked(reason) => anyhow::bail!("Cannot write to the home library: {reason}"),
-        WriteReadiness::Unsupported(reason) => anyhow::bail!("Unsupported by this home library: {reason}"),
+        WriteReadiness::Blocked(reason) => {
+            anyhow::bail!("Cannot write to the home library: {reason}")
+        }
+        WriteReadiness::Unsupported(reason) => {
+            anyhow::bail!("Unsupported by this home library: {reason}")
+        }
     }
 }

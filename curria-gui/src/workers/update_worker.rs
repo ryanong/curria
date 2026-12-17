@@ -18,7 +18,11 @@ impl UpdateWorker {
     pub fn spawn(library: Library, events: flume::Sender<Event>, timing: UpdateTiming) -> Self {
         let (sender, inbox) = flume::unbounded();
         let schedule = Mutex::new(UpdateSchedule::new(timing, Instant::now()));
-        let updater = Updater { library, events, signals: Signals { inbox, schedule } };
+        let updater = Updater {
+            library,
+            events,
+            signals: Signals { inbox, schedule },
+        };
         thread::Builder::new()
             .name("curria-updates".into())
             .spawn(move || updater.serve())
@@ -27,7 +31,9 @@ impl UpdateWorker {
     }
 
     pub fn send(&self, signal: UpdateSignal) {
-        self.signals.send(signal).expect("the update worker has stopped");
+        self.signals
+            .send(signal)
+            .expect("the update worker has stopped");
     }
 }
 
@@ -59,15 +65,24 @@ impl Updater {
             Err(error) => return self.report(Event::UpdateFailed { error }),
         }
 
-        self.report(Event::Updating { check: update.check() })?;
-        let progress = UpdateProgress { signals: &self.signals, update };
+        self.report(Event::Updating {
+            check: update.check(),
+        })?;
+        let progress = UpdateProgress {
+            signals: &self.signals,
+            update,
+        };
         let outcome = match self.library.update_model().run(update.check(), &progress) {
-            Ok(report) => Event::Updated { report: Box::new(report) },
+            Ok(report) => Event::Updated {
+                report: Box::new(report),
+            },
             Err(TrainingError::Cancelled) => {
                 self.signals.schedule().stopped(update);
                 Event::UpdateStopped
             }
-            Err(error) => Event::UpdateFailed { error: error.into() },
+            Err(error) => Event::UpdateFailed {
+                error: error.into(),
+            },
         };
         self.report(outcome)
     }
@@ -99,7 +114,10 @@ impl Signals {
         let next = self.schedule().next();
         let received = match next {
             Some((_, due_at)) => self.inbox.recv_deadline(due_at),
-            None => self.inbox.recv().map_err(|_| RecvTimeoutError::Disconnected),
+            None => self
+                .inbox
+                .recv()
+                .map_err(|_| RecvTimeoutError::Disconnected),
         };
         match received {
             Ok(signal) => self.schedule().receive(signal, Instant::now()),

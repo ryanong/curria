@@ -97,8 +97,8 @@ fn audible_frames(series: &FrameSeries) -> Vec<usize> {
     }
     let mut sorted = series.energy.clone();
     sorted.sort_by(|a, b| a.total_cmp(b));
-    let index = ((sorted.len() as f64 * LOUDNESS_REFERENCE_PERCENTILE) as usize)
-        .min(sorted.len() - 1);
+    let index =
+        ((sorted.len() as f64 * LOUDNESS_REFERENCE_PERCENTILE) as usize).min(sorted.len() - 1);
     let reference = sorted[index].max(f32::MIN_POSITIVE) as f64;
     let floor = reference * 10f64.powf(SILENCE_FLOOR_DB / 10.0);
     (0..series.frames)
@@ -223,7 +223,10 @@ mod tests {
         // silence is the centroid of nothing and wanders freely; if those
         // frames were included, half this track would read as movement.
         let mut with_tail = tone(440.0, 6.0);
-        with_tail.extend(std::iter::repeat_n(0.0f32, ANALYSIS_SAMPLE_RATE as usize * 6));
+        with_tail.extend(std::iter::repeat_n(
+            0.0f32,
+            ANALYSIS_SAMPLE_RATE as usize * 6,
+        ));
         let tailed = analyse(&with_tail).timbre_jitter;
 
         // Measured against real movement rather than against the untailed tone:

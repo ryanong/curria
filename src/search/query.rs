@@ -39,15 +39,24 @@ impl ParsedQuery {
         }
 
         if unwanted.is_empty() {
-            return Self { wanted: query.to_string(), unwanted };
+            return Self {
+                wanted: query.to_string(),
+                unwanted,
+            };
         }
-        Self { wanted: collapse_whitespace(&wanted), unwanted }
+        Self {
+            wanted: collapse_whitespace(&wanted),
+            unwanted,
+        }
     }
 
     /// Sort the unwanted terms into tags, matched by name ignoring case, and
     /// sounds. Tag names differing only in case are all matched.
     pub fn interpret_unwanted(&self, tag_names: &[String]) -> Vec<Unwanted> {
-        self.unwanted.iter().flat_map(|term| interpret(term, tag_names)).collect()
+        self.unwanted
+            .iter()
+            .flat_map(|term| interpret(term, tag_names))
+            .collect()
     }
 }
 
@@ -101,10 +110,18 @@ mod tests {
 
     #[test]
     fn a_minus_marks_a_word_or_phrase_as_unwanted() {
-        assert_parses("flowing and ethereal -vocals", "flowing and ethereal", &["vocals"]);
+        assert_parses(
+            "flowing and ethereal -vocals",
+            "flowing and ethereal",
+            &["vocals"],
+        );
         assert_parses("warm piano -\"male voice\"", "warm piano", &["male voice"]);
         assert_parses("-vocals flowing", "flowing", &["vocals"]);
-        assert_parses("warm -vocals piano -lo-fi", "warm piano", &["vocals", "lo-fi"]);
+        assert_parses(
+            "warm -vocals piano -lo-fi",
+            "warm piano",
+            &["vocals", "lo-fi"],
+        );
         assert_parses("-vocals", "", &["vocals"]);
     }
 
@@ -115,7 +132,14 @@ mod tests {
 
     #[test]
     fn a_query_without_unwanted_terms_is_kept_as_written() {
-        for query in ["lo-fi beats", "Artist - Title", "piano -", "piano -\"\"", "a  --b", " padded "] {
+        for query in [
+            "lo-fi beats",
+            "Artist - Title",
+            "piano -",
+            "piano -\"\"",
+            "a  --b",
+            " padded ",
+        ] {
             assert_parses(query, query, &[]);
         }
     }
@@ -126,6 +150,12 @@ mod tests {
 
         let unwanted = query.interpret_unwanted(&["STILL".to_string()]);
 
-        assert_eq!(unwanted, [Unwanted::Sound("vocals".into()), Unwanted::Tag("STILL".into())]);
+        assert_eq!(
+            unwanted,
+            [
+                Unwanted::Sound("vocals".into()),
+                Unwanted::Tag("STILL".into())
+            ]
+        );
     }
 }

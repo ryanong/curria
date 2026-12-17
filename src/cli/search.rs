@@ -29,7 +29,9 @@ pub fn run(
         SearchOutcome::NoEmbeddings => {
             match mode {
                 RankMode::MeanPool => {
-                    println!("No embeddings match. Run 'curria ingest' first, or relax the filters.")
+                    println!(
+                        "No embeddings match. Run 'curria ingest' first, or relax the filters."
+                    )
                 }
                 RankMode::MaxPool => println!(
                     "No per-chunk embeddings match. Section search needs tracks ingested by \
@@ -39,7 +41,11 @@ pub fn run(
             Ok(())
         }
         SearchOutcome::Ranked(hits) => {
-            print_results(&hits, describe_order(&report.unwanted, &hits, mode), explain);
+            print_results(
+                &hits,
+                describe_order(&report.unwanted, &hits, mode),
+                explain,
+            );
             Ok(())
         }
     }
@@ -48,7 +54,9 @@ pub fn run(
 fn describe_unwanted(term: &Unwanted) -> String {
     match term {
         Unwanted::Sound(sound) => format!("Tracks like \"{sound}\" rank lower."),
-        Unwanted::Tag(name) => format!("Tracks you tagged {name} are excluded; unrated suggestions stay."),
+        Unwanted::Tag(name) => {
+            format!("Tracks you tagged {name} are excluded; unrated suggestions stay.")
+        }
     }
 }
 
@@ -60,7 +68,10 @@ fn describe_order(unwanted: &[Unwanted], hits: &[SearchHit], mode: RankMode) -> 
         RankMode::MeanPool => "whole-track similarity (mean of chunk embeddings)",
         RankMode::MaxPool => "best-matching section (max over chunk embeddings)",
     };
-    if unwanted.iter().any(|term| matches!(term, Unwanted::Sound(_))) {
+    if unwanted
+        .iter()
+        .any(|term| matches!(term, Unwanted::Sound(_)))
+    {
         return format!(
             "{wanted}, less similarity to the unwanted sounds. Score covers the wanted words \
              only, so it may not fall steadily"
@@ -71,7 +82,11 @@ fn describe_order(unwanted: &[Unwanted], hits: &[SearchHit], mode: RankMode) -> 
 
 /// Every label in full, so a partly one is never cut off and read as a yes.
 fn describe_labels(labels: &[Label]) -> String {
-    labels.iter().map(describe_label).collect::<Vec<_>>().join(", ")
+    labels
+        .iter()
+        .map(describe_label)
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 fn describe_label(label: &Label) -> String {
@@ -87,7 +102,17 @@ fn print_results(hits: &[SearchHit], order: String, explain: bool) {
     // are shown side by side so a disagreement is visible rather than hidden.
     println!(
         "\n{:<5} {:<28} {:<22} {:>7} {:>7} {:>7} {:>7} {:<15} {:>7} {:>8} {:>7}",
-        "Rank", "Title", "Artist", "BPM~", "BPM*", "Key~", "Key*", "Labels", "Score", "At", "Homog."
+        "Rank",
+        "Title",
+        "Artist",
+        "BPM~",
+        "BPM*",
+        "Key~",
+        "Key*",
+        "Labels",
+        "Score",
+        "At",
+        "Homog."
     );
     println!("{:-<130}", "");
 
@@ -133,16 +158,16 @@ fn print_results(hits: &[SearchHit], order: String, explain: bool) {
             .and_then(|camelot| {
                 features
                     .and_then(|f| f.overall_key())
-                    .map(|(tonic, major)| {
-                        format!("{camelot} {}", key_name(tonic, major))
-                    })
+                    .map(|(tonic, major)| format!("{camelot} {}", key_name(tonic, major)))
             })
             .unwrap_or_else(|| "-".to_string());
 
         let label_display = describe_labels(&hit.labels);
 
         // No score when the query only says what is unwanted.
-        let score = result.score.map_or_else(|| "-".to_string(), |score| format!("{score:.4}"));
+        let score = result
+            .score
+            .map_or_else(|| "-".to_string(), |score| format!("{score:.4}"));
 
         // Only section search has a meaningful offset to report.
         let at = result
@@ -203,7 +228,6 @@ fn print_results(hits: &[SearchHit], order: String, explain: bool) {
          computed values across the whole library. Homog. is the mean pairwise \
          similarity between a track's chunks — blank where undefined."
     );
-
 }
 
 #[cfg(test)]

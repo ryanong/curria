@@ -75,7 +75,10 @@ impl EvalSample {
     /// Whether a prediction of `label` can be right or wrong for this sample:
     /// it is a positive or a negative example, not partly or unrated.
     pub fn is_clear(&self, label: usize) -> bool {
-        matches!(self.role(label), Some(Example::Positive | Example::Negative))
+        matches!(
+            self.role(label),
+            Some(Example::Positive | Example::Negative)
+        )
     }
 
     fn role(&self, label: usize) -> Option<Example> {
@@ -160,7 +163,6 @@ impl EvalReport {
         let min = considered.iter().cloned().fold(f64::MAX, f64::min);
         Some(max - min)
     }
-
 }
 
 /// Container format of a track path, lowercased; `unknown` when absent.
@@ -188,12 +190,13 @@ pub fn duration_bucket(duration_secs: Option<f64>) -> &'static str {
 fn split_hash(song: &SongKey, seed: u64) -> u64 {
     const FNV_OFFSET: u64 = 0xCBF2_9CE4_8422_2325;
     const FNV_PRIME: u64 = 0x0000_0100_0000_01B3;
-    let song_hash = song
-        .as_str()
-        .bytes()
-        .fold(FNV_OFFSET, |hash, byte| (hash ^ u64::from(byte)).wrapping_mul(FNV_PRIME));
+    let song_hash = song.as_str().bytes().fold(FNV_OFFSET, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(FNV_PRIME)
+    });
 
-    let mut x = song_hash.wrapping_add(seed).wrapping_add(0x9E37_79B9_7F4A_7C15);
+    let mut x = song_hash
+        .wrapping_add(seed)
+        .wrapping_add(0x9E37_79B9_7F4A_7C15);
     x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
     x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
     x ^ (x >> 31)
@@ -215,7 +218,9 @@ pub fn deterministic_split(
     holdout_fraction: f64,
     seed: u64,
 ) -> (Vec<&EvalSample>, Vec<&EvalSample>) {
-    samples.iter().partition(|sample| !is_held_out(&sample.song, holdout_fraction, seed))
+    samples
+        .iter()
+        .partition(|sample| !is_held_out(&sample.song, holdout_fraction, seed))
 }
 
 fn stack(
@@ -248,14 +253,8 @@ fn stack(
 ///
 /// Tracks with no analysis row contribute nothing: an absent record is not a
 /// data point, and counting it would be imputation by another route.
-pub fn fit_standardizer(
-    train: &[&EvalSample],
-    groups: &[FeatureGroup],
-) -> FeatureStandardizer {
-    let training: Vec<AudioFeatures> = train
-        .iter()
-        .filter_map(|s| s.computed.clone())
-        .collect();
+pub fn fit_standardizer(train: &[&EvalSample], groups: &[FeatureGroup]) -> FeatureStandardizer {
+    let training: Vec<AudioFeatures> = train.iter().filter_map(|s| s.computed.clone()).collect();
     FeatureStandardizer::fit(groups, &training)
 }
 
@@ -336,7 +335,11 @@ fn per_label_metrics(
         let mut tn = 0usize;
         let mut n_test_positive = 0usize;
 
-        for (row, sample) in probs.iter().zip(test).filter(|(_, sample)| sample.is_clear(i)) {
+        for (row, sample) in probs
+            .iter()
+            .zip(test)
+            .filter(|(_, sample)| sample.is_clear(i))
+        {
             let true_pos = sample.is_positive(i);
             let pred_pos = row.get(i).copied().unwrap_or(0.0) >= 0.5;
             if true_pos {
@@ -350,10 +353,7 @@ fn per_label_metrics(
             }
         }
 
-        let n_train_positive = train
-            .iter()
-            .filter(|s| s.is_positive(i))
-            .count();
+        let n_train_positive = train.iter().filter(|s| s.is_positive(i)).count();
         let n_test = tp + fp + fn_count + tn;
         let n_clear = n_test + train.iter().filter(|s| s.is_clear(i)).count();
 
@@ -471,7 +471,15 @@ pub fn train_and_evaluate_detailed<'a>(
     }
 
     let (train, test) = deterministic_split(samples, HOLDOUT_FRACTION, split_seed);
-    train_and_evaluate_split(&train, &test, label_names, groups, settings, device, progress)
+    train_and_evaluate_split(
+        &train,
+        &test,
+        label_names,
+        groups,
+        settings,
+        device,
+        progress,
+    )
 }
 
 /// Train and evaluate on an explicit train/test partition of the samples.
@@ -507,8 +515,7 @@ pub fn train_and_evaluate_split<'a>(
     let standardizer = fit_standardizer(train, groups);
 
     let (train_features, train_labels) = stack(train, num_labels, &standardizer, device)?;
-    let classifier =
-        MultiLabelClassifier::new(train_features.dims()[1], num_labels, device)?;
+    let classifier = MultiLabelClassifier::new(train_features.dims()[1], num_labels, device)?;
     classifier.train(
         &train_features,
         &train_labels,
@@ -543,11 +550,8 @@ pub fn train_and_evaluate_split<'a>(
         .max_by_key(|(_, c)| **c)
         .map(|(i, _)| i)
         .unwrap_or(0);
-    let majority_baseline = test
-        .iter()
-        .filter(|s| s.is_positive(majority))
-        .count() as f64
-        / test.len() as f64;
+    let majority_baseline =
+        test.iter().filter(|s| s.is_positive(majority)).count() as f64 / test.len() as f64;
 
     let (label_names_out, per_label) = per_label_metrics(&rows, test, train, label_names);
 
@@ -559,7 +563,9 @@ pub fn train_and_evaluate_split<'a>(
             in_sample,
             majority_baseline,
             by_format: stratified(&rows, test, |s| s.format.clone()),
-            by_duration: stratified(&rows, test, |s| duration_bucket(s.duration_secs).to_string()),
+            by_duration: stratified(&rows, test, |s| {
+                duration_bucket(s.duration_secs).to_string()
+            }),
             label_names: label_names_out,
             per_label,
         },
@@ -592,7 +598,11 @@ mod tests {
         let (train_b, test_b) = deterministic_split(&samples, 0.2, SPLIT_SEED);
 
         assert_eq!(train_a.len() + test_a.len(), 100);
-        assert!((10..=30).contains(&test_a.len()), "about a fifth, got {}", test_a.len());
+        assert!(
+            (10..=30).contains(&test_a.len()),
+            "about a fifth, got {}",
+            test_a.len()
+        );
 
         let ids = |v: &Vec<&EvalSample>| v.iter().map(|s| s.clap[0] as i32).collect::<Vec<_>>();
         assert_eq!(ids(&test_a), ids(&test_b), "split must be reproducible");
@@ -644,7 +654,10 @@ mod tests {
         let (train, test) = deterministic_split(&samples, 0.2, SPLIT_SEED);
 
         assert!(!test.is_empty());
-        assert!(test.iter().all(|held_out| train.iter().all(|s| s.song != held_out.song)));
+        assert!(
+            test.iter()
+                .all(|held_out| train.iter().all(|s| s.song != held_out.song))
+        );
     }
 
     #[test]
@@ -664,10 +677,12 @@ mod tests {
         assert_eq!(format_of_path("/music/none"), "unknown");
     }
 
-
     /// A sample with one label, playing `role` for it.
     fn with_role(role: Option<Example>) -> EvalSample {
-        EvalSample { roles: vec![role], ..sample(0, "mp3", 300.0) }
+        EvalSample {
+            roles: vec![role],
+            ..sample(0, "mp3", 300.0)
+        }
     }
 
     /// The only label's metrics over held-out samples given as role and score.
@@ -675,7 +690,9 @@ mod tests {
         let samples: Vec<EvalSample> = held_out.iter().map(|(role, _)| with_role(*role)).collect();
         let probs: Vec<Vec<f32>> = held_out.iter().map(|(_, score)| vec![*score]).collect();
         let test: Vec<&EvalSample> = samples.iter().collect();
-        per_label_metrics(&probs, &test, &[], &["A".to_string()]).1.remove(0)
+        per_label_metrics(&probs, &test, &[], &["A".to_string()])
+            .1
+            .remove(0)
     }
 
     #[test]
@@ -691,7 +708,10 @@ mod tests {
             for score in [0.1, 0.9] {
                 let metrics = metrics_of(&[&clear[..], &[(role, score)]].concat());
                 assert_eq!(metrics.recall, expected.recall, "{role:?} scored {score}");
-                assert_eq!(metrics.precision, expected.precision, "{role:?} scored {score}");
+                assert_eq!(
+                    metrics.precision, expected.precision,
+                    "{role:?} scored {score}"
+                );
             }
         }
     }
@@ -706,7 +726,13 @@ mod tests {
         let n_positive = 81;
 
         let samples: Vec<EvalSample> = (0..n)
-            .map(|i| with_role(Some(if i < n_positive { Example::Positive } else { Example::Negative })))
+            .map(|i| {
+                with_role(Some(if i < n_positive {
+                    Example::Positive
+                } else {
+                    Example::Negative
+                }))
+            })
             .collect();
         let test: Vec<&EvalSample> = samples.iter().collect();
         let train: Vec<&EvalSample> = Vec::new();

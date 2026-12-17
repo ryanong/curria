@@ -6,16 +6,26 @@ use anyhow::{Result, anyhow, bail};
 use std::path::PathBuf;
 
 use crate::catalog::home::{
-    HomeLibrary, HomePlaylistId, HomeRepository, HomeSnapshot, HomeTrackId, PlaylistKind, ensure_writable,
+    HomeLibrary, HomePlaylistId, HomeRepository, HomeSnapshot, HomeTrackId, PlaylistKind,
+    ensure_writable,
 };
 use crate::infra::db::Db;
 
 /// One narrow change to the home's playlists.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlaylistWrite {
-    AddTrack { playlist: HomePlaylistId, track: HomeTrackId },
-    CreatePlaylist { parent: Option<HomePlaylistId>, name: String },
-    CreateFolder { parent: Option<HomePlaylistId>, name: String },
+    AddTrack {
+        playlist: HomePlaylistId,
+        track: HomeTrackId,
+    },
+    CreatePlaylist {
+        parent: Option<HomePlaylistId>,
+        name: String,
+    },
+    CreateFolder {
+        parent: Option<HomePlaylistId>,
+        name: String,
+    },
 }
 
 /// What a batch did.
@@ -53,16 +63,19 @@ pub fn apply(home: &mut dyn HomeLibrary, writes: &[PlaylistWrite]) -> Result<Wri
     for write in writes {
         check_target(&snapshot, write)?;
     }
-    let mut report = WriteReport { backup: home.back_up()?, ..Default::default() };
+    let mut report = WriteReport {
+        backup: home.back_up()?,
+        ..Default::default()
+    };
     for write in writes {
         match write {
             PlaylistWrite::AddTrack { playlist, track } => home.add_to_playlist(playlist, track)?,
-            PlaylistWrite::CreatePlaylist { parent, name } => {
-                report.created.push(home.create_playlist(parent.as_ref(), name)?)
-            }
-            PlaylistWrite::CreateFolder { parent, name } => {
-                report.created.push(home.create_folder(parent.as_ref(), name)?)
-            }
+            PlaylistWrite::CreatePlaylist { parent, name } => report
+                .created
+                .push(home.create_playlist(parent.as_ref(), name)?),
+            PlaylistWrite::CreateFolder { parent, name } => report
+                .created
+                .push(home.create_folder(parent.as_ref(), name)?),
         }
         report.applied += 1;
     }
@@ -75,12 +88,21 @@ fn check_target(snapshot: &HomeSnapshot, write: &PlaylistWrite) -> Result<()> {
         PlaylistWrite::AddTrack { playlist, .. } => match kind_of(snapshot, playlist)? {
             PlaylistKind::Playlist => Ok(()),
             PlaylistKind::Smart => {
-                bail!("'{}': smart playlists are rule-based and cannot be added to", playlist.0)
+                bail!(
+                    "'{}': smart playlists are rule-based and cannot be added to",
+                    playlist.0
+                )
             }
             PlaylistKind::Folder => bail!("'{}' is a folder, not a playlist", playlist.0),
         },
-        PlaylistWrite::CreatePlaylist { parent: Some(parent), .. }
-        | PlaylistWrite::CreateFolder { parent: Some(parent), .. } => match kind_of(snapshot, parent)? {
+        PlaylistWrite::CreatePlaylist {
+            parent: Some(parent),
+            ..
+        }
+        | PlaylistWrite::CreateFolder {
+            parent: Some(parent),
+            ..
+        } => match kind_of(snapshot, parent)? {
             PlaylistKind::Folder => Ok(()),
             _ => bail!("'{}' is not a folder", parent.0),
         },

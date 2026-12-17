@@ -29,13 +29,16 @@ impl<'a> FeatureRepository<'a> {
         features: &AudioFeatures,
         analyzer_version: i64,
     ) -> Result<()> {
-        let json = serde_json::to_string(features)
-            .context("Failed to serialize computed features")?;
+        let json =
+            serde_json::to_string(features).context("Failed to serialize computed features")?;
         // A tempo is only reported when the track actually has a pulse. A
         // candidate list that exists but failed the confidence threshold does
         // not become a filterable BPM, because a filter that matched it would
         // be matching against a number we do not believe.
-        let primary_bpm = features.has_pulse().then(|| features.primary_tempo()).flatten();
+        let primary_bpm = features
+            .has_pulse()
+            .then(|| features.primary_tempo())
+            .flatten();
         let mode = features.mode.map(|m| match m {
             Mode::Major => "major",
             Mode::Minor => "minor",

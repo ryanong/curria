@@ -32,9 +32,17 @@ pub fn relative_id(base: &Path, path: &Path) -> Option<String> {
 pub fn relative_entry(from: &Path, to: &Path) -> String {
     let from: Vec<_> = from.components().collect();
     let to_components: Vec<_> = to.components().collect();
-    let shared = from.iter().zip(&to_components).take_while(|(a, b)| a == b).count();
+    let shared = from
+        .iter()
+        .zip(&to_components)
+        .take_while(|(a, b)| a == b)
+        .count();
     let mut parts: Vec<String> = vec!["..".to_string(); from.len() - shared];
-    parts.extend(to_components[shared..].iter().map(|c| c.as_os_str().to_string_lossy().into_owned()));
+    parts.extend(
+        to_components[shared..]
+            .iter()
+            .map(|c| c.as_os_str().to_string_lossy().into_owned()),
+    );
     parts.join("/")
 }
 

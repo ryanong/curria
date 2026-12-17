@@ -4,12 +4,13 @@ use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::component::button::Button;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Entity, FontWeight, IntoElement, ParentElement as _, Render,
-    Styled as _, Subscription, Window, div, px, rgb,
+    AnyElement, App, AppContext as _, Context, Entity, FontWeight, IntoElement, ParentElement as _,
+    Render, Styled as _, Subscription, Window, div, px, rgb,
 };
 
 use crate::look::{
-    self, ACCENT, BACKGROUND, BORDER, ON_ACCENT, ON_PARTLY, PAGE_MARGIN, PARTLY, SURFACE, TEXT, TEXT_MUTED, TEXT_SOFT,
+    self, ACCENT, BACKGROUND, BORDER, ON_ACCENT, ON_PARTLY, PAGE_MARGIN, PARTLY, SURFACE, TEXT,
+    TEXT_MUTED, TEXT_SOFT,
 };
 use crate::state::{Answer, LibraryState, TrackRow};
 use crate::ui::controls::{PlayButton, filled_button, outlined_button, plain_button};
@@ -32,10 +33,21 @@ impl PlayerBar {
             cx.observe(&state, |_, _, cx| cx.notify()),
             cx.subscribe_in(&new_tag, window, Self::on_tag_input),
         ];
-        Self { state, new_tag, adding_tag: false, _subscriptions: subscriptions }
+        Self {
+            state,
+            new_tag,
+            adding_tag: false,
+            _subscriptions: subscriptions,
+        }
     }
 
-    fn on_tag_input(&mut self, _: &Entity<InputState>, event: &InputEvent, window: &mut Window, cx: &mut Context<Self>) {
+    fn on_tag_input(
+        &mut self,
+        _: &Entity<InputState>,
+        event: &InputEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if let InputEvent::PressEnter { .. } = event {
             self.add_typed_tag(window, cx);
         }
@@ -50,7 +62,8 @@ impl PlayerBar {
     fn add_typed_tag(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let typed = self.new_tag.read(cx).value().to_string();
         self.adding_tag = false;
-        self.new_tag.update(cx, |input, cx| input.set_value("", window, cx));
+        self.new_tag
+            .update(cx, |input, cx| input.set_value("", window, cx));
         self.state.update(cx, |state, cx| {
             state.add_tag_to_playing(&typed);
             cx.notify();
@@ -65,13 +78,17 @@ impl PlayerBar {
     }
 
     fn rate_buttons(&self, cx: &mut Context<Self>) -> Vec<Button> {
-        [("No", Answer::No, BORDER, TEXT), ("Partly", Answer::Partly, PARTLY, ON_PARTLY), ("Yes", Answer::Yes, ACCENT, ON_ACCENT)]
-            .into_iter()
-            .map(|(label, answer, fill, ink)| {
-                filled_button(label, label, fill, ink, cx)
-                    .on_click(cx.listener(move |this, _, _, cx| this.answer(answer, cx)))
-            })
-            .collect()
+        [
+            ("No", Answer::No, BORDER, TEXT),
+            ("Partly", Answer::Partly, PARTLY, ON_PARTLY),
+            ("Yes", Answer::Yes, ACCENT, ON_ACCENT),
+        ]
+        .into_iter()
+        .map(|(label, answer, fill, ink)| {
+            filled_button(label, label, fill, ink, cx)
+                .on_click(cx.listener(move |this, _, _, cx| this.answer(answer, cx)))
+        })
+        .collect()
     }
 
     fn render_question(&self, row: &TrackRow, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -109,7 +126,11 @@ impl PlayerBar {
         h_flex()
             .flex_none()
             .gap(px(10.))
-            .child(div().w(px(150.)).child(Input::new(&self.new_tag).aria_label("Tag name").h(px(44.))))
+            .child(
+                div()
+                    .w(px(150.))
+                    .child(Input::new(&self.new_tag).aria_label("Tag name").h(px(44.))),
+            )
             .child(
                 filled_button("add-tag", "Add", TEXT, BACKGROUND, cx)
                     .on_click(cx.listener(|this, _, window, cx| this.add_typed_tag(window, cx))),
@@ -119,14 +140,20 @@ impl PlayerBar {
 
     fn render_play_button(&self, title: &str, cx: &mut Context<Self>) -> Button {
         let playing = self.state.read(cx).player().is_playing();
-        PlayButton { playing, diameter: 56.0, icon: 20.0, fill: TEXT, ink: BACKGROUND }
-            .render("player-play", title, cx)
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.state.update(cx, |state, cx| {
-                    state.toggle_playback();
-                    cx.notify();
-                })
-            }))
+        PlayButton {
+            playing,
+            diameter: 56.0,
+            icon: 20.0,
+            fill: TEXT,
+            ink: BACKGROUND,
+        }
+        .render("player-play", title, cx)
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.state.update(cx, |state, cx| {
+                state.toggle_playback();
+                cx.notify();
+            })
+        }))
     }
 
     fn render_shape(&self, row: &TrackRow, cx: &App) -> AnyElement {
@@ -144,12 +171,20 @@ impl PlayerBar {
             height: 44.0,
             on_pick,
         };
-        div().flex_1().min_w(px(160.)).h(px(44.)).child(shape.render("player-shape")).into_any_element()
+        div()
+            .flex_1()
+            .min_w(px(160.))
+            .h(px(44.))
+            .child(shape.render("player-shape"))
+            .into_any_element()
     }
 
     fn render_tags(&self, row: &TrackRow, cx: &App) -> Vec<AnyElement> {
         let colours = self.state.read(cx).tag_colours();
-        row.tags.iter().map(|tag| tag_chip(tag, colours.of(&tag.name)).into_any_element()).collect()
+        row.tags
+            .iter()
+            .map(|tag| tag_chip(tag, colours.of(&tag.name)).into_any_element())
+            .collect()
     }
 
     fn render_song(&self, row: TrackRow, cx: &mut Context<Self>) -> AnyElement {
@@ -169,7 +204,12 @@ impl PlayerBar {
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(row.title.clone()),
                     )
-                    .child(div().truncate().text_color(rgb(TEXT_MUTED)).child(row.artist.clone())),
+                    .child(
+                        div()
+                            .truncate()
+                            .text_color(rgb(TEXT_MUTED))
+                            .child(row.artist.clone()),
+                    ),
             )
             .child(self.render_shape(&row, cx))
             .child(
@@ -195,6 +235,12 @@ impl Render for PlayerBar {
                 .child("Choose a song to play")
                 .into_any_element(),
         };
-        div().flex_none().px(px(PAGE_MARGIN)).py(px(18.)).bg(rgb(SURFACE)).text_color(rgb(TEXT)).child(body)
+        div()
+            .flex_none()
+            .px(px(PAGE_MARGIN))
+            .py(px(18.))
+            .bg(rgb(SURFACE))
+            .text_color(rgb(TEXT))
+            .child(body)
     }
 }

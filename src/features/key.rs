@@ -65,14 +65,10 @@ const MIN_SEGMENT_SECS: f64 = 20.0;
 
 /// Temperley's revised Krumhansl-Schmuckler profile for major keys, indexed by
 /// scale degree in semitones from the tonic.
-const MAJOR_PROFILE: [f64; 12] = [
-    5.0, 2.0, 3.5, 2.0, 4.5, 4.0, 2.0, 4.5, 2.0, 3.5, 1.5, 4.0,
-];
+const MAJOR_PROFILE: [f64; 12] = [5.0, 2.0, 3.5, 2.0, 4.5, 4.0, 2.0, 4.5, 2.0, 3.5, 1.5, 4.0];
 
 /// Temperley's revised profile for minor keys.
-const MINOR_PROFILE: [f64; 12] = [
-    5.0, 2.0, 3.5, 4.5, 2.0, 4.0, 2.0, 4.5, 3.5, 2.0, 1.5, 4.0,
-];
+const MINOR_PROFILE: [f64; 12] = [5.0, 2.0, 3.5, 4.5, 2.0, 4.0, 2.0, 4.5, 3.5, 2.0, 1.5, 4.0];
 
 /// Everything the key stage produces.
 #[derive(Debug, Clone, PartialEq)]
@@ -294,7 +290,11 @@ fn window_keys(series: &FrameSeries, profiles: &Profiles) -> Vec<WindowKey> {
         out.push(WindowKey {
             start_secs: (start as f64 * FRAME_SECS) as f32,
             end_secs: (end as f64 * FRAME_SECS) as f32,
-            key: if confidence >= WINDOW_THRESHOLD { key } else { None },
+            key: if confidence >= WINDOW_THRESHOLD {
+                key
+            } else {
+                None
+            },
             confidence,
         });
         start = end;
@@ -337,9 +337,8 @@ fn merge(windows: &[WindowKey]) -> Vec<KeySegment> {
                 // incremental mean rather than a running sum.
                 let old = (last.end_secs - last.start_secs) as f64;
                 let new = (w.end_secs - w.start_secs) as f64;
-                last.confidence =
-                    ((last.confidence as f64 * old + w.confidence as f64 * new) / (old + new))
-                        as f32;
+                last.confidence = ((last.confidence as f64 * old + w.confidence as f64 * new)
+                    / (old + new)) as f32;
                 last.end_secs = w.end_secs;
             }
             _ => runs.push(KeySegment {
@@ -590,7 +589,8 @@ mod tests {
 
         let key = analyse(&samples);
         assert_eq!(
-            key.modulation_count, 0,
+            key.modulation_count,
+            0,
             "a passing chord became {} modulations: {:?}",
             key.modulation_count,
             key.sequence

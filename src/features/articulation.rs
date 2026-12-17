@@ -385,7 +385,10 @@ mod tests {
         // its beat spacing.
         let sparse = analyse(&hits_with_tail(2.0, 0.6, 30.0)).decay_time;
         let dense = analyse(&hits_with_tail(0.5, 0.6, 30.0)).decay_time;
-        assert!(sparse.is_some(), "two-second gaps leave room for a 600 ms tail");
+        assert!(
+            sparse.is_some(),
+            "two-second gaps leave room for a 600 ms tail"
+        );
         assert_eq!(
             dense, None,
             "a tail that never completes must abstain rather than report the gap"
@@ -490,7 +493,6 @@ mod tests {
         assert_eq!(a.attack_sharpness, 0.0);
         assert_eq!(a.decay_time, None);
     }
-
 
     #[test]
     fn filter_spans_are_odd_so_they_can_be_centred() {

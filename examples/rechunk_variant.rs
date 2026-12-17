@@ -38,15 +38,15 @@
 use anyhow::{Context, Result, bail};
 use std::path::Path;
 
+use curria::Library;
+use curria::catalog::TrackId;
 use curria::embedding;
+use curria::embedding::encoder::{ClapAudioEncoder, detect_device};
+use curria::embedding::repository::{ChunkEmbedding, TrackEmbedding};
 use curria::signal::{
     CHUNK_DURATION_SECS, MAX_CHUNKS, MIN_CHUNKS, SPAN_END, SPAN_START, TARGET_SAMPLE_RATE,
     load_audio, resample,
 };
-use curria::embedding::encoder::{ClapAudioEncoder, detect_device};
-use curria::Library;
-use curria::catalog::TrackId;
-use curria::embedding::repository::{ChunkEmbedding, TrackEmbedding};
 
 /// A chunk placement rule: how many chunks, and over what fraction of the track.
 struct Variant {
@@ -184,7 +184,13 @@ fn main() -> Result<()> {
             skipped += 1;
             continue;
         }
-        match rechunk(&library, &mut encoder, track.id, Path::new(&track.path), &variant) {
+        match rechunk(
+            &library,
+            &mut encoder,
+            track.id,
+            Path::new(&track.path),
+            &variant,
+        ) {
             Ok(n) => {
                 done += 1;
                 chunks_written += n;
@@ -290,7 +296,11 @@ fn rechunk(
     let written = rows.len();
 
     let tx = library.db().transaction()?;
-    curria::embedding::repository::EmbeddingRepository::new(&tx).write(track_id, &TrackEmbedding::from_chunks(rows), embedding::VERSION)?;
+    curria::embedding::repository::EmbeddingRepository::new(&tx).write(
+        track_id,
+        &TrackEmbedding::from_chunks(rows),
+        embedding::VERSION,
+    )?;
     tx.commit()?;
     Ok(written)
 }

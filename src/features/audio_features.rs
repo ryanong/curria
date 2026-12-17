@@ -245,11 +245,7 @@ pub fn camelot_of(tonic: u8, major: bool) -> String {
     // Position on the circle of fifths, where C is 0, G is 1, D is 2 ...
     // Moving up a fifth is +7 semitones, and 7 is its own inverse mod 12
     // scaled: multiplying the semitone distance from C by 7 inverts the step.
-    let relative_major = if major {
-        tonic
-    } else {
-        (tonic + 3) % 12
-    };
+    let relative_major = if major { tonic } else { (tonic + 3) % 12 };
     let fifths = (relative_major as u32 * 7) % 12;
     // C major is 8B, and each step round the circle is +1.
     let number = (fifths + 8 - 1) % 12 + 1;
@@ -409,9 +405,21 @@ mod tests {
     fn the_record_round_trips_through_json() {
         let mut f = bare();
         f.tempo_candidates = vec![
-            TempoCandidate { bpm: 128.0, strength: 1.0, octave_of_primary: Some(1) },
-            TempoCandidate { bpm: 64.0, strength: 0.4, octave_of_primary: Some(-2) },
-            TempoCandidate { bpm: 97.3, strength: 0.2, octave_of_primary: None },
+            TempoCandidate {
+                bpm: 128.0,
+                strength: 1.0,
+                octave_of_primary: Some(1),
+            },
+            TempoCandidate {
+                bpm: 64.0,
+                strength: 0.4,
+                octave_of_primary: Some(-2),
+            },
+            TempoCandidate {
+                bpm: 97.3,
+                strength: 0.2,
+                octave_of_primary: None,
+            },
         ];
         f.mode = Some(Mode::Minor);
         let json = serde_json::to_string(&f).unwrap();

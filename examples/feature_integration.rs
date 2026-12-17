@@ -29,19 +29,21 @@ use anyhow::{Context, Result};
 use candle_core::Device;
 use std::path::PathBuf;
 
+use curria::Library;
+use curria::NoProgress;
+use curria::cli::presenters::print_eval_report;
 use curria::embedding::MUQ_VERSION;
 use curria::embedding::encoder::EMBEDDING_DIM;
 use curria::embedding::muq::MUQ_EMBEDDING_DIM;
+use curria::lab::StderrProgress;
+use curria::lab::repository::LabRepository;
 use curria::modeling::classifier;
-use curria::modeling::evaluation::{self, EvalReport, EvalSample, Evaluation, SPLIT_SEED, TrainingSettings};
+use curria::modeling::evaluation::{
+    self, EvalReport, EvalSample, Evaluation, SPLIT_SEED, TrainingSettings,
+};
 use curria::modeling::featurization::{FeatureGroup, RETAINED_GROUPS, columns_of};
 use curria::modeling::readiness::calibrate_thresholds;
 use curria::modeling::train_model;
-use curria::NoProgress;
-use curria::Library;
-use curria::cli::presenters::print_eval_report;
-use curria::lab::StderrProgress;
-use curria::lab::repository::LabRepository;
 
 /// Training length and step size. The production defaults (100 epochs at
 /// 0.001) barely move a 512-dim linear layer on this library; these are large
@@ -118,7 +120,10 @@ fn main() -> Result<()> {
 
     let (samples, paths, label_names) = load_samples(&library)?;
     if samples.is_empty() {
-        anyhow::bail!("no labeled tracks with embeddings found in {}", config.db.display());
+        anyhow::bail!(
+            "no labeled tracks with embeddings found in {}",
+            config.db.display()
+        );
     }
     let num_labels = label_names.len();
 
@@ -141,7 +146,12 @@ fn main() -> Result<()> {
         .filter(|i| label_names[*i] != "LYRICAL")
         .collect();
 
-    println!("Loaded {} labeled tracks ({} labels: {:?})", samples.len(), num_labels, label_names);
+    println!(
+        "Loaded {} labeled tracks ({} labels: {:?})",
+        samples.len(),
+        num_labels,
+        label_names
+    );
     println!(
         "Training: {} epochs at lr {}, weight decay {}, averaged over {} split seeds",
         config.epochs, config.learning_rate, config.weight_decay, config.seeds
@@ -160,7 +170,11 @@ fn main() -> Result<()> {
         ),
         (
             "+ dynamics",
-            vec![FeatureGroup::Tempo, FeatureGroup::Articulation, FeatureGroup::Dynamics],
+            vec![
+                FeatureGroup::Tempo,
+                FeatureGroup::Articulation,
+                FeatureGroup::Dynamics,
+            ],
         ),
         (
             "+ key",
@@ -181,28 +195,38 @@ fn main() -> Result<()> {
                 FeatureGroup::Spectral,
             ],
         ),
-        (
-            "+ stillness (all)",
-            FeatureGroup::ALL.to_vec(),
-        ),
+        ("+ stillness (all)", FeatureGroup::ALL.to_vec()),
     ];
 
-    println!("\n{:<22} {:>5} {:>9} {:>9} {:>9} {:>13} {:>10} {:>13} {:>13}", "feature set", "dim", "in-samp", "overall", "in-scope", "format gap", "dur gap", "Δ overall", "gap");
-    println!("{:-<22} {:-<5} {:-<9} {:-<9} {:-<9} {:-<13} {:-<10} {:-<13} {:-<13}", "", "", "", "", "", "", "", "", "");
+    println!(
+        "\n{:<22} {:>5} {:>9} {:>9} {:>9} {:>13} {:>10} {:>13} {:>13}",
+        "feature set",
+        "dim",
+        "in-samp",
+        "overall",
+        "in-scope",
+        "format gap",
+        "dur gap",
+        "Δ overall",
+        "gap"
+    );
+    println!(
+        "{:-<22} {:-<5} {:-<9} {:-<9} {:-<9} {:-<13} {:-<10} {:-<13} {:-<13}",
+        "", "", "", "", "", "", "", "", ""
+    );
 
     let mut rows = Vec::new();
     for (name, groups) in &ladder {
         let dim = EMBEDDING_DIM + MUQ_EMBEDDING_DIM + columns_of(groups).len();
-        let averages =
-            average_over_seeds(
-                &samples,
-                &label_names,
-                groups,
-                &in_scope,
-                &seeds,
-                &device,
-                &config,
-            )?;
+        let averages = average_over_seeds(
+            &samples,
+            &label_names,
+            groups,
+            &in_scope,
+            &seeds,
+            &device,
+            &config,
+        )?;
         rows.push((name, dim, averages));
     }
 
@@ -233,7 +257,11 @@ fn main() -> Result<()> {
     println!("\nThe two ends of the ladder, on the primary split seed:");
     let primary = seeds[0];
     for (name, groups) in [&ladder[0], &ladder[ladder.len() - 1]] {
-        let Evaluation { report, predictions: probs, held_out: test } = evaluation::train_and_evaluate_detailed(
+        let Evaluation {
+            report,
+            predictions: probs,
+            held_out: test,
+        } = evaluation::train_and_evaluate_detailed(
             &samples,
             &label_names,
             groups,
@@ -244,7 +272,10 @@ fn main() -> Result<()> {
         )?;
         print_eval_report(&report, &format!("{name} (seed {primary})"));
         let in_scope_acc = in_scope_top1(&probs, &test, &in_scope);
-        println!("  in-scope held-out top-1 (excluding LYRICAL): {:>6.1}%", in_scope_acc * 100.0);
+        println!(
+            "  in-scope held-out top-1 (excluding LYRICAL): {:>6.1}%",
+            in_scope_acc * 100.0
+        );
     }
 
     println!("\nHow to read this:");
@@ -275,20 +306,50 @@ struct LabelScores {
 fn compare_muq(samples: &[EvalSample], label_names: &[String]) -> Result<()> {
     let clap_only: Vec<EvalSample> = samples
         .iter()
-        .map(|s| EvalSample { muq: Vec::new(), ..s.clone() })
+        .map(|s| EvalSample {
+            muq: Vec::new(),
+            ..s.clone()
+        })
         .collect();
 
     let (before, before_top1) = score_over_splits(&clap_only, label_names)?;
     let (after, after_top1) = score_over_splits(samples, label_names)?;
 
-    println!("{} tracks, {COMPARISON_SPLITS} paired splits", samples.len());
-    println!("Overall top-1: {:.1}% -> {:.1}%", mean(&before_top1) * 100.0, mean(&after_top1) * 100.0);
+    println!(
+        "{} tracks, {COMPARISON_SPLITS} paired splits",
+        samples.len()
+    );
+    println!(
+        "Overall top-1: {:.1}% -> {:.1}%",
+        mean(&before_top1) * 100.0,
+        mean(&after_top1) * 100.0
+    );
     for (i, label) in label_names.iter().enumerate() {
         print_paired(label, "recall", &before[i].recall, &after[i].recall);
-        print_paired(label, "precision", &before[i].precision, &after[i].precision);
-        print_paired(label, "avg prec", &before[i].average_precision, &after[i].average_precision);
-        print_paired(label, "cal recall", &before[i].calibrated_recall, &after[i].calibrated_recall);
-        print_paired(label, "cal prec", &before[i].calibrated_precision, &after[i].calibrated_precision);
+        print_paired(
+            label,
+            "precision",
+            &before[i].precision,
+            &after[i].precision,
+        );
+        print_paired(
+            label,
+            "avg prec",
+            &before[i].average_precision,
+            &after[i].average_precision,
+        );
+        print_paired(
+            label,
+            "cal recall",
+            &before[i].calibrated_recall,
+            &after[i].calibrated_recall,
+        );
+        print_paired(
+            label,
+            "cal prec",
+            &before[i].calibrated_precision,
+            &after[i].calibrated_precision,
+        );
     }
     Ok(())
 }
@@ -306,7 +367,11 @@ fn score_over_splits(
         weight_decay: classifier::DEFAULT_WEIGHT_DECAY,
     };
     for split in 0..COMPARISON_SPLITS {
-        let Evaluation { report, predictions: probs, held_out: test } = evaluation::train_and_evaluate_detailed(
+        let Evaluation {
+            report,
+            predictions: probs,
+            held_out: test,
+        } = evaluation::train_and_evaluate_detailed(
             samples,
             label_names,
             RETAINED_GROUPS,
@@ -319,7 +384,9 @@ fn score_over_splits(
         for (i, (scores, metrics)) in labels.iter_mut().zip(&report.per_label).enumerate() {
             scores.recall.push(metrics.recall);
             scores.precision.push(metrics.precision);
-            scores.average_precision.push(average_precision(&probs, &test, i));
+            scores
+                .average_precision
+                .push(average_precision(&probs, &test, i));
             let (recall, precision) = calibrated_scores(&probs, &test, i);
             scores.calibrated_recall.push(recall);
             scores.calibrated_precision.push(precision);
@@ -369,7 +436,10 @@ fn calibrated_scores(probs: &[Vec<f32>], test: &[&EvalSample], label: usize) -> 
             carrying += usize::from(carries);
         }
     }
-    (hits as f64 / carrying.max(1) as f64, hits as f64 / predicted.max(1) as f64)
+    (
+        hits as f64 / carrying.max(1) as f64,
+        hits as f64 / predicted.max(1) as f64,
+    )
 }
 
 /// Both means, their difference in points, and on how many splits it rose.
@@ -415,7 +485,11 @@ fn average_over_seeds(
     let mut duration_gaps: Vec<f64> = Vec::new();
 
     for seed in seeds {
-        let Evaluation { report, predictions: probs, held_out: test } = evaluation::train_and_evaluate_detailed(
+        let Evaluation {
+            report,
+            predictions: probs,
+            held_out: test,
+        } = evaluation::train_and_evaluate_detailed(
             samples,
             label_names,
             groups,
@@ -494,7 +568,8 @@ fn run_holdout_comparison(
     holdout_paths: &[String],
 ) -> Result<()> {
     let num_labels = label_names.len();
-    let holdout: std::collections::HashSet<&str> = holdout_paths.iter().map(|s| s.as_str()).collect();
+    let holdout: std::collections::HashSet<&str> =
+        holdout_paths.iter().map(|s| s.as_str()).collect();
 
     let mut train: Vec<&EvalSample> = Vec::new();
     let mut test: Vec<&EvalSample> = Vec::new();
@@ -509,7 +584,11 @@ fn run_holdout_comparison(
     // Fall back to the deterministic split when the database records no holdout
     // table (e.g. a fresh library with no prior change run).
     if test.is_empty() || train.is_empty() {
-        let (t, e) = evaluation::deterministic_split(samples, evaluation::HOLDOUT_FRACTION, evaluation::SPLIT_SEED);
+        let (t, e) = evaluation::deterministic_split(
+            samples,
+            evaluation::HOLDOUT_FRACTION,
+            evaluation::SPLIT_SEED,
+        );
         train = t;
         test = e;
     }
@@ -534,7 +613,11 @@ fn run_holdout_comparison(
     // cleared the bar and the other five were dropped. Measuring ALL here
     // would report a feature set the shipped classifier never uses.
     let groups = RETAINED_GROUPS;
-    let Evaluation { report, predictions: probs, held_out: test_samples } = evaluation::train_and_evaluate_split(
+    let Evaluation {
+        report,
+        predictions: probs,
+        held_out: test_samples,
+    } = evaluation::train_and_evaluate_split(
         &train,
         &test,
         label_names,
@@ -543,7 +626,10 @@ fn run_holdout_comparison(
         &device,
         &StderrProgress,
     )?;
-    print_eval_report(&report, "Retained computed feature groups (the post-change feature set)");
+    print_eval_report(
+        &report,
+        "Retained computed feature groups (the post-change feature set)",
+    );
     let in_scope_acc = in_scope_top1(&probs, &test_samples, &in_scope);
     println!(
         "  in-scope held-out top-1 (excluding LYRICAL): {:>6.1}%",
@@ -592,11 +678,16 @@ fn load_samples(library: &Library) -> Result<(Vec<EvalSample>, Vec<String>, Vec<
         }
 
         samples.push(EvalSample {
-            song: songs.remove(&track.id).context("labeled track is not in the catalog")?,
+            song: songs
+                .remove(&track.id)
+                .context("labeled track is not in the catalog")?,
             clap,
             muq: muq.vector,
             computed,
-            roles: label_names.iter().map(|name| examples.role_for(name)).collect(),
+            roles: label_names
+                .iter()
+                .map(|name| examples.role_for(name))
+                .collect(),
             format: evaluation::format_of_path(&track.path),
             duration_secs: track.duration_secs,
         });

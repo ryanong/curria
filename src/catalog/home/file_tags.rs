@@ -91,18 +91,28 @@ pub(crate) fn read_file_tags(path: &Path) -> TrackMetadata {
 
 /// The file's first rating as 1 to 5 stars, the scale Rekordbox uses too.
 fn star_rating(tag: &Tag) -> Option<i32> {
-    tag.ratings().next().map(|popularimeter| i32::from(u8::from(popularimeter.rating)))
+    tag.ratings()
+        .next()
+        .map(|popularimeter| i32::from(u8::from(popularimeter.rating)))
 }
 
 /// Parse a year from a tag value, tolerating full dates like `1998-04-21`.
 fn parse_year(raw: &str) -> Option<i32> {
-    let digits: String = raw.trim().chars().take_while(|c| c.is_ascii_digit()).collect();
+    let digits: String = raw
+        .trim()
+        .chars()
+        .take_while(|c| c.is_ascii_digit())
+        .collect();
     digits.parse::<i32>().ok().filter(|y| *y > 0)
 }
 
 /// Parse a leading integer from a tag value, tolerating `3/12` forms.
 fn parse_leading_number(raw: &str) -> Option<i32> {
-    let digits: String = raw.trim().chars().take_while(|c| c.is_ascii_digit()).collect();
+    let digits: String = raw
+        .trim()
+        .chars()
+        .take_while(|c| c.is_ascii_digit())
+        .collect();
     digits.parse::<i32>().ok()
 }
 
@@ -115,7 +125,10 @@ mod tests {
     #[test]
     fn a_rating_is_read_as_stars() {
         let mut tag = Tag::new(TagType::Id3v2);
-        tag.insert_text(ItemKey::Popularimeter, Popularimeter::musicbee(StarRating::Four, 0).to_string());
+        tag.insert_text(
+            ItemKey::Popularimeter,
+            Popularimeter::musicbee(StarRating::Four, 0).to_string(),
+        );
 
         assert_eq!(star_rating(&tag), Some(4));
     }

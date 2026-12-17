@@ -9,8 +9,8 @@ use crate::catalog::{AudioSource, TrackId};
 use crate::embedding;
 use crate::embedding::muq_repository::MuqRepository;
 use crate::embedding::repository::EmbeddingRepository;
-use crate::features::{self, AudioFeatures};
 use crate::features::repository::FeatureRepository;
+use crate::features::{self, AudioFeatures};
 
 /// The ingredients of one track's feature vector.
 #[derive(Debug, Clone)]
@@ -68,7 +68,11 @@ impl<'a> TrackInputReader<'a> {
         let Some(computed) = self.features.get(track)? else {
             return Ok(Err(MissingInput::Features));
         };
-        Ok(Ok(TrackInputs { clap, muq: muq.vector, computed }))
+        Ok(Ok(TrackInputs {
+            clap,
+            muq: muq.vector,
+            computed,
+        }))
     }
 }
 

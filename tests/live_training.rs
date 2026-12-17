@@ -12,7 +12,10 @@ use curria::embedding::repository::{ChunkEmbedding, TrackEmbedding};
 use curria::embedding::{MUQ_VERSION, VERSION};
 use curria::features::{self, AudioFeatures};
 use curria::modeling::readiness::Trend;
-use curria::{Check, ClassifyOptions, Library, NoProgress, Progress, ReadinessAssessment, TrainOptions, TrainingError};
+use curria::{
+    Check, ClassifyOptions, Library, NoProgress, Progress, ReadinessAssessment, TrainOptions,
+    TrainingError,
+};
 
 /// Which of two clearly different sounds a song has.
 #[derive(Clone, Copy)]
@@ -31,11 +34,27 @@ fn add_song(library: &Library, name: &str, sound: Sound) -> TrackId {
 
     let mut clap = vec![0.0; 512];
     clap[sound as usize] = 1.0;
-    let chunk = ChunkEmbedding { chunk_index: 0, offset_secs: 0.0, embedding: clap };
-    library.embeddings().write(track, &TrackEmbedding::from_chunks(vec![chunk]), VERSION).unwrap();
-    let muq = MuqEmbedding { vector: vec![0.03125; MUQ_EMBEDDING_DIM], window_count: 1 };
-    library.muq_embeddings().write(track, &muq, MUQ_VERSION).unwrap();
-    library.features().upsert(track, &silent_features(), features::VERSION).unwrap();
+    let chunk = ChunkEmbedding {
+        chunk_index: 0,
+        offset_secs: 0.0,
+        embedding: clap,
+    };
+    library
+        .embeddings()
+        .write(track, &TrackEmbedding::from_chunks(vec![chunk]), VERSION)
+        .unwrap();
+    let muq = MuqEmbedding {
+        vector: vec![0.03125; MUQ_EMBEDDING_DIM],
+        window_count: 1,
+    };
+    library
+        .muq_embeddings()
+        .write(track, &muq, MUQ_VERSION)
+        .unwrap();
+    library
+        .features()
+        .upsert(track, &silent_features(), features::VERSION)
+        .unwrap();
     track
 }
 
@@ -79,14 +98,25 @@ fn tagged_library() -> Library {
 }
 
 fn update(library: &Library) -> i64 {
-    library.update_model().run(Check::Quick, &NoProgress).unwrap().trained.model_id
+    library
+        .update_model()
+        .run(Check::Quick, &NoProgress)
+        .unwrap()
+        .trained
+        .model_id
 }
 
 /// A full check, with few epochs since how well it fits does not matter.
 fn train_fully(library: &Library) -> i64 {
-    let options = TrainOptions { epochs: 2, ..TrainOptions::default() };
+    let options = TrainOptions {
+        epochs: 2,
+        ..TrainOptions::default()
+    };
     let model = library.train().run(&options, &NoProgress).unwrap().model_id;
-    library.classify().run(&ClassifyOptions::default(), &Device::Cpu).unwrap();
+    library
+        .classify()
+        .run(&ClassifyOptions::default(), &Device::Cpu)
+        .unwrap();
     model
 }
 
@@ -99,7 +129,10 @@ fn model_ids(library: &Library, table: &str, column: &str) -> Vec<i64> {
 
 fn label_on(library: &Library, track: TrackId, name: &str) -> Option<Option<u8>> {
     let labels = library.catalog().labels_for(track).unwrap();
-    labels.iter().find(|label| label.name == name).map(|label| label.fit.map(Fit::value))
+    labels
+        .iter()
+        .find(|label| label.name == name)
+        .map(|label| label.fit.map(Fit::value))
 }
 
 /// Counts the models a run fits, from the note each fit starts with.
@@ -140,7 +173,13 @@ fn a_quick_check_fits_two_models_and_stores_verdicts_without_curves() {
 
     assert_eq!(*fits.0.lock().unwrap(), 2);
     let verdicts = library.models().readiness(report.trained.model_id).unwrap();
-    assert_eq!(verdicts.iter().map(|v| v.label.as_str()).collect::<Vec<_>>(), ["FLOWING", "STILL"]);
+    assert_eq!(
+        verdicts
+            .iter()
+            .map(|v| v.label.as_str())
+            .collect::<Vec<_>>(),
+        ["FLOWING", "STILL"]
+    );
     assert!(verdicts.iter().all(|v| v.trend.is_none()));
     assert!(library.models().latest_curve_findings().unwrap().is_empty());
 }
@@ -154,8 +193,14 @@ fn a_quick_update_replaces_only_the_previous_quick_model() {
     let latest = update(&library);
 
     assert_eq!(model_ids(&library, "models", "id"), [full, latest]);
-    assert_eq!(model_ids(&library, "label_scores", "model_id"), [full, latest]);
-    assert_eq!(model_ids(&library, "label_readiness", "model_id"), [full, latest]);
+    assert_eq!(
+        model_ids(&library, "label_scores", "model_id"),
+        [full, latest]
+    );
+    assert_eq!(
+        model_ids(&library, "label_readiness", "model_id"),
+        [full, latest]
+    );
 }
 
 #[test]
@@ -166,8 +211,11 @@ fn a_quick_verdict_is_reported_with_the_last_full_checks_findings() {
 
     update(&library);
 
-    let ReadinessAssessment::Measured { verdicts, curve_findings, .. } =
-        library.assess_readiness().run().unwrap()
+    let ReadinessAssessment::Measured {
+        verdicts,
+        curve_findings,
+        ..
+    } = library.assess_readiness().run().unwrap()
     else {
         panic!("expected verdicts")
     };
@@ -192,7 +240,10 @@ fn an_update_withdraws_a_stale_suggestion_and_adds_the_one_that_fits() {
 fn an_update_never_changes_a_rating() {
     let library = tagged_library();
     let driving = add_song(&library, "new", Sound::Driving);
-    library.catalog().assign(driving, "STILL", Fit::new(3).unwrap()).unwrap();
+    library
+        .catalog()
+        .assign(driving, "STILL", Fit::new(3).unwrap())
+        .unwrap();
 
     update(&library);
 
@@ -204,9 +255,16 @@ fn a_cancelled_update_keeps_the_previous_model_and_its_suggestions() {
     let library = tagged_library();
     let driving = add_song(&library, "new", Sound::Driving);
     let previous = update(&library);
-    library.catalog().assign(driving, "STILL", Fit::new(5).unwrap()).unwrap();
+    library
+        .catalog()
+        .assign(driving, "STILL", Fit::new(5).unwrap())
+        .unwrap();
 
-    let error = library.update_model().run(Check::Quick, &CancelAfterFitting::default()).err().unwrap();
+    let error = library
+        .update_model()
+        .run(Check::Quick, &CancelAfterFitting::default())
+        .err()
+        .unwrap();
 
     assert!(matches!(error, TrainingError::Cancelled), "{error:?}");
     assert_eq!(library.models().latest_id().unwrap(), Some(previous));
@@ -221,7 +279,14 @@ fn a_full_check_is_stale_once_a_rating_is_newer() {
     train_fully(&library);
     let fresh = library.assess_readiness().full_check_is_stale().unwrap();
 
-    library.db().conn().execute("UPDATE models SET trained_as_of = '2026-01-01 00:00:00'", []).unwrap();
+    library
+        .db()
+        .conn()
+        .execute(
+            "UPDATE models SET trained_as_of = '2026-01-01 00:00:00'",
+            [],
+        )
+        .unwrap();
 
     assert!(!fresh);
     assert!(library.assess_readiness().full_check_is_stale().unwrap());
@@ -231,7 +296,10 @@ fn a_full_check_is_stale_once_a_rating_is_newer() {
 
 /// A database as the previous version left it, holding one measured model.
 fn database_before_quick_checks() -> PathBuf {
-    let unique = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    let unique = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
     let path = std::env::temp_dir().join(format!("curria-before-quick-checks-{unique}.db"));
     let conn = rusqlite::Connection::open(&path).unwrap();
     conn.execute_batch(
@@ -270,7 +338,10 @@ fn a_library_from_before_quick_checks_keeps_its_models_and_verdicts() {
     let library = Library::open_with(&path, Default::default()).unwrap();
 
     assert_eq!(library.models().latest_id().unwrap(), Some(7));
-    assert_eq!(library.models().last_full_check_as_of().unwrap().as_deref(), Some("2026-12-01 10:00:00"));
+    assert_eq!(
+        library.models().last_full_check_as_of().unwrap().as_deref(),
+        Some("2026-12-01 10:00:00")
+    );
     let verdicts = library.models().readiness(7).unwrap();
     assert!(verdicts[0].ready);
     let findings = &library.models().latest_curve_findings().unwrap()["STILL"];

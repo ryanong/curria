@@ -52,7 +52,11 @@ impl Playlists {
 
     pub fn needs_decision(&mut self, label: String, outside: usize) {
         if let Some(playlist) = self.marking.take() {
-            self.decision = Some(PendingDecision { playlist, label, outside });
+            self.decision = Some(PendingDecision {
+                playlist,
+                label,
+                outside,
+            });
         }
     }
 

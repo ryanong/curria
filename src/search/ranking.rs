@@ -44,7 +44,9 @@ pub fn best_section_similarities(
     let mut best: BTreeMap<TrackId, (f32, f64)> = BTreeMap::new();
     for chunk in chunk_embeddings {
         let score = cosine_similarity(text_embedding, &chunk.embedding);
-        let entry = best.entry(chunk.track_id).or_insert((f32::MIN, chunk.offset_secs));
+        let entry = best
+            .entry(chunk.track_id)
+            .or_insert((f32::MIN, chunk.offset_secs));
         if score > entry.0 {
             *entry = (score, chunk.offset_secs);
         }
@@ -138,14 +140,19 @@ struct Ranked {
 
 fn ranking_scores(similarities: &[Similarity], unwanted: &UnwantedSounds) -> Vec<f32> {
     if unwanted.is_empty() {
-        return similarities.iter().map(|similarity| similarity.score).collect();
+        return similarities
+            .iter()
+            .map(|similarity| similarity.score)
+            .collect();
     }
     similarities
         .iter()
         .zip(standardized(similarities))
         // Chunk and track-level embeddings are written together, so every
         // track with a similarity has an unwanted score.
-        .map(|(similarity, score)| score - UNWANTED_WEIGHT * unwanted.strongest[&similarity.track_id])
+        .map(|(similarity, score)| {
+            score - UNWANTED_WEIGHT * unwanted.strongest[&similarity.track_id]
+        })
         .collect()
 }
 
@@ -154,12 +161,19 @@ fn ranking_scores(similarities: &[Similarity], unwanted: &UnwantedSounds) -> Vec
 fn standardized(similarities: &[Similarity]) -> Vec<f32> {
     let count = similarities.len() as f32;
     let mean = similarities.iter().map(|s| s.score).sum::<f32>() / count;
-    let variance = similarities.iter().map(|s| (s.score - mean).powi(2)).sum::<f32>() / count;
+    let variance = similarities
+        .iter()
+        .map(|s| (s.score - mean).powi(2))
+        .sum::<f32>()
+        / count;
     let deviation = variance.sqrt();
     if deviation <= f32::EPSILON {
         return vec![0.0; similarities.len()];
     }
-    similarities.iter().map(|s| (s.score - mean) / deviation).collect()
+    similarities
+        .iter()
+        .map(|s| (s.score - mean) / deviation)
+        .collect()
 }
 
 fn top_results(ranked: Vec<Ranked>, tracks: &[Track], limit: usize) -> Vec<SearchResult> {
@@ -171,7 +185,9 @@ fn top_results(ranked: Vec<Ranked>, tracks: &[Track], limit: usize) -> Vec<Searc
 
     // Ties break on id so ordering is stable.
     ranked.sort_by(|a, b| {
-        b.ranking_score.total_cmp(&a.ranking_score).then(a.track_id.cmp(&b.track_id))
+        b.ranking_score
+            .total_cmp(&a.ranking_score)
+            .then(a.track_id.cmp(&b.track_id))
     });
 
     ranked

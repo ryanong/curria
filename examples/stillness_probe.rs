@@ -42,12 +42,14 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 use rayon::prelude::*;
 
-use curria::features::frames::{ANALYSIS_SAMPLE_RATE, FRAME_RATE, FRAME_SECS, FrameCollector, FrameSeries};
-use curria::features::tempo;
-use curria::signal::{StreamResampler, WindowedDecoder};
 use curria::Library;
 use curria::catalog::{Track, TrackId};
+use curria::features::frames::{
+    ANALYSIS_SAMPLE_RATE, FRAME_RATE, FRAME_SECS, FrameCollector, FrameSeries,
+};
+use curria::features::tempo;
 use curria::lab::repository::LabRepository;
+use curria::signal::{StreamResampler, WindowedDecoder};
 
 /// Frames quieter than this, relative to the track's 95th-percentile frame
 /// energy, are treated as not sounding and excluded from every time-varying
@@ -122,7 +124,9 @@ fn main() -> Result<()> {
         if features.has_pulse() {
             continue;
         }
-        let Some(track) = tracks.get(id) else { continue };
+        let Some(track) = tracks.get(id) else {
+            continue;
+        };
         let Some(label) = library
             .catalog()
             .labels_for(*id)?
@@ -150,8 +154,14 @@ fn main() -> Result<()> {
         "Probing {} pulseless labelled tracks ({} STILL, {} FLOWING, {} FLOWING with a \
          human tempo held out)...",
         population.len(),
-        population.iter().filter(|(_, g)| *g == Group::Still).count(),
-        population.iter().filter(|(_, g)| *g == Group::Flowing).count(),
+        population
+            .iter()
+            .filter(|(_, g)| *g == Group::Still)
+            .count(),
+        population
+            .iter()
+            .filter(|(_, g)| *g == Group::Flowing)
+            .count(),
         population
             .iter()
             .filter(|(_, g)| *g == Group::FlowingMissedBeat)
@@ -347,10 +357,12 @@ fn combined_auc(names: &[&str], measured: &[(Group, Vec<Option<f64>>)]) -> (usiz
 
 /// Index of a named feature in a row, across both name lists.
 fn index_of(name: &str) -> Option<usize> {
-    CANDIDATES
-        .iter()
-        .position(|n| *n == name)
-        .or_else(|| CONTROLS.iter().position(|n| *n == name).map(|i| i + CANDIDATES.len()))
+    CANDIDATES.iter().position(|n| *n == name).or_else(|| {
+        CONTROLS
+            .iter()
+            .position(|n| *n == name)
+            .map(|i| i + CANDIDATES.len())
+    })
 }
 
 /// Print a lower-triangular Pearson correlation matrix over the named features.
@@ -643,7 +655,10 @@ fn decay_time(loudness: &[f64], onsets: &[usize]) -> Option<f64> {
         if end <= onset + 1 {
             continue;
         }
-        let peak = loudness[onset..end].iter().copied().fold(f64::MIN, f64::max);
+        let peak = loudness[onset..end]
+            .iter()
+            .copied()
+            .fold(f64::MIN, f64::max);
         let target = peak - DECAY_DROP_DB;
         if let Some(offset) = loudness[onset..end].iter().position(|&v| v <= target) {
             decays.push(offset as f64 * FRAME_SECS);
@@ -690,7 +705,10 @@ fn swell(loudness: &[f64], active: &[usize]) -> Option<(f64, f64)> {
         let correlation: f64 = (0..overlap).map(|i| centered[i] * centered[i + lag]).sum();
         // Normalized by the overlapping span's own energy so short lags are not
         // favoured simply for having more terms.
-        let norm: f64 = (0..overlap).map(|i| centered[i] * centered[i]).sum::<f64>().max(1e-12);
+        let norm: f64 = (0..overlap)
+            .map(|i| centered[i] * centered[i])
+            .sum::<f64>()
+            .max(1e-12);
         let score = correlation / norm;
         if score > best.0 {
             best = (score, lag as f64 / rate);

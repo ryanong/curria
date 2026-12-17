@@ -92,7 +92,12 @@ mod tests {
         search.receive(RequestId(2), report_ranking(&tracks, &[1]), &tracks);
         search.receive(RequestId(3), report_ranking(&tracks, &[2]), &tracks);
 
-        let shown: Vec<_> = search.hits().unwrap().iter().map(|l| l.track.id().0).collect();
+        let shown: Vec<_> = search
+            .hits()
+            .unwrap()
+            .iter()
+            .map(|l| l.track.id().0)
+            .collect();
         assert_eq!(shown, vec![2]);
     }
 }

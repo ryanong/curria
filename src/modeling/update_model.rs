@@ -28,14 +28,27 @@ impl<'a> UpdateModel<'a> {
     /// Train on the current ratings, then suggest and withdraw unrated labels
     /// by the new model. A failed or cancelled update changes nothing: the
     /// previous model, its verdicts and its suggestions stay in use.
-    pub fn run(&self, check: Check, progress: &dyn Progress) -> Result<UpdateReport, TrainingError> {
-        let options = TrainOptions { check, ..TrainOptions::default() };
+    pub fn run(
+        &self,
+        check: Check,
+        progress: &dyn Progress,
+    ) -> Result<UpdateReport, TrainingError> {
+        let options = TrainOptions {
+            check,
+            ..TrainOptions::default()
+        };
         let device = detect_device()?;
         let (trained, classified) =
             TrainModel::new(self.db, self.bar).run_then(&options, progress, |conn| {
-                let refresh = ClassifyOptions { reclassify_all: true, ..ClassifyOptions::default() };
+                let refresh = ClassifyOptions {
+                    reclassify_all: true,
+                    ..ClassifyOptions::default()
+                };
                 Ok(classify(conn, &refresh, &device)?)
             })?;
-        Ok(UpdateReport { trained, classified })
+        Ok(UpdateReport {
+            trained,
+            classified,
+        })
     }
 }

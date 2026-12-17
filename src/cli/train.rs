@@ -24,7 +24,9 @@ pub fn run(
         ..TrainOptions::default()
     };
 
-    let outcome = library.train().run(&options, &TerminalProgress::messages())?;
+    let outcome = library
+        .train()
+        .run(&options, &TerminalProgress::messages())?;
     present(&outcome);
     Ok(())
 }

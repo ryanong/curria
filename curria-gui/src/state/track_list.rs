@@ -44,8 +44,16 @@ impl TrackList {
 
     /// `tracks` without those the tag filter hides, in the same order.
     pub fn within_filter(&self, tracks: &Arc<Vec<ListedTrack>>) -> Arc<Vec<ListedTrack>> {
-        let Some(label) = &self.label_filter else { return tracks.clone() };
-        Arc::new(tracks.iter().filter(|listed| carries(listed, label)).cloned().collect())
+        let Some(label) = &self.label_filter else {
+            return tracks.clone();
+        };
+        Arc::new(
+            tracks
+                .iter()
+                .filter(|listed| carries(listed, label))
+                .cloned()
+                .collect(),
+        )
     }
 
     pub fn len(&self) -> usize {
@@ -97,7 +105,10 @@ mod tests {
     fn filtering_by_label_shows_only_tracks_carrying_it() {
         let mut list = TrackList::default();
         list.awaiting(RequestId(1));
-        list.receive(RequestId(1), vec![listed(1, &["techno"]), listed(2, &["house"])]);
+        list.receive(
+            RequestId(1),
+            vec![listed(1, &["techno"]), listed(2, &["house"])],
+        );
 
         list.filter_by_label(Some("techno".into()));
 
@@ -109,11 +120,26 @@ mod tests {
     fn search_hits_within_a_tag_filter_keep_their_rank() {
         let mut list = TrackList::default();
         list.awaiting(RequestId(1));
-        list.receive(RequestId(1), vec![listed(1, &["techno"]), listed(2, &["house"]), listed(3, &["techno"])]);
+        list.receive(
+            RequestId(1),
+            vec![
+                listed(1, &["techno"]),
+                listed(2, &["house"]),
+                listed(3, &["techno"]),
+            ],
+        );
         list.filter_by_label(Some("techno".into()));
-        let hits = Arc::new(vec![listed(3, &["techno"]), listed(2, &["house"]), listed(1, &["techno"])]);
+        let hits = Arc::new(vec![
+            listed(3, &["techno"]),
+            listed(2, &["house"]),
+            listed(1, &["techno"]),
+        ]);
 
-        let shown: Vec<_> = list.within_filter(&hits).iter().map(|l| l.track.id()).collect();
+        let shown: Vec<_> = list
+            .within_filter(&hits)
+            .iter()
+            .map(|l| l.track.id())
+            .collect();
 
         assert_eq!(shown, vec![TrackId(3), TrackId(1)]);
     }

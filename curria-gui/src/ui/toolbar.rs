@@ -1,8 +1,8 @@
 use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Entity, FontWeight, IntoElement, ParentElement as _, Render, SharedString,
-    Styled, Subscription, Window, div, px, rgb,
+    AnyElement, AppContext as _, Context, Entity, FontWeight, IntoElement, ParentElement as _,
+    Render, SharedString, Styled, Subscription, Window, div, px, rgb,
 };
 
 use crate::look::{self, BACKGROUND, BORDER, RAISED, TEXT, TEXT_MUTED, TEXT_SOFT};
@@ -10,7 +10,8 @@ use crate::state::LibraryState;
 use crate::ui::controls::{filled_button, plain_button};
 
 const ANY_TAG: &str = "Any tag";
-const HINT: &str = "Use your own words, and a minus for what you don't want, like -vocals or -STILL.";
+const HINT: &str =
+    "Use your own words, and a minus for what you don't want, like -vocals or -STILL.";
 
 /// The search box, what the search found, and the tag filter.
 pub struct Toolbar {
@@ -22,12 +23,23 @@ pub struct Toolbar {
 impl Toolbar {
     pub fn new(state: Entity<LibraryState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let search_input = cx.new(|cx| InputState::new(window, cx).placeholder("Anything"));
-        let subscriptions =
-            vec![cx.subscribe(&search_input, Self::on_search_input), cx.observe(&state, |_, _, cx| cx.notify())];
-        Self { state, search_input, _subscriptions: subscriptions }
+        let subscriptions = vec![
+            cx.subscribe(&search_input, Self::on_search_input),
+            cx.observe(&state, |_, _, cx| cx.notify()),
+        ];
+        Self {
+            state,
+            search_input,
+            _subscriptions: subscriptions,
+        }
     }
 
-    fn on_search_input(&mut self, input: Entity<InputState>, event: &InputEvent, cx: &mut Context<Self>) {
+    fn on_search_input(
+        &mut self,
+        input: Entity<InputState>,
+        event: &InputEvent,
+        cx: &mut Context<Self>,
+    ) {
         if let InputEvent::PressEnter { .. } = event {
             let query = input.read(cx).value().to_string();
             self.state.update(cx, |state, cx| {
@@ -38,7 +50,8 @@ impl Toolbar {
     }
 
     fn clear_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.search_input.update(cx, |input, cx| input.set_value("", window, cx));
+        self.search_input
+            .update(cx, |input, cx| input.set_value("", window, cx));
         self.state.update(cx, |state, cx| {
             state.clear_search();
             cx.notify();
@@ -46,31 +59,46 @@ impl Toolbar {
     }
 
     fn render_search_box(&self) -> impl IntoElement + use<> {
-        div().mt_1().pb(px(6.)).border_b_2().border_color(rgb(BORDER)).child(
-            Styled::h(Input::new(&self.search_input), px(look::size::SEARCH * 1.3))
-                .aria_label("Search")
-                .appearance(false)
-                .px_0()
-                .font_family(look::font::DISPLAY)
-                .font_weight(FontWeight::BOLD)
-                .text_size(px(look::size::SEARCH))
-                .line_height(px(look::size::SEARCH * 1.2)),
-        )
+        div()
+            .mt_1()
+            .pb(px(6.))
+            .border_b_2()
+            .border_color(rgb(BORDER))
+            .child(
+                Styled::h(Input::new(&self.search_input), px(look::size::SEARCH * 1.3))
+                    .aria_label("Search")
+                    .appearance(false)
+                    .px_0()
+                    .font_family(look::font::DISPLAY)
+                    .font_weight(FontWeight::BOLD)
+                    .text_size(px(look::size::SEARCH))
+                    .line_height(px(look::size::SEARCH * 1.2)),
+            )
     }
 
     fn tag_choice(&self, tag: Option<String>, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let chosen = self.state.read(cx).tracks().label_filter() == tag.as_deref();
-        let (fill, ink) = if chosen { (TEXT, BACKGROUND) } else { (RAISED, TEXT_SOFT) };
+        let (fill, ink) = if chosen {
+            (TEXT, BACKGROUND)
+        } else {
+            (RAISED, TEXT_SOFT)
+        };
         let name = tag.clone().unwrap_or_else(|| ANY_TAG.to_string());
-        filled_button(SharedString::from(format!("tag-{name}")), name, fill, ink, cx)
-            .rounded(px(9.))
-            .toggled(chosen)
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.state.update(cx, |state, cx| {
-                    state.filter_by_label(tag.clone());
-                    cx.notify();
-                });
-            }))
+        filled_button(
+            SharedString::from(format!("tag-{name}")),
+            name,
+            fill,
+            ink,
+            cx,
+        )
+        .rounded(px(9.))
+        .toggled(chosen)
+        .on_click(cx.listener(move |this, _, _, cx| {
+            this.state.update(cx, |state, cx| {
+                state.filter_by_label(tag.clone());
+                cx.notify();
+            });
+        }))
     }
 
     fn render_tag_choices(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -94,13 +122,23 @@ impl Toolbar {
         } else if search.found_no_embeddings() {
             "No songs can be searched yet. Run Ingest in Sources first.".to_string()
         } else {
-            format!("{} songs for \"{}\"", self.state.read(cx).shown_tracks().len(), search.query())
+            format!(
+                "{} songs for \"{}\"",
+                self.state.read(cx).shown_tracks().len(),
+                search.query()
+            )
         };
         Some(
             h_flex()
                 .min_w_0()
                 .gap_2()
-                .child(div().min_w_0().truncate().text_color(rgb(TEXT_MUTED)).child(status))
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .text_color(rgb(TEXT_MUTED))
+                        .child(status),
+                )
                 .child(
                     plain_button("clear-search", "Clear", TEXT_SOFT, cx)
                         .on_click(cx.listener(|this, _, window, cx| this.clear_search(window, cx))),

@@ -31,9 +31,18 @@ impl TrackColumn {
     /// that have no value first.
     pub fn compare(self, a: &TrackRow, b: &TrackRow) -> Ordering {
         match self {
-            Self::Shape => a.overall_intensity().partial_cmp(&b.overall_intensity()).unwrap_or(Ordering::Equal),
-            Self::Length => a.duration_secs.partial_cmp(&b.duration_secs).unwrap_or(Ordering::Equal),
-            _ => self.words(a).to_lowercase().cmp(&self.words(b).to_lowercase()),
+            Self::Shape => a
+                .overall_intensity()
+                .partial_cmp(&b.overall_intensity())
+                .unwrap_or(Ordering::Equal),
+            Self::Length => a
+                .duration_secs
+                .partial_cmp(&b.duration_secs)
+                .unwrap_or(Ordering::Equal),
+            _ => self
+                .words(a)
+                .to_lowercase()
+                .cmp(&self.words(b).to_lowercase()),
         }
     }
 
@@ -41,8 +50,17 @@ impl TrackColumn {
         match self {
             Self::Title => row.title.clone(),
             Self::Artist => row.artist.clone(),
-            Self::Tags => row.tags.iter().map(|tag| tag.name.as_str()).collect::<Vec<_>>().join(", "),
-            Self::Suggestion => row.suggestion.as_ref().map(|suggestion| suggestion.tag.clone()).unwrap_or_default(),
+            Self::Tags => row
+                .tags
+                .iter()
+                .map(|tag| tag.name.as_str())
+                .collect::<Vec<_>>()
+                .join(", "),
+            Self::Suggestion => row
+                .suggestion
+                .as_ref()
+                .map(|suggestion| suggestion.tag.clone())
+                .unwrap_or_default(),
             Self::Key => row.key.clone(),
             Self::Shape | Self::Length => String::new(),
         }
@@ -62,14 +80,24 @@ impl Sorting {
     pub fn choose(current: Option<Self>, column: TrackColumn) -> Option<Self> {
         match current {
             Some(sorting) if sorting.column == column && sorting.descending => None,
-            Some(sorting) if sorting.column == column => Some(Self { column, descending: true }),
-            _ => Some(Self { column, descending: false }),
+            Some(sorting) if sorting.column == column => Some(Self {
+                column,
+                descending: true,
+            }),
+            _ => Some(Self {
+                column,
+                descending: false,
+            }),
         }
     }
 
     pub fn compare(self, a: &TrackRow, b: &TrackRow) -> Ordering {
         let ascending = self.column.compare(a, b);
-        if self.descending { ascending.reverse() } else { ascending }
+        if self.descending {
+            ascending.reverse()
+        } else {
+            ascending
+        }
     }
 }
 
@@ -107,17 +135,38 @@ mod tests {
         let descending = Sorting::choose(ascending, TrackColumn::Key);
         let restored = Sorting::choose(descending, TrackColumn::Key);
 
-        assert_eq!(ascending, Some(Sorting { column: TrackColumn::Key, descending: false }));
-        assert_eq!(descending, Some(Sorting { column: TrackColumn::Key, descending: true }));
+        assert_eq!(
+            ascending,
+            Some(Sorting {
+                column: TrackColumn::Key,
+                descending: false
+            })
+        );
+        assert_eq!(
+            descending,
+            Some(Sorting {
+                column: TrackColumn::Key,
+                descending: true
+            })
+        );
         assert_eq!(restored, None);
     }
 
     #[test]
     fn choosing_another_column_starts_it_ascending() {
-        let by_key = Some(Sorting { column: TrackColumn::Key, descending: true });
+        let by_key = Some(Sorting {
+            column: TrackColumn::Key,
+            descending: true,
+        });
 
         let chosen = Sorting::choose(by_key, TrackColumn::Title);
 
-        assert_eq!(chosen, Some(Sorting { column: TrackColumn::Title, descending: false }));
+        assert_eq!(
+            chosen,
+            Some(Sorting {
+                column: TrackColumn::Title,
+                descending: false
+            })
+        );
     }
 }

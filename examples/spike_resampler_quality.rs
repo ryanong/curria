@@ -101,9 +101,7 @@ fn profiles() -> Vec<Profile> {
         Profile {
             name: "fft default",
             build: Some(|src| {
-                Box::new(
-                    Fft::<f32>::new(src as usize, 48_000, CHUNK, 1, FixedSync::Input).unwrap(),
-                )
+                Box::new(Fft::<f32>::new(src as usize, 48_000, CHUNK, 1, FixedSync::Input).unwrap())
             }),
         },
         Profile {
@@ -238,7 +236,12 @@ fn main() -> Result<()> {
     println!("{:-<86}", "");
 
     for profile in profiles() {
-        let in_band = db_at(&run(&profile, &fold_in_band, 96_000), 48_000, 8_000.0, 2_000);
+        let in_band = db_at(
+            &run(&profile, &fold_in_band, 96_000),
+            48_000,
+            8_000.0,
+            2_000,
+        );
         let near_nyq = db_at(
             &run(&profile, &fold_near_nyquist, 96_000),
             48_000,

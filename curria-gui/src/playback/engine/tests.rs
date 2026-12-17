@@ -120,8 +120,17 @@ fn rig(length_secs: u32) -> Rig {
     let output = FakeOutput::default();
     let opened = Arc::new(Mutex::new(Vec::new()));
     let seeks = Arc::new(Mutex::new(Vec::new()));
-    let songs = FakeSongs { length_secs, opened: opened.clone(), seeks: seeks.clone() };
-    Rig { engine: Engine::new(Box::new(songs), Box::new(output.clone())), output, opened, seeks }
+    let songs = FakeSongs {
+        length_secs,
+        opened: opened.clone(),
+        seeks: seeks.clone(),
+    };
+    Rig {
+        engine: Engine::new(Box::new(songs), Box::new(output.clone())),
+        output,
+        opened,
+        seeks,
+    }
 }
 
 #[test]
@@ -143,7 +152,10 @@ fn warming_up_without_an_output_says_nothing_until_a_song_is_played() {
     assert!(rig.engine.take_events().is_empty());
     rig.engine.play("/music/song.mp3", 0.0);
 
-    assert!(matches!(rig.engine.take_events().as_slice(), [PlaybackEvent::OutputLost { .. }]));
+    assert!(matches!(
+        rig.engine.take_events().as_slice(),
+        [PlaybackEvent::OutputLost { .. }]
+    ));
 }
 
 #[test]
@@ -239,7 +251,10 @@ fn starting_a_song_replaces_the_one_playing() {
 
     assert_eq!(rig.output.queued_frames(), 0);
     assert_eq!(rig.engine.position_secs(), Some(5.0));
-    assert_eq!(*rig.opened.lock().unwrap(), vec!["/music/first.mp3", "/music/second.mp3"]);
+    assert_eq!(
+        *rig.opened.lock().unwrap(),
+        vec!["/music/first.mp3", "/music/second.mp3"]
+    );
 }
 
 #[test]
@@ -253,7 +268,10 @@ fn a_missing_file_is_reported_and_the_song_playing_carries_on() {
 
     assert_eq!(
         rig.engine.take_events(),
-        vec![PlaybackEvent::CouldNotPlay { path: "/music/missing.mp3".into(), reason: OpenError::Missing }]
+        vec![PlaybackEvent::CouldNotPlay {
+            path: "/music/missing.mp3".into(),
+            reason: OpenError::Missing
+        }]
     );
     assert!(rig.engine.is_playing());
     assert_eq!(rig.engine.position_secs(), Some(20.0));
@@ -271,7 +289,10 @@ fn a_lost_output_pauses_at_the_position_and_is_reported() {
 
     assert!(!rig.engine.is_playing());
     assert_eq!(rig.engine.position_secs(), Some(40.0));
-    assert!(matches!(rig.engine.take_events().as_slice(), [PlaybackEvent::OutputLost { .. }]));
+    assert!(matches!(
+        rig.engine.take_events().as_slice(),
+        [PlaybackEvent::OutputLost { .. }]
+    ));
 }
 
 #[test]
@@ -298,5 +319,8 @@ fn with_no_output_a_song_is_not_started_and_the_app_carries_on() {
     rig.engine.play("/music/long.mp3", 0.0);
 
     assert!(!rig.engine.is_playing());
-    assert!(matches!(rig.engine.take_events().as_slice(), [PlaybackEvent::OutputLost { .. }]));
+    assert!(matches!(
+        rig.engine.take_events().as_slice(),
+        [PlaybackEvent::OutputLost { .. }]
+    ));
 }

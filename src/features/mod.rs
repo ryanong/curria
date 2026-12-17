@@ -6,11 +6,11 @@
 //! estimator then reads the projection of that series it needs, so the FFT is
 //! paid for once per frame rather than once per feature.
 
-pub(crate) mod articulation;
-pub(crate) mod dynamics;
 pub mod analyze_plan;
 pub mod analyze_tracks;
+pub(crate) mod articulation;
 pub mod audio_features;
+pub(crate) mod dynamics;
 pub mod frames;
 pub mod intensity;
 pub mod intensity_repository;

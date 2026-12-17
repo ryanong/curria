@@ -124,7 +124,11 @@ impl<'a> SearchLibrary<'a> {
         } else {
             SearchOutcome::Ranked(self.hits(results, &mut computed)?)
         };
-        Ok(SearchReport { notes: Vec::new(), unwanted, outcome })
+        Ok(SearchReport {
+            notes: Vec::new(),
+            unwanted,
+            outcome,
+        })
     }
 
     fn catalog(&self) -> CatalogRepository<'_> {
@@ -181,9 +185,10 @@ impl<'a> SearchLibrary<'a> {
             RankMode::MeanPool => {
                 whole_track_similarities(text_embedding, &self.embeddings().all_mean_embeddings()?)
             }
-            RankMode::MaxPool => {
-                best_section_similarities(text_embedding, &self.embeddings().all_chunk_embeddings()?)
-            }
+            RankMode::MaxPool => best_section_similarities(
+                text_embedding,
+                &self.embeddings().all_chunk_embeddings()?,
+            ),
         })
     }
 
@@ -216,7 +221,10 @@ impl<'a> SearchLibrary<'a> {
                 let id = result.track.id();
                 Ok(SearchHit {
                     labels: belonging_labels(&self.catalog(), id)?,
-                    homogeneity: self.embeddings().info(id)?.and_then(|info| info.homogeneity),
+                    homogeneity: self
+                        .embeddings()
+                        .info(id)?
+                        .and_then(|info| info.homogeneity),
                     computed: computed.remove(&id),
                     result,
                 })
@@ -238,7 +246,11 @@ fn unwanted_sounds(unwanted: &[Unwanted]) -> Vec<&str> {
 /// The labels a track belongs to: fits of 3 or more and unrated suggestions,
 /// never a label the user judged it not to fit.
 fn belonging_labels(catalog: &CatalogRepository, id: TrackId) -> Result<Vec<Label>> {
-    Ok(catalog.labels_for(id)?.into_iter().filter(Label::belongs).collect())
+    Ok(catalog
+        .labels_for(id)?
+        .into_iter()
+        .filter(Label::belongs)
+        .collect())
 }
 
 #[cfg(test)]
@@ -260,7 +272,10 @@ mod tests {
     }
 
     fn add_track(library: &Library, name: &str, sections: &[[f32; 4]]) -> TrackId {
-        let metadata = TrackMetadata { path: format!("/music/{name}.mp3"), ..Default::default() };
+        let metadata = TrackMetadata {
+            path: format!("/music/{name}.mp3"),
+            ..Default::default()
+        };
         let id = library.catalog().upsert_track(&metadata).unwrap();
         let chunks = sections
             .iter()
@@ -271,23 +286,40 @@ mod tests {
                 embedding: section.to_vec(),
             })
             .collect();
-        library.embeddings().write(id, &TrackEmbedding::from_chunks(chunks), VERSION).unwrap();
+        library
+            .embeddings()
+            .write(id, &TrackEmbedding::from_chunks(chunks), VERSION)
+            .unwrap();
         id
     }
 
-    fn search_in(library: &Library, query: &str, filters: &SearchFilters, mode: RankMode) -> SearchReport {
-        library.search().run_with_encoding(&encode, query, 10, filters, mode).unwrap()
+    fn search_in(
+        library: &Library,
+        query: &str,
+        filters: &SearchFilters,
+        mode: RankMode,
+    ) -> SearchReport {
+        library
+            .search()
+            .run_with_encoding(&encode, query, 10, filters, mode)
+            .unwrap()
     }
 
     fn search(library: &Library, query: &str) -> SearchReport {
-        search_in(library, query, &SearchFilters::default(), RankMode::MeanPool)
+        search_in(
+            library,
+            query,
+            &SearchFilters::default(),
+            RankMode::MeanPool,
+        )
     }
 
     fn results(report: SearchReport) -> Vec<(TrackId, Option<f32>)> {
         match report.outcome {
-            SearchOutcome::Ranked(hits) => {
-                hits.iter().map(|hit| (hit.result.track.id(), hit.result.score)).collect()
-            }
+            SearchOutcome::Ranked(hits) => hits
+                .iter()
+                .map(|hit| (hit.result.track.id(), hit.result.score))
+                .collect(),
             SearchOutcome::NoEmbeddings => Vec::new(),
         }
     }
@@ -314,7 +346,10 @@ mod tests {
         let library = Library::in_memory().unwrap();
         add_track(&library, "vocal", &[[0.6, 0.8, 0.0, 0.0]]);
 
-        assert_eq!(results(search(&library, "piano -vocals")), results(search(&library, "piano")));
+        assert_eq!(
+            results(search(&library, "piano -vocals")),
+            results(search(&library, "piano"))
+        );
     }
 
     #[test]
@@ -340,9 +375,17 @@ mod tests {
         for id in [vocal_match, instrumental_match] {
             library.catalog().assign(id, "KEPT", Fit::ASSIGNED).unwrap();
         }
-        let filters = SearchFilters { label: Some("KEPT".into()), ..Default::default() };
+        let filters = SearchFilters {
+            label: Some("KEPT".into()),
+            ..Default::default()
+        };
 
-        let filtered = ids(search_in(&library, "piano -vocals", &filters, RankMode::MeanPool));
+        let filtered = ids(search_in(
+            &library,
+            "piano -vocals",
+            &filters,
+            RankMode::MeanPool,
+        ));
         let mut unfiltered = ids(search(&library, "piano -vocals"));
         unfiltered.retain(|id| filtered.contains(id));
 
@@ -353,14 +396,30 @@ mod tests {
     #[test]
     fn section_search_judges_unwanted_sounds_on_the_whole_track() {
         let library = Library::in_memory().unwrap();
-        let mostly_vocal = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0]];
-        let instrumental = [[1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0], [0.0, 0.0, 0.0, 1.0]];
+        let mostly_vocal = [
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+        ];
+        let instrumental = [
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 0.0, 0.0, 1.0],
+            [0.0, 0.0, 0.0, 1.0],
+        ];
         let mostly_vocal = add_track(&library, "mostly vocal", &mostly_vocal);
         let instrumental = add_track(&library, "instrumental", &instrumental);
 
-        let report = search_in(&library, "piano -vocals", &SearchFilters::default(), RankMode::MaxPool);
+        let report = search_in(
+            &library,
+            "piano -vocals",
+            &SearchFilters::default(),
+            RankMode::MaxPool,
+        );
 
-        assert_eq!(results(report), [(instrumental, Some(1.0)), (mostly_vocal, Some(1.0))]);
+        assert_eq!(
+            results(report),
+            [(instrumental, Some(1.0)), (mostly_vocal, Some(1.0))]
+        );
     }
 
     #[test]
@@ -379,9 +438,18 @@ mod tests {
         let library = Library::in_memory().unwrap();
         let [perfect, belongs, partly, suggested] = ["perfect", "belongs", "partly", "suggested"]
             .map(|name| add_track(&library, name, &[[1.0, 0.0, 0.0, 0.0]]));
-        library.catalog().assign(perfect, "STILL", Fit::new(5).unwrap()).unwrap();
-        library.catalog().assign(belongs, "STILL", Fit::new(4).unwrap()).unwrap();
-        library.catalog().assign(partly, "STILL", Fit::new(3).unwrap()).unwrap();
+        library
+            .catalog()
+            .assign(perfect, "STILL", Fit::new(5).unwrap())
+            .unwrap();
+        library
+            .catalog()
+            .assign(belongs, "STILL", Fit::new(4).unwrap())
+            .unwrap();
+        library
+            .catalog()
+            .assign(partly, "STILL", Fit::new(3).unwrap())
+            .unwrap();
         library.catalog().suggest(suggested, "STILL").unwrap();
 
         assert_eq!(ids(search(&library, "piano -still")), [partly, suggested]);
@@ -391,14 +459,26 @@ mod tests {
     fn only_unwanted_tags_ask_for_a_description() {
         let library = Library::in_memory().unwrap();
         let track = add_track(&library, "still", &[[1.0, 0.0, 0.0, 0.0]]);
-        library.catalog().assign(track, "STILL", Fit::ASSIGNED).unwrap();
+        library
+            .catalog()
+            .assign(track, "STILL", Fit::ASSIGNED)
+            .unwrap();
 
         let error = library
             .search()
-            .run_with_encoding(&encode, "-STILL", 10, &SearchFilters::default(), RankMode::MeanPool)
+            .run_with_encoding(
+                &encode,
+                "-STILL",
+                10,
+                &SearchFilters::default(),
+                RankMode::MeanPool,
+            )
             .unwrap_err();
 
-        assert!(error.to_string().contains("Describe the sound you want"), "{error}");
+        assert!(
+            error.to_string().contains("Describe the sound you want"),
+            "{error}"
+        );
     }
 
     #[test]
@@ -408,12 +488,20 @@ mod tests {
         let strong = add_track(&library, "strong", &[[0.8, 0.6, 0.0, 0.0]]);
 
         for mode in [RankMode::MeanPool, RankMode::MaxPool] {
-            let ranked = results(search_in(&library, "piano", &SearchFilters::default(), mode));
+            let ranked = results(search_in(
+                &library,
+                "piano",
+                &SearchFilters::default(),
+                mode,
+            ));
             let order: Vec<_> = ranked.iter().map(|(id, _)| *id).collect();
             let scores: Vec<_> = ranked.iter().map(|(_, score)| score.unwrap()).collect();
 
             assert_eq!(order, [strong, weak], "{mode:?}");
-            assert!((scores[0] - 0.8).abs() < 1e-6 && (scores[1] - 0.6).abs() < 1e-6, "{scores:?}");
+            assert!(
+                (scores[0] - 0.8).abs() < 1e-6 && (scores[1] - 0.6).abs() < 1e-6,
+                "{scores:?}"
+            );
         }
     }
 
@@ -421,10 +509,19 @@ mod tests {
     fn the_report_says_how_each_unwanted_term_was_read() {
         let library = Library::in_memory().unwrap();
         let track = add_track(&library, "still", &[[1.0, 0.0, 0.0, 0.0]]);
-        library.catalog().assign(track, "STILL", Fit::ASSIGNED).unwrap();
+        library
+            .catalog()
+            .assign(track, "STILL", Fit::ASSIGNED)
+            .unwrap();
 
         let report = search(&library, "piano -vocals -still");
 
-        assert_eq!(report.unwanted, [Unwanted::Sound("vocals".into()), Unwanted::Tag("STILL".into())]);
+        assert_eq!(
+            report.unwanted,
+            [
+                Unwanted::Sound("vocals".into()),
+                Unwanted::Tag("STILL".into())
+            ]
+        );
     }
 }

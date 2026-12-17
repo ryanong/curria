@@ -22,19 +22,32 @@ impl Loaded {
     /// The position `by_secs` away, kept inside the song and at least
     /// `before_end` short of its end.
     pub fn position_after(&self, by_secs: f64, before_end: f64) -> f64 {
-        let latest = self.duration_secs.map_or(f64::INFINITY, |duration| (duration - before_end).max(0.0));
+        let latest = self
+            .duration_secs
+            .map_or(f64::INFINITY, |duration| (duration - before_end).max(0.0));
         (self.position_secs + by_secs).clamp(0.0, latest)
     }
 }
 
 impl Player {
     pub fn requested(&mut self, track: TrackId, path: String, duration_secs: Option<f64>) {
-        self.requested = Some(Loaded { track, path, duration_secs, position_secs: 0.0, playing: false, ended: false });
+        self.requested = Some(Loaded {
+            track,
+            path,
+            duration_secs,
+            position_secs: 0.0,
+            playing: false,
+            ended: false,
+        });
     }
 
     pub fn apply(&mut self, event: &PlaybackEvent) {
         match event {
-            PlaybackEvent::Started { path, duration_secs, from_secs } => self.start(path, *duration_secs, *from_secs),
+            PlaybackEvent::Started {
+                path,
+                duration_secs,
+                from_secs,
+            } => self.start(path, *duration_secs, *from_secs),
             PlaybackEvent::Position { secs } => self.move_to(*secs),
             PlaybackEvent::Resumed => self.set_playing(true),
             PlaybackEvent::Paused | PlaybackEvent::OutputLost { .. } => self.set_playing(false),
@@ -49,7 +62,9 @@ impl Player {
     }
 
     pub fn has_loaded(&self, track: TrackId) -> bool {
-        self.loaded.as_ref().is_some_and(|loaded| loaded.track == track)
+        self.loaded
+            .as_ref()
+            .is_some_and(|loaded| loaded.track == track)
     }
 
     pub fn is_playing(&self) -> bool {
@@ -57,14 +72,19 @@ impl Player {
     }
 
     pub fn playhead(&self, track: TrackId) -> Option<f32> {
-        let loaded = self.loaded.as_ref().filter(|loaded| loaded.track == track)?;
+        let loaded = self
+            .loaded
+            .as_ref()
+            .filter(|loaded| loaded.track == track)?;
         let duration = loaded.duration_secs.filter(|duration| *duration > 0.0)?;
         Some((loaded.position_secs / duration).clamp(0.0, 1.0) as f32)
     }
 
     /// Whether `path` is the song last asked for and it has not started yet.
     pub fn is_opening(&self, path: &str) -> bool {
-        self.requested.as_ref().is_some_and(|requested| requested.path == path)
+        self.requested
+            .as_ref()
+            .is_some_and(|requested| requested.path == path)
     }
 
     /// An answer about an earlier song leaves the latest request waiting.
@@ -73,7 +93,9 @@ impl Player {
     }
 
     fn start(&mut self, path: &str, duration_secs: Option<f64>, from_secs: f64) {
-        let Some(requested) = self.take_request_for(path) else { return };
+        let Some(requested) = self.take_request_for(path) else {
+            return;
+        };
         self.loaded = Some(Loaded {
             duration_secs: duration_secs.or(requested.duration_secs),
             position_secs: from_secs,
@@ -115,7 +137,11 @@ mod tests {
 
     fn started(player: &mut Player, track: i64, path: &str, duration: f64, from: f64) {
         player.requested(TrackId(track), path.into(), Some(duration));
-        player.apply(&PlaybackEvent::Started { path: path.into(), duration_secs: Some(duration), from_secs: from });
+        player.apply(&PlaybackEvent::Started {
+            path: path.into(),
+            duration_secs: Some(duration),
+            from_secs: from,
+        });
     }
 
     #[test]
@@ -190,7 +216,11 @@ mod tests {
         player.requested(TrackId(2), "/music/b.mp3".into(), None);
 
         for path in ["/music/a.mp3", "/music/b.mp3"] {
-            player.apply(&PlaybackEvent::Started { path: path.into(), duration_secs: None, from_secs: 0.0 });
+            player.apply(&PlaybackEvent::Started {
+                path: path.into(),
+                duration_secs: None,
+                from_secs: 0.0,
+            });
         }
 
         assert!(player.has_loaded(TrackId(2)));
@@ -202,7 +232,9 @@ mod tests {
         started(&mut player, 1, "/music/a.mp3", 240.0, 0.0);
         player.apply(&PlaybackEvent::Position { secs: 24.0 });
 
-        player.apply(&PlaybackEvent::OutputLost { reason: "unplugged".into() });
+        player.apply(&PlaybackEvent::OutputLost {
+            reason: "unplugged".into(),
+        });
 
         assert!(!player.is_playing());
         assert_eq!(player.playhead(TrackId(1)), Some(0.1));

@@ -6,7 +6,6 @@ use crate::catalog::Example;
 use crate::infra::progress::Progress;
 use crate::modeling::errors::TrainingError;
 
-
 /// Weight decay applied to the linear head by default.
 ///
 /// The head is fit on a few hundred examples with no other regularization, so
@@ -34,7 +33,12 @@ impl TrainingTargets {
     /// the pair out.
     pub fn new(rows: &[&[Option<Example>]], num_labels: usize, device: &Device) -> Result<Self> {
         let column = |value: fn(Option<Example>) -> f32| -> Result<Tensor> {
-            let values: Vec<f32> = rows.iter().copied().flatten().map(|&role| value(role)).collect();
+            let values: Vec<f32> = rows
+                .iter()
+                .copied()
+                .flatten()
+                .map(|&role| value(role))
+                .collect();
             Ok(Tensor::from_vec(values, &[rows.len(), num_labels], device)?)
         };
         Ok(Self {
@@ -102,7 +106,9 @@ impl MultiLabelClassifier {
         let vb = VarBuilder::from_varmap(&var_map, DType::F32, device);
         let linear = linear(feature_dim, num_labels, vb.pp("classifier"))?;
         let weight_values: Vec<f32> = weights_data
-            .as_chunks::<4>().0.iter()
+            .as_chunks::<4>()
+            .0
+            .iter()
             .map(|&bytes| f32::from_le_bytes(bytes))
             .collect();
 
@@ -117,8 +123,11 @@ impl MultiLabelClassifier {
             );
         }
 
-        let weight_tensor =
-            Tensor::from_vec(weight_values[..weight_size].to_vec(), &[num_labels, feature_dim], device)?;
+        let weight_tensor = Tensor::from_vec(
+            weight_values[..weight_size].to_vec(),
+            &[num_labels, feature_dim],
+            device,
+        )?;
         let bias_tensor =
             Tensor::from_vec(weight_values[weight_size..].to_vec(), &[num_labels], device)?;
 
@@ -154,12 +163,14 @@ impl MultiLabelClassifier {
         weight_decay: f64,
         progress: &dyn Progress,
     ) -> Result<Vec<f64>> {
-        let mut optimizer =
-            candle_nn::AdamW::new(self.var_map.all_vars(), candle_nn::ParamsAdamW {
+        let mut optimizer = candle_nn::AdamW::new(
+            self.var_map.all_vars(),
+            candle_nn::ParamsAdamW {
                 lr: learning_rate,
                 weight_decay,
                 ..Default::default()
-            })?;
+            },
+        )?;
 
         let labels = &targets.values;
         let total_weight = targets.weights.sum_all()?;
@@ -190,7 +201,12 @@ impl MultiLabelClassifier {
 
             if (epoch + 1) % 10 == 0 || epoch == 0 {
                 let loss_val: f32 = loss.to_scalar()?;
-                progress.note(&format!("  Epoch {}/{}: loss = {:.4}", epoch + 1, epochs, loss_val));
+                progress.note(&format!(
+                    "  Epoch {}/{}: loss = {:.4}",
+                    epoch + 1,
+                    epochs,
+                    loss_val
+                ));
             }
         }
 
@@ -204,7 +220,11 @@ impl MultiLabelClassifier {
         let mut accuracies = Vec::new();
         for label_idx in 0..self.num_labels {
             let right: f32 = correct.narrow(1, label_idx, 1)?.sum_all()?.to_scalar()?;
-            let clear: f32 = targets.clear.narrow(1, label_idx, 1)?.sum_all()?.to_scalar()?;
+            let clear: f32 = targets
+                .clear
+                .narrow(1, label_idx, 1)?
+                .sum_all()?
+                .to_scalar()?;
             accuracies.push(f64::from(right / clear.max(1.0)));
         }
 
@@ -237,7 +257,9 @@ impl MultiLabelClassifier {
     /// Serialize the classifier weights to bytes.
     pub fn serialize_weights(&self) -> Result<Vec<u8>> {
         let weight = self.linear.weight().flatten_all()?.to_vec1::<f32>()?;
-        let bias = self.linear.bias()
+        let bias = self
+            .linear
+            .bias()
             .context("Classifier has no bias")?
             .flatten_all()?
             .to_vec1::<f32>()?;
@@ -249,7 +271,6 @@ impl MultiLabelClassifier {
         Ok(bytes)
     }
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -303,15 +324,24 @@ mod tests {
 
     fn prediction(classifier: &MultiLabelClassifier, feature: f32) -> f32 {
         let features = Tensor::from_vec(vec![feature], &[1, 1], &Device::Cpu).unwrap();
-        classifier.predict(&features).unwrap().flatten_all().unwrap().to_vec1::<f32>().unwrap()[0]
+        classifier
+            .predict(&features)
+            .unwrap()
+            .flatten_all()
+            .unwrap()
+            .to_vec1::<f32>()
+            .unwrap()[0]
     }
 
     #[test]
     fn a_partly_example_is_predicted_between_a_no_and_a_yes() {
         let classifier = trained_on(&[(-1.0, NO), (0.0, PARTLY), (1.0, YES)]);
 
-        let (no, partly, yes) =
-            (prediction(&classifier, -1.0), prediction(&classifier, 0.0), prediction(&classifier, 1.0));
+        let (no, partly, yes) = (
+            prediction(&classifier, -1.0),
+            prediction(&classifier, 0.0),
+            prediction(&classifier, 1.0),
+        );
 
         assert!(no < 0.2 && yes > 0.8, "no {no}, yes {yes}");
         assert!((partly - 0.5).abs() < 0.1, "partly {partly}");
@@ -339,21 +369,39 @@ mod tests {
 
         let classifier = MultiLabelClassifier::new(EMBEDDING_DIM, 2, &device)?;
         let before = classifier.serialize_weights()?;
-        let accuracies = classifier.train(&features, &labels, 300, 0.05, 0.0, &crate::infra::progress::NoProgress)?;
+        let accuracies = classifier.train(
+            &features,
+            &labels,
+            300,
+            0.05,
+            0.0,
+            &crate::infra::progress::NoProgress,
+        )?;
         let after = classifier.serialize_weights()?;
 
-        assert_ne!(before, after, "serialized weights did not change after training");
+        assert_ne!(
+            before, after,
+            "serialized weights did not change after training"
+        );
         for acc in &accuracies {
             assert!(*acc > 0.9, "separable data should train cleanly, got {acc}");
         }
 
         // Reloading the saved weights must reproduce the trained predictions.
-        let reloaded =
-            MultiLabelClassifier::from_weights(&after, EMBEDDING_DIM, 2, &device)?;
-        let original = classifier.predict(&features)?.flatten_all()?.to_vec1::<f32>()?;
-        let restored = reloaded.predict(&features)?.flatten_all()?.to_vec1::<f32>()?;
+        let reloaded = MultiLabelClassifier::from_weights(&after, EMBEDDING_DIM, 2, &device)?;
+        let original = classifier
+            .predict(&features)?
+            .flatten_all()?
+            .to_vec1::<f32>()?;
+        let restored = reloaded
+            .predict(&features)?
+            .flatten_all()?
+            .to_vec1::<f32>()?;
         for (a, b) in original.iter().zip(restored.iter()) {
-            assert!((a - b).abs() < 1e-5, "prediction mismatch after reload: {a} vs {b}");
+            assert!(
+                (a - b).abs() < 1e-5,
+                "prediction mismatch after reload: {a} vs {b}"
+            );
         }
 
         // And it must actually discriminate the two classes.
@@ -376,9 +424,14 @@ mod tests {
         let (features, labels) = synthetic_dataset(&device)?;
         let classifier = MultiLabelClassifier::new(EMBEDDING_DIM, 2, &device)?;
 
-        let error = classifier.train(&features, &labels, 300, 0.05, 0.0, &Cancelled).unwrap_err();
+        let error = classifier
+            .train(&features, &labels, 300, 0.05, 0.0, &Cancelled)
+            .unwrap_err();
 
-        assert!(matches!(error.downcast_ref(), Some(TrainingError::Cancelled)));
+        assert!(matches!(
+            error.downcast_ref(),
+            Some(TrainingError::Cancelled)
+        ));
         Ok(())
     }
 }

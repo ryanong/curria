@@ -5,8 +5,12 @@ use curria::{Library, Paths};
 use curria_gui::look::SMALLEST_WINDOW;
 use curria_gui::state::LibraryState;
 use curria_gui::ui::MainWindow;
-use curria_gui::workers::{Event, JobWorker, PlaybackWorker, QueryWorker, UpdateTiming, UpdateWorker};
-use gpui_kit::{App, AppContext as _, Bounds, Entity, WeakEntity, WindowBounds, WindowOptions, px, size};
+use curria_gui::workers::{
+    Event, JobWorker, PlaybackWorker, QueryWorker, UpdateTiming, UpdateWorker,
+};
+use gpui_kit::{
+    App, AppContext as _, Bounds, Entity, WeakEntity, WindowBounds, WindowOptions, px, size,
+};
 
 /// `curria-gui [DB]`: open the library at DB, or the default library.
 fn main() -> Result<()> {
@@ -14,18 +18,24 @@ fn main() -> Result<()> {
     let (events, inbox) = flume::unbounded();
     let queries = QueryWorker::spawn(Library::open(&paths)?, events.clone());
     let jobs = JobWorker::spawn(Library::open(&paths)?, events.clone());
-    let updates = UpdateWorker::spawn(Library::open(&paths)?, events.clone(), UpdateTiming::default());
+    let updates = UpdateWorker::spawn(
+        Library::open(&paths)?,
+        events.clone(),
+        UpdateTiming::default(),
+    );
     let playback = PlaybackWorker::spawn(events);
 
-    gpui_kit::application().with_assets(curria_gui::ui::Assets).run(move |cx| {
-        gpui_kit::init(cx);
-        curria_gui::ui::dress(cx).expect("failed to load the fonts");
-        let state = cx.new(|_| LibraryState::new(queries, jobs, updates, playback));
-        forward_events(inbox, state.downgrade(), cx);
-        open_main_window(state, cx);
-        cx.on_window_closed(|cx, _| cx.quit()).detach();
-        cx.activate(true);
-    });
+    gpui_kit::application()
+        .with_assets(curria_gui::ui::Assets)
+        .run(move |cx| {
+            gpui_kit::init(cx);
+            curria_gui::ui::dress(cx).expect("failed to load the fonts");
+            let state = cx.new(|_| LibraryState::new(queries, jobs, updates, playback));
+            forward_events(inbox, state.downgrade(), cx);
+            open_main_window(state, cx);
+            cx.on_window_closed(|cx, _| cx.quit()).detach();
+            cx.activate(true);
+        });
     Ok(())
 }
 

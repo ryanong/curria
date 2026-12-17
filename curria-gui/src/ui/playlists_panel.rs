@@ -4,8 +4,9 @@ use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    Styled as _, StatefulInteractiveElement as _, Subscription, Window, div,
+    AnyElement, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Subscription, Window,
+    div,
 };
 
 use crate::state::{LibraryState, PendingDecision};
@@ -20,12 +21,17 @@ pub struct PlaylistsPanel {
 
 impl PlaylistsPanel {
     pub fn new(state: Entity<LibraryState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let new_playlist_name = cx.new(|cx| InputState::new(window, cx).placeholder("New playlist name"));
+        let new_playlist_name =
+            cx.new(|cx| InputState::new(window, cx).placeholder("New playlist name"));
         let subscriptions = vec![
             cx.observe(&state, |_, _, cx| cx.notify()),
             cx.subscribe_in(&new_playlist_name, window, Self::on_name_input),
         ];
-        Self { state, new_playlist_name, _subscriptions: subscriptions }
+        Self {
+            state,
+            new_playlist_name,
+            _subscriptions: subscriptions,
+        }
     }
 
     fn on_name_input(
@@ -42,8 +48,10 @@ impl PlaylistsPanel {
 
     fn create_playlist(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let name = self.new_playlist_name.read(cx).value().to_string();
-        self.state.update(cx, |state, _| state.create_playlist(name));
-        self.new_playlist_name.update(cx, |input, cx| input.set_value("", window, cx));
+        self.state
+            .update(cx, |state, _| state.create_playlist(name));
+        self.new_playlist_name
+            .update(cx, |input, cx| input.set_value("", window, cx));
     }
 
     fn render_new_playlist(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -60,21 +68,32 @@ impl PlaylistsPanel {
             .into_any_element()
     }
 
-    fn render_entry(&self, ix: usize, entry: &HomePlaylistEntry, cx: &mut Context<Self>) -> AnyElement {
+    fn render_entry(
+        &self,
+        ix: usize,
+        entry: &HomePlaylistEntry,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let action = match &entry.training_label {
             Some(label) => {
                 let label = label.clone();
-                Button::new(("unmark", ix)).label("Unmark").on_click(cx.listener(move |this, _, _, cx| {
-                    let label = label.clone();
-                    this.state.update(cx, |state, _| state.unmark_playlist(label));
-                }))
+                Button::new(("unmark", ix))
+                    .label("Unmark")
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let label = label.clone();
+                        this.state
+                            .update(cx, |state, _| state.unmark_playlist(label));
+                    }))
             }
             None => {
                 let playlist = entry.id.clone();
-                Button::new(("mark", ix)).label("Train").on_click(cx.listener(move |this, _, _, cx| {
-                    let playlist = playlist.clone();
-                    this.state.update(cx, |state, _| state.mark_playlist(playlist, None));
-                }))
+                Button::new(("mark", ix))
+                    .label("Train")
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let playlist = playlist.clone();
+                        this.state
+                            .update(cx, |state, _| state.mark_playlist(playlist, None));
+                    }))
             }
         };
         let detail = match &entry.training_label {
@@ -91,7 +110,12 @@ impl PlaylistsPanel {
                     .flex_1()
                     .overflow_hidden()
                     .child(div().truncate().child(entry.path.clone()))
-                    .child(div().text_xs().text_color(cx.theme().muted_foreground).child(detail)),
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(detail),
+                    ),
             )
             .child(action)
             .into_any_element()
@@ -102,7 +126,8 @@ impl PlaylistsPanel {
             let playlist = decision.playlist.clone();
             cx.listener(move |this, _, _, cx| {
                 let playlist = playlist.clone();
-                this.state.update(cx, |state, _| state.mark_playlist(playlist, Some(existing)));
+                this.state
+                    .update(cx, |state, _| state.mark_playlist(playlist, Some(existing)));
             })
         };
         v_flex()
@@ -141,8 +166,11 @@ impl Render for PlaylistsPanel {
         let entries = playlists.entries().to_vec();
 
         let decision = decision.map(|decision| self.render_decision(&decision, cx));
-        let entries: Vec<_> =
-            entries.iter().enumerate().map(|(ix, entry)| self.render_entry(ix, entry, cx)).collect();
+        let entries: Vec<_> = entries
+            .iter()
+            .enumerate()
+            .map(|(ix, entry)| self.render_entry(ix, entry, cx))
+            .collect();
 
         v_flex()
             .size_full()
@@ -151,13 +179,29 @@ impl Render for PlaylistsPanel {
                     .p_2()
                     .justify_between()
                     .child(div().font_semibold().child("Playlists"))
-                    .child(Button::new("refresh-playlists").ghost().label("Refresh").on_click(
-                        cx.listener(|this, _, _, cx| this.state.update(cx, |state, _| state.refresh_playlists())),
-                    )),
+                    .child(
+                        Button::new("refresh-playlists")
+                            .ghost()
+                            .label("Refresh")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.state.update(cx, |state, _| state.refresh_playlists())
+                            })),
+                    ),
             )
             .child(self.render_new_playlist(cx))
             .children(decision)
-            .children(unavailable.map(|reason| div().p_2().text_color(cx.theme().muted_foreground).child(reason)))
-            .child(div().id("playlist-entries").flex_1().overflow_y_scroll().children(entries))
+            .children(unavailable.map(|reason| {
+                div()
+                    .p_2()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(reason)
+            }))
+            .child(
+                div()
+                    .id("playlist-entries")
+                    .flex_1()
+                    .overflow_y_scroll()
+                    .children(entries),
+            )
     }
 }

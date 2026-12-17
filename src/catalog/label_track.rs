@@ -32,7 +32,10 @@ impl<'a> LabelTrack<'a> {
             .track_id_at(path)?
             .ok_or_else(|| anyhow!("No track in the library at '{path}'"))?;
 
-        let has_row = catalog.labels_for(track_id)?.iter().any(|l| l.name == label);
+        let has_row = catalog
+            .labels_for(track_id)?
+            .iter()
+            .any(|l| l.name == label);
         if has_row {
             catalog.rate(track_id, label, fit)?;
             Ok(LabelOutcome::Rated { track_id, fit })

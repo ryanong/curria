@@ -14,7 +14,10 @@ pub fn run(library: &Library, similarity_threshold: f32, confirm: bool) -> Resul
     eprintln!("Scanning {} tracks for duplicates...", report.tracks.len());
     eprintln!("Layer 1: Checking file hashes...");
     eprintln!("Layer 2: Checking metadata fingerprints...");
-    eprintln!("Layer 3: Checking embedding similarity (threshold: {})...", similarity_threshold);
+    eprintln!(
+        "Layer 3: Checking embedding similarity (threshold: {})...",
+        similarity_threshold
+    );
 
     if report.groups.is_empty() {
         println!("\nNo duplicates found.");
@@ -64,14 +67,12 @@ pub fn run(library: &Library, similarity_threshold: f32, confirm: bool) -> Resul
     if confirm {
         println!("\n{:-<80}", "");
         println!("Interactive dedup mode. For each group, select which copy to KEEP.");
-        println!("All other copies will be removed from the database (files on disk are NOT deleted).\n");
+        println!(
+            "All other copies will be removed from the database (files on disk are NOT deleted).\n"
+        );
 
         for (group_idx, group) in report.groups.iter().enumerate() {
-            println!(
-                "Group {} [{}]:",
-                group_idx + 1,
-                group.method,
-            );
+            println!("Group {} [{}]:", group_idx + 1, group.method,);
 
             for (i, &track_id) in group.track_ids.iter().enumerate() {
                 if let Some(track) = report.track(track_id) {
@@ -81,7 +82,10 @@ pub fn run(library: &Library, similarity_threshold: f32, confirm: bool) -> Resul
                 }
             }
 
-            print!("Keep which copy? (1-{}, or 's' to skip): ", group.track_ids.len());
+            print!(
+                "Keep which copy? (1-{}, or 's' to skip): ",
+                group.track_ids.len()
+            );
             io::stdout().flush()?;
 
             let mut input = String::new();
@@ -113,9 +117,7 @@ pub fn run(library: &Library, similarity_threshold: f32, confirm: bool) -> Resul
 
         println!("Dedup complete.");
     } else {
-        println!(
-            "\nRun with --confirm to interactively resolve duplicates."
-        );
+        println!("\nRun with --confirm to interactively resolve duplicates.");
     }
 
     Ok(())

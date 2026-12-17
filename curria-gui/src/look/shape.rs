@@ -12,7 +12,10 @@ pub fn columns(intensity: Option<&[f32]>) -> Vec<Column> {
     intensity
         .unwrap_or_default()
         .iter()
-        .map(|&part| Column { height: (part / 100.0).clamp(SHORTEST, 1.0), colour: intensity_colour(part) })
+        .map(|&part| Column {
+            height: (part / 100.0).clamp(SHORTEST, 1.0),
+            colour: intensity_colour(part),
+        })
         .collect()
 }
 

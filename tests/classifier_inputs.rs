@@ -18,12 +18,19 @@ use curria::{
 fn add_track(library: &Library, path: &str) -> TrackId {
     library
         .catalog()
-        .upsert_track(&TrackMetadata { path: path.to_string(), ..Default::default() })
+        .upsert_track(&TrackMetadata {
+            path: path.to_string(),
+            ..Default::default()
+        })
         .unwrap()
 }
 
 fn store_clap_at(library: &Library, track: TrackId, version: i64) {
-    let chunk = ChunkEmbedding { chunk_index: 0, offset_secs: 0.0, embedding: vec![0.1; 512] };
+    let chunk = ChunkEmbedding {
+        chunk_index: 0,
+        offset_secs: 0.0,
+        embedding: vec![0.1; 512],
+    };
     library
         .embeddings()
         .write(track, &TrackEmbedding::from_chunks(vec![chunk]), version)
@@ -31,8 +38,14 @@ fn store_clap_at(library: &Library, track: TrackId, version: i64) {
 }
 
 fn store_muq_at(library: &Library, track: TrackId, version: i64) {
-    let embedding = MuqEmbedding { vector: vec![0.03125; MUQ_EMBEDDING_DIM], window_count: 1 };
-    library.muq_embeddings().write(track, &embedding, version).unwrap();
+    let embedding = MuqEmbedding {
+        vector: vec![0.03125; MUQ_EMBEDDING_DIM],
+        window_count: 1,
+    };
+    library
+        .muq_embeddings()
+        .write(track, &embedding, version)
+        .unwrap();
 }
 
 fn store_features_at(library: &Library, track: TrackId, version: i64) {
@@ -64,7 +77,10 @@ fn store_features_at(library: &Library, track: TrackId, version: i64) {
         low_end_energy: 0.2,
         timbre_jitter: 0.05,
     };
-    library.features().upsert(track, &features, version).unwrap();
+    library
+        .features()
+        .upsert(track, &features, version)
+        .unwrap();
 }
 
 /// A track with everything the classifier reads.
@@ -79,7 +95,11 @@ fn complete_track(library: &Library, path: &str) -> TrackId {
 // ── Training ────────────────────────────────────────────────────────────
 
 fn training_error(library: &Library) -> TrainingError {
-    library.train().run(&TrainOptions::default(), &NoProgress).err().unwrap()
+    library
+        .train()
+        .run(&TrainOptions::default(), &NoProgress)
+        .err()
+        .unwrap()
 }
 
 /// A labeled, complete track beside a labeled one left for the test to fill.
@@ -143,7 +163,10 @@ fn training_aborts_when_a_labeled_track_has_stale_features() {
 
     let error = training_error(&library);
 
-    assert!(matches!(error, TrainingError::MissingFeatures { count: 1, .. }), "{error:?}");
+    assert!(
+        matches!(error, TrainingError::MissingFeatures { count: 1, .. }),
+        "{error:?}"
+    );
     assert!(error.to_string().contains("curria analyze"));
 }
 
@@ -157,7 +180,13 @@ fn training_runs_before_any_track_has_an_intensity_curve() {
 
     let outcome = library.train().run(&TrainOptions::default(), &NoProgress);
 
-    assert!(library.intensity().for_tracks(&[still, flowing]).unwrap().is_empty());
+    assert!(
+        library
+            .intensity()
+            .for_tracks(&[still, flowing])
+            .unwrap()
+            .is_empty()
+    );
     assert!(outcome.is_ok(), "{:?}", outcome.err());
 }
 
@@ -167,11 +196,17 @@ fn training_runs_before_any_track_has_an_intensity_curve() {
 fn save_model(library: &Library, labels: &[&str]) -> i64 {
     let standardizer = FeatureStandardizer::fit(RETAINED_GROUPS, &[]);
     let feature_dim = EMBEDDING_BLOCK_DIM + standardizer.dim();
-    let weights = 0.01f32.to_le_bytes().repeat((feature_dim + 1) * labels.len());
-    let head = MultiLabelClassifier::from_weights(&weights, feature_dim, labels.len(), &Device::Cpu)
-        .unwrap();
+    let weights = 0.01f32
+        .to_le_bytes()
+        .repeat((feature_dim + 1) * labels.len());
+    let head =
+        MultiLabelClassifier::from_weights(&weights, feature_dim, labels.len(), &Device::Cpu)
+            .unwrap();
     let names = labels.iter().map(|l| l.to_string()).collect();
-    library.models().save(&TrainedModel::new(names, head, standardizer, None)).unwrap()
+    library
+        .models()
+        .save(&TrainedModel::new(names, head, standardizer, None))
+        .unwrap()
 }
 
 /// Store a one-label model of `width` inputs under the given layout.
@@ -221,7 +256,10 @@ fn a_model_with_no_recorded_layout_is_refused() {
 
     let error = classify(&library).unwrap_err();
 
-    assert!(matches!(error, ModelError::IncompatibleLayout { stored: None, .. }), "{error:?}");
+    assert!(
+        matches!(error, ModelError::IncompatibleLayout { stored: None, .. }),
+        "{error:?}"
+    );
 }
 
 #[test]
@@ -239,7 +277,10 @@ fn a_model_trained_on_an_older_muq_version_is_refused() {
 
     let error = classify(&library).unwrap_err();
 
-    assert!(matches!(error, ModelError::IncompatibleLayout { .. }), "{error:?}");
+    assert!(
+        matches!(error, ModelError::IncompatibleLayout { .. }),
+        "{error:?}"
+    );
 }
 
 #[test]

@@ -36,7 +36,11 @@ impl ModelFile {
         self.locate_in(&cache_dir()?, fetch)
     }
 
-    fn locate_in<R: Read>(&self, cache: &Path, fetch: impl FnOnce(&str) -> Result<R>) -> Result<PathBuf> {
+    fn locate_in<R: Read>(
+        &self,
+        cache: &Path,
+        fetch: impl FnOnce(&str) -> Result<R>,
+    ) -> Result<PathBuf> {
         let path = self.path_in(cache);
         if !path.is_file() {
             fetch(&self.url())
@@ -47,14 +51,21 @@ impl ModelFile {
     }
 
     fn url(&self) -> String {
-        format!("https://huggingface.co/{REPO}/resolve/{REVISION}/{}", self.name)
+        format!(
+            "https://huggingface.co/{REPO}/resolve/{REVISION}/{}",
+            self.name
+        )
     }
 
     /// Laid out as Hugging Face's own tools do, so a file either of them
     /// downloaded serves both.
     fn path_in(&self, cache: &Path) -> PathBuf {
         let repo = format!("models--{}", REPO.replace('/', "--"));
-        cache.join(repo).join("snapshots").join(REVISION).join(self.name)
+        cache
+            .join(repo)
+            .join("snapshots")
+            .join(REVISION)
+            .join(self.name)
     }
 
     /// The file appears at `path` only once it is complete and verified. The
@@ -62,7 +73,9 @@ impl ModelFile {
     fn save(&self, body: impl Read, path: &Path) -> Result<()> {
         fs::create_dir_all(path.parent().context("a model file has a directory")?)?;
         let partial = path.with_extension(format!("{}.partial", std::process::id()));
-        let saved = self.write_verified(body, &partial).and_then(|()| Ok(fs::rename(&partial, path)?));
+        let saved = self
+            .write_verified(body, &partial)
+            .and_then(|()| Ok(fs::rename(&partial, path)?));
         if saved.is_err() {
             let _ = fs::remove_file(&partial);
         }
@@ -81,7 +94,10 @@ impl ModelFile {
             hasher.update(&buffer[..read]);
             file.write_all(&buffer[..read])?;
         }
-        ensure!(hex(&hasher.finalize()) == self.sha256, "the download is incomplete or damaged");
+        ensure!(
+            hex(&hasher.finalize()) == self.sha256,
+            "the download is incomplete or damaged"
+        );
         Ok(())
     }
 }
@@ -91,8 +107,14 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 fn fetch(url: &str) -> Result<impl Read + use<>> {
-    let tls = TlsConfig::builder().provider(TlsProvider::NativeTls).root_certs(RootCerts::PlatformVerifier).build();
-    let agent = ureq::Agent::config_builder().tls_config(tls).build().new_agent();
+    let tls = TlsConfig::builder()
+        .provider(TlsProvider::NativeTls)
+        .root_certs(RootCerts::PlatformVerifier)
+        .build();
+    let agent = ureq::Agent::config_builder()
+        .tls_config(tls)
+        .build()
+        .new_agent();
     Ok(agent.get(url).call()?.into_body().into_reader())
 }
 
@@ -117,7 +139,8 @@ mod tests {
     };
 
     fn empty_cache(name: &str) -> PathBuf {
-        let cache = std::env::temp_dir().join(format!("curria-models-{name}-{}", std::process::id()));
+        let cache =
+            std::env::temp_dir().join(format!("curria-models-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&cache);
         cache
     }

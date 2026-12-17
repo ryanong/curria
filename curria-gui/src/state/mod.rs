@@ -22,7 +22,10 @@ mod track_row;
 use std::sync::Arc;
 
 use curria::catalog::{AudioSource, TrackId};
-use curria::{ExistingExamples, HomePlaylistId, LabelOutcome, ListedTrack, MarkOutcome, TrackOrder, WriteReport};
+use curria::{
+    ExistingExamples, HomePlaylistId, LabelOutcome, ListedTrack, MarkOutcome, TrackOrder,
+    WriteReport,
+};
 
 pub use answers::{Answer, Undoable, tag_to_add};
 pub use job_status::{RunningJob, job_name, summarize};
@@ -40,8 +43,8 @@ pub use track_row::{RowTag, SHAPE_PARTS, Suggestion, TrackRow};
 
 use crate::playback::PlaybackEvent;
 use crate::workers::{
-    Event, JobCommand, JobId, JobKind, JobWorker, PlaybackCommand, PlaybackWorker, QueryCommand, QueryWorker,
-    RequestId, UpdateSignal, UpdateWorker,
+    Event, JobCommand, JobId, JobKind, JobWorker, PlaybackCommand, PlaybackWorker, QueryCommand,
+    QueryWorker, RequestId, UpdateSignal, UpdateWorker,
 };
 
 pub struct LibraryState {
@@ -65,7 +68,12 @@ pub struct LibraryState {
 }
 
 impl LibraryState {
-    pub fn new(queries: QueryWorker, jobs: JobWorker, updates: UpdateWorker, playback: PlaybackWorker) -> Self {
+    pub fn new(
+        queries: QueryWorker,
+        jobs: JobWorker,
+        updates: UpdateWorker,
+        playback: PlaybackWorker,
+    ) -> Self {
         Self {
             queries,
             jobs,
@@ -154,7 +162,11 @@ impl LibraryState {
     pub fn refresh_tracks(&mut self) {
         let request = self.take_request_id();
         self.tracks.awaiting(request);
-        self.queries.send(QueryCommand::ListTracks { request, label: None, order: TrackOrder::Id });
+        self.queries.send(QueryCommand::ListTracks {
+            request,
+            label: None,
+            order: TrackOrder::Id,
+        });
         let request = self.take_request_id();
         self.queries.send(QueryCommand::ListTags { request });
     }
@@ -179,7 +191,11 @@ impl LibraryState {
         let label = self.tracks.label_filter().map(str::to_string);
         self.search.awaiting(request, query.clone());
         self.rebuild_shown();
-        self.queries.send(QueryCommand::Search { request, query, label });
+        self.queries.send(QueryCommand::Search {
+            request,
+            query,
+            label,
+        });
     }
 
     pub fn clear_search(&mut self) {
@@ -191,14 +207,26 @@ impl LibraryState {
 
     /// Play a song from `fraction` of the way along it, from 0 to 1.
     pub fn play(&mut self, id: TrackId, fraction: f32) {
-        let Some(source) = self.tracks.find(id).map(|listed| listed.track.source.clone()) else { return };
-        let from_secs = source.duration_secs.map_or(0.0, |duration| position_of_click(duration, fraction));
+        let Some(source) = self
+            .tracks
+            .find(id)
+            .map(|listed| listed.track.source.clone())
+        else {
+            return;
+        };
+        let from_secs = source
+            .duration_secs
+            .map_or(0.0, |duration| position_of_click(duration, fraction));
         self.play_from(source, from_secs);
     }
 
     fn play_from(&mut self, source: AudioSource, from_secs: f64) {
-        self.player.requested(source.id, source.path.clone(), source.duration_secs);
-        self.playback.send(PlaybackCommand::Play { path: source.path, from_secs });
+        self.player
+            .requested(source.id, source.path.clone(), source.duration_secs);
+        self.playback.send(PlaybackCommand::Play {
+            path: source.path,
+            from_secs,
+        });
     }
 
     /// The play button on a song's row: pause or resume the song that is
@@ -211,7 +239,9 @@ impl LibraryState {
     }
 
     pub fn toggle_playback(&mut self) {
-        let Some(loaded) = self.player.loaded() else { return };
+        let Some(loaded) = self.player.loaded() else {
+            return;
+        };
         let (track, playing, ended) = (loaded.track, loaded.playing, loaded.ended);
         match (playing, ended) {
             (true, _) => self.playback.send(PlaybackCommand::Pause),
@@ -224,34 +254,56 @@ impl LibraryState {
 
     /// Answer the player's question about the song that is loaded.
     pub fn answer_suggestion(&mut self, answer: Answer) {
-        let Some(row) = self.playing_row() else { return };
-        let Some(suggestion) = row.suggestion else { return };
+        let Some(row) = self.playing_row() else {
+            return;
+        };
+        let Some(suggestion) = row.suggestion else {
+            return;
+        };
         self.rate_loaded(row.id, row.path, suggestion.tag, Some(answer.fit()));
     }
 
     /// Add a tag, existing or new, to the song that is loaded.
     pub fn add_tag_to_playing(&mut self, typed: &str) {
-        let Some(row) = self.playing_row() else { return };
+        let Some(row) = self.playing_row() else {
+            return;
+        };
         let song_tags: Vec<String> = row.tags.iter().map(|tag| tag.name.clone()).collect();
-        let Some(tag) = tag_to_add(self.tag_colours.names(), &song_tags, typed) else { return };
+        let Some(tag) = tag_to_add(self.tag_colours.names(), &song_tags, typed) else {
+            return;
+        };
         self.rate_loaded(row.id, row.path, tag, None);
     }
 
     /// Take back the player's latest answer or added tag.
     pub fn undo_last_rating(&mut self) {
-        let Some(Undoable { track, tag }) = self.last_rating.take() else { return };
+        let Some(Undoable { track, tag }) = self.last_rating.take() else {
+            return;
+        };
         let request = self.take_request_id();
-        self.queries.send(QueryCommand::UndoRating { request, track, label: tag });
+        self.queries.send(QueryCommand::UndoRating {
+            request,
+            track,
+            label: tag,
+        });
     }
 
     fn rate_loaded(&mut self, track: TrackId, path: String, tag: String, fit: Option<u8>) {
-        self.last_rating = Some(Undoable { track, tag: tag.clone() });
+        self.last_rating = Some(Undoable {
+            track,
+            tag: tag.clone(),
+        });
         self.send_label(path, tag, fit);
     }
 
     fn send_label(&mut self, path: String, label: String, fit: Option<u8>) {
         let request = self.take_request_id();
-        self.queries.send(QueryCommand::Label { request, path, label, fit });
+        self.queries.send(QueryCommand::Label {
+            request,
+            path,
+            label,
+            fit,
+        });
     }
 
     // ── Training playlists ──────────────────────────────────────────────
@@ -266,12 +318,18 @@ impl LibraryState {
     pub fn mark_playlist(&mut self, playlist: HomePlaylistId, existing: Option<ExistingExamples>) {
         let request = self.take_request_id();
         self.playlists.marking(playlist.clone());
-        self.queries.send(QueryCommand::MarkTrainingPlaylist { request, playlist, label: None, existing });
+        self.queries.send(QueryCommand::MarkTrainingPlaylist {
+            request,
+            playlist,
+            label: None,
+            existing,
+        });
     }
 
     pub fn unmark_playlist(&mut self, label: String) {
         let request = self.take_request_id();
-        self.queries.send(QueryCommand::UnmarkTrainingPlaylist { request, label });
+        self.queries
+            .send(QueryCommand::UnmarkTrainingPlaylist { request, label });
     }
 
     /// Create an empty playlist in the home library, ignoring a blank name.
@@ -281,7 +339,8 @@ impl LibraryState {
             return;
         }
         let request = self.take_request_id();
-        self.queries.send(QueryCommand::CreatePlaylist { request, name });
+        self.queries
+            .send(QueryCommand::CreatePlaylist { request, name });
     }
 
     // ── Jobs ────────────────────────────────────────────────────────────
@@ -292,7 +351,11 @@ impl LibraryState {
             return;
         }
         let job = RunningJob::new(JobId(self.take_id()), kind);
-        self.jobs.send(JobCommand { job: job.id, kind, cancel: job.cancel.clone() });
+        self.jobs.send(JobCommand {
+            job: job.id,
+            kind,
+            cancel: job.cancel.clone(),
+        });
         self.running_job = Some(job);
     }
 
@@ -319,15 +382,23 @@ impl LibraryState {
     pub fn apply(&mut self, event: Event) {
         match event {
             Event::Tracks { request, tracks } => self.tracks.receive(request, tracks),
-            Event::SearchResults { request, report } => self.search.receive(request, report, &self.tracks),
+            Event::SearchResults { request, report } => {
+                self.search.receive(request, report, &self.tracks)
+            }
             Event::Tags { tags, .. } => self.tag_colours.know(tags),
             Event::RatingUndone { .. } => self.rating_changed(),
             Event::Playback(event) => self.playback_happened(event),
-            Event::Suggestions { request, suggestions, .. } => self.songs_to_teach(request, suggestions),
+            Event::Suggestions {
+                request,
+                suggestions,
+                ..
+            } => self.songs_to_teach(request, suggestions),
             Event::Labeled { outcome, .. } => self.labeled(outcome),
             Event::Playlists { request, playlists } => self.playlists.receive(request, playlists),
             Event::Marked { outcome, .. } => self.marked(outcome),
-            Event::Unmarked { label, withdrawn, .. } => {
+            Event::Unmarked {
+                label, withdrawn, ..
+            } => {
                 self.inform(format!("'{label}' is no longer trained from a playlist ({withdrawn} examples withdrawn)"));
                 self.refresh_after_catalog_change();
             }
@@ -380,9 +451,12 @@ impl LibraryState {
         }
         self.player.apply(&event);
         match event {
-            PlaybackEvent::CouldNotPlay { reason, .. } => self.notices.push(Notice::Error(reason.to_string())),
+            PlaybackEvent::CouldNotPlay { reason, .. } => {
+                self.notices.push(Notice::Error(reason.to_string()))
+            }
             PlaybackEvent::OutputLost { reason } => {
-                self.notices.push(Notice::Error(format!("{reason}. Playback is paused.")));
+                self.notices
+                    .push(Notice::Error(format!("{reason}. Playback is paused.")));
             }
             _ => {}
         }
@@ -432,7 +506,9 @@ impl LibraryState {
     }
 
     fn running_job_name(&self) -> &'static str {
-        self.running_job.as_ref().map_or("The job", |job| job_name(job.kind))
+        self.running_job
+            .as_ref()
+            .map_or("The job", |job| job_name(job.kind))
     }
 
     fn inform(&mut self, message: String) {
@@ -461,7 +537,10 @@ fn shown_tracks_of(tracks: &TrackList, search: &Search) -> Arc<Vec<ListedTrack>>
 
 fn created_message(name: &str, report: &WriteReport) -> String {
     match &report.backup {
-        Some(backup) => format!("Created playlist '{name}' (home library backed up to {})", backup.display()),
+        Some(backup) => format!(
+            "Created playlist '{name}' (home library backed up to {})",
+            backup.display()
+        ),
         None => format!("Created playlist '{name}'"),
     }
 }
@@ -478,7 +557,11 @@ mod tests {
         LibraryState::new(
             QueryWorker::spawn(library(), events.clone()),
             JobWorker::spawn(library(), events.clone()),
-            UpdateWorker::spawn(library(), events.clone(), crate::workers::UpdateTiming::default()),
+            UpdateWorker::spawn(
+                library(),
+                events.clone(),
+                crate::workers::UpdateTiming::default(),
+            ),
             PlaybackWorker::spawn(events),
         )
     }
@@ -494,13 +577,21 @@ mod tests {
         let mut state = state();
         with_tracks(&mut state, vec![listed(1, &[]), listed(2, &[])]);
         state.search.awaiting(RequestId(2), "dark".into());
-        state.search.receive(RequestId(2), report_ranking(&state.tracks, &[2]), &state.tracks);
+        state.search.receive(
+            RequestId(2),
+            report_ranking(&state.tracks, &[2]),
+            &state.tracks,
+        );
         state.rebuild_shown();
 
         state.open_area(Area::Tags);
         state.open_area(Area::Library);
 
-        let shown: Vec<_> = state.shown_tracks().iter().map(|listed| listed.track.id().0).collect();
+        let shown: Vec<_> = state
+            .shown_tracks()
+            .iter()
+            .map(|listed| listed.track.id().0)
+            .collect();
         assert_eq!(shown, vec![2]);
         assert_eq!(state.search().query(), "dark");
     }
@@ -511,7 +602,11 @@ mod tests {
         with_tracks(&mut state, vec![listed(1, &[])]);
         let path = "/music/1.mp3".to_string();
         state.play(TrackId(1), 0.0);
-        state.apply(Event::Playback(PlaybackEvent::Started { path, duration_secs: Some(200.0), from_secs: 0.0 }));
+        state.apply(Event::Playback(PlaybackEvent::Started {
+            path,
+            duration_secs: Some(200.0),
+            from_secs: 0.0,
+        }));
 
         state.open_area(Area::Sources);
 
@@ -521,13 +616,28 @@ mod tests {
     #[test]
     fn search_hits_are_shown_within_the_tag_filter() {
         let mut state = state();
-        with_tracks(&mut state, vec![listed(1, &["techno"]), listed(2, &["house"]), listed(3, &["techno"])]);
+        with_tracks(
+            &mut state,
+            vec![
+                listed(1, &["techno"]),
+                listed(2, &["house"]),
+                listed(3, &["techno"]),
+            ],
+        );
         state.search.awaiting(RequestId(2), "dark".into());
-        state.search.receive(RequestId(2), report_ranking(&state.tracks, &[2, 3, 1]), &state.tracks);
+        state.search.receive(
+            RequestId(2),
+            report_ranking(&state.tracks, &[2, 3, 1]),
+            &state.tracks,
+        );
 
         state.filter_by_label(Some("techno".into()));
 
-        let shown: Vec<_> = state.shown_tracks().iter().map(|listed| listed.track.id().0).collect();
+        let shown: Vec<_> = state
+            .shown_tracks()
+            .iter()
+            .map(|listed| listed.track.id().0)
+            .collect();
         assert_eq!(shown, vec![3, 1]);
     }
 }

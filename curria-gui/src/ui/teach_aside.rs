@@ -7,8 +7,8 @@ use curria::ListedTrack;
 use curria::catalog::TrackId;
 use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::{
-    App, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, StatefulInteractiveElement as _,
-    Styled as _, div, px, rgb,
+    App, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
+    StatefulInteractiveElement as _, Styled as _, div, px, rgb,
 };
 
 use crate::look::{self, ACCENT, ASIDE, PARTLY_WORD, Rgb, SELECTED, TEXT, TEXT_MUTED};
@@ -26,7 +26,8 @@ pub fn teach_aside(run: &TeachRun, on_pick: &PickSong) -> impl IntoElement {
         .songs()
         .map(|(song, verdict)| song_row(song, verdict, current == Some(song.track.id()), on_pick))
         .collect();
-    let short = (run.is_short() && !run.is_empty()).then(|| note("These are all the songs left to ask about."));
+    let short = (run.is_short() && !run.is_empty())
+        .then(|| note("These are all the songs left to ask about."));
     v_flex()
         .id("teach-songs")
         .flex_none()
@@ -44,7 +45,11 @@ pub fn teach_aside(run: &TeachRun, on_pick: &PickSong) -> impl IntoElement {
 }
 
 fn heading(left: usize) -> impl IntoElement {
-    let words = if left == 0 { "None left".to_string() } else { format!("{left} left") };
+    let words = if left == 0 {
+        "None left".to_string()
+    } else {
+        format!("{left} left")
+    };
     div()
         .flex_none()
         .px(px(ROW_INSET))
@@ -77,7 +82,13 @@ fn song_row(
     let title = h_flex()
         .justify_between()
         .gap(px(16.))
-        .child(div().min_w_0().truncate().font_weight(FontWeight::MEDIUM).child(row.title))
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .font_weight(FontWeight::MEDIUM)
+                .child(row.title),
+        )
         .children(verdict.map(verdict_label));
     let about = h_flex()
         .justify_between()
@@ -103,12 +114,20 @@ fn tag_words(row: &TrackRow) -> String {
     if row.tags.is_empty() {
         return "no tags".into();
     }
-    row.tags.iter().map(RowTag::words).collect::<Vec<_>>().join(", ")
+    row.tags
+        .iter()
+        .map(RowTag::words)
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 fn verdict_label(verdict: Verdict) -> impl IntoElement {
     let (word, colour) = verdict_word(verdict);
-    div().flex_none().font_weight(FontWeight::SEMIBOLD).text_color(rgb(colour)).child(word)
+    div()
+        .flex_none()
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(rgb(colour))
+        .child(word)
 }
 
 pub fn verdict_word(verdict: Verdict) -> (&'static str, Rgb) {

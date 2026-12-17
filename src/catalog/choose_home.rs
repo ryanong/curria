@@ -30,10 +30,17 @@ impl<'a> ChooseHome<'a> {
         let tx = self.db.transaction()?;
         let homes = HomeRepository::new(&tx);
         let replaced = homes.home()?.is_some_and(|current| &current != location);
-        let unlinked_labels = if replaced { self.forget_old_home(&tx)? } else { Vec::new() };
+        let unlinked_labels = if replaced {
+            self.forget_old_home(&tx)?
+        } else {
+            Vec::new()
+        };
         homes.set_home(location)?;
         tx.commit()?;
-        Ok(ChooseHomeReport { replaced, unlinked_labels })
+        Ok(ChooseHomeReport {
+            replaced,
+            unlinked_labels,
+        })
     }
 
     /// Identities and playlist links belong to the old home; the next sync
@@ -41,7 +48,11 @@ impl<'a> ChooseHome<'a> {
     fn forget_old_home(&self, conn: &rusqlite::Connection) -> Result<Vec<String>> {
         let homes = HomeRepository::new(conn);
         CatalogRepository::new(conn).forget_home_identities()?;
-        let labels: Vec<String> = homes.training_playlists()?.into_iter().map(|t| t.label).collect();
+        let labels: Vec<String> = homes
+            .training_playlists()?
+            .into_iter()
+            .map(|t| t.label)
+            .collect();
         for label in &labels {
             homes.unlink(label)?;
         }

@@ -20,7 +20,10 @@ pub struct PlaylistFileHome {
 
 impl PlaylistFileHome {
     pub fn new(music_dir: PathBuf, playlist_dir: PathBuf) -> Self {
-        Self { music_dir, playlist_dir }
+        Self {
+            music_dir,
+            playlist_dir,
+        }
     }
 
     fn music_root(&self) -> Result<PathBuf> {
@@ -35,12 +38,20 @@ impl PlaylistFileHome {
         let root = self.music_root()?;
         for file in audio_files_under(&root)? {
             let id = relative_id(&root, &file).expect("walked from root");
-            snapshot.tracks.push(HomeTrack { id: HomeTrackId(id), metadata: read_file_tags(&file) });
+            snapshot.tracks.push(HomeTrack {
+                id: HomeTrackId(id),
+                metadata: read_file_tags(&file),
+            });
         }
         Ok(())
     }
 
-    fn read_playlists(&self, dir: &Path, parent: Option<&HomePlaylistId>, snapshot: &mut HomeSnapshot) -> Result<()> {
+    fn read_playlists(
+        &self,
+        dir: &Path,
+        parent: Option<&HomePlaylistId>,
+        snapshot: &mut HomeSnapshot,
+    ) -> Result<()> {
         for path in sorted_entries(dir)? {
             if path.is_dir() {
                 let folder = self.folder_node(&path, parent)?;
@@ -77,13 +88,21 @@ impl PlaylistFileHome {
         Ok(PlaylistNode {
             id,
             parent: parent.cloned(),
-            name: path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
+            name: path
+                .file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_default(),
             kind: PlaylistKind::Playlist,
             members,
         })
     }
 
-    fn resolve_members(&self, playlist: &Path, m3u: &M3u, skipped: &mut Vec<SkippedEntry>) -> Result<Vec<HomeTrackId>> {
+    fn resolve_members(
+        &self,
+        playlist: &Path,
+        m3u: &M3u,
+        skipped: &mut Vec<SkippedEntry>,
+    ) -> Result<Vec<HomeTrackId>> {
         let music_root = self.music_root()?;
         let playlist_dir = playlist.parent().expect("a playlist file has a directory");
         let mut members = Vec::new();
@@ -100,12 +119,18 @@ impl PlaylistFileHome {
         Ok(members)
     }
 
-    fn member_id(&self, music_root: &Path, file: &Path) -> std::result::Result<HomeTrackId, SkipReason> {
+    fn member_id(
+        &self,
+        music_root: &Path,
+        file: &Path,
+    ) -> std::result::Result<HomeTrackId, SkipReason> {
         if !file.is_file() {
             return Err(SkipReason::FileNotFound);
         }
         if !is_audio_file(file) {
-            return Err(SkipReason::Unreadable("not a supported audio file".to_string()));
+            return Err(SkipReason::Unreadable(
+                "not a supported audio file".to_string(),
+            ));
         }
         relative_id(music_root, file)
             .map(HomeTrackId)
@@ -114,7 +139,8 @@ impl PlaylistFileHome {
 
     fn playlist_id(&self, path: &Path) -> Result<HomePlaylistId> {
         let root = self.playlist_root()?;
-        let id = relative_id(&root, &normalize(path)?).context("playlist outside the playlist directory")?;
+        let id = relative_id(&root, &normalize(path)?)
+            .context("playlist outside the playlist directory")?;
         Ok(HomePlaylistId(id))
     }
 
@@ -131,7 +157,10 @@ impl PlaylistFileHome {
             None => self.playlist_root()?,
         };
         if !dir.is_dir() {
-            bail!("No playlist folder '{}'", parent.map(|p| p.0.as_str()).unwrap_or(""));
+            bail!(
+                "No playlist folder '{}'",
+                parent.map(|p| p.0.as_str()).unwrap_or("")
+            );
         }
         Ok(dir.join(name))
     }
@@ -142,7 +171,10 @@ impl PlaylistFileHome {
         if m3u.uses_absolute_entries() {
             return track.to_string_lossy().into_owned();
         }
-        relative_entry(playlist.parent().expect("a playlist file has a directory"), track)
+        relative_entry(
+            playlist.parent().expect("a playlist file has a directory"),
+            track,
+        )
     }
 }
 
@@ -179,14 +211,22 @@ impl HomeLibrary for PlaylistFileHome {
         if !track_file.is_file() {
             bail!("No track '{}' in the music directory", track.0);
         }
-        let mut m3u = read_m3u(&path, true)
-            .with_context(|| format!("Re-save '{}' as UTF-8 .m3u8 to let curria add to it", playlist.0))?;
+        let mut m3u = read_m3u(&path, true).with_context(|| {
+            format!(
+                "Re-save '{}' as UTF-8 .m3u8 to let curria add to it",
+                playlist.0
+            )
+        })?;
         let entry = self.entry_for(&path, &m3u, &track_file);
         m3u.append(&entry, Some(&extinf(&track_file)));
         write_atomically(&path, m3u.text())
     }
 
-    fn create_playlist(&mut self, parent: Option<&HomePlaylistId>, name: &str) -> Result<HomePlaylistId> {
+    fn create_playlist(
+        &mut self,
+        parent: Option<&HomePlaylistId>,
+        name: &str,
+    ) -> Result<HomePlaylistId> {
         ensure_writable(self)?;
         let path = self.child_path(parent, &format!("{name}.m3u8"))?;
         if path.exists() {
@@ -196,13 +236,18 @@ impl HomeLibrary for PlaylistFileHome {
         self.playlist_id(&path)
     }
 
-    fn create_folder(&mut self, parent: Option<&HomePlaylistId>, name: &str) -> Result<HomePlaylistId> {
+    fn create_folder(
+        &mut self,
+        parent: Option<&HomePlaylistId>,
+        name: &str,
+    ) -> Result<HomePlaylistId> {
         ensure_writable(self)?;
         let path = self.child_path(parent, name)?;
         if path.exists() {
             bail!("A folder named '{name}' already exists there");
         }
-        std::fs::create_dir(&path).with_context(|| format!("Failed to create {}", path.display()))?;
+        std::fs::create_dir(&path)
+            .with_context(|| format!("Failed to create {}", path.display()))?;
         self.playlist_id(&path)
     }
 }
@@ -236,7 +281,8 @@ fn is_playlist_file(path: &Path) -> bool {
 /// Read a playlist. Writing requires UTF-8 so existing lines are kept byte
 /// for byte; reading also accepts a Latin-1 `.m3u`.
 fn read_m3u(path: &Path, for_writing: bool) -> Result<M3u> {
-    let bytes = std::fs::read(path).with_context(|| format!("Failed to read {}", path.display()))?;
+    let bytes =
+        std::fs::read(path).with_context(|| format!("Failed to read {}", path.display()))?;
     let utf8_only = for_writing || extension(path).as_deref() == Some("m3u8");
     M3u::decode(bytes, utf8_only).with_context(|| format!("Failed to decode {}", path.display()))
 }
@@ -245,7 +291,13 @@ fn read_m3u(path: &Path, for_writing: bool) -> Result<M3u> {
 fn extinf(track: &Path) -> String {
     let tags = read_file_tags(track);
     let seconds = tags.duration_secs.map(|s| s.round() as i64).unwrap_or(-1);
-    let title = tags.title.unwrap_or_else(|| track.file_stem().unwrap_or_default().to_string_lossy().into_owned());
+    let title = tags.title.unwrap_or_else(|| {
+        track
+            .file_stem()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned()
+    });
     match tags.artist {
         Some(artist) => format!("{seconds},{artist} - {title}"),
         None => format!("{seconds},{title}"),
@@ -265,5 +317,7 @@ fn extension(path: &Path) -> Option<String> {
 }
 
 fn file_name(path: &Path) -> String {
-    path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+    path.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
 }

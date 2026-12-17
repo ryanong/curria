@@ -3,7 +3,9 @@ use std::borrow::Cow;
 use gpui_kit::component::{Theme, ThemeMode};
 use gpui_kit::{App, Hsla, Result, px, rgb};
 
-use crate::look::{self, ACCENT, BACKGROUND, BORDER, ON_ACCENT, RAISED, SELECTED, SURFACE, TEXT, TEXT_MUTED};
+use crate::look::{
+    self, ACCENT, BACKGROUND, BORDER, ON_ACCENT, RAISED, SELECTED, SURFACE, TEXT, TEXT_MUTED,
+};
 
 /// Give the toolkit's own controls the app's fonts and colours.
 pub fn dress(cx: &mut App) -> Result<()> {

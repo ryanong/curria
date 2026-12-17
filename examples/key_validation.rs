@@ -22,10 +22,10 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use curria::features::AudioFeatures;
-use curria::features::audio_features::{KEY_THRESHOLD, camelot_of, key_name};
 use curria::Library;
 use curria::catalog::{Track, TrackId};
+use curria::features::AudioFeatures;
+use curria::features::audio_features::{KEY_THRESHOLD, camelot_of, key_name};
 
 /// Chance rates for the three agreement classes, over 24 keys.
 ///
@@ -61,7 +61,13 @@ fn main() -> anyhow::Result<()> {
     let mut pairs: Vec<Pair> = Vec::new();
     let mut unparseable = 0usize;
     for (id, track) in &tracks {
-        let Some(raw) = track.tags.key.as_deref().map(str::trim).filter(|k| !k.is_empty()) else {
+        let Some(raw) = track
+            .tags
+            .key
+            .as_deref()
+            .map(str::trim)
+            .filter(|k| !k.is_empty())
+        else {
             continue;
         };
         let Some(f) = features.get(id) else { continue };
@@ -100,11 +106,12 @@ fn main() -> anyhow::Result<()> {
     );
     println!(
         "  Labels: {}",
-        histogram(
-            pairs
-                .iter()
-                .map(|p| labels.get(&p.track_id).cloned().unwrap_or_else(|| "-".into()))
-        )
+        histogram(pairs.iter().map(|p| {
+            labels
+                .get(&p.track_id)
+                .cloned()
+                .unwrap_or_else(|| "-".into())
+        }))
     );
 
     println!("\n## Agreement\n");

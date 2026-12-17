@@ -11,14 +11,13 @@ use ort::value::Tensor;
 use std::cell::RefCell;
 use std::path::PathBuf;
 
-use crate::signal::CHUNK_SAMPLES;
-use crate::embedding::model_files;
 use crate::embedding::mel::{MelExtractor, N_FRAMES, N_MELS, fit_waveform};
+use crate::embedding::model_files;
+use crate::signal::CHUNK_SAMPLES;
 use rayon::prelude::*;
 
 /// Embedding dimensionality produced by the CLAP projection heads.
 pub const EMBEDDING_DIM: usize = 512;
-
 
 /// Detect the best available compute device for the classifier head (candle).
 ///
@@ -178,7 +177,9 @@ fn with_coreml(
             Ok(builder)
         }
         Err(e) => {
-            notes.push(format!("CLAP encoding: CPU (CoreML registration failed: {e})."));
+            notes.push(format!(
+                "CLAP encoding: CPU (CoreML registration failed: {e})."
+            ));
             Ok(e.recover())
         }
     }
@@ -309,7 +310,9 @@ fn debug_io(label: &str, session: &Session, notes: &mut Vec<String>) {
     }
     let inputs: Vec<&str> = session.inputs().iter().map(|i| i.name()).collect();
     let outputs: Vec<&str> = session.outputs().iter().map(|o| o.name()).collect();
-    notes.push(format!("{label} model inputs: {inputs:?}, outputs: {outputs:?}"));
+    notes.push(format!(
+        "{label} model inputs: {inputs:?}, outputs: {outputs:?}"
+    ));
 }
 
 /// CLAP audio encoder: log-mel spectrogram → HTSAT → 512-d projection.
@@ -378,10 +381,7 @@ impl ClapAudioEncoder {
 
     /// Encode in fixed-size groups when a batch size is pinned, otherwise in
     /// one variable-width pass. See [`batch_size`].
-    fn encode_in_batches<C: AsRef<[f32]> + Sync>(
-        &mut self,
-        chunks: &[C],
-    ) -> Result<Vec<Vec<f32>>> {
+    fn encode_in_batches<C: AsRef<[f32]> + Sync>(&mut self, chunks: &[C]) -> Result<Vec<Vec<f32>>> {
         match batch_size() {
             Some(n) => {
                 let mut out = Vec::with_capacity(chunks.len());
@@ -541,7 +541,9 @@ impl ClapTextEncoder {
             .encode(query, &tokenizers::EncodeOptions::default())
             .wait()
             .map_err(|e| anyhow::anyhow!("Failed to tokenize query: {e}"))?;
-        let encoding = encodings.first().context("The tokenizer returned no encoding")?;
+        let encoding = encodings
+            .first()
+            .context("The tokenizer returned no encoding")?;
         Ok(encoding.ids().iter().map(|&id| i64::from(id)).collect())
     }
 
@@ -727,7 +729,10 @@ mod tests {
         for (index, chunk) in chunks.iter().enumerate() {
             let (want, want_frames) = extractor.log_mel(chunk);
             let (got, got_frames) = &parallel[index];
-            assert_eq!(*got_frames, want_frames, "frame count differs at chunk {index}");
+            assert_eq!(
+                *got_frames, want_frames,
+                "frame count differs at chunk {index}"
+            );
             assert_eq!(got.len(), want.len(), "mel length differs at chunk {index}");
             let differing = got
                 .iter()
@@ -741,7 +746,10 @@ mod tests {
         // chunk happened to produce the same spectrogram.
         for i in 0..parallel.len() {
             for j in (i + 1)..parallel.len() {
-                assert_ne!(parallel[i].0, parallel[j].0, "rows {i} and {j} are identical");
+                assert_ne!(
+                    parallel[i].0, parallel[j].0,
+                    "rows {i} and {j} are identical"
+                );
             }
         }
     }

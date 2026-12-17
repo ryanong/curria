@@ -4,18 +4,18 @@
 use anyhow::Result;
 use std::path::Path;
 
-use crate::catalog::{CatalogRepository, Fit, TrackId};
 use crate::catalog::choose_home::ChooseHome;
 use crate::catalog::find_duplicates::FindDuplicates;
+use crate::catalog::home::HomeRepository;
 use crate::catalog::label_track::LabelTrack;
 use crate::catalog::list_home_playlists::ListHomePlaylists;
 use crate::catalog::list_tracks::ListTracks;
-use crate::catalog::playlists_from_folders::PlaylistsFromFolders;
 use crate::catalog::mark_training_playlist::MarkTrainingPlaylist;
+use crate::catalog::playlists_from_folders::PlaylistsFromFolders;
 use crate::catalog::sync_library::SyncLibrary;
 use crate::catalog::unmark_training_playlist::UnmarkTrainingPlaylist;
 use crate::catalog::write_to_home::WriteToHome;
-use crate::catalog::home::HomeRepository;
+use crate::catalog::{CatalogRepository, Fit, TrackId};
 use crate::embedding::ingest_tracks::IngestTracks;
 use crate::embedding::muq_repository::MuqRepository;
 use crate::embedding::repository::EmbeddingRepository;

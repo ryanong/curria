@@ -3,8 +3,8 @@
 
 use anyhow::{Context, Result};
 use candle_core::Device;
-use std::collections::HashMap;
 use rusqlite::{Connection, OptionalExtension, params};
+use std::collections::HashMap;
 
 use crate::modeling::errors::ModelError;
 use crate::modeling::featurization::FeatureStandardizer;
@@ -56,9 +56,13 @@ impl<'a> ModelRepository<'a> {
     ///
     /// Several statements; run it inside a transaction.
     pub fn replace_quick(&self, model: &TrainedModel) -> Result<ModelId> {
-        self.conn.execute("DELETE FROM models WHERE quick = 1", [])?;
+        self.conn
+            .execute("DELETE FROM models WHERE quick = 1", [])?;
         let model_id = self.save(model)?;
-        self.conn.execute("UPDATE models SET quick = 1 WHERE id = ?1", params![model_id])?;
+        self.conn.execute(
+            "UPDATE models SET quick = 1 WHERE id = ?1",
+            params![model_id],
+        )?;
         Ok(model_id)
     }
 
@@ -114,7 +118,8 @@ impl<'a> ModelRepository<'a> {
             )
             .optional()?;
 
-        let Some((id, label_map, weights, analyzer_version, stats, thresholds, layout)) = row else {
+        let Some((id, label_map, weights, analyzer_version, stats, thresholds, layout)) = row
+        else {
             return Ok(None);
         };
         ensure_compatible(analyzer_version, layout.as_deref())?;
@@ -122,8 +127,8 @@ impl<'a> ModelRepository<'a> {
         let label_names: Vec<String> =
             serde_json::from_str(&label_map).context("Stored label map could not be parsed")?;
         let stats = stats.context("The stored model has no feature statistics")?;
-        let standardizer: FeatureStandardizer =
-            serde_json::from_str(&stats).context("Stored feature statistics could not be parsed")?;
+        let standardizer: FeatureStandardizer = serde_json::from_str(&stats)
+            .context("Stored feature statistics could not be parsed")?;
         let thresholds = thresholds
             .map(|json| serde_json::from_str(&json))
             .transpose()
@@ -162,8 +167,9 @@ impl<'a> ModelRepository<'a> {
                 measured_at = datetime('now')",
         )?;
         for v in verdicts {
-            let verdict_json = serde_json::to_string(v)
-                .with_context(|| format!("Failed to serialize readiness verdict for {}", v.label))?;
+            let verdict_json = serde_json::to_string(v).with_context(|| {
+                format!("Failed to serialize readiness verdict for {}", v.label)
+            })?;
             let curve_json = curve_by_label
                 .get(v.label.as_str())
                 .map(|c| serde_json::to_string(*c))
@@ -219,16 +225,23 @@ impl<'a> ModelRepository<'a> {
                 .context("Stored readiness verdict could not be parsed")?;
             let Some(trend) = verdict.trend else { continue };
             let sufficient_count = verdict.sufficient_count;
-            findings.insert(verdict.label, CurveFindings { trend, sufficient_count, measured_at });
+            findings.insert(
+                verdict.label,
+                CurveFindings {
+                    trend,
+                    sufficient_count,
+                    measured_at,
+                },
+            );
         }
         Ok(findings)
     }
 
     /// Load the readiness verdicts measured for a model, in label order.
     pub fn readiness(&self, model_id: ModelId) -> Result<Vec<ReadinessVerdict>> {
-        let mut stmt = self.conn.prepare(
-            "SELECT verdict FROM label_readiness WHERE model_id = ?1 ORDER BY label",
-        )?;
+        let mut stmt = self
+            .conn
+            .prepare("SELECT verdict FROM label_readiness WHERE model_id = ?1 ORDER BY label")?;
         let rows = stmt.query_map(params![model_id], |row| row.get::<_, String>(0))?;
         let mut out = Vec::new();
         for row in rows {

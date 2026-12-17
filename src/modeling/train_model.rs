@@ -8,7 +8,9 @@ use rusqlite::Connection;
 use std::collections::BTreeSet;
 
 use crate::catalog::{CatalogRepository, Example};
-use crate::embedding::encoder::{ClapTextEncoder, cosine_similarity, describe_device, detect_device};
+use crate::embedding::encoder::{
+    ClapTextEncoder, cosine_similarity, describe_device, detect_device,
+};
 use crate::features::AudioFeatures;
 use crate::infra::db::Db;
 use crate::infra::progress::Progress;
@@ -145,7 +147,13 @@ impl<'a> TrainModel<'a> {
         ));
         let label_counts: Vec<usize> = label_names
             .iter()
-            .map(|name| assignments.values().flatten().filter(|l| *l == name).count())
+            .map(|name| {
+                assignments
+                    .values()
+                    .flatten()
+                    .filter(|l| *l == name)
+                    .count()
+            })
             .collect();
 
         let as_of = match &options.as_of {
@@ -286,11 +294,16 @@ impl<'a> TrainModel<'a> {
                 }
             };
             samples.push(EvalSample {
-                song: songs.remove(&source.id).expect("a training track is in the catalog"),
+                song: songs
+                    .remove(&source.id)
+                    .expect("a training track is in the catalog"),
                 clap: inputs.clap,
                 muq: inputs.muq,
                 computed: Some(inputs.computed),
-                roles: label_names.iter().map(|name| examples.role_for(name)).collect(),
+                roles: label_names
+                    .iter()
+                    .map(|name| examples.role_for(name))
+                    .collect(),
                 format: evaluation::format_of_path(&source.path),
                 duration_secs: source.duration_secs,
             });
@@ -397,7 +410,9 @@ fn zero_shot_baseline(
             .iter()
             .enumerate()
             .map(|(i, label)| (i, cosine_similarity(&sample.clap, label)))
-            .fold((0, f32::NEG_INFINITY), |best, next| if next.1 > best.1 { next } else { best })
+            .fold((0, f32::NEG_INFINITY), |best, next| {
+                if next.1 > best.1 { next } else { best }
+            })
             .0;
         for i in (0..label_names.len()).filter(|&i| sample.is_positive(i)) {
             total[i] += 1;
@@ -414,7 +429,9 @@ fn zero_shot_baseline(
 
 /// Track path → the labels it currently holds a positive fit for: which
 /// labels exist to train, and how many examples each has.
-fn positive_assignments(catalog: &CatalogRepository) -> Result<std::collections::HashMap<String, Vec<String>>> {
+fn positive_assignments(
+    catalog: &CatalogRepository,
+) -> Result<std::collections::HashMap<String, Vec<String>>> {
     Ok(catalog
         .training_set(None)?
         .into_iter()

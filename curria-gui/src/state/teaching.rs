@@ -20,7 +20,10 @@ impl LibraryState {
     pub fn teach(&mut self, tag: String) {
         let request = self.take_request_id();
         self.teaching = Some(TeachRun::awaiting(request, tag.clone()));
-        self.queries.send(QueryCommand::Suggest { request, label: tag });
+        self.queries.send(QueryCommand::Suggest {
+            request,
+            label: tag,
+        });
     }
 
     pub fn finish_teaching(&mut self) {
@@ -45,8 +48,14 @@ impl LibraryState {
     }
 
     pub(super) fn songs_to_teach(&mut self, request: RequestId, suggestions: Suggestions) {
-        let Some(run) = self.teaching.as_mut().filter(|run| run.owns(request)) else { return };
-        let songs = suggestions.candidates.iter().filter_map(|(id, _)| self.tracks.find(*id).cloned()).collect();
+        let Some(run) = self.teaching.as_mut().filter(|run| run.owns(request)) else {
+            return;
+        };
+        let songs = suggestions
+            .candidates
+            .iter()
+            .filter_map(|(id, _)| self.tracks.find(*id).cloned())
+            .collect();
         run.receive(songs);
         self.play_taught_song();
     }
@@ -63,9 +72,13 @@ impl LibraryState {
     }
 
     fn answer_taught_song(&mut self, answer: Answer) {
-        let Some(source) = self.taught_song() else { return };
+        let Some(source) = self.taught_song() else {
+            return;
+        };
         self.withdraw_taught_answer();
-        let Some(run) = self.teaching.as_mut() else { return };
+        let Some(run) = self.teaching.as_mut() else {
+            return;
+        };
         let tag = run.tag().to_string();
         run.answer(answer);
         self.send_label(source.path, tag, Some(answer.fit()));
@@ -73,7 +86,9 @@ impl LibraryState {
     }
 
     fn pass_over_taught_song(&mut self, reason: Verdict) {
-        let Some(run) = self.teaching.as_mut().filter(|run| run.current().is_some()) else { return };
+        let Some(run) = self.teaching.as_mut().filter(|run| run.current().is_some()) else {
+            return;
+        };
         run.pass_over(reason);
         self.play_taught_song();
     }
@@ -88,11 +103,17 @@ impl LibraryState {
     /// Put the song's rating back as it was before the run. Changing an answer
     /// does this too: withdrawing only reaches one rating back.
     fn withdraw_taught_answer(&mut self) {
-        let (Some(source), Some(run)) = (self.taught_song(), &self.teaching) else { return };
+        let (Some(source), Some(run)) = (self.taught_song(), &self.teaching) else {
+            return;
+        };
         if let Some(Verdict::Answered(_)) = run.current_verdict() {
             let label = run.tag().to_string();
             let request = self.take_request_id();
-            self.queries.send(QueryCommand::UndoRating { request, track: source.id, label });
+            self.queries.send(QueryCommand::UndoRating {
+                request,
+                track: source.id,
+                label,
+            });
         }
     }
 
@@ -100,7 +121,9 @@ impl LibraryState {
     fn play_taught_song(&mut self) {
         match self.taught_song() {
             Some(source) => {
-                let from_secs = source.duration_secs.map_or(0.0, |duration| position_of_click(duration, TEACH_FROM));
+                let from_secs = source
+                    .duration_secs
+                    .map_or(0.0, |duration| position_of_click(duration, TEACH_FROM));
                 self.play_from(source, from_secs);
             }
             None => self.playback.send(PlaybackCommand::Pause),
@@ -108,7 +131,9 @@ impl LibraryState {
     }
 
     fn play_or_pause_taught_song(&mut self) {
-        let Some(source) = self.taught_song() else { return };
+        let Some(source) = self.taught_song() else {
+            return;
+        };
         if self.player.has_loaded(source.id) {
             self.toggle_playback();
         } else {
@@ -117,8 +142,16 @@ impl LibraryState {
     }
 
     fn jump_in_taught_song(&mut self, by_secs: f64) {
-        let Some(source) = self.taught_song() else { return };
-        let Some(loaded) = self.player.loaded().filter(|loaded| loaded.track == source.id) else { return };
+        let Some(source) = self.taught_song() else {
+            return;
+        };
+        let Some(loaded) = self
+            .player
+            .loaded()
+            .filter(|loaded| loaded.track == source.id)
+        else {
+            return;
+        };
         let secs = loaded.position_after(by_secs, LAST_SECS);
         if loaded.ended {
             self.play_from(source, secs);
@@ -128,13 +161,25 @@ impl LibraryState {
     }
 
     pub(super) fn teaching_cannot_open(&self, event: &PlaybackEvent) -> bool {
-        let PlaybackEvent::CouldNotPlay { path, .. } = event else { return false };
-        self.player.is_opening(path) && self.taught_song().is_some_and(|source| source.path == *path)
+        let PlaybackEvent::CouldNotPlay { path, .. } = event else {
+            return false;
+        };
+        self.player.is_opening(path)
+            && self
+                .taught_song()
+                .is_some_and(|source| source.path == *path)
     }
 
     pub(super) fn pass_over_unplayable_song(&mut self) {
-        let title = self.teaching.as_ref().and_then(TeachRun::current).map(|song| song.track.display_title().to_string());
-        self.inform(format!("Skipped '{}': its file cannot be played", title.unwrap_or_default()));
+        let title = self
+            .teaching
+            .as_ref()
+            .and_then(TeachRun::current)
+            .map(|song| song.track.display_title().to_string());
+        self.inform(format!(
+            "Skipped '{}': its file cannot be played",
+            title.unwrap_or_default()
+        ));
         self.pass_over_taught_song(Verdict::Unplayable);
     }
 }

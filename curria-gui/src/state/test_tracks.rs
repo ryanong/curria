@@ -2,9 +2,9 @@
 
 use std::collections::HashMap;
 
-use curria::{ListedTrack, SearchOutcome, SearchReport};
 use crate::state::TrackList;
 use curria::catalog::{AudioSource, Label, Provenance, Track, TrackId, TrackTags};
+use curria::{ListedTrack, SearchOutcome, SearchReport};
 
 /// Track `id`, carrying `labels` with no fit.
 pub fn listed(id: i64, labels: &[&str]) -> ListedTrack {
@@ -55,10 +55,19 @@ pub fn with_suggestion(mut track: ListedTrack, label: &str) -> ListedTrack {
 }
 
 /// `track` with the latest model's score for `label`.
-pub fn with_score(mut track: ListedTrack, label: &str, score: f64, provisional: bool) -> ListedTrack {
+pub fn with_score(
+    mut track: ListedTrack,
+    label: &str,
+    score: f64,
+    provisional: bool,
+) -> ListedTrack {
     track.scores.insert(
         label.to_string(),
-        curria::modeling::scores::LabelScore { model_id: 1, score, provisional },
+        curria::modeling::scores::LabelScore {
+            model_id: 1,
+            score,
+            provisional,
+        },
     );
     track
 }
@@ -69,7 +78,11 @@ pub fn report_ranking(tracks: &TrackList, ids: &[i64]) -> SearchReport {
         .iter()
         .map(|&id| curria::SearchHit {
             result: curria::search::SearchResult {
-                track: tracks.find(curria::catalog::TrackId(id)).unwrap().track.clone(),
+                track: tracks
+                    .find(curria::catalog::TrackId(id))
+                    .unwrap()
+                    .track
+                    .clone(),
                 score: Some(0.5),
                 matched_offset_secs: None,
             },
@@ -78,5 +91,9 @@ pub fn report_ranking(tracks: &TrackList, ids: &[i64]) -> SearchReport {
             homogeneity: None,
         })
         .collect();
-    SearchReport { notes: Vec::new(), unwanted: Vec::new(), outcome: SearchOutcome::Ranked(hits) }
+    SearchReport {
+        notes: Vec::new(),
+        unwanted: Vec::new(),
+        outcome: SearchOutcome::Ranked(hits),
+    }
 }

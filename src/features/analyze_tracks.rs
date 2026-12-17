@@ -122,12 +122,18 @@ impl<'a> AnalyzeTracks<'a> {
                     progress.warn(warning);
                 }
                 if let Some(features) = features {
-                    FeatureRepository::new(self.db.conn())
-                        .upsert(track_id, &features, features::VERSION)?;
+                    FeatureRepository::new(self.db.conn()).upsert(
+                        track_id,
+                        &features,
+                        features::VERSION,
+                    )?;
                 }
                 if let Some(intensity) = intensity {
-                    IntensityRepository::new(self.db.conn())
-                        .write(track_id, &intensity, INTENSITY_VERSION)?;
+                    IntensityRepository::new(self.db.conn()).write(
+                        track_id,
+                        &intensity,
+                        INTENSITY_VERSION,
+                    )?;
                 }
                 report.succeeded += 1;
             }

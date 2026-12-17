@@ -41,7 +41,9 @@ impl<'a> AssessReadiness<'a> {
     pub fn full_check_is_stale(&self) -> Result<bool> {
         let catalog = CatalogRepository::new(self.db.conn());
         let checked_at = ModelRepository::new(self.db.conn()).last_full_check_as_of()?;
-        Ok(!catalog.labels_changed_since(&checked_at.unwrap_or_default())?.is_empty())
+        Ok(!catalog
+            .labels_changed_since(&checked_at.unwrap_or_default())?
+            .is_empty())
     }
 
     pub fn run(&self) -> Result<ReadinessAssessment> {

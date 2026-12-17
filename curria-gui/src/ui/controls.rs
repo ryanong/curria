@@ -1,8 +1,9 @@
 use gpui_kit::base::v_flex;
-use gpui_kit::component::{Disableable as _, Sizable as _};
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
+use gpui_kit::component::{Disableable as _, Sizable as _};
 use gpui_kit::{
-    App, ElementId, FontWeight, Hsla, ParentElement as _, SharedString, Styled as _, div, px, rgb, svg, transparent_black,
+    App, ElementId, FontWeight, Hsla, ParentElement as _, SharedString, Styled as _, div, px, rgb,
+    svg, transparent_black,
 };
 
 use crate::look::{self, BACKGROUND, OUTLINE, Rgb, TEXT, TEXT_MUTED};
@@ -12,24 +13,58 @@ const CONTROL_HEIGHT: f32 = 44.0;
 const HOVER_OPACITY: f32 = 0.85;
 
 /// A button filled with one colour, as tall as a finger needs.
-pub fn filled_button(id: impl Into<ElementId>, label: impl Into<SharedString>, fill: Rgb, ink: Rgb, cx: &App) -> Button {
-    worded(Button::new(id).custom(variant(rgb(fill).into(), ink, cx)), label).bg(rgb(fill))
+pub fn filled_button(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    fill: Rgb,
+    ink: Rgb,
+    cx: &App,
+) -> Button {
+    worded(
+        Button::new(id).custom(variant(rgb(fill).into(), ink, cx)),
+        label,
+    )
+    .bg(rgb(fill))
 }
 
-pub fn plain_button(id: impl Into<ElementId>, label: impl Into<SharedString>, ink: Rgb, cx: &App) -> Button {
-    worded(Button::new(id).custom(variant(transparent_black(), ink, cx)), label)
+pub fn plain_button(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    ink: Rgb,
+    cx: &App,
+) -> Button {
+    worded(
+        Button::new(id).custom(variant(transparent_black(), ink, cx)),
+        label,
+    )
 }
 
-pub fn outlined_button(id: impl Into<ElementId>, label: impl Into<SharedString>, cx: &App) -> Button {
-    plain_button(id, label, TEXT, cx).border_1().border_color(rgb(OUTLINE))
+pub fn outlined_button(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    cx: &App,
+) -> Button {
+    plain_button(id, label, TEXT, cx)
+        .border_1()
+        .border_color(rgb(OUTLINE))
 }
 
 /// A plain button that shows the key that does the same.
-pub fn keyed_button(id: &'static str, label: &'static str, key: &'static str, disabled: bool, cx: &App) -> Button {
+pub fn keyed_button(
+    id: &'static str,
+    label: &'static str,
+    key: &'static str,
+    disabled: bool,
+    cx: &App,
+) -> Button {
     let ink = if disabled { OUTLINE } else { TEXT };
-    plain_button(id, label, ink, cx)
-        .disabled(disabled)
-        .child(div().ml_1().text_size(px(look::size::SMALL)).text_color(rgb(TEXT_MUTED)).child(key))
+    plain_button(id, label, ink, cx).disabled(disabled).child(
+        div()
+            .ml_1()
+            .text_size(px(look::size::SMALL))
+            .text_color(rgb(TEXT_MUTED))
+            .child(key),
+    )
 }
 
 /// A large answer with the key that gives it underneath.
@@ -63,7 +98,12 @@ impl AnswerButton {
                             .text_color(rgb(self.ink))
                             .child(self.word),
                     )
-                    .child(div().text_size(px(look::size::SMALL)).text_color(rgb(self.key_ink)).child(self.key)),
+                    .child(
+                        div()
+                            .text_size(px(look::size::SMALL))
+                            .text_color(rgb(self.key_ink))
+                            .child(self.key),
+                    ),
             )
     }
 }
@@ -79,7 +119,11 @@ pub struct PlayButton {
 
 impl PlayButton {
     pub fn render(self, id: impl Into<ElementId>, song: &str, cx: &App) -> Button {
-        let (icon, action) = if self.playing { (PAUSE, "Pause") } else { (PLAY, "Play") };
+        let (icon, action) = if self.playing {
+            (PAUSE, "Pause")
+        } else {
+            (PLAY, "Play")
+        };
         Button::new(id)
             .custom(variant(rgb(self.fill).into(), self.ink, cx))
             .accessibility_label(format!("{action} {song}"))
@@ -87,7 +131,12 @@ impl PlayButton {
             .size(px(self.diameter))
             .p_0()
             .rounded(px(self.diameter / 2.0))
-            .child(svg().path(icon).size(px(self.icon)).text_color(rgb(self.ink)))
+            .child(
+                svg()
+                    .path(icon)
+                    .size(px(self.icon))
+                    .text_color(rgb(self.ink)),
+            )
     }
 }
 
@@ -105,6 +154,14 @@ fn worded(button: Button, label: impl Into<SharedString>) -> Button {
 /// The toolkit fades a custom colour until it is hovered, so callers that want
 /// the colour itself also set it as the background.
 fn variant(fill: Hsla, ink: Rgb, cx: &App) -> ButtonCustomVariant {
-    let hover = if fill.is_transparent() { rgb(BACKGROUND).into() } else { fill.opacity(HOVER_OPACITY) };
-    ButtonCustomVariant::new(cx).color(fill).foreground(rgb(ink).into()).hover(hover).active(hover)
+    let hover = if fill.is_transparent() {
+        rgb(BACKGROUND).into()
+    } else {
+        fill.opacity(HOVER_OPACITY)
+    };
+    ButtonCustomVariant::new(cx)
+        .color(fill)
+        .foreground(rgb(ink).into())
+        .hover(hover)
+        .active(hover)
 }

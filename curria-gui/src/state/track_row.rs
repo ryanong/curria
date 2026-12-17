@@ -24,7 +24,11 @@ pub struct RowTag {
 
 impl RowTag {
     pub fn words(&self) -> String {
-        if self.partly { format!("partly {}", self.name) } else { self.name.clone() }
+        if self.partly {
+            format!("partly {}", self.name)
+        } else {
+            self.name.clone()
+        }
     }
 }
 
@@ -50,7 +54,8 @@ impl TrackRow {
     }
 
     pub fn overall_intensity(&self) -> Option<f32> {
-        self.intensity.map(|parts| parts.iter().sum::<f32>() / SHAPE_PARTS as f32)
+        self.intensity
+            .map(|parts| parts.iter().sum::<f32>() / SHAPE_PARTS as f32)
     }
 
     pub fn length(&self) -> String {
@@ -73,7 +78,9 @@ impl TrackRow {
     }
 
     pub fn has_tag(&self, name: &str) -> bool {
-        self.tags.iter().any(|tag| tag.name.eq_ignore_ascii_case(name))
+        self.tags
+            .iter()
+            .any(|tag| tag.name.eq_ignore_ascii_case(name))
     }
 }
 
@@ -82,18 +89,29 @@ fn tags_of(listed: &ListedTrack) -> Vec<RowTag> {
         .labels
         .iter()
         .filter(|label| label.is_positive() || label.is_partly())
-        .map(|label| RowTag { name: label.name.clone(), partly: label.is_partly() })
+        .map(|label| RowTag {
+            name: label.name.clone(),
+            partly: label.is_partly(),
+        })
         .collect()
 }
 
 fn suggestion_of(listed: &ListedTrack) -> Option<Suggestion> {
-    let score = |label: &Label| listed.scores.get(&label.name).map_or(0.0, |score| score.score);
+    let score = |label: &Label| {
+        listed
+            .scores
+            .get(&label.name)
+            .map_or(0.0, |score| score.score)
+    };
     listed
         .labels
         .iter()
         .filter(|label| label.fit.is_none() && label.belongs())
         .max_by(|a, b| score(a).total_cmp(&score(b)))
-        .map(|label| Suggestion { tag: label.name.clone(), provisional: listed.is_provisional_suggestion(label) })
+        .map(|label| Suggestion {
+            tag: label.name.clone(),
+            provisional: listed.is_provisional_suggestion(label),
+        })
 }
 
 fn format_length(secs: f64) -> String {
@@ -112,7 +130,13 @@ mod tests {
 
         let row = TrackRow::of(&track);
 
-        assert_eq!(row.tags, vec![RowTag { name: "STILL".into(), partly: false }]);
+        assert_eq!(
+            row.tags,
+            vec![RowTag {
+                name: "STILL".into(),
+                partly: false
+            }]
+        );
     }
 
     #[test]
@@ -121,7 +145,13 @@ mod tests {
 
         let row = TrackRow::of(&track);
 
-        assert_eq!(row.tags, vec![RowTag { name: "STILL".into(), partly: true }]);
+        assert_eq!(
+            row.tags,
+            vec![RowTag {
+                name: "STILL".into(),
+                partly: true
+            }]
+        );
     }
 
     #[test]
@@ -135,12 +165,23 @@ mod tests {
 
     #[test]
     fn an_unrated_suggestion_is_shown_apart_from_the_tags() {
-        let track = with_score(with_suggestion(listed(1, &[]), "STILL"), "STILL", 0.8, false);
+        let track = with_score(
+            with_suggestion(listed(1, &[]), "STILL"),
+            "STILL",
+            0.8,
+            false,
+        );
 
         let row = TrackRow::of(&track);
 
         assert!(row.tags.is_empty());
-        assert_eq!(row.suggestion, Some(Suggestion { tag: "STILL".into(), provisional: false }));
+        assert_eq!(
+            row.suggestion,
+            Some(Suggestion {
+                tag: "STILL".into(),
+                provisional: false
+            })
+        );
     }
 
     #[test]
@@ -149,17 +190,31 @@ mod tests {
 
         let row = TrackRow::of(&track);
 
-        assert_eq!(row.suggestion, Some(Suggestion { tag: "STILL".into(), provisional: true }));
+        assert_eq!(
+            row.suggestion,
+            Some(Suggestion {
+                tag: "STILL".into(),
+                provisional: true
+            })
+        );
     }
 
     #[test]
     fn the_highest_scored_suggestion_is_the_one_shown() {
         let track = with_suggestion(with_suggestion(listed(1, &[]), "STILL"), "FLOWING");
-        let track = with_score(with_score(track, "STILL", 0.4, false), "FLOWING", 0.9, false);
+        let track = with_score(
+            with_score(track, "STILL", 0.4, false),
+            "FLOWING",
+            0.9,
+            false,
+        );
 
         let row = TrackRow::of(&track);
 
-        assert_eq!(row.suggestion.map(|suggestion| suggestion.tag), Some("FLOWING".into()));
+        assert_eq!(
+            row.suggestion.map(|suggestion| suggestion.tag),
+            Some("FLOWING".into())
+        );
     }
 
     #[test]
@@ -184,7 +239,10 @@ mod tests {
 
     #[test]
     fn a_suggestion_beside_a_tag_asks_whether_it_also_fits() {
-        let row = TrackRow::of(&with_suggestion(with_fit(listed(1, &[]), "FLOWING", 5), "STILL"));
+        let row = TrackRow::of(&with_suggestion(
+            with_fit(listed(1, &[]), "FLOWING", 5),
+            "STILL",
+        ));
 
         assert_eq!(row.suggestion_words(), Some("also STILL?".into()));
         assert_eq!(row.question(), Some("Does it also feel STILL?".into()));

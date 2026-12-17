@@ -267,8 +267,7 @@ impl DynamicsCollector {
 
         let mut levels: Vec<f64> = gated.iter().map(|&p| loudness(p)).collect();
         levels.sort_by(f64::total_cmp);
-        (quantile(&levels, RANGE_HIGH_QUANTILE) - quantile(&levels, RANGE_LOW_QUANTILE))
-            as f32
+        (quantile(&levels, RANGE_HIGH_QUANTILE) - quantile(&levels, RANGE_LOW_QUANTILE)) as f32
     }
 
     /// Mean weighted power of every overlapping block of the given length.

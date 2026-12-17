@@ -33,7 +33,13 @@ pub fn tag_to_add(existing: &[String], song_tags: &[String], typed: &str) -> Opt
     if song_tags.iter().any(|name| same(&name)) {
         return None;
     }
-    Some(existing.iter().find(same).cloned().unwrap_or_else(|| typed.to_string()))
+    Some(
+        existing
+            .iter()
+            .find(same)
+            .cloned()
+            .unwrap_or_else(|| typed.to_string()),
+    )
 }
 
 #[cfg(test)]
@@ -61,17 +67,26 @@ mod tests {
 
     #[test]
     fn a_new_tag_keeps_the_users_spelling() {
-        assert_eq!(tag_to_add(&names(&["STILL"]), &[], "Lyrical"), Some("Lyrical".into()));
+        assert_eq!(
+            tag_to_add(&names(&["STILL"]), &[], "Lyrical"),
+            Some("Lyrical".into())
+        );
     }
 
     #[test]
     fn the_same_tag_in_other_capitals_is_the_existing_tag() {
-        assert_eq!(tag_to_add(&names(&["STILL"]), &[], "still"), Some("STILL".into()));
+        assert_eq!(
+            tag_to_add(&names(&["STILL"]), &[], "still"),
+            Some("STILL".into())
+        );
     }
 
     #[test]
     fn the_same_tag_in_other_capitals_is_not_added_twice() {
-        assert_eq!(tag_to_add(&names(&["STILL"]), &names(&["STILL"]), "Still"), None);
+        assert_eq!(
+            tag_to_add(&names(&["STILL"]), &names(&["STILL"]), "Still"),
+            None
+        );
     }
 
     #[test]

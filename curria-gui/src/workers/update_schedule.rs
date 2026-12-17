@@ -23,7 +23,10 @@ pub struct UpdateTiming {
 
 impl Default for UpdateTiming {
     fn default() -> Self {
-        Self { settle: Duration::from_secs(2), idle: Duration::from_secs(5 * 60) }
+        Self {
+            settle: Duration::from_secs(2),
+            idle: Duration::from_secs(5 * 60),
+        }
     }
 }
 
@@ -130,13 +133,20 @@ mod tests {
         schedule.receive(UpdateSignal::Rated, start + SECOND);
 
         assert_eq!(schedule.start_due(start + 2 * SECOND), None);
-        assert_eq!(schedule.start_due(start + 3 * SECOND), Some(Update::AfterRatings));
+        assert_eq!(
+            schedule.start_due(start + 3 * SECOND),
+            Some(Update::AfterRatings)
+        );
         assert_eq!(schedule.start_due(start + 10 * SECOND), None);
     }
 
     #[test]
     fn a_rating_interrupts_every_kind_of_update() {
-        for running in [Update::AfterRatings, Update::RequestedCheck, Update::IdleCheck] {
+        for running in [
+            Update::AfterRatings,
+            Update::RequestedCheck,
+            Update::IdleCheck,
+        ] {
             let start = Instant::now();
             let mut schedule = schedule_at(start);
 
@@ -164,8 +174,14 @@ mod tests {
         schedule.receive(UpdateSignal::Rated, start);
         schedule.stopped(Update::RequestedCheck);
 
-        assert_eq!(schedule.start_due(start + 2 * SECOND), Some(Update::AfterRatings));
-        assert_eq!(schedule.start_due(start + 2 * SECOND), Some(Update::RequestedCheck));
+        assert_eq!(
+            schedule.start_due(start + 2 * SECOND),
+            Some(Update::AfterRatings)
+        );
+        assert_eq!(
+            schedule.start_due(start + 2 * SECOND),
+            Some(Update::RequestedCheck)
+        );
     }
 
     #[test]
@@ -175,7 +191,10 @@ mod tests {
         schedule.receive(UpdateSignal::Active, start + 60 * SECOND);
 
         assert_eq!(schedule.start_due(start + 359 * SECOND), None);
-        assert_eq!(schedule.start_due(start + 360 * SECOND), Some(Update::IdleCheck));
+        assert_eq!(
+            schedule.start_due(start + 360 * SECOND),
+            Some(Update::IdleCheck)
+        );
         assert_eq!(schedule.start_due(start + 1000 * SECOND), None);
     }
 

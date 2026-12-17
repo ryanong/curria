@@ -28,7 +28,11 @@ impl<'a> IntensityRepository<'a> {
                 version    = excluded.version,
                 curve      = excluded.curve,
                 created_at = datetime('now')",
-            params![track_id, version, serde_json::to_string(curve.parts().as_slice())?],
+            params![
+                track_id,
+                version,
+                serde_json::to_string(curve.parts().as_slice())?
+            ],
         )?;
         Ok(())
     }

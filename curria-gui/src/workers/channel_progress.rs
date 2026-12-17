@@ -46,11 +46,17 @@ impl ChannelProgress {
 
     fn report(&self, update: JobUpdate) {
         // A closed channel means the UI has gone; the job finishes unheard.
-        let _ = self.events.send(Event::JobProgress { job: self.job, update });
+        let _ = self.events.send(Event::JobProgress {
+            job: self.job,
+            update,
+        });
     }
 
     fn advance_is_due(&self) -> bool {
-        let mut last_sent = self.last_advance_sent.lock().expect("progress lock poisoned");
+        let mut last_sent = self
+            .last_advance_sent
+            .lock()
+            .expect("progress lock poisoned");
         if last_sent.elapsed() < ADVANCE_INTERVAL {
             return false;
         }

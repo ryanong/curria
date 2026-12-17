@@ -135,8 +135,9 @@ pub const STEPS: &[Step] = &[
 pub fn run(conn: &Connection) -> Result<Vec<String>> {
     let mut notices = Vec::new();
     for step in STEPS {
-        (step.run)(conn, &mut notices)
-            .with_context(|| format!("Migration failed ({:?}): {}", step.owner, step.description))?;
+        (step.run)(conn, &mut notices).with_context(|| {
+            format!("Migration failed ({:?}): {}", step.owner, step.description)
+        })?;
     }
     Ok(notices)
 }
@@ -563,7 +564,12 @@ fn create_home_tables(conn: &Connection, _: &mut Vec<String>) -> Result<()> {
 
 fn add_home_identity_columns(conn: &Connection, _: &mut Vec<String>) -> Result<()> {
     add_column_if_missing(conn, "tracks", "home_track_id", "TEXT")?;
-    add_column_if_missing(conn, "tracks", "present_in_home", "INTEGER NOT NULL DEFAULT 1")?;
+    add_column_if_missing(
+        conn,
+        "tracks",
+        "present_in_home",
+        "INTEGER NOT NULL DEFAULT 1",
+    )?;
     conn.execute_batch(
         "CREATE UNIQUE INDEX IF NOT EXISTS idx_tracks_home_track_id ON tracks(home_track_id);",
     )

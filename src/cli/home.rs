@@ -50,7 +50,11 @@ pub fn show(library: &Library) -> Result<()> {
     };
     println!("Home library: {}", describe(&location));
     for training in library.homes().training_playlists()? {
-        let orphaned = if training.orphaned { " (playlist gone from the home)" } else { "" };
+        let orphaned = if training.orphaned {
+            " (playlist gone from the home)"
+        } else {
+            ""
+        };
         println!("  trains '{}'{orphaned}", training.label);
     }
     Ok(())
@@ -58,7 +62,10 @@ pub fn show(library: &Library) -> Result<()> {
 
 fn describe(location: &HomeLocation) -> String {
     match location {
-        HomeLocation::PlaylistFiles { music_dir, playlist_dir } => format!(
+        HomeLocation::PlaylistFiles {
+            music_dir,
+            playlist_dir,
+        } => format!(
             "playlist files — music in {}, playlists in {}",
             music_dir.display(),
             playlist_dir.display()

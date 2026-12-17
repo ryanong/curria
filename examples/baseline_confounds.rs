@@ -168,7 +168,10 @@ fn main() -> Result<()> {
         "{:<28} {:>12} {:>14} {:>14}",
         "", "overall", "format gap", "duration gap"
     );
-    for (name, report) in [("A. confounded", &confounded), ("B. audio-only", &audio_only)] {
+    for (name, report) in [
+        ("A. confounded", &confounded),
+        ("B. audio-only", &audio_only),
+    ] {
         println!(
             "{:<28} {:>11.1}% {:>13} {:>14}",
             name,
@@ -232,8 +235,7 @@ fn encode_musical_key(key: &str) -> Option<usize> {
         return None;
     }
 
-    let minor = trimmed.to_lowercase().ends_with('m')
-        || trimmed.to_lowercase().contains("min");
+    let minor = trimmed.to_lowercase().ends_with('m') || trimmed.to_lowercase().contains("min");
     let root: String = trimmed
         .chars()
         .take_while(|c| c.is_ascii_alphabetic() || *c == '#' || *c == 'b')
@@ -332,7 +334,9 @@ fn evaluate(
     }
 
     let by_format = strata(&rows, test, |s| format_of_path(&s.path));
-    let by_duration = strata(&rows, test, |s| duration_bucket(s.duration_secs).to_string());
+    let by_duration = strata(&rows, test, |s| {
+        duration_bucket(s.duration_secs).to_string()
+    });
 
     println!("\n  By file format:");
     print_strata(&by_format);
@@ -539,7 +543,9 @@ fn load_samples(conn: &Connection) -> Result<(Vec<Sample>, Vec<String>, bool)> {
 
         let blob: Vec<u8> = row.get(5)?;
         let embedding: Vec<f32> = blob
-            .as_chunks::<4>().0.iter()
+            .as_chunks::<4>()
+            .0
+            .iter()
             .map(|&bytes| f32::from_le_bytes(bytes))
             .collect();
 

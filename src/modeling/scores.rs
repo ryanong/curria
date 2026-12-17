@@ -73,7 +73,12 @@ impl<'a> ScoreRepository<'a> {
     }
 
     /// `model_id`'s score for a pair, or `None` when it never scored it.
-    pub fn score(&self, track_id: TrackId, label: &str, model_id: ModelId) -> Result<Option<LabelScore>> {
+    pub fn score(
+        &self,
+        track_id: TrackId,
+        label: &str,
+        model_id: ModelId,
+    ) -> Result<Option<LabelScore>> {
         Ok(self
             .conn
             .query_row(
@@ -93,15 +98,13 @@ impl<'a> ScoreRepository<'a> {
 
     /// Tracks `model_id` has not scored for `label`.
     pub fn unscored_tracks(&self, model_id: ModelId, label: &str) -> Result<Vec<TrackId>> {
-        let mut stmt = self.conn.prepare(
-            &format!(
-                "SELECT t.id FROM tracks t
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT t.id FROM tracks t
                  WHERE {PRESENT_IN_HOME} AND t.id NOT IN (
                      SELECT track_id FROM label_scores WHERE model_id = ?1 AND label = ?2
                  )
                  ORDER BY t.id"
-            ),
-        )?;
+        ))?;
         let rows = stmt.query_map(params![model_id, label], |row| row.get(0))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }

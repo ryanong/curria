@@ -18,11 +18,17 @@ fn present(report: &SyncReport) {
     print_skips(report);
     for change in &report.training {
         if change.orphaned {
-            println!("  '{}': its playlist is gone from the home; {} examples withdrawn.", change.label, change.left);
+            println!(
+                "  '{}': its playlist is gone from the home; {} examples withdrawn.",
+                change.label, change.left
+            );
             continue;
         }
         if change.changed() {
-            println!("  '{}': {} joined, {} left.", change.label, change.joined, change.left);
+            println!(
+                "  '{}': {} joined, {} left.",
+                change.label, change.joined, change.left
+            );
         }
         if !change.conflicts.is_empty() {
             println!(
@@ -36,11 +42,19 @@ fn present(report: &SyncReport) {
 }
 
 fn print_skips(report: &SyncReport) {
-    let cloud_only = report.skipped.iter().filter(|s| s.reason == SkipReason::CloudOnly).count();
+    let cloud_only = report
+        .skipped
+        .iter()
+        .filter(|s| s.reason == SkipReason::CloudOnly)
+        .count();
     if cloud_only > 0 {
         println!("Skipped {cloud_only} cloud-only tracks (no local file).");
     }
-    for skip in report.skipped.iter().filter(|s| s.reason != SkipReason::CloudOnly) {
+    for skip in report
+        .skipped
+        .iter()
+        .filter(|s| s.reason != SkipReason::CloudOnly)
+    {
         let reason = match &skip.reason {
             SkipReason::FileNotFound => "file not found".to_string(),
             SkipReason::Unreadable(why) => why.clone(),

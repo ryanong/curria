@@ -184,7 +184,13 @@ pub(crate) fn classify(
         let mut stored = Vec::new();
         for (index, &confidence) in confidences.iter().enumerate() {
             let label = &model.label_names[index];
-            scores.record(track.id, label, model_id, confidence as f64, provisional[index])?;
+            scores.record(
+                track.id,
+                label,
+                model_id,
+                confidence as f64,
+                provisional[index],
+            )?;
 
             let clears = (confidence as f64) >= model.threshold_for(index, options.threshold);
             if !clears {

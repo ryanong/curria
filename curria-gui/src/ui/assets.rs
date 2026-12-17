@@ -11,8 +11,12 @@ pub struct Assets;
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
         match path {
-            PLAY => Ok(Some(Cow::Borrowed(include_bytes!("../../assets/icons/play.svg")))),
-            PAUSE => Ok(Some(Cow::Borrowed(include_bytes!("../../assets/icons/pause.svg")))),
+            PLAY => Ok(Some(Cow::Borrowed(include_bytes!(
+                "../../assets/icons/play.svg"
+            )))),
+            PAUSE => Ok(Some(Cow::Borrowed(include_bytes!(
+                "../../assets/icons/pause.svg"
+            )))),
             _ => gpui_kit::assets::Assets.load(path),
         }
     }

@@ -22,10 +22,15 @@ pub struct PlaybackWorker {
 
 impl PlaybackWorker {
     pub fn spawn(events: flume::Sender<Event>) -> Self {
-        Self::spawn_with(events, || Engine::new(Box::new(FileSongs), Box::new(DeviceOutput::new())))
+        Self::spawn_with(events, || {
+            Engine::new(Box::new(FileSongs), Box::new(DeviceOutput::new()))
+        })
     }
 
-    pub fn spawn_with(events: flume::Sender<Event>, make_engine: impl FnOnce() -> Engine + Send + 'static) -> Self {
+    pub fn spawn_with(
+        events: flume::Sender<Event>,
+        make_engine: impl FnOnce() -> Engine + Send + 'static,
+    ) -> Self {
         let (commands, inbox) = flume::unbounded();
         thread::Builder::new()
             .name("curria-playback".into())
@@ -35,11 +40,17 @@ impl PlaybackWorker {
     }
 
     pub fn send(&self, command: PlaybackCommand) {
-        self.commands.send(command).expect("the playback worker has stopped");
+        self.commands
+            .send(command)
+            .expect("the playback worker has stopped");
     }
 }
 
-fn serve(mut engine: Engine, inbox: &flume::Receiver<PlaybackCommand>, events: &flume::Sender<Event>) {
+fn serve(
+    mut engine: Engine,
+    inbox: &flume::Receiver<PlaybackCommand>,
+    events: &flume::Sender<Event>,
+) {
     engine.warm_up();
     let mut last_position = Instant::now();
     loop {
@@ -73,6 +84,8 @@ fn obey(engine: &mut Engine, command: PlaybackCommand) {
 
 fn report_position(engine: &mut Engine, events: &flume::Sender<Event>) {
     if let Some(secs) = engine.position_secs() {
-        let _ = events.send(Event::Playback(crate::playback::PlaybackEvent::Position { secs }));
+        let _ = events.send(Event::Playback(crate::playback::PlaybackEvent::Position {
+            secs,
+        }));
     }
 }

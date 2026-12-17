@@ -11,9 +11,9 @@ use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, 
 use std::collections::{BTreeMap, HashMap};
 
 use crate::catalog::dedup::SongKey;
-use crate::catalog::track_metadata::TrackMetadata;
 use crate::catalog::labels::{EventSource, Example, Fit, Label, LabelExamples, Provenance};
 use crate::catalog::track::{AudioSource, Track, TrackId, TrackTags};
+use crate::catalog::track_metadata::TrackMetadata;
 
 /// Columns of `tracks`, in the order [`row_to_track`] expects them.
 const TRACK_COLUMNS: &[&str] = &[
@@ -129,7 +129,9 @@ impl<'a> CatalogRepository<'a> {
                 meta.bpm,
                 meta.key,
                 meta.rating,
-                meta.custom_tags.as_ref().map(|t| serde_json::to_string(t).unwrap_or_default()),
+                meta.custom_tags
+                    .as_ref()
+                    .map(|t| serde_json::to_string(t).unwrap_or_default()),
                 meta.color_label,
                 meta.play_count,
                 meta.duration_secs,
@@ -148,7 +150,11 @@ impl<'a> CatalogRepository<'a> {
     pub fn track_id_at(&self, path: &str) -> Result<Option<TrackId>> {
         Ok(self
             .conn
-            .query_row("SELECT id FROM tracks WHERE path = ?1", params![path], |row| row.get(0))
+            .query_row(
+                "SELECT id FROM tracks WHERE path = ?1",
+                params![path],
+                |row| row.get(0),
+            )
             .optional()?)
     }
 
@@ -168,9 +174,16 @@ impl<'a> CatalogRepository<'a> {
         let outcome = match by_home_id {
             Some((id, path, present)) => {
                 if path != meta.path {
-                    self.conn.execute("UPDATE tracks SET path = ?2 WHERE id = ?1", params![id, meta.path])?;
+                    self.conn.execute(
+                        "UPDATE tracks SET path = ?2 WHERE id = ?1",
+                        params![id, meta.path],
+                    )?;
                 }
-                if present { SyncOutcome::Matched } else { SyncOutcome::Restored }
+                if present {
+                    SyncOutcome::Matched
+                } else {
+                    SyncOutcome::Restored
+                }
             }
             None if self.track_id_at(&meta.path)?.is_some() => SyncOutcome::Matched,
             None => SyncOutcome::Added,
@@ -186,11 +199,17 @@ impl<'a> CatalogRepository<'a> {
     /// Mark every present track not in `seen` as absent from the home,
     /// returning how many were.
     pub fn mark_absent_except(&self, seen: &std::collections::HashSet<TrackId>) -> Result<usize> {
-        let mut stmt = self.conn.prepare("SELECT id FROM tracks WHERE present_in_home = 1")?;
-        let present: Vec<TrackId> = stmt.query_map([], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?;
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id FROM tracks WHERE present_in_home = 1")?;
+        let present: Vec<TrackId> = stmt
+            .query_map([], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
         let mut marked = 0;
         for id in present.into_iter().filter(|id| !seen.contains(id)) {
-            marked += self.conn.execute("UPDATE tracks SET present_in_home = 0 WHERE id = ?1", [id])?;
+            marked += self
+                .conn
+                .execute("UPDATE tracks SET present_in_home = 0 WHERE id = ?1", [id])?;
         }
         Ok(marked)
     }
@@ -209,9 +228,9 @@ impl<'a> CatalogRepository<'a> {
 
     /// Tracks holding a positive fit for `label`, present or not.
     pub fn positive_tracks(&self, label: &str) -> Result<Vec<TrackId>> {
-        let mut stmt = self
-            .conn
-            .prepare("SELECT track_id FROM track_labels WHERE label = ?1 AND fit >= 4 ORDER BY track_id")?;
+        let mut stmt = self.conn.prepare(
+            "SELECT track_id FROM track_labels WHERE label = ?1 AND fit >= 4 ORDER BY track_id",
+        )?;
         let rows = stmt.query_map([label], |row| row.get(0))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
@@ -220,7 +239,11 @@ impl<'a> CatalogRepository<'a> {
     pub fn home_track_id(&self, track_id: TrackId) -> Result<Option<String>> {
         Ok(self
             .conn
-            .query_row("SELECT home_track_id FROM tracks WHERE id = ?1", [track_id], |row| row.get(0))
+            .query_row(
+                "SELECT home_track_id FROM tracks WHERE id = ?1",
+                [track_id],
+                |row| row.get(0),
+            )
             .optional()?
             .flatten())
     }
@@ -228,7 +251,10 @@ impl<'a> CatalogRepository<'a> {
     /// Drop every track's home identity, so the next sync against a newly
     /// chosen home matches tracks by path.
     pub fn forget_home_identities(&self) -> Result<()> {
-        self.conn.execute("UPDATE tracks SET home_track_id = NULL, present_in_home = 1", [])?;
+        self.conn.execute(
+            "UPDATE tracks SET home_track_id = NULL, present_in_home = 1",
+            [],
+        )?;
         Ok(())
     }
 
@@ -249,7 +275,10 @@ impl<'a> CatalogRepository<'a> {
     }
 
     pub fn track(&self, track_id: TrackId) -> Result<Option<Track>> {
-        let sql = format!("SELECT {} FROM tracks t WHERE t.id = ?1", track_columns("t."));
+        let sql = format!(
+            "SELECT {} FROM tracks t WHERE t.id = ?1",
+            track_columns("t.")
+        );
         Ok(self
             .conn
             .query_row(&sql, params![track_id], row_to_track)
@@ -258,7 +287,10 @@ impl<'a> CatalogRepository<'a> {
 
     /// Every track, in id order.
     pub fn tracks(&self) -> Result<Vec<Track>> {
-        let sql = format!("SELECT {} FROM tracks t WHERE {PRESENT_IN_HOME}", track_columns("t."));
+        let sql = format!(
+            "SELECT {} FROM tracks t WHERE {PRESENT_IN_HOME}",
+            track_columns("t.")
+        );
         self.query_tracks(&sql, [])
     }
 
@@ -340,7 +372,8 @@ impl<'a> CatalogRepository<'a> {
     /// Returns whether a row was created.
     pub fn seed(&self, track_id: TrackId, label: &str) -> Result<bool> {
         self.atomically(|| {
-            let inserted = self.insert_label(track_id, label, Provenance::Original, Some(Fit::SEED))?;
+            let inserted =
+                self.insert_label(track_id, label, Provenance::Original, Some(Fit::SEED))?;
             if inserted {
                 self.record_event(track_id, label, Fit::SEED, EventSource::Seed)?;
             }
@@ -430,7 +463,9 @@ impl<'a> CatalogRepository<'a> {
                 self.append_event(track_id, label, Some(Fit::SEED), EventSource::Sync)?;
                 Ok(Membership::Raised)
             }
-            Some(Some(fit)) if Fit::from_column(Some(fit)).map(Fit::role) == Some(Example::Positive) => {
+            Some(Some(fit))
+                if Fit::from_column(Some(fit)).map(Fit::role) == Some(Example::Positive) =>
+            {
                 Ok(Membership::Kept)
             }
             Some(Some(_)) => Ok(Membership::Conflict),
@@ -468,7 +503,11 @@ impl<'a> CatalogRepository<'a> {
 
     /// Which song each track is a recording of, so copies can be recognised.
     pub fn song_keys(&self) -> Result<HashMap<TrackId, SongKey>> {
-        Ok(self.tracks()?.iter().map(|track| (track.id(), SongKey::of(track))).collect())
+        Ok(self
+            .tracks()?
+            .iter()
+            .map(|track| (track.id(), SongKey::of(track)))
+            .collect())
     }
 
     /// The training set: every track with a fit for any label, with its
@@ -512,13 +551,16 @@ impl<'a> CatalogRepository<'a> {
     /// the form events are stored in, rejecting one SQLite cannot read.
     pub fn normalize_time(&self, at: &str) -> Result<String> {
         let normalized: Option<String> =
-            self.conn.query_row("SELECT datetime(?1)", [at], |row| row.get(0))?;
+            self.conn
+                .query_row("SELECT datetime(?1)", [at], |row| row.get(0))?;
         normalized.ok_or_else(|| anyhow!("Not a date or time: '{at}'"))
     }
 
     /// The current time, in the form events are stored in.
     pub fn now(&self) -> Result<String> {
-        Ok(self.conn.query_row("SELECT datetime('now')", [], |row| row.get(0))?)
+        Ok(self
+            .conn
+            .query_row("SELECT datetime('now')", [], |row| row.get(0))?)
     }
 
     fn current_fits(&self) -> Result<Vec<(TrackId, String, Option<Fit>)>> {
@@ -584,7 +626,9 @@ impl<'a> CatalogRepository<'a> {
              ORDER BY at DESC, id DESC LIMIT 2",
         )?;
         let fits = stmt
-            .query_map(params![track_id, label], |row| Ok(Fit::from_column(row.get(0)?)))?
+            .query_map(params![track_id, label], |row| {
+                Ok(Fit::from_column(row.get(0)?))
+            })?
             .collect::<rusqlite::Result<_>>()?;
         Ok(fits)
     }
@@ -610,8 +654,10 @@ impl<'a> CatalogRepository<'a> {
     }
 
     fn remove_row(&self, track_id: TrackId, label: &str) -> Result<()> {
-        self.conn
-            .execute("DELETE FROM track_labels WHERE track_id = ?1 AND label = ?2", params![track_id, label])?;
+        self.conn.execute(
+            "DELETE FROM track_labels WHERE track_id = ?1 AND label = ?2",
+            params![track_id, label],
+        )?;
         Ok(())
     }
 
@@ -623,11 +669,23 @@ impl<'a> CatalogRepository<'a> {
         Ok(updated > 0)
     }
 
-    fn record_event(&self, track_id: TrackId, label: &str, fit: Fit, source: EventSource) -> Result<()> {
+    fn record_event(
+        &self,
+        track_id: TrackId,
+        label: &str,
+        fit: Fit,
+        source: EventSource,
+    ) -> Result<()> {
         self.append_event(track_id, label, Some(fit), source)
     }
 
-    fn append_event(&self, track_id: TrackId, label: &str, fit: Option<Fit>, source: EventSource) -> Result<()> {
+    fn append_event(
+        &self,
+        track_id: TrackId,
+        label: &str,
+        fit: Option<Fit>,
+        source: EventSource,
+    ) -> Result<()> {
         self.conn.execute(
             "INSERT INTO label_events (track_id, label, fit, source) VALUES (?1, ?2, ?3, ?4)",
             params![track_id, label, fit.map(Fit::value), source.as_str()],
@@ -662,7 +720,8 @@ impl<'a> CatalogRepository<'a> {
                 Ok(value)
             }
             Err(error) => {
-                self.conn.execute_batch("ROLLBACK TO label_write; RELEASE label_write")?;
+                self.conn
+                    .execute_batch("ROLLBACK TO label_write; RELEASE label_write")?;
                 Err(error)
             }
         }

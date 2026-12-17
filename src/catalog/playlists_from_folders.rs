@@ -37,14 +37,21 @@ impl<'a> PlaylistsFromFolders<'a> {
         let music_root = normalize(music_dir)?;
         let buckets = normalize(buckets)?;
         if !buckets.starts_with(&music_root) {
-            bail!("{} is outside the home's music directory {}", buckets.display(), music_root.display());
+            bail!(
+                "{} is outside the home's music directory {}",
+                buckets.display(),
+                music_root.display()
+            );
         }
 
         let folders = label_folders(&buckets)?;
         let mut home = location.open()?;
         let creates: Vec<_> = folders
             .iter()
-            .map(|(name, _)| PlaylistWrite::CreatePlaylist { parent: None, name: name.clone() })
+            .map(|(name, _)| PlaylistWrite::CreatePlaylist {
+                parent: None,
+                name: name.clone(),
+            })
             .collect();
         let created = apply(home.as_mut(), &creates)?.created;
 
@@ -52,10 +59,18 @@ impl<'a> PlaylistsFromFolders<'a> {
         let mut written = Vec::new();
         for (playlist, (_, files)) in created.into_iter().zip(&folders) {
             for file in files {
-                let id = file.strip_prefix(&music_root).expect("under the music directory");
-                adds.push(PlaylistWrite::AddTrack { playlist: playlist.clone(), track: track_id(id) });
+                let id = file
+                    .strip_prefix(&music_root)
+                    .expect("under the music directory");
+                adds.push(PlaylistWrite::AddTrack {
+                    playlist: playlist.clone(),
+                    track: track_id(id),
+                });
             }
-            written.push(FolderPlaylist { playlist, tracks: files.len() });
+            written.push(FolderPlaylist {
+                playlist,
+                tracks: files.len(),
+            });
         }
         apply(home.as_mut(), &adds)?;
         Ok(written)
@@ -66,7 +81,10 @@ impl<'a> PlaylistsFromFolders<'a> {
 fn label_folders(dir: &Path) -> Result<Vec<(String, Vec<PathBuf>)>> {
     let mut folders = Vec::new();
     for path in sorted_children(dir)? {
-        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
         if path.is_dir() && !name.starts_with('.') {
             folders.push((name, audio_files(&path)?));
         }
@@ -87,13 +105,17 @@ fn audio_files(dir: &Path) -> Result<Vec<PathBuf>> {
 }
 
 fn sorted_children(dir: &Path) -> Result<Vec<PathBuf>> {
-    let mut paths: Vec<PathBuf> =
-        std::fs::read_dir(dir)?.map(|e| e.map(|e| e.path())).collect::<std::io::Result<_>>()?;
+    let mut paths: Vec<PathBuf> = std::fs::read_dir(dir)?
+        .map(|e| e.map(|e| e.path()))
+        .collect::<std::io::Result<_>>()?;
     paths.sort();
     Ok(paths)
 }
 
 fn track_id(relative: &Path) -> HomeTrackId {
-    let parts: Vec<_> = relative.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
+    let parts: Vec<_> = relative
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+        .collect();
     HomeTrackId(parts.join("/"))
 }

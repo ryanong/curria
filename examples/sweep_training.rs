@@ -20,8 +20,8 @@ use candle_core::Device;
 use std::path::PathBuf;
 
 use curria::Library;
-use curria::infra::progress::NoProgress;
 use curria::embedding::MUQ_VERSION;
+use curria::infra::progress::NoProgress;
 use curria::modeling::evaluation::{self, EvalSample, Evaluation, SPLIT_SEED, TrainingSettings};
 use curria::modeling::featurization::RETAINED_GROUPS;
 
@@ -36,16 +36,29 @@ const PRECISION_FLOOR: f64 = 0.5;
 
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().collect();
-    let flag = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1));
+    let flag = |name: &str| {
+        args.iter()
+            .position(|a| a == name)
+            .and_then(|i| args.get(i + 1))
+    };
     let db = flag("--db")
         .map(PathBuf::from)
         .context("usage: --db <path to library.db> [--seeds N]")?;
-    let seed_count: usize = flag("--seeds").map(|v| v.parse()).transpose()?.unwrap_or(DEFAULT_SEEDS);
-    let seeds: Vec<u64> = (1..=seed_count as u64).map(|i| SPLIT_SEED + 1000 * i).collect();
+    let seed_count: usize = flag("--seeds")
+        .map(|v| v.parse())
+        .transpose()?
+        .unwrap_or(DEFAULT_SEEDS);
+    let seeds: Vec<u64> = (1..=seed_count as u64)
+        .map(|i| SPLIT_SEED + 1000 * i)
+        .collect();
 
     let library = Library::open_with(&db, Default::default())?;
     let (samples, label_names) = load_samples(&library)?;
-    eprintln!("{} labeled tracks, labels {label_names:?}, {} seeds", samples.len(), seeds.len());
+    eprintln!(
+        "{} labeled tracks, labels {label_names:?}, {} seeds",
+        samples.len(),
+        seeds.len()
+    );
 
     print!("epochs,lr,weight_decay,log_loss,overall,in_sample,labels_passing");
     for name in &label_names {
@@ -56,7 +69,14 @@ fn main() -> Result<()> {
     for &weight_decay in WEIGHT_DECAYS {
         for &learning_rate in LEARNING_RATES {
             for &epochs in EPOCHS {
-                let cell = measure(&samples, &label_names, epochs, learning_rate, weight_decay, &seeds)?;
+                let cell = measure(
+                    &samples,
+                    &label_names,
+                    epochs,
+                    learning_rate,
+                    weight_decay,
+                    &seeds,
+                )?;
                 println!("{}", cell.csv_row(epochs, learning_rate, weight_decay));
                 eprintln!("done: {epochs} epochs, lr {learning_rate}, wd {weight_decay}");
             }
@@ -93,7 +113,10 @@ impl Cell {
             self.passing()
         );
         for (recall, precision, prevalence) in &self.per_label {
-            row.push_str(&format!(",{recall:.4},{precision:.4},{:.4}", recall - prevalence));
+            row.push_str(&format!(
+                ",{recall:.4},{precision:.4},{:.4}",
+                recall - prevalence
+            ));
         }
         row
     }
@@ -115,11 +138,19 @@ fn measure(
         per_label: vec![(0.0, 0.0, 0.0); n_labels],
     };
     for &seed in seeds {
-        let Evaluation { report, predictions: probs, held_out: test } = evaluation::train_and_evaluate_detailed(
+        let Evaluation {
+            report,
+            predictions: probs,
+            held_out: test,
+        } = evaluation::train_and_evaluate_detailed(
             samples,
             label_names,
             RETAINED_GROUPS,
-            TrainingSettings { epochs, learning_rate, weight_decay },
+            TrainingSettings {
+                epochs,
+                learning_rate,
+                weight_decay,
+            },
             &Device::Cpu,
             seed,
             &NoProgress,
@@ -151,7 +182,11 @@ fn held_out_log_loss(probs: &[Vec<f32>], test: &[&EvalSample]) -> f64 {
     let mut total = 0.0;
     let mut count = 0usize;
     for (row, sample) in probs.iter().zip(test) {
-        for (label, &p) in row.iter().enumerate().filter(|(label, _)| sample.is_clear(*label)) {
+        for (label, &p) in row
+            .iter()
+            .enumerate()
+            .filter(|(label, _)| sample.is_clear(*label))
+        {
             let p = (p as f64).clamp(EPSILON, 1.0 - EPSILON);
             let y = f64::from(u8::from(sample.is_positive(label)));
             total -= y * p.ln() + (1.0 - y) * (1.0 - p).ln();
@@ -189,11 +224,16 @@ fn load_samples(library: &Library) -> Result<(Vec<EvalSample>, Vec<String>)> {
             continue;
         };
         samples.push(EvalSample {
-            song: songs.remove(&source.id).context("labeled track is not in the catalog")?,
+            song: songs
+                .remove(&source.id)
+                .context("labeled track is not in the catalog")?,
             clap,
             muq: muq.vector,
             computed: library.features().get(source.id)?,
-            roles: label_names.iter().map(|name| examples.role_for(name)).collect(),
+            roles: label_names
+                .iter()
+                .map(|name| examples.role_for(name))
+                .collect(),
             format: evaluation::format_of_path(&source.path),
             duration_secs: source.duration_secs,
         });

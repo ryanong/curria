@@ -15,7 +15,10 @@ pub fn list(library: &Library, training_only: bool) -> Result<()> {
             PlaylistKind::Playlist => format!("{} tracks", entry.members),
             PlaylistKind::Smart => format!("{} tracks, smart", entry.members),
         };
-        let training = entry.training_label.map(|l| format!("  → trains '{l}'")).unwrap_or_default();
+        let training = entry
+            .training_label
+            .map(|l| format!("  → trains '{l}'"))
+            .unwrap_or_default();
         println!("{}  ({kind}){training}", entry.path);
     }
     Ok(())
@@ -28,9 +31,14 @@ pub fn train_on(
     existing: Option<ExistingExamples>,
 ) -> Result<()> {
     let playlist = library.list_home_playlists().find(playlist_path)?;
-    match library.mark_training_playlist().run(&playlist.id, label, existing)? {
+    match library
+        .mark_training_playlist()
+        .run(&playlist.id, label, existing)?
+    {
         MarkOutcome::Linked { label } => {
-            println!("'{playlist_path}' now trains '{label}'. Run 'curria sync' to pick up its tracks.")
+            println!(
+                "'{playlist_path}' now trains '{label}'. Run 'curria sync' to pick up its tracks."
+            )
         }
         MarkOutcome::NeedsDecision { label, outside } => println!(
             "'{label}' already has {} positive examples outside '{playlist_path}'.\n\

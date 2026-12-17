@@ -26,7 +26,9 @@ pub struct Navigation {
 
 impl Default for Navigation {
     fn default() -> Self {
-        Self { open: Area::Library }
+        Self {
+            open: Area::Library,
+        }
     }
 }
 

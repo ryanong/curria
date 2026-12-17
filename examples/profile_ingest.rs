@@ -36,10 +36,10 @@ use anyhow::{Context, Result};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use curria::signal::{ExtractedChunks, extract_chunks_from_file};
+use curria::Library;
 use curria::embedding::encoder::{ClapAudioEncoder, detect_device, mel_batch};
 use curria::embedding::mel::MelExtractor;
-use curria::Library;
+use curria::signal::{ExtractedChunks, extract_chunks_from_file};
 
 /// Process CPU time consumed so far (user + system, all threads).
 ///
@@ -138,7 +138,9 @@ fn main() -> Result<()> {
     for track in tracks.iter().take(limit) {
         let path = Path::new(&track.path);
 
-        measure(&mut totals.hash, || curria::catalog::dedup::compute_file_hash(path))?;
+        measure(&mut totals.hash, || {
+            curria::catalog::dedup::compute_file_hash(path)
+        })?;
 
         // The decode phase now yields chunks directly: only the spans that
         // get embedded are decoded, so there is no whole-track buffer to

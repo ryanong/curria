@@ -55,7 +55,11 @@ impl<'a> SuggestCandidates<'a> {
         let mut spoken_for = rated_songs(&catalog, &songs, label)?;
 
         let mut suggestions = self.rank_all(label)?;
-        suggestions.candidates.retain(|(id, _)| songs.get(id).is_some_and(|song| spoken_for.insert(song.clone())));
+        suggestions.candidates.retain(|(id, _)| {
+            songs
+                .get(id)
+                .is_some_and(|song| spoken_for.insert(song.clone()))
+        });
         suggestions.candidates.truncate(limit);
         Ok(suggestions)
     }
@@ -99,7 +103,11 @@ fn rated_songs(
     songs: &HashMap<TrackId, SongKey>,
     label: &str,
 ) -> Result<HashSet<SongKey>> {
-    let unrated: HashSet<TrackId> = catalog.tracks_without_fit(label)?.iter().map(|source| source.id).collect();
+    let unrated: HashSet<TrackId> = catalog
+        .tracks_without_fit(label)?
+        .iter()
+        .map(|source| source.id)
+        .collect();
     Ok(catalog
         .audio_sources()?
         .iter()
@@ -118,30 +126,54 @@ mod tests {
 
     /// A song whose sound is further from the example the larger `distance` is.
     fn add_song(library: &Library, path: &str, title: &str, distance: f32) -> TrackId {
-        let metadata =
-            TrackMetadata { path: path.into(), title: Some(title.into()), ..TrackMetadata::default() };
+        let metadata = TrackMetadata {
+            path: path.into(),
+            title: Some(title.into()),
+            ..TrackMetadata::default()
+        };
         let track = library.catalog().upsert_track(&metadata).unwrap();
         let mut embedding = vec![0.0; 512];
         embedding[0] = 1.0;
         embedding[1] = distance;
-        let chunk = ChunkEmbedding { chunk_index: 0, offset_secs: 0.0, embedding };
-        library.embeddings().write(track, &TrackEmbedding::from_chunks(vec![chunk]), VERSION).unwrap();
+        let chunk = ChunkEmbedding {
+            chunk_index: 0,
+            offset_secs: 0.0,
+            embedding,
+        };
+        library
+            .embeddings()
+            .write(track, &TrackEmbedding::from_chunks(vec![chunk]), VERSION)
+            .unwrap();
         track
     }
 
     fn rate(library: &Library, track: TrackId, fit: u8) {
-        library.catalog().assign(track, "STILL", Fit::new(fit).unwrap()).unwrap();
+        library
+            .catalog()
+            .assign(track, "STILL", Fit::new(fit).unwrap())
+            .unwrap();
     }
 
     fn offered(library: &Library, limit: usize) -> Vec<TrackId> {
-        let suggestions = library.suggest_candidates().one_per_song("STILL", limit).unwrap();
-        suggestions.candidates.into_iter().map(|(id, _)| id).collect()
+        let suggestions = library
+            .suggest_candidates()
+            .one_per_song("STILL", limit)
+            .unwrap();
+        suggestions
+            .candidates
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect()
     }
 
     #[test]
     fn copies_of_a_song_are_offered_once_as_the_closest_copy() {
         let library = Library::in_memory().unwrap();
-        rate(&library, add_song(&library, "/example.mp3", "Example", 0.0), 5);
+        rate(
+            &library,
+            add_song(&library, "/example.mp3", "Example", 0.0),
+            5,
+        );
         add_song(&library, "/song.m4a", "Song", 0.3);
         let closest = add_song(&library, "/song.mp3", "Song", 0.1);
         let other = add_song(&library, "/other.mp3", "Other", 0.5);
@@ -152,7 +184,11 @@ mod tests {
     #[test]
     fn a_copy_of_a_song_already_rated_is_not_offered() {
         let library = Library::in_memory().unwrap();
-        rate(&library, add_song(&library, "/example.mp3", "Example", 0.0), 5);
+        rate(
+            &library,
+            add_song(&library, "/example.mp3", "Example", 0.0),
+            5,
+        );
         add_song(&library, "/example.m4a", "Example", 0.0);
         let other = add_song(&library, "/other.mp3", "Other", 0.5);
 
@@ -162,7 +198,11 @@ mod tests {
     #[test]
     fn many_copies_do_not_use_up_the_limit() {
         let library = Library::in_memory().unwrap();
-        rate(&library, add_song(&library, "/example.mp3", "Example", 0.0), 5);
+        rate(
+            &library,
+            add_song(&library, "/example.mp3", "Example", 0.0),
+            5,
+        );
         for copy in 0..30 {
             add_song(&library, &format!("/copy {copy}.mp3"), "Song", 0.1);
         }

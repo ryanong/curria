@@ -218,8 +218,10 @@ impl FeatureGroup {
     pub fn values(&self, f: &AudioFeatures) -> Vec<Option<f32>> {
         match self {
             FeatureGroup::Tempo => {
-                let mut values: Vec<Option<f32>> =
-                    tempo_bands(reported_tempo(f)).into_iter().map(Some).collect();
+                let mut values: Vec<Option<f32>> = tempo_bands(reported_tempo(f))
+                    .into_iter()
+                    .map(Some)
+                    .collect();
                 values.push(Some(f.beat_confidence));
                 values.push(Some(f.onset_rate));
                 values
@@ -227,11 +229,9 @@ impl FeatureGroup {
             FeatureGroup::Articulation => {
                 vec![Some(f.hpss_ratio), Some(f.attack_sharpness)]
             }
-            FeatureGroup::Dynamics => vec![
-                Some(f.lufs),
-                Some(f.crest_factor),
-                Some(f.dynamic_range),
-            ],
+            FeatureGroup::Dynamics => {
+                vec![Some(f.lufs), Some(f.crest_factor), Some(f.dynamic_range)]
+            }
             FeatureGroup::Key => vec![
                 Some(f.key_confidence),
                 Some(match f.mode {
@@ -389,7 +389,11 @@ impl FeatureStandardizer {
             centers[index] = center;
             // A constant column has no spread to divide by; leaving the scale
             // at 1 makes it a column of zeros rather than of infinities.
-            scales[index] = if scale.is_finite() && scale > 1e-6 { scale } else { 1.0 };
+            scales[index] = if scale.is_finite() && scale > 1e-6 {
+                scale
+            } else {
+                1.0
+            };
         }
 
         Self {
@@ -426,9 +430,7 @@ impl FeatureStandardizer {
                 None => 0.0,
                 Some(v) if !v.is_finite() => 0.0,
                 Some(v) if columns[index].scaling == Scaling::Raw => v,
-                Some(v) => {
-                    ((v - self.centers[index]) / self.scales[index]).clamp(-CLAMP, CLAMP)
-                }
+                Some(v) => ((v - self.centers[index]) / self.scales[index]).clamp(-CLAMP, CLAMP),
             })
             .collect()
     }
@@ -692,8 +694,7 @@ mod tests {
         // One 4294-second drone with a pathological attack figure.
         cohort[0].attack_sharpness = 100_000.0;
 
-        let standardizer =
-            FeatureStandardizer::fit(&[FeatureGroup::Articulation], &cohort);
+        let standardizer = FeatureStandardizer::fit(&[FeatureGroup::Articulation], &cohort);
         let typical = features(Some(120.0), 0.8);
         let encoded = standardizer.transform(&typical);
         // Column 1 is `attack_sharpness`. Under a mean/σ fit the outlier would

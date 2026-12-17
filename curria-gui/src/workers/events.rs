@@ -1,7 +1,7 @@
 use curria::catalog::TrackId;
 use curria::{
-    AnalyzeReport, Check, ClassifyReport, HomePlaylistEntry, IngestReport, LabelOutcome, ListedTrack,
-    MarkOutcome, SearchReport, Suggestions, SyncReport, TrainOutcome, UpdateReport,
+    AnalyzeReport, Check, ClassifyReport, HomePlaylistEntry, IngestReport, LabelOutcome,
+    ListedTrack, MarkOutcome, SearchReport, Suggestions, SyncReport, TrainOutcome, UpdateReport,
     WriteReport,
 };
 
@@ -17,36 +17,90 @@ pub struct JobId(pub u64);
 
 /// Everything a worker reports back to the UI.
 pub enum Event {
-    Tracks { request: RequestId, tracks: Vec<ListedTrack> },
-    SearchResults { request: RequestId, report: SearchReport },
-    Suggestions { request: RequestId, label: String, suggestions: Suggestions },
-    Labeled { request: RequestId, outcome: LabelOutcome },
+    Tracks {
+        request: RequestId,
+        tracks: Vec<ListedTrack>,
+    },
+    SearchResults {
+        request: RequestId,
+        report: SearchReport,
+    },
+    Suggestions {
+        request: RequestId,
+        label: String,
+        suggestions: Suggestions,
+    },
+    Labeled {
+        request: RequestId,
+        outcome: LabelOutcome,
+    },
     /// A rating was taken back; the pair has this fit again.
-    RatingUndone { request: RequestId, track: TrackId, label: String },
+    RatingUndone {
+        request: RequestId,
+        track: TrackId,
+        label: String,
+    },
     /// Every tag, in the order they were created.
-    Tags { request: RequestId, tags: Vec<String> },
-    Playlists { request: RequestId, playlists: Vec<HomePlaylistEntry> },
-    Marked { request: RequestId, outcome: MarkOutcome },
-    Unmarked { request: RequestId, label: String, withdrawn: usize },
-    PlaylistCreated { request: RequestId, name: String, report: WriteReport },
+    Tags {
+        request: RequestId,
+        tags: Vec<String>,
+    },
+    Playlists {
+        request: RequestId,
+        playlists: Vec<HomePlaylistEntry>,
+    },
+    Marked {
+        request: RequestId,
+        outcome: MarkOutcome,
+    },
+    Unmarked {
+        request: RequestId,
+        label: String,
+        withdrawn: usize,
+    },
+    PlaylistCreated {
+        request: RequestId,
+        name: String,
+        report: WriteReport,
+    },
     /// A query failed. The worker carries on with the next command.
-    Error { request: RequestId, error: anyhow::Error },
+    Error {
+        request: RequestId,
+        error: anyhow::Error,
+    },
 
-    JobProgress { job: JobId, update: JobUpdate },
-    JobFinished { job: JobId, report: JobReport },
-    JobCancelled { job: JobId },
-    JobFailed { job: JobId, error: anyhow::Error },
+    JobProgress {
+        job: JobId,
+        update: JobUpdate,
+    },
+    JobFinished {
+        job: JobId,
+        report: JobReport,
+    },
+    JobCancelled {
+        job: JobId,
+    },
+    JobFailed {
+        job: JobId,
+        error: anyhow::Error,
+    },
 
     Playback(PlaybackEvent),
 
     /// The model is being brought up to date with the ratings.
-    Updating { check: Check },
-    Updated { report: Box<UpdateReport> },
+    Updating {
+        check: Check,
+    },
+    Updated {
+        report: Box<UpdateReport>,
+    },
     /// The update gave way to a newer rating or the user's return. Nothing it
     /// did was kept.
     UpdateStopped,
     /// The update failed. The previous model stays in use.
-    UpdateFailed { error: anyhow::Error },
+    UpdateFailed {
+        error: anyhow::Error,
+    },
 }
 
 /// One progress report from a running job, as `curria::Progress` reports it.

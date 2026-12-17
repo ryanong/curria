@@ -3,8 +3,8 @@ use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::path::Path;
 
-use crate::embedding::encoder::cosine_similarity;
 use crate::catalog::{Track, TrackId};
+use crate::embedding::encoder::cosine_similarity;
 
 /// Which song a track is a recording of: its title and artist as
 /// deduplication compares them, or the track itself when it carries neither.
@@ -73,7 +73,10 @@ pub fn find_hash_duplicates(tracks: &[Track]) -> Vec<DuplicateGroup> {
 
     for track in tracks {
         if let Some(ref hash) = track.file_hash {
-            hash_groups.entry(hash.clone()).or_default().push(track.id());
+            hash_groups
+                .entry(hash.clone())
+                .or_default()
+                .push(track.id());
         }
     }
 
@@ -159,9 +162,9 @@ pub fn find_embedding_duplicates(
     let mut groups: Vec<DuplicateGroup> = Vec::new();
     for (id_a, id_b, sim) in pairs {
         // Check if either ID is already in an existing group
-        let existing = groups.iter_mut().find(|g| {
-            g.track_ids.contains(&id_a) || g.track_ids.contains(&id_b)
-        });
+        let existing = groups
+            .iter_mut()
+            .find(|g| g.track_ids.contains(&id_a) || g.track_ids.contains(&id_b));
 
         if let Some(group) = existing {
             if !group.track_ids.contains(&id_a) {

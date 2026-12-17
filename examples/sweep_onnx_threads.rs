@@ -35,7 +35,10 @@ fn main() -> anyhow::Result<()> {
     let mut encoders = Vec::new();
     for threads in THREAD_COUNTS {
         unsafe { std::env::set_var("CURRIA_ONNX_THREADS", threads.to_string()) };
-        encoders.push((threads, curria::embedding::encoder::ClapAudioEncoder::new(&device)?));
+        encoders.push((
+            threads,
+            curria::embedding::encoder::ClapAudioEncoder::new(&device)?,
+        ));
     }
 
     for n in CHUNK_COUNTS {

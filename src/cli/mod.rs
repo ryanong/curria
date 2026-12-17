@@ -27,7 +27,11 @@ use crate::library::Library;
 use crate::search::{RankMode, SearchFilters, parse_tempo_range};
 
 #[derive(Parser)]
-#[command(name = "curria", version, about = "DJ music classifier and semantic search")]
+#[command(
+    name = "curria",
+    version,
+    about = "DJ music classifier and semantic search"
+)]
 pub struct Cli {
     /// Path to the SQLite database (default: ~/.curria/library.db)
     #[arg(long, global = true)]
@@ -82,9 +86,7 @@ pub enum Commands {
     },
 
     /// Stop training a label from its playlist, withdrawing its examples
-    TrainOff {
-        label: String,
-    },
+    TrainOff { label: String },
 
     /// Ingest audio files and compute their CLAP and MuQ embeddings
     Ingest {
@@ -294,16 +296,32 @@ pub fn run(cli: Cli) -> Result<()> {
     }
 
     match cli.command {
-        Commands::Home { action: HomeAction::Set { rekordbox, playlists, playlist_dir } } => {
-            home::set(&library, rekordbox, playlists, playlist_dir)
-        }
-        Commands::Home { action: HomeAction::Show } => home::show(&library),
+        Commands::Home {
+            action:
+                HomeAction::Set {
+                    rekordbox,
+                    playlists,
+                    playlist_dir,
+                },
+        } => home::set(&library, rekordbox, playlists, playlist_dir),
+        Commands::Home {
+            action: HomeAction::Show,
+        } => home::show(&library),
         Commands::Sync => sync::run(&library),
-        Commands::Playlists { action: Some(PlaylistsAction::FromFolders { dir }), .. } => {
-            playlists::from_folders(&library, &dir)
-        }
-        Commands::Playlists { training, action: None } => playlists::list(&library, training),
-        Commands::TrainOn { playlist, label, add_existing, withdraw_existing } => {
+        Commands::Playlists {
+            action: Some(PlaylistsAction::FromFolders { dir }),
+            ..
+        } => playlists::from_folders(&library, &dir),
+        Commands::Playlists {
+            training,
+            action: None,
+        } => playlists::list(&library, training),
+        Commands::TrainOn {
+            playlist,
+            label,
+            add_existing,
+            withdraw_existing,
+        } => {
             let existing = match (add_existing, withdraw_existing) {
                 (true, _) => Some(ExistingExamples::AddToPlaylist),
                 (_, true) => Some(ExistingExamples::Withdraw),
@@ -401,16 +419,46 @@ mod tests {
     #[test]
     fn a_search_query_may_start_with_a_minus() {
         let cases: [&[&str]; 3] = [
-            &["curria", "search", "-vocals flowing", "--limit", "5", "--match-section"],
-            &["curria", "search", "--limit", "5", "--match-section", "-vocals flowing"],
-            &["curria", "search", "--match-section", "-vocals flowing", "--limit=5"],
+            &[
+                "curria",
+                "search",
+                "-vocals flowing",
+                "--limit",
+                "5",
+                "--match-section",
+            ],
+            &[
+                "curria",
+                "search",
+                "--limit",
+                "5",
+                "--match-section",
+                "-vocals flowing",
+            ],
+            &[
+                "curria",
+                "search",
+                "--match-section",
+                "-vocals flowing",
+                "--limit=5",
+            ],
         ];
         for args in cases {
             let cli = Cli::try_parse_from(args).unwrap();
-            let Commands::Search { query, limit, match_section, .. } = cli.command else {
+            let Commands::Search {
+                query,
+                limit,
+                match_section,
+                ..
+            } = cli.command
+            else {
                 panic!("expected the search command");
             };
-            assert_eq!((query.as_str(), limit, match_section), ("-vocals flowing", 5, true), "{args:?}");
+            assert_eq!(
+                (query.as_str(), limit, match_section),
+                ("-vocals flowing", 5, true),
+                "{args:?}"
+            );
         }
     }
 }

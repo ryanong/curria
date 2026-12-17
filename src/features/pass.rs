@@ -32,7 +32,9 @@ use crate::features::dynamics::DynamicsCollector;
 use crate::features::frames::{ANALYSIS_SAMPLE_RATE, FrameCollector, FrameSeries};
 use crate::features::stereo::StereoCollector;
 use crate::features::tempo::Tempo;
-use crate::features::{AudioFeatures, IntensityCurve, articulation, intensity, key, spectral, tempo};
+use crate::features::{
+    AudioFeatures, IntensityCurve, articulation, intensity, key, spectral, tempo,
+};
 use crate::signal::{StreamResampler, WindowedDecoder};
 
 /// Everything one pass over a file measures.
@@ -53,10 +55,7 @@ pub struct Analysis {
 pub fn analyze_file(path: &Path) -> Result<Analysis> {
     let (series, stereo, dynamics, warnings) = collect(path)?;
     if series.frames == 0 {
-        bail!(
-            "{} decoded to less than one analysis frame",
-            path.display()
-        );
+        bail!("{} decoded to less than one analysis frame", path.display());
     }
     let tempo = tempo::estimate(&series);
     Ok(Analysis {
@@ -115,7 +114,12 @@ fn collect(
     frames.push(&converted);
     dynamics.push(&converted);
 
-    Ok((frames.finish(), stereo, dynamics.finish(), decoder.take_warnings()))
+    Ok((
+        frames.finish(),
+        stereo,
+        dynamics.finish(),
+        decoder.take_warnings(),
+    ))
 }
 
 /// Gather the feature record from one track's reduced series and its tempo.
@@ -182,10 +186,7 @@ mod tests {
             let features = analyze_file(&path)
                 .unwrap_or_else(|e| panic!("{name}: {e:#}"))
                 .features;
-            assert!(
-                features.analyzed_secs > 0.0,
-                "{name} analysed zero seconds"
-            );
+            assert!(features.analyzed_secs > 0.0, "{name} analysed zero seconds");
             assert!(features.beat_confidence.is_finite());
         }
     }

@@ -14,24 +14,54 @@ const SEARCH_LIMIT: usize = 50;
 
 /// A fast operation for the query worker.
 pub enum QueryCommand {
-    ListTracks { request: RequestId, label: Option<String>, order: TrackOrder },
-    Search { request: RequestId, query: String, label: Option<String> },
+    ListTracks {
+        request: RequestId,
+        label: Option<String>,
+        order: TrackOrder,
+    },
+    Search {
+        request: RequestId,
+        query: String,
+        label: Option<String>,
+    },
     /// Different songs nobody has rated for a label, closest to its examples first.
-    Suggest { request: RequestId, label: String },
-    Label { request: RequestId, path: String, label: String, fit: Option<u8> },
+    Suggest {
+        request: RequestId,
+        label: String,
+    },
+    Label {
+        request: RequestId,
+        path: String,
+        label: String,
+        fit: Option<u8>,
+    },
     /// Take back the user's latest rating of a track's label.
-    UndoRating { request: RequestId, track: TrackId, label: String },
-    ListTags { request: RequestId },
-    ListPlaylists { request: RequestId },
+    UndoRating {
+        request: RequestId,
+        track: TrackId,
+        label: String,
+    },
+    ListTags {
+        request: RequestId,
+    },
+    ListPlaylists {
+        request: RequestId,
+    },
     MarkTrainingPlaylist {
         request: RequestId,
         playlist: HomePlaylistId,
         label: Option<String>,
         existing: Option<ExistingExamples>,
     },
-    UnmarkTrainingPlaylist { request: RequestId, label: String },
+    UnmarkTrainingPlaylist {
+        request: RequestId,
+        label: String,
+    },
     /// Create an empty playlist at the top of the home library.
-    CreatePlaylist { request: RequestId, name: String },
+    CreatePlaylist {
+        request: RequestId,
+        name: String,
+    },
 }
 
 /// Runs browsing, search and labelling on a thread that owns its own
@@ -51,7 +81,9 @@ impl QueryWorker {
     }
 
     pub fn send(&self, command: QueryCommand) {
-        self.commands.send(command).expect("the query worker has stopped");
+        self.commands
+            .send(command)
+            .expect("the query worker has stopped");
     }
 }
 
@@ -64,7 +96,10 @@ struct Answerer {
 
 impl Answerer {
     fn new(library: Library) -> Self {
-        Self { library, text_encoder: None }
+        Self {
+            library,
+            text_encoder: None,
+        }
     }
 
     fn serve(mut self, inbox: &flume::Receiver<QueryCommand>, events: &flume::Sender<Event>) {
@@ -78,67 +113,114 @@ impl Answerer {
     fn answer(&mut self, command: QueryCommand) -> Event {
         let library = &self.library;
         match command {
-            QueryCommand::ListTracks { request, label, order } => reply(
+            QueryCommand::ListTracks {
+                request,
+                label,
+                order,
+            } => reply(
                 request,
                 library.list_tracks().run(label.as_deref(), order),
                 |tracks| Event::Tracks { request, tracks },
             ),
-            QueryCommand::Search { request, query, label } => {
-                reply(request, self.search(&query, label), |report| Event::SearchResults {
+            QueryCommand::Search {
+                request,
+                query,
+                label,
+            } => reply(request, self.search(&query, label), |report| {
+                Event::SearchResults { request, report }
+            }),
+            QueryCommand::Suggest { request, label } => reply(
+                request,
+                library
+                    .suggest_candidates()
+                    .one_per_song(&label, SONGS_PER_RUN),
+                |suggestions| Event::Suggestions {
                     request,
-                    report,
-                })
-            }
-            QueryCommand::Suggest { request, label } => {
-                reply(request, library.suggest_candidates().one_per_song(&label, SONGS_PER_RUN), |suggestions| {
-                    Event::Suggestions { request, label, suggestions }
-                })
-            }
-            QueryCommand::Label { request, path, label, fit } => {
-                reply(request, library.label_track().run(&path, &label, fit), |outcome| {
-                    Event::Labeled { request, outcome }
-                })
-            }
-            QueryCommand::UndoRating { request, track, label } => {
-                reply(request, library.undo_rating(track, &label), |_| Event::RatingUndone {
+                    label,
+                    suggestions,
+                },
+            ),
+            QueryCommand::Label {
+                request,
+                path,
+                label,
+                fit,
+            } => reply(
+                request,
+                library.label_track().run(&path, &label, fit),
+                |outcome| Event::Labeled { request, outcome },
+            ),
+            QueryCommand::UndoRating {
+                request,
+                track,
+                label,
+            } => reply(request, library.undo_rating(track, &label), |_| {
+                Event::RatingUndone {
                     request,
                     track,
                     label,
-                })
-            }
-            QueryCommand::ListTags { request } => {
-                reply(request, library.catalog().labels_in_creation_order(), |tags| Event::Tags { request, tags })
-            }
+                }
+            }),
+            QueryCommand::ListTags { request } => reply(
+                request,
+                library.catalog().labels_in_creation_order(),
+                |tags| Event::Tags { request, tags },
+            ),
             QueryCommand::ListPlaylists { request } => {
                 reply(request, library.list_home_playlists().run(), |playlists| {
                     Event::Playlists { request, playlists }
                 })
             }
-            QueryCommand::MarkTrainingPlaylist { request, playlist, label, existing } => reply(
+            QueryCommand::MarkTrainingPlaylist {
                 request,
-                library.mark_training_playlist().run(&playlist, label.as_deref(), existing),
+                playlist,
+                label,
+                existing,
+            } => reply(
+                request,
+                library
+                    .mark_training_playlist()
+                    .run(&playlist, label.as_deref(), existing),
                 |outcome| Event::Marked { request, outcome },
             ),
-            QueryCommand::UnmarkTrainingPlaylist { request, label } => {
-                reply(request, library.unmark_training_playlist().run(&label), |withdrawn| {
-                    Event::Unmarked { request, label, withdrawn }
-                })
-            }
+            QueryCommand::UnmarkTrainingPlaylist { request, label } => reply(
+                request,
+                library.unmark_training_playlist().run(&label),
+                |withdrawn| Event::Unmarked {
+                    request,
+                    label,
+                    withdrawn,
+                },
+            ),
             QueryCommand::CreatePlaylist { request, name } => {
-                let write = PlaylistWrite::CreatePlaylist { parent: None, name: name.clone() };
+                let write = PlaylistWrite::CreatePlaylist {
+                    parent: None,
+                    name: name.clone(),
+                };
                 reply(request, library.write_to_home().run(&[write]), |report| {
-                    Event::PlaylistCreated { request, name, report }
+                    Event::PlaylistCreated {
+                        request,
+                        name,
+                        report,
+                    }
                 })
             }
         }
     }
 
     fn search(&mut self, query: &str, label: Option<String>) -> Result<SearchReport> {
-        let filters = SearchFilters { label, ..SearchFilters::default() };
+        let filters = SearchFilters {
+            label,
+            ..SearchFilters::default()
+        };
         let text_encoder = loaded(&mut self.text_encoder)?;
-        self.library
-            .search()
-            .run_with_encoder(text_encoder, query, SEARCH_LIMIT, &filters, RankMode::MeanPool)
+        self.library.search().run_with_encoder(
+            text_encoder,
+            query,
+            SEARCH_LIMIT,
+            &filters,
+            RankMode::MeanPool,
+        )
     }
 }
 

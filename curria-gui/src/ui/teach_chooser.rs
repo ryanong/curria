@@ -1,7 +1,7 @@
 use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::{
-    Context, Entity, IntoElement, ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div, px,
-    rgb,
+    Context, Entity, IntoElement, ParentElement as _, Render, SharedString, Styled as _,
+    Subscription, Window, div, px, rgb,
 };
 
 use crate::look::{RAISED, TEXT, TEXT_MUTED};
@@ -17,18 +17,26 @@ pub struct TeachChooser {
 impl TeachChooser {
     pub fn new(state: Entity<LibraryState>, cx: &mut Context<Self>) -> Self {
         let state_changes = cx.observe(&state, |_, _, cx| cx.notify());
-        Self { state, _state_changes: state_changes }
+        Self {
+            state,
+            _state_changes: state_changes,
+        }
     }
 
     fn tag_button(&self, tag: String, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        filled_button(SharedString::from(format!("teach-{tag}")), tag.clone(), RAISED, TEXT, cx).on_click(cx.listener(
-            move |this, _, _, cx| {
-                this.state.update(cx, |state, cx| {
-                    state.teach(tag.clone());
-                    cx.notify();
-                })
-            },
-        ))
+        filled_button(
+            SharedString::from(format!("teach-{tag}")),
+            tag.clone(),
+            RAISED,
+            TEXT,
+            cx,
+        )
+        .on_click(cx.listener(move |this, _, _, cx| {
+            this.state.update(cx, |state, cx| {
+                state.teach(tag.clone());
+                cx.notify();
+            })
+        }))
     }
 }
 
@@ -40,7 +48,10 @@ impl Render for TeachChooser {
         } else {
             "Choose a tag to teach it with up to ten quick answers."
         };
-        let buttons: Vec<_> = tags.into_iter().map(|tag| self.tag_button(tag, cx)).collect();
+        let buttons: Vec<_> = tags
+            .into_iter()
+            .map(|tag| self.tag_button(tag, cx))
+            .collect();
         v_flex()
             .p_2()
             .gap(px(14.))

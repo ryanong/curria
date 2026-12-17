@@ -10,7 +10,9 @@ const OUTPUT_RATE: u32 = 48_000;
 /// A mono 16-bit WAV of `secs` seconds of a 440 Hz tone.
 fn write_wav(dir: &Path, secs: u32) -> PathBuf {
     let samples: Vec<i16> = (0..SOURCE_RATE * secs)
-        .map(|i| ((i as f32 * 440.0 * std::f32::consts::TAU / SOURCE_RATE as f32).sin() * 8000.0) as i16)
+        .map(|i| {
+            ((i as f32 * 440.0 * std::f32::consts::TAU / SOURCE_RATE as f32).sin() * 8000.0) as i16
+        })
         .collect();
     let data_len = samples.len() as u32 * 2;
     let mut bytes = Vec::new();
@@ -55,7 +57,10 @@ fn a_file_plays_to_its_end_at_the_output_rate() {
     let frames = read_to_end(song.as_mut());
 
     let expected = 2 * OUTPUT_RATE as usize;
-    assert!(frames.abs_diff(expected) < 2_000, "read {frames} frames, expected about {expected}");
+    assert!(
+        frames.abs_diff(expected) < 2_000,
+        "read {frames} frames, expected about {expected}"
+    );
 }
 
 #[test]
@@ -68,7 +73,10 @@ fn seeking_plays_only_what_comes_after_the_point() {
     let frames = read_to_end(song.as_mut());
 
     let expected = OUTPUT_RATE as usize;
-    assert!(frames.abs_diff(expected) < 2_000, "read {frames} frames, expected about {expected}");
+    assert!(
+        frames.abs_diff(expected) < 2_000,
+        "read {frames} frames, expected about {expected}"
+    );
 }
 
 #[test]

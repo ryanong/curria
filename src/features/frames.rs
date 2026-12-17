@@ -268,8 +268,11 @@ impl FrameCollector {
         } = self;
         let mut consumed = 0usize;
         while pending.len() - consumed >= ANALYSIS_N_FFT {
-            let power =
-                stft.power_window(scratch, &pending[consumed..consumed + ANALYSIS_N_FFT], *bins);
+            let power = stft.power_window(
+                scratch,
+                &pending[consumed..consumed + ANALYSIS_N_FFT],
+                *bins,
+            );
             Self::emit(series, prev_mag, map, power, *bins);
             consumed += ANALYSIS_HOP;
         }
@@ -384,9 +387,11 @@ impl FrameCollector {
         series.rolloff.push(rolloff as f32);
         series.flatness.push(flatness as f32);
         series.bandwidth.push(spread as f32);
-        series
-            .low_ratio
-            .push(if total > 0.0 { (low / total) as f32 } else { 0.0 });
+        series.low_ratio.push(if total > 0.0 {
+            (low / total) as f32
+        } else {
+            0.0
+        });
 
         for b in bands {
             series.bands.push(b.sqrt() as f32);
@@ -397,7 +402,11 @@ impl FrameCollector {
         let mut whitened = [0.0f64; 12];
         for pitch in 0..12 {
             let flat = map.chroma_flat[pitch];
-            whitened[pitch] = if flat > 0.0 { chroma[pitch] / flat } else { 0.0 };
+            whitened[pitch] = if flat > 0.0 {
+                chroma[pitch] / flat
+            } else {
+                0.0
+            };
         }
         let chroma_total: f64 = whitened.iter().sum();
         for c in whitened {

@@ -26,7 +26,11 @@ fn add_track(library: &Library, path: &str) -> TrackId {
 }
 
 fn store_clap(library: &Library, track_id: TrackId) {
-    let chunk = ChunkEmbedding { chunk_index: 0, offset_secs: 1.5, embedding: vec![0.1; 512] };
+    let chunk = ChunkEmbedding {
+        chunk_index: 0,
+        offset_secs: 1.5,
+        embedding: vec![0.1; 512],
+    };
     library
         .embeddings()
         .write(track_id, &TrackEmbedding::from_chunks(vec![chunk]), VERSION)
@@ -34,11 +38,17 @@ fn store_clap(library: &Library, track_id: TrackId) {
 }
 
 fn muq_embedding() -> MuqEmbedding {
-    MuqEmbedding { vector: vec![0.03125; MUQ_EMBEDDING_DIM], window_count: 10 }
+    MuqEmbedding {
+        vector: vec![0.03125; MUQ_EMBEDDING_DIM],
+        window_count: 10,
+    }
 }
 
 fn store_muq_at(library: &Library, track_id: TrackId, version: i64) {
-    library.muq_embeddings().write(track_id, &muq_embedding(), version).unwrap();
+    library
+        .muq_embeddings()
+        .write(track_id, &muq_embedding(), version)
+        .unwrap();
 }
 
 /// Every stored CLAP byte, chunk rows and track-level rows alike.
@@ -53,7 +63,9 @@ fn clap_rows(library: &Library) -> Vec<(i64, Vec<u8>, i64, String)> {
              ORDER BY 1, 2",
         )
         .unwrap()
-        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)))
+        .query_map([], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        })
         .unwrap()
         .collect::<rusqlite::Result<_>>()
         .unwrap()
@@ -79,7 +91,10 @@ fn an_embedding_from_another_version_is_not_returned() {
 
     store_muq_at(&library, track, MUQ_VERSION - 1);
 
-    assert_eq!(library.muq_embeddings().get(track, MUQ_VERSION).unwrap(), None);
+    assert_eq!(
+        library.muq_embeddings().get(track, MUQ_VERSION).unwrap(),
+        None
+    );
 }
 
 #[test]
@@ -91,9 +106,15 @@ fn tracks_with_a_missing_or_stale_embedding_need_one() {
     store_muq_at(&library, stale, MUQ_VERSION - 1);
     store_muq_at(&library, current, MUQ_VERSION);
 
-    let needing = library.muq_embeddings().tracks_needing_embeddings(MUQ_VERSION).unwrap();
+    let needing = library
+        .muq_embeddings()
+        .tracks_needing_embeddings(MUQ_VERSION)
+        .unwrap();
 
-    assert_eq!(needing.iter().map(|t| t.id).collect::<Vec<_>>(), vec![missing, stale]);
+    assert_eq!(
+        needing.iter().map(|t| t.id).collect::<Vec<_>>(),
+        vec![missing, stale]
+    );
 }
 
 #[test]
@@ -103,13 +124,20 @@ fn opening_a_database_from_before_muq_adds_the_table_and_keeps_clap_rows() {
     let track = add_track(&library, "/music/a.mp3");
     store_clap(&library, track);
     let before = clap_rows(&library);
-    library.db().conn().execute_batch("DROP TABLE muq_track_embeddings").unwrap();
+    library
+        .db()
+        .conn()
+        .execute_batch("DROP TABLE muq_track_embeddings")
+        .unwrap();
     drop(library);
 
     let upgraded = Library::open_with(&path, Default::default()).unwrap();
 
     assert_eq!(clap_rows(&upgraded), before);
-    assert_eq!(upgraded.muq_embeddings().get(track, MUQ_VERSION).unwrap(), None);
+    assert_eq!(
+        upgraded.muq_embeddings().get(track, MUQ_VERSION).unwrap(),
+        None
+    );
     let _ = std::fs::remove_file(&path);
 }
 
@@ -137,11 +165,20 @@ fn recording_only_a_muq_embedding_leaves_clap_rows_unchanged() {
     store_clap(&library, track);
     let before = clap_rows(&library);
 
-    let top_up = ComputedEmbeddings { clap: None, muq: Some(muq_embedding()) };
+    let top_up = ComputedEmbeddings {
+        clap: None,
+        muq: Some(muq_embedding()),
+    };
     record_embeddings(library.db(), track, "hash", &top_up).unwrap();
 
     assert_eq!(clap_rows(&library), before);
-    assert!(library.muq_embeddings().get(track, MUQ_VERSION).unwrap().is_some());
+    assert!(
+        library
+            .muq_embeddings()
+            .get(track, MUQ_VERSION)
+            .unwrap()
+            .is_some()
+    );
 }
 
 // ── Planning ────────────────────────────────────────────────────────────
@@ -149,7 +186,10 @@ fn recording_only_a_muq_embedding_leaves_clap_rows_unchanged() {
 /// What a plan would compute, as `(track, needs_clap, needs_muq)`.
 fn planned(library: &Library, reprocess: bool) -> Vec<(TrackId, bool, bool)> {
     let plan = library.ingest().plan(reprocess).unwrap();
-    plan.tracks.iter().map(|t| (t.source.id, t.needs_clap, t.needs_muq)).collect()
+    plan.tracks
+        .iter()
+        .map(|t| (t.source.id, t.needs_clap, t.needs_muq))
+        .collect()
 }
 
 #[test]
@@ -199,7 +239,10 @@ fn the_plan_reports_what_topping_up_ingested_tracks_costs() {
     let top_up = library.ingest().plan(false).unwrap().muq_top_up.unwrap();
 
     // 450 s of audio holds ten windows.
-    assert_eq!((top_up.tracks, top_up.audio_secs, top_up.muq_passes), (1, 450.0, 10));
+    assert_eq!(
+        (top_up.tracks, top_up.audio_secs, top_up.muq_passes),
+        (1, 450.0, 10)
+    );
 }
 
 #[test]
@@ -234,7 +277,10 @@ fn ingest_without_the_model_file_fails_before_any_track() {
 
     let error = ingest.run(&plan, &Device::Cpu, 1, &progress).unwrap_err();
 
-    assert_eq!(error.downcast_ref::<MuqModelMissing>().unwrap().path, missing);
+    assert_eq!(
+        error.downcast_ref::<MuqModelMissing>().unwrap().path,
+        missing
+    );
     assert_eq!(progress.finished_tracks.load(Ordering::SeqCst), 0);
 }
 
@@ -243,7 +289,11 @@ fn ingest_without_the_model_file_fails_before_any_track() {
 fn topping_up_ingested_tracks_leaves_their_clap_rows_byte_identical() {
     let library = library_of_fixtures();
     ingest(&library, 1);
-    library.db().conn().execute_batch("DELETE FROM muq_track_embeddings").unwrap();
+    library
+        .db()
+        .conn()
+        .execute_batch("DELETE FROM muq_track_embeddings")
+        .unwrap();
     let before = clap_rows(&library);
 
     ingest(&library, 1);
@@ -277,7 +327,11 @@ fn library_where_clap_pairs_the_first_two() -> (Library, [TrackId; 3]) {
     let tracks = ["/music/a.mp3", "/music/b.mp3", "/music/c.mp3"].map(|p| add_track(&library, p));
     for (track, direction) in tracks.iter().zip([[1.0, 0.0], [0.99, 0.1], [0.0, 1.0]]) {
         let embedding = padded(&direction, 512);
-        let chunk = ChunkEmbedding { chunk_index: 0, offset_secs: 0.0, embedding };
+        let chunk = ChunkEmbedding {
+            chunk_index: 0,
+            offset_secs: 0.0,
+            embedding,
+        };
         library
             .embeddings()
             .write(*track, &TrackEmbedding::from_chunks(vec![chunk]), VERSION)
@@ -293,7 +347,10 @@ fn add_contradicting_muq(library: &Library, tracks: &[TrackId; 3]) {
             vector: padded(&direction, MUQ_EMBEDDING_DIM),
             window_count: 1,
         };
-        library.muq_embeddings().write(*track, &embedding, MUQ_VERSION).unwrap();
+        library
+            .muq_embeddings()
+            .write(*track, &embedding, MUQ_VERSION)
+            .unwrap();
     }
 }
 
@@ -308,7 +365,10 @@ fn duplicates_are_the_same_with_and_without_muq_embeddings() {
     let (library, tracks) = library_where_clap_pairs_the_first_two();
     let duplicates = || {
         let groups = library.find_duplicates().run(0.97).unwrap().groups;
-        groups.into_iter().map(|group| group.track_ids).collect::<Vec<_>>()
+        groups
+            .into_iter()
+            .map(|group| group.track_ids)
+            .collect::<Vec<_>>()
     };
     let without_muq = duplicates();
 
@@ -322,7 +382,13 @@ fn duplicates_are_the_same_with_and_without_muq_embeddings() {
 fn suggested_candidates_are_the_same_with_and_without_muq_embeddings() {
     let (library, tracks) = library_where_clap_pairs_the_first_two();
     library.catalog().seed(tracks[0], "STILL").unwrap();
-    let candidates = || library.suggest_candidates().run("STILL").unwrap().candidates;
+    let candidates = || {
+        library
+            .suggest_candidates()
+            .run("STILL")
+            .unwrap()
+            .candidates
+    };
     let without_muq = candidates();
 
     add_contradicting_muq(&library, &tracks);
@@ -336,7 +402,10 @@ fn suggested_candidates_are_the_same_with_and_without_muq_embeddings() {
 fn search_results_are_the_same_with_and_without_muq_embeddings() {
     let (library, tracks) = library_where_clap_pairs_the_first_two();
     let search = |mode| {
-        let report = library.search().run("slow piano", 3, &SearchFilters::default(), mode).unwrap();
+        let report = library
+            .search()
+            .run("slow piano", 3, &SearchFilters::default(), mode)
+            .unwrap();
         match report.outcome {
             SearchOutcome::Ranked(hits) => hits
                 .into_iter()
@@ -349,7 +418,10 @@ fn search_results_are_the_same_with_and_without_muq_embeddings() {
 
     add_contradicting_muq(&library, &tracks);
 
-    assert_eq!((search(RankMode::MeanPool), search(RankMode::MaxPool)), without_muq);
+    assert_eq!(
+        (search(RankMode::MeanPool), search(RankMode::MaxPool)),
+        without_muq
+    );
 }
 
 const FIXTURES: [&str; 4] = ["tone.flac", "tone.mp3", "tone_nopns.m4a", "tone_noxing.mp3"];

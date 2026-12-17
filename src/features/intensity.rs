@@ -97,9 +97,9 @@ fn busyness_share(onsets: &[usize], frames: &Range<usize>) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::f64::consts::PI;
     use crate::features::frames::{ANALYSIS_HOP, ANALYSIS_SAMPLE_RATE, FrameCollector};
     use crate::features::tempo;
+    use std::f64::consts::PI;
 
     fn curve_of(samples: &[f32]) -> IntensityCurve {
         let mut collector = FrameCollector::new();
@@ -161,7 +161,10 @@ mod tests {
 
         let lowest = curve.parts()[1..].iter().copied().fold(f32::MAX, f32::min);
         let highest = curve.parts()[1..].iter().copied().fold(f32::MIN, f32::max);
-        assert!(highest - lowest < 2.0, "steady noise ranged from {lowest} to {highest}");
+        assert!(
+            highest - lowest < 2.0,
+            "steady noise ranged from {lowest} to {highest}"
+        );
     }
 
     #[test]
@@ -172,7 +175,11 @@ mod tests {
 
         let curve = curve_of(&tone(amplitude, 60.0));
 
-        assert!((curve.parts()[30] - 25.0).abs() < 0.5, "read {}", curve.parts()[30]);
+        assert!(
+            (curve.parts()[30] - 25.0).abs() < 0.5,
+            "read {}",
+            curve.parts()[30]
+        );
     }
 
     #[test]
@@ -183,8 +190,14 @@ mod tests {
         let curve = curve_of(&samples);
 
         let quietest_drums = curve.parts()[31..].iter().copied().fold(f32::MAX, f32::min);
-        let loudest_tone = curve.parts()[1..29].iter().copied().fold(f32::MIN, f32::max);
-        assert!(quietest_drums > loudest_tone + 20.0, "{loudest_tone} then {quietest_drums}");
+        let loudest_tone = curve.parts()[1..29]
+            .iter()
+            .copied()
+            .fold(f32::MIN, f32::max);
+        assert!(
+            quietest_drums > loudest_tone + 20.0,
+            "{loudest_tone} then {quietest_drums}"
+        );
     }
 
     #[test]
@@ -193,7 +206,13 @@ mod tests {
 
         let curve = curve_of(&tone(1.0, 1.0)[..ten_frames]);
 
-        assert!(curve.parts().iter().all(|part| (1.0..=100.0).contains(part)), "{curve:?}");
+        assert!(
+            curve
+                .parts()
+                .iter()
+                .all(|part| (1.0..=100.0).contains(part)),
+            "{curve:?}"
+        );
     }
 
     #[test]

@@ -12,10 +12,16 @@ use crate::catalog::home::playlist_files::PlaylistFileHome;
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum HomeLocation {
     /// A music directory plus a directory of `.m3u8` playlists.
-    PlaylistFiles { music_dir: PathBuf, playlist_dir: PathBuf },
+    PlaylistFiles {
+        music_dir: PathBuf,
+        playlist_dir: PathBuf,
+    },
     /// A Rekordbox 6/7 `master.db`; `backup_dir` receives a copy before
     /// every write batch.
-    Rekordbox { master_db: PathBuf, backup_dir: PathBuf },
+    Rekordbox {
+        master_db: PathBuf,
+        backup_dir: PathBuf,
+    },
 }
 
 impl HomeLocation {
@@ -30,7 +36,10 @@ impl HomeLocation {
     /// Fail unless every path the home needs exists.
     pub fn check_exists(&self) -> Result<()> {
         let required: Vec<&PathBuf> = match self {
-            Self::PlaylistFiles { music_dir, playlist_dir } => vec![music_dir, playlist_dir],
+            Self::PlaylistFiles {
+                music_dir,
+                playlist_dir,
+            } => vec![music_dir, playlist_dir],
             Self::Rekordbox { master_db, .. } => vec![master_db],
         };
         match required.into_iter().find(|path| !path.exists()) {
@@ -41,21 +50,33 @@ impl HomeLocation {
 
     pub fn open(&self) -> Result<Box<dyn HomeLibrary>> {
         match self {
-            Self::PlaylistFiles { music_dir, playlist_dir } => {
-                Ok(Box::new(PlaylistFileHome::new(music_dir.clone(), playlist_dir.clone())))
-            }
-            Self::Rekordbox { master_db, backup_dir } => open_rekordbox(master_db, backup_dir),
+            Self::PlaylistFiles {
+                music_dir,
+                playlist_dir,
+            } => Ok(Box::new(PlaylistFileHome::new(
+                music_dir.clone(),
+                playlist_dir.clone(),
+            ))),
+            Self::Rekordbox {
+                master_db,
+                backup_dir,
+            } => open_rekordbox(master_db, backup_dir),
         }
     }
 }
 
 #[cfg(feature = "rekordbox")]
-fn open_rekordbox(master_db: &std::path::Path, backup_dir: &std::path::Path) -> Result<Box<dyn HomeLibrary>> {
+fn open_rekordbox(
+    master_db: &std::path::Path,
+    backup_dir: &std::path::Path,
+) -> Result<Box<dyn HomeLibrary>> {
     use crate::catalog::home::rekordbox::RekordboxHome;
     Ok(Box::new(RekordboxHome::open(master_db, backup_dir)?))
 }
 
 #[cfg(not(feature = "rekordbox"))]
 fn open_rekordbox(_: &std::path::Path, _: &std::path::Path) -> Result<Box<dyn HomeLibrary>> {
-    anyhow::bail!("This build of curria has no Rekordbox support; rebuild with the `rekordbox` feature")
+    anyhow::bail!(
+        "This build of curria has no Rekordbox support; rebuild with the `rekordbox` feature"
+    )
 }

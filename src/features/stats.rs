@@ -5,7 +5,12 @@ use std::ops::{Add, Div, Mul, Sub};
 /// The float types the statistics are computed in. Each caller keeps its own
 /// precision, so moving a helper here changes no estimator's output.
 pub trait Real:
-    Copy + PartialOrd + Add<Output = Self> + Sub<Output = Self> + Mul<Output = Self> + Div<Output = Self>
+    Copy
+    + PartialOrd
+    + Add<Output = Self>
+    + Sub<Output = Self>
+    + Mul<Output = Self>
+    + Div<Output = Self>
 {
     const ZERO: Self;
     const ONE: Self;

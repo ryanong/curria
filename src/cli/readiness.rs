@@ -13,7 +13,11 @@ pub fn run(library: &Library, label: Option<&str>) -> Result<()> {
     }
 
     match library.assess_readiness().run()? {
-        ReadinessAssessment::Measured { verdicts, curve_findings, changed_since_training } => {
+        ReadinessAssessment::Measured {
+            verdicts,
+            curve_findings,
+            changed_since_training,
+        } => {
             print_report(&verdicts, &curve_findings);
             print_changed_since_training(&changed_since_training);
         }
@@ -47,7 +51,14 @@ fn print_report(verdicts: &[ReadinessVerdict], curve_findings: &HashMap<String, 
     println!("\nReadiness Report:");
     println!(
         "{:<16} {:>9} {:>9} {:>9} {:>10} {:>13} {:>10} {:>10}  Trend (last full check)",
-        "Label", "Examples", "Recall", "Precision", "Baseline", "Separability", "Threshold", "Verdict"
+        "Label",
+        "Examples",
+        "Recall",
+        "Precision",
+        "Baseline",
+        "Separability",
+        "Threshold",
+        "Verdict"
     );
     println!("{:-<122}", "");
 
@@ -84,7 +95,10 @@ fn print_report(verdicts: &[ReadinessVerdict], curve_findings: &HashMap<String, 
     println!("\nLabels below the readiness bar:");
     for v in &failed {
         println!("\n  {}: failed {}", v.label, v.failed_criteria.join("; "));
-        println!("      {}", describe_outlook(v, curve_findings.get(&v.label)));
+        println!(
+            "      {}",
+            describe_outlook(v, curve_findings.get(&v.label))
+        );
     }
 }
 
@@ -115,9 +129,11 @@ fn describe_outlook(verdict: &ReadinessVerdict, findings: Option<&CurveFindings>
              any measured count (has {}).",
             verdict.n_examples
         ),
-        (Trend::Plateaued, _) => "More examples are not expected to help: the curve has plateaued, so the\n      \
+        (Trend::Plateaued, _) => {
+            "More examples are not expected to help: the curve has plateaued, so the\n      \
              feature space — not the example count — is the limitation."
-            .to_string(),
+                .to_string()
+        }
         (Trend::Inconclusive, _) => {
             "The learning curve is inconclusive about whether more examples help.".to_string()
         }

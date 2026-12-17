@@ -33,7 +33,13 @@ pub struct TeachRun {
 
 impl TeachRun {
     pub fn awaiting(request: RequestId, tag: String) -> Self {
-        Self { request: Some(request), tag, songs: Arc::default(), verdicts: Vec::new(), position: 0 }
+        Self {
+            request: Some(request),
+            tag,
+            songs: Arc::default(),
+            verdicts: Vec::new(),
+            position: 0,
+        }
     }
 
     pub fn owns(&self, request: RequestId) -> bool {
@@ -78,11 +84,17 @@ impl TeachRun {
 
     /// How many songs are still to be asked about, the current one included.
     pub fn songs_left(&self) -> usize {
-        self.verdicts.iter().filter(|verdict| verdict.is_none()).count()
+        self.verdicts
+            .iter()
+            .filter(|verdict| verdict.is_none())
+            .count()
     }
 
     pub fn count(&self, answer: Answer) -> usize {
-        self.verdicts.iter().filter(|verdict| **verdict == Some(Verdict::Answered(answer))).count()
+        self.verdicts
+            .iter()
+            .filter(|verdict| **verdict == Some(Verdict::Answered(answer)))
+            .count()
     }
 
     /// Answer the current song, in place of any earlier answer.
@@ -110,7 +122,10 @@ impl TeachRun {
 
     /// Returns whether another song became the current one.
     pub fn go_to(&mut self, song: TrackId) -> bool {
-        let nth = self.songs.iter().position(|listed| listed.track.id() == song);
+        let nth = self
+            .songs
+            .iter()
+            .position(|listed| listed.track.id() == song);
         self.go_to_position(nth)
     }
 
@@ -119,11 +134,15 @@ impl TeachRun {
     }
 
     pub fn go_to_next(&mut self) -> bool {
-        self.go_to_position((self.position + 1..self.songs.len()).find(|nth| self.is_playable(*nth)))
+        self.go_to_position(
+            (self.position + 1..self.songs.len()).find(|nth| self.is_playable(*nth)),
+        )
     }
 
     fn go_to_position(&mut self, nth: Option<usize>) -> bool {
-        let Some(nth) = nth.filter(|nth| *nth != self.position) else { return false };
+        let Some(nth) = nth.filter(|nth| *nth != self.position) else {
+            return false;
+        };
         self.position = nth;
         true
     }
@@ -140,7 +159,9 @@ impl TeachRun {
     /// Songs after the current one come first, then those left behind.
     fn unasked_from_here(&self) -> impl Iterator<Item = usize> {
         let after = self.position + 1..self.songs.len();
-        after.chain(0..self.position).filter(|nth| self.verdicts[*nth].is_none())
+        after
+            .chain(0..self.position)
+            .filter(|nth| self.verdicts[*nth].is_none())
     }
 }
 
@@ -191,7 +212,10 @@ mod tests {
 
         run.answer(Answer::No);
 
-        let listed: Vec<_> = run.songs().map(|(song, verdict)| (song.track.id().0, verdict)).collect();
+        let listed: Vec<_> = run
+            .songs()
+            .map(|(song, verdict)| (song.track.id().0, verdict))
+            .collect();
         let [yes, no] = [Answer::Yes, Answer::No].map(|answer| Some(Verdict::Answered(answer)));
         assert_eq!(listed, [(1, no), (2, yes), (3, None)]);
     }

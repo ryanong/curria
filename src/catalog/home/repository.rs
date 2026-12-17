@@ -28,7 +28,9 @@ impl<'a> HomeRepository<'a> {
     pub fn home(&self) -> Result<Option<HomeLocation>> {
         let stored: Option<String> = self
             .conn
-            .query_row("SELECT location FROM home WHERE id = 1", [], |row| row.get(0))
+            .query_row("SELECT location FROM home WHERE id = 1", [], |row| {
+                row.get(0)
+            })
             .optional()?;
         stored
             .map(|json| serde_json::from_str(&json).context("Stored home location is unreadable"))
@@ -45,9 +47,9 @@ impl<'a> HomeRepository<'a> {
     }
 
     pub fn training_playlists(&self) -> Result<Vec<TrainingPlaylist>> {
-        let mut stmt = self
-            .conn
-            .prepare("SELECT label, home_playlist_id, orphaned FROM training_playlists ORDER BY label")?;
+        let mut stmt = self.conn.prepare(
+            "SELECT label, home_playlist_id, orphaned FROM training_playlists ORDER BY label",
+        )?;
         let rows = stmt.query_map([], |row| {
             Ok(TrainingPlaylist {
                 label: row.get(0)?,
@@ -73,7 +75,8 @@ impl<'a> HomeRepository<'a> {
                  (SELECT home_playlist_id FROM training_playlists WHERE label = ?1)",
             [label],
         )?;
-        self.conn.execute("DELETE FROM training_playlists WHERE label = ?1", [label])?;
+        self.conn
+            .execute("DELETE FROM training_playlists WHERE label = ?1", [label])?;
         Ok(())
     }
 
@@ -94,11 +97,18 @@ impl<'a> HomeRepository<'a> {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    pub fn replace_synced_members(&self, playlist: &HomePlaylistId, members: &BTreeSet<HomeTrackId>) -> Result<()> {
-        self.conn.execute("DELETE FROM playlist_members WHERE home_playlist_id = ?1", [&playlist.0])?;
-        let mut insert = self
-            .conn
-            .prepare("INSERT INTO playlist_members (home_playlist_id, home_track_id) VALUES (?1, ?2)")?;
+    pub fn replace_synced_members(
+        &self,
+        playlist: &HomePlaylistId,
+        members: &BTreeSet<HomeTrackId>,
+    ) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM playlist_members WHERE home_playlist_id = ?1",
+            [&playlist.0],
+        )?;
+        let mut insert = self.conn.prepare(
+            "INSERT INTO playlist_members (home_playlist_id, home_track_id) VALUES (?1, ?2)",
+        )?;
         for member in members {
             insert.execute(params![playlist.0, member.0])?;
         }

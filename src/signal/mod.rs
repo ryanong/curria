@@ -1,13 +1,13 @@
 use anyhow::{Context, Result, bail, ensure};
 use audioadapter_buffers::direct::InterleavedSlice;
 use rubato::{Fft, FixedSync, Indexing, Resampler, WindowFunction};
+use std::path::{Path, PathBuf};
 use symphonia::core::codecs::audio::{AudioDecoder, AudioDecoderOptions};
 use symphonia::core::formats::probe::Hint;
 use symphonia::core::formats::{FormatOptions, FormatReader, SeekMode, SeekTo, TrackType};
 use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::MetadataOptions;
 use symphonia::core::units::{TimeBase, Timestamp};
-use std::path::{Path, PathBuf};
 
 /// Duration of each chunk in seconds.
 pub const CHUNK_DURATION_SECS: f64 = 10.0;
@@ -121,9 +121,7 @@ pub fn chunk_offsets(duration_secs: f64) -> Vec<f64> {
     let last_start = span_end - CHUNK_DURATION_SECS;
     let step = (last_start - span_start) / (count - 1) as f64;
 
-    (0..count)
-        .map(|i| span_start + step * i as f64)
-        .collect()
+    (0..count).map(|i| span_start + step * i as f64).collect()
 }
 
 /// Stream properties read from the container without decoding any audio.
@@ -267,7 +265,8 @@ impl WindowedDecoder {
             let decoded = match self.decoder.decode(&packet) {
                 Ok(buf) => buf,
                 Err(symphonia::core::errors::Error::DecodeError(msg)) => {
-                    self.warnings.push(format!("decode error (skipping packet): {msg}"));
+                    self.warnings
+                        .push(format!("decode error (skipping packet): {msg}"));
                     continue;
                 }
                 Err(e) => return Err(e).context("Fatal decode error"),
@@ -330,7 +329,8 @@ impl WindowedDecoder {
             let decoded = match self.decoder.decode(&packet) {
                 Ok(buf) => buf,
                 Err(symphonia::core::errors::Error::DecodeError(msg)) => {
-                    self.warnings.push(format!("decode error (skipping packet): {msg}"));
+                    self.warnings
+                        .push(format!("decode error (skipping packet): {msg}"));
                     continue;
                 }
                 Err(e) => return Err(e).context("Fatal decode error"),
@@ -871,21 +871,29 @@ mod tests {
     /// file at all, so no decode strategy can reproduce them exactly.
     /// `tone_nopns.m4a` is the same audio encoded with `-aac_pns 0`, and is
     /// bit-identical.
-    const BIT_IDENTICAL_FIXTURES: [&str; 4] = [
-        "tone.mp3",
-        "tone_noxing.mp3",
-        "tone_nopns.m4a",
-        "tone.flac",
-    ];
+    const BIT_IDENTICAL_FIXTURES: [&str; 4] =
+        ["tone.mp3", "tone_noxing.mp3", "tone_nopns.m4a", "tone.flac"];
 
     #[test]
     fn chunk_count_boundaries() {
-        assert_eq!(chunk_count_for_duration(150.0), 4, "floor(150/45)=3 clamps up");
+        assert_eq!(
+            chunk_count_for_duration(150.0),
+            4,
+            "floor(150/45)=3 clamps up"
+        );
         assert_eq!(chunk_count_for_duration(369.0), 8);
         assert_eq!(chunk_count_for_duration(720.0), 16);
-        assert_eq!(chunk_count_for_duration(4294.0), 16, "floor(4294/45)=95 clamps down");
+        assert_eq!(
+            chunk_count_for_duration(4294.0),
+            16,
+            "floor(4294/45)=95 clamps down"
+        );
         assert_eq!(chunk_count_for_duration(110.0), 4);
-        assert_eq!(chunk_count_for_duration(180.0), 4, "floor(180/45)=4 exactly");
+        assert_eq!(
+            chunk_count_for_duration(180.0),
+            4,
+            "floor(180/45)=4 exactly"
+        );
     }
 
     #[test]
@@ -902,7 +910,10 @@ mod tests {
                     "chunks overlap at {duration}s: {w:?}"
                 );
             }
-            assert!(offsets[0] >= span_start - 1e-9, "{duration}s starts before span");
+            assert!(
+                offsets[0] >= span_start - 1e-9,
+                "{duration}s starts before span"
+            );
             let last_end = offsets[offsets.len() - 1] + CHUNK_DURATION_SECS;
             assert!(last_end <= span_end + 1e-9, "{duration}s ends past span");
         }
@@ -1056,7 +1067,10 @@ mod tests {
             // `tone_noxing.mp3` reports a bitrate estimate rather than a real
             // duration, which for a 6 s VBR file lands ~18% low. Chunk
             // placement still falls inside the audio, which is what matters.
-            assert!((4.0..7.0).contains(&duration), "{name}: duration {duration}");
+            assert!(
+                (4.0..7.0).contains(&duration),
+                "{name}: duration {duration}"
+            );
         }
     }
 
@@ -1153,9 +1167,7 @@ mod tests {
         let rate = 96_000u32;
         let n = rate as usize * 2;
         let tone: Vec<f32> = (0..n)
-            .map(|i| {
-                (2.0 * std::f64::consts::PI * 30_000.0 * i as f64 / rate as f64).sin() as f32
-            })
+            .map(|i| (2.0 * std::f64::consts::PI * 30_000.0 * i as f64 / rate as f64).sin() as f32)
             .collect();
 
         let peak = |samples: &[f32]| {
@@ -1274,10 +1286,12 @@ mod tests {
         // margin shorter than the filter it is meant to warm up. Asserted
         // here for every rate the library can hold.
         for rate in [8_000u32, 11_025, 22_050, 44_100, 96_000] {
-            let margin_out =
-                (RESAMPLE_MARGIN_SECS * rate as f64).round() * TARGET_SAMPLE_RATE as f64
-                    / rate as f64;
-            let delay = build_resampler(rate, TARGET_SAMPLE_RATE).unwrap().output_delay();
+            let margin_out = (RESAMPLE_MARGIN_SECS * rate as f64).round()
+                * TARGET_SAMPLE_RATE as f64
+                / rate as f64;
+            let delay = build_resampler(rate, TARGET_SAMPLE_RATE)
+                .unwrap()
+                .output_delay();
             assert!(
                 margin_out.round() as usize >= delay,
                 "{rate} Hz: margin is {margin_out} output frames against a {delay} frame delay"
@@ -1293,8 +1307,16 @@ mod tests {
 
         assert_eq!(first.duration_secs, second.duration_secs);
         assert_eq!(
-            first.chunks.iter().map(|c| c.offset_secs).collect::<Vec<_>>(),
-            second.chunks.iter().map(|c| c.offset_secs).collect::<Vec<_>>()
+            first
+                .chunks
+                .iter()
+                .map(|c| c.offset_secs)
+                .collect::<Vec<_>>(),
+            second
+                .chunks
+                .iter()
+                .map(|c| c.offset_secs)
+                .collect::<Vec<_>>()
         );
         assert!(
             first.chunks[0]

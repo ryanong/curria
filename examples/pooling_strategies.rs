@@ -58,13 +58,15 @@ use candle_nn::{Linear, Module, Optimizer, VarBuilder, VarMap, linear, ops};
 use std::collections::HashMap;
 use std::path::Path;
 
-use curria::embedding::encoder::{EMBEDDING_DIM, detect_device};
-use curria::modeling::evaluation::{self, EvalSample, HOLDOUT_FRACTION, SPLIT_SEED, deterministic_split};
 use curria::Library;
 use curria::catalog::Example;
 use curria::catalog::dedup::SongKey;
+use curria::embedding::encoder::{EMBEDDING_DIM, detect_device};
 use curria::embedding::repository::ChunkEmbedding;
 use curria::lab::StderrProgress;
+use curria::modeling::evaluation::{
+    self, EvalSample, HOLDOUT_FRACTION, SPLIT_SEED, deterministic_split,
+};
 
 /// Hyperparameters the recorded baseline was measured under, held fixed across
 /// every strategy so a per-strategy tuning budget cannot confound the result.
@@ -131,7 +133,10 @@ fn main() -> Result<()> {
     let library = Library::open_with(Path::new(&db), Default::default())?;
     let (tracks, label_names) = load_tracks(&library)?;
     if tracks.len() < 5 {
-        bail!("Need at least 5 labeled tracks with chunk embeddings, found {}", tracks.len());
+        bail!(
+            "Need at least 5 labeled tracks with chunk embeddings, found {}",
+            tracks.len()
+        );
     }
     describe_corpus(&tracks, &label_names);
 
@@ -141,7 +146,13 @@ fn main() -> Result<()> {
         .collect();
 
     if args.iter().any(|a| a == "--calibrate") {
-        calibrate(&tracks, &label_names, &device, &config, &split_seeds[..3.min(seeds)])?;
+        calibrate(
+            &tracks,
+            &label_names,
+            &device,
+            &config,
+            &split_seeds[..3.min(seeds)],
+        )?;
     }
 
     // `--only` restricts the strategy set, and `--per-split` prints each
@@ -151,16 +162,17 @@ fn main() -> Result<()> {
     // set in each, and per-split numbers from separate runs can be paired.
     // Without pairing, a 0.6pp difference between two variants cannot be
     // told apart from split luck.
-    let only: Option<Vec<String>> = flag("--only")
-        .map(|v| v.split(',').map(|s| s.trim().to_string()).collect());
+    let only: Option<Vec<String>> =
+        flag("--only").map(|v| v.split(',').map(|s| s.trim().to_string()).collect());
     let per_split = args.iter().any(|a| a == "--per-split");
 
     let mut results: Vec<Outcome> = Vec::new();
     for strategy in strategies() {
         if let Some(names) = &only
-            && !names.iter().any(|n| n == strategy.name) {
-                continue;
-            }
+            && !names.iter().any(|n| n == strategy.name)
+        {
+            continue;
+        }
         eprintln!("=== {} ===", strategy.name);
         let samples = build_samples(&tracks, &strategy);
         let dim = samples[0].clap.len();
@@ -272,7 +284,11 @@ fn strategies() -> Vec<Strategy> {
 // ── chunk selection ─────────────────────────────────────────────────────
 
 fn relative_position(i: usize, n: usize) -> f64 {
-    if n <= 1 { 0.5 } else { i as f64 / (n - 1) as f64 }
+    if n <= 1 {
+        0.5
+    } else {
+        i as f64 / (n - 1) as f64
+    }
 }
 
 fn pick(n: usize, selected: &[usize]) -> Vec<f64> {
@@ -308,7 +324,9 @@ fn central_indices(n: usize, k: usize) -> Vec<usize> {
     by_distance.sort_by(|&a, &b| {
         let da = (a as f64 - centre).abs();
         let db = (b as f64 - centre).abs();
-        da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal).then(a.cmp(&b))
+        da.partial_cmp(&db)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then(a.cmp(&b))
     });
     by_distance.truncate(k.min(n));
     by_distance.sort_unstable();
@@ -484,13 +502,21 @@ fn load_tracks(library: &Library) -> Result<(Vec<Track>, Vec<String>)> {
             continue;
         }
         if chunks.iter().any(|c| c.embedding.len() != EMBEDDING_DIM) {
-            bail!("Track {} has a chunk embedding of unexpected width", record.id);
+            bail!(
+                "Track {} has a chunk embedding of unexpected width",
+                record.id
+            );
         }
 
         tracks.push(Track {
-            song: songs.remove(&record.id).context("labeled track is not in the catalog")?,
+            song: songs
+                .remove(&record.id)
+                .context("labeled track is not in the catalog")?,
             chunks,
-            roles: label_names.iter().map(|name| examples.role_for(name)).collect(),
+            roles: label_names
+                .iter()
+                .map(|name| examples.role_for(name))
+                .collect(),
             format: evaluation::format_of_path(&record.path),
             duration_secs: record.duration_secs,
         });
@@ -515,13 +541,20 @@ impl LocalClassifier {
         let var_map = VarMap::new();
         let vb = VarBuilder::from_varmap(&var_map, DType::F32, device);
         let linear = linear(dim, num_labels, vb.pp("classifier"))?;
-        Ok(Self { linear, var_map, device: device.clone() })
+        Ok(Self {
+            linear,
+            var_map,
+            device: device.clone(),
+        })
     }
 
     fn train(&self, features: &Tensor, labels: &Tensor, config: &Config) -> Result<()> {
         let mut optimizer = candle_nn::AdamW::new(
             self.var_map.all_vars(),
-            candle_nn::ParamsAdamW { lr: config.learning_rate, ..Default::default() },
+            candle_nn::ParamsAdamW {
+                lr: config.learning_rate,
+                ..Default::default()
+            },
         )?;
         for _ in 0..config.epochs {
             let probs = ops::sigmoid(&self.linear.forward(features)?)?;
@@ -568,9 +601,16 @@ fn evaluate(
     let (train, test) = deterministic_split(samples, HOLDOUT_FRACTION, seed);
     let dim = samples[0].clap.len();
 
-    let train_x = stack(&train.iter().map(|s| s.clap.clone()).collect::<Vec<_>>(), dim, device)?;
+    let train_x = stack(
+        &train.iter().map(|s| s.clap.clone()).collect::<Vec<_>>(),
+        dim,
+        device,
+    )?;
     let train_y = stack(
-        &train.iter().map(|s| targets(s, num_labels)).collect::<Vec<_>>(),
+        &train
+            .iter()
+            .map(|s| targets(s, num_labels))
+            .collect::<Vec<_>>(),
         num_labels,
         device,
     )?;
@@ -578,7 +618,11 @@ fn evaluate(
     let model = LocalClassifier::new(dim, num_labels, device)?;
     model.train(&train_x, &train_y, config)?;
 
-    let test_x = stack(&test.iter().map(|s| s.clap.clone()).collect::<Vec<_>>(), dim, device)?;
+    let test_x = stack(
+        &test.iter().map(|s| s.clap.clone()).collect::<Vec<_>>(),
+        dim,
+        device,
+    )?;
     let flat = model.predict(&test_x)?.flatten_all()?.to_vec1::<f32>()?;
     let rows: Vec<Vec<f32>> = flat.chunks(num_labels).map(|c| c.to_vec()).collect();
 
@@ -599,13 +643,17 @@ fn evaluate(
         overall: top1(&rows, &test),
         per_label,
         format_gap: gap(&rows, &test, |s| s.format.clone()),
-        duration_gap: gap(&rows, &test, |s| evaluation::duration_bucket(s.duration_secs).to_string()),
+        duration_gap: gap(&rows, &test, |s| {
+            evaluation::duration_bucket(s.duration_secs).to_string()
+        }),
     })
 }
 
 /// 1 for each label the sample is a positive example of, 0 otherwise.
 fn targets(sample: &EvalSample, num_labels: usize) -> Vec<f32> {
-    (0..num_labels).map(|label| f32::from(sample.is_positive(label))).collect()
+    (0..num_labels)
+        .map(|label| f32::from(sample.is_positive(label)))
+        .collect()
 }
 
 fn argmax(row: &[f32]) -> usize {
@@ -650,7 +698,10 @@ fn gap(
     if accs.len() < 2 {
         return None;
     }
-    Some(accs.iter().cloned().fold(f64::MIN, f64::max) - accs.iter().cloned().fold(f64::MAX, f64::min))
+    Some(
+        accs.iter().cloned().fold(f64::MIN, f64::max)
+            - accs.iter().cloned().fold(f64::MAX, f64::min),
+    )
 }
 
 /// Check the local model reproduces the production evaluator on a 512-d
@@ -673,7 +724,10 @@ fn calibrate(
     println!("\n{:=<72}", "");
     println!("Calibration: local model vs production `evaluation::train_and_evaluate_seeded`");
     println!("{:=<72}", "");
-    println!("{:<14} {:>10} {:>12} {:>10}", "seed", "local", "production", "diff");
+    println!(
+        "{:<14} {:>10} {:>12} {:>10}",
+        "seed", "local", "production", "diff"
+    );
     let settings = evaluation::TrainingSettings {
         epochs: config.epochs,
         learning_rate: config.learning_rate,
@@ -770,9 +824,15 @@ fn describe_corpus(tracks: &[Track], label_names: &[String]) {
 
 fn report(results: &[Outcome], label_names: &[String], seeds: &[u64]) {
     println!("\n{:=<95}", "");
-    println!("Held-out accuracy by strategy ({} paired splits)", seeds.len());
+    println!(
+        "Held-out accuracy by strategy ({} paired splits)",
+        seeds.len()
+    );
     println!("{:=<95}", "");
-    print!("{:<20} {:>5} {:>7} {:>8} {:>8} {:>8}", "strategy", "dim", "chunks", "overall", "fmt gap", "dur gap");
+    print!(
+        "{:<20} {:>5} {:>7} {:>8} {:>8} {:>8}",
+        "strategy", "dim", "chunks", "overall", "fmt gap", "dur gap"
+    );
     for name in label_names {
         print!(" {:>8}", &name[..name.len().min(8)]);
     }
@@ -785,8 +845,12 @@ fn report(results: &[Outcome], label_names: &[String], seeds: &[u64]) {
             o.dim,
             o.mean_chunks_used,
             o.mean_overall() * 100.0,
-            o.mean_format_gap().map(|g| format!("{:.1}pp", g * 100.0)).unwrap_or("-".into()),
-            o.mean_duration_gap().map(|g| format!("{:.1}pp", g * 100.0)).unwrap_or("-".into()),
+            o.mean_format_gap()
+                .map(|g| format!("{:.1}pp", g * 100.0))
+                .unwrap_or("-".into()),
+            o.mean_duration_gap()
+                .map(|g| format!("{:.1}pp", g * 100.0))
+                .unwrap_or("-".into()),
         );
         for idx in 0..label_names.len() {
             print!(" {:>7.1}%", o.mean_per_label(idx) * 100.0);
@@ -801,7 +865,10 @@ fn report(results: &[Outcome], label_names: &[String], seeds: &[u64]) {
     println!("\n{:=<95}", "");
     println!("Paired deltas against `all`, the strategy in production today");
     println!("{:=<95}", "");
-    println!("{:<20} {:>9} {:>19} {:>8}   tests", "strategy", "mean", "per-split range", "wins");
+    println!(
+        "{:<20} {:>9} {:>19} {:>8}   tests",
+        "strategy", "mean", "per-split range", "wins"
+    );
 
     for o in results.iter().filter(|r| r.name != "all") {
         let deltas: Vec<f64> = o

@@ -28,7 +28,12 @@ impl Current {
 
 impl Engine {
     pub fn new(opener: Box<dyn SongOpener>, output: Box<dyn Output>) -> Self {
-        Self { opener, output, current: None, events: Vec::new() }
+        Self {
+            opener,
+            output,
+            current: None,
+            events: Vec::new(),
+        }
     }
 
     /// Open the output ahead of the first song, which would otherwise wait for
@@ -45,7 +50,10 @@ impl Engine {
         let mut song = match self.opener.open(path, rate) {
             Ok(song) => song,
             Err(reason) => {
-                return self.events.push(PlaybackEvent::CouldNotPlay { path: path.to_string(), reason });
+                return self.events.push(PlaybackEvent::CouldNotPlay {
+                    path: path.to_string(),
+                    reason,
+                });
             }
         };
         if from_secs > 0.0 && song.seek(from_secs).is_err() {
@@ -67,11 +75,17 @@ impl Engine {
             playing: true,
             scratch: Vec::new(),
         });
-        self.events.push(PlaybackEvent::Started { path: path.to_string(), duration_secs, from_secs });
+        self.events.push(PlaybackEvent::Started {
+            path: path.to_string(),
+            duration_secs,
+            from_secs,
+        });
     }
 
     pub fn pause(&mut self) {
-        let Some(current) = self.current.as_mut().filter(|current| current.playing) else { return };
+        let Some(current) = self.current.as_mut().filter(|current| current.playing) else {
+            return;
+        };
         current.playing = false;
         self.output.set_running(false);
         self.events.push(PlaybackEvent::Paused);
@@ -92,11 +106,15 @@ impl Engine {
     }
 
     pub fn seek(&mut self, secs: f64) {
-        let Some(current) = self.current.as_mut() else { return };
+        let Some(current) = self.current.as_mut() else {
+            return;
+        };
         if current.song.seek(secs).is_err() {
             let path = current.path.clone();
             let reason = super::OpenError::Unreadable("it cannot be played from there".into());
-            return self.events.push(PlaybackEvent::CouldNotPlay { path, reason });
+            return self
+                .events
+                .push(PlaybackEvent::CouldNotPlay { path, reason });
         }
         self.output.clear();
         current.origin_frame = (secs * current.rate as f64) as u64;
@@ -138,11 +156,15 @@ impl Engine {
             current.playing = false;
         }
         self.output.set_running(false);
-        self.events.push(PlaybackEvent::OutputLost { reason: "The audio output was lost".into() });
+        self.events.push(PlaybackEvent::OutputLost {
+            reason: "The audio output was lost".into(),
+        });
     }
 
     fn top_up_output(&mut self) {
-        let Some(current) = self.current.as_mut().filter(|c| c.playing && !c.song_ended) else { return };
+        let Some(current) = self.current.as_mut().filter(|c| c.playing && !c.song_ended) else {
+            return;
+        };
         let wanted = (QUEUE_AHEAD_SECS * current.rate as f64) as usize;
         while self.output.queued_frames() < wanted && !current.song_ended {
             current.scratch.clear();
@@ -157,10 +179,9 @@ impl Engine {
 
     /// The song ends when its last sound has been heard, not when it was read.
     fn finish_when_heard(&mut self) {
-        let finished = self
-            .current
-            .as_ref()
-            .is_some_and(|current| current.playing && current.song_ended && self.output.queued_frames() == 0);
+        let finished = self.current.as_ref().is_some_and(|current| {
+            current.playing && current.song_ended && self.output.queued_frames() == 0
+        });
         if finished {
             self.current = None;
             self.events.push(PlaybackEvent::Finished);

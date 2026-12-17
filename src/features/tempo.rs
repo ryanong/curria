@@ -538,9 +538,10 @@ fn pick_onsets(envelope: &[f32]) -> Vec<usize> {
             continue;
         }
         if let Some(prev) = last
-            && i - prev < PEAK_WAIT {
-                continue;
-            }
+            && i - prev < PEAK_WAIT
+        {
+            continue;
+        }
         onsets.push(i);
         last = Some(i);
     }

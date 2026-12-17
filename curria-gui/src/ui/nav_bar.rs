@@ -1,7 +1,7 @@
 use gpui_kit::base::h_flex;
 use gpui_kit::{
-    Context, Entity, FontWeight, IntoElement, ParentElement as _, Render, Styled as _, Subscription, Window, div, px,
-    rgb,
+    Context, Entity, FontWeight, IntoElement, ParentElement as _, Render, Styled as _,
+    Subscription, Window, div, px, rgb,
 };
 
 use crate::look::{self, BACKGROUND, PAGE_MARGIN, SELECTED, TEXT, TEXT_MUTED};
@@ -17,30 +17,45 @@ pub struct NavBar {
 impl NavBar {
     pub fn new(state: Entity<LibraryState>, cx: &mut Context<Self>) -> Self {
         let state_changes = cx.observe(&state, |_, _, cx| cx.notify());
-        Self { state, _state_changes: state_changes }
+        Self {
+            state,
+            _state_changes: state_changes,
+        }
     }
 
     fn tab(&self, area: Area, open: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let (fill, ink) = if open { (SELECTED, TEXT) } else { (BACKGROUND, TEXT_MUTED) };
-        filled_button(area.name(), area.name(), fill, ink, cx).on_click(cx.listener(move |this, _, _, cx| {
-            this.state.update(cx, |state, cx| {
-                state.open_area(area);
-                cx.notify();
-            });
-        }))
+        let (fill, ink) = if open {
+            (SELECTED, TEXT)
+        } else {
+            (BACKGROUND, TEXT_MUTED)
+        };
+        filled_button(area.name(), area.name(), fill, ink, cx).on_click(cx.listener(
+            move |this, _, _, cx| {
+                this.state.update(cx, |state, cx| {
+                    state.open_area(area);
+                    cx.notify();
+                });
+            },
+        ))
     }
 
     fn standing(&self, cx: &Context<Self>) -> String {
         let state = self.state.read(cx);
         let songs = format!("{} songs", with_thousands(state.tracks().len()));
-        std::iter::once(songs).chain(state.learning().describe()).collect::<Vec<_>>().join(" · ")
+        std::iter::once(songs)
+            .chain(state.learning().describe())
+            .collect::<Vec<_>>()
+            .join(" · ")
     }
 }
 
 impl Render for NavBar {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let open = self.state.read(cx).navigation().current();
-        let tabs: Vec<_> = Area::ALL.into_iter().map(|area| self.tab(area, area == open, cx)).collect();
+        let tabs: Vec<_> = Area::ALL
+            .into_iter()
+            .map(|area| self.tab(area, area == open, cx))
+            .collect();
         h_flex()
             .flex_none()
             .gap(px(20.))
@@ -56,13 +71,26 @@ impl Render for NavBar {
                     .child("curria"),
             )
             .child(h_flex().flex_none().gap_1().children(tabs))
-            .child(div().flex_1().min_w_0().truncate().text_right().text_color(rgb(TEXT_MUTED)).child(self.standing(cx)))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_right()
+                    .text_color(rgb(TEXT_MUTED))
+                    .child(self.standing(cx)),
+            )
     }
 }
 
 fn with_thousands(count: usize) -> String {
     let digits = count.to_string();
-    let groups: Vec<_> = digits.as_bytes().rchunks(3).rev().map(String::from_utf8_lossy).collect();
+    let groups: Vec<_> = digits
+        .as_bytes()
+        .rchunks(3)
+        .rev()
+        .map(String::from_utf8_lossy)
+        .collect();
     groups.join(",")
 }
 

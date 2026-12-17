@@ -30,12 +30,13 @@ use serde::{Deserialize, Serialize};
 
 use crate::catalog::TrackId;
 use crate::embedding::encoder::{centroid, cosine_similarity};
-use crate::modeling::evaluation::{
-    EvalReport, EvalSample, Evaluation, HOLDOUT_FRACTION, TrainingSettings, deterministic_split, train_and_evaluate_split,
-};
-use crate::modeling::featurization::FeatureGroup;
 use crate::infra::config::ReadinessConfig;
 use crate::infra::progress::Progress;
+use crate::modeling::evaluation::{
+    EvalReport, EvalSample, Evaluation, HOLDOUT_FRACTION, TrainingSettings, deterministic_split,
+    train_and_evaluate_split,
+};
+use crate::modeling::featurization::FeatureGroup;
 
 /// Default learning-curve schedule, as fractions of the label's example count.
 ///
@@ -62,7 +63,10 @@ pub struct CurvePlan<'a> {
 
 impl Default for CurvePlan<'_> {
     fn default() -> Self {
-        Self { fractions: DEFAULT_SCHEDULE_FRACTIONS, draws: DEFAULT_CURVE_DRAWS }
+        Self {
+            fractions: DEFAULT_SCHEDULE_FRACTIONS,
+            draws: DEFAULT_CURVE_DRAWS,
+        }
     }
 }
 
@@ -344,7 +348,11 @@ pub fn separability(samples: &[EvalSample]) -> Vec<Separability> {
 }
 
 fn positive_embeddings(samples: &[EvalSample], label: usize) -> Vec<Vec<f32>> {
-    samples.iter().filter(|s| s.is_positive(label)).map(|s| s.clap.clone()).collect()
+    samples
+        .iter()
+        .filter(|s| s.is_positive(label))
+        .map(|s| s.clap.clone())
+        .collect()
 }
 
 /// Turn a fractional schedule into absolute example counts for a label with
@@ -393,10 +401,7 @@ pub fn learning_curve(
         .filter(|s| !s.is_positive(label_index))
         .collect();
 
-    let n_test_positive = test
-        .iter()
-        .filter(|s| s.is_positive(label_index))
-        .count();
+    let n_test_positive = test.iter().filter(|s| s.is_positive(label_index)).count();
     let n_clear = samples.iter().filter(|s| s.is_clear(label_index)).count();
     let prevalence_baseline = if n_clear > 0 {
         (positives.len() + n_test_positive) as f64 / n_clear as f64
@@ -424,9 +429,21 @@ pub fn learning_curve(
                 train_set.push(positives[idx]);
             }
 
-            let settings = TrainingSettings { epochs, learning_rate, weight_decay };
-            let report =
-                train_and_evaluate_split(&train_set, &test, label_names, groups, settings, device, progress)?.report;
+            let settings = TrainingSettings {
+                epochs,
+                learning_rate,
+                weight_decay,
+            };
+            let report = train_and_evaluate_split(
+                &train_set,
+                &test,
+                label_names,
+                groups,
+                settings,
+                device,
+                progress,
+            )?
+            .report;
 
             match report.per_label.get(label_index) {
                 Some(m) => {
@@ -525,7 +542,11 @@ fn f1_at(probs: &[Vec<f32>], test: &[&EvalSample], label: usize, threshold: f64)
     let mut fp = 0usize;
     let mut fn_count = 0usize;
 
-    for (row, sample) in probs.iter().zip(test).filter(|(_, sample)| sample.is_clear(label)) {
+    for (row, sample) in probs
+        .iter()
+        .zip(test)
+        .filter(|(_, sample)| sample.is_clear(label))
+    {
         let true_pos = sample.is_positive(label);
         let pred_pos = row.get(label).copied().unwrap_or(0.0) as f64 >= threshold;
         match (true_pos, pred_pos) {
@@ -549,13 +570,15 @@ fn f1_at(probs: &[Vec<f32>], test: &[&EvalSample], label: usize, threshold: f64)
 /// Each label gets the threshold that maximizes F1 on the held-out set, ties
 /// broken toward the higher (more conservative) threshold. A label with no
 /// held-out positives keeps the 0.5 default.
-pub fn calibrate_thresholds(probs: &[Vec<f32>], test: &[&EvalSample], num_labels: usize) -> Vec<f64> {
+pub fn calibrate_thresholds(
+    probs: &[Vec<f32>],
+    test: &[&EvalSample],
+    num_labels: usize,
+) -> Vec<f64> {
     let mut thresholds = vec![0.5f64; num_labels];
 
     for (label, threshold) in thresholds.iter_mut().enumerate() {
-        let has_positive = test
-            .iter()
-            .any(|s| s.is_positive(label));
+        let has_positive = test.iter().any(|s| s.is_positive(label));
         if !has_positive {
             continue;
         }
@@ -611,8 +634,7 @@ pub fn failed_criteria(
     if separability_score < bar.separability_floor {
         failed.push(format!(
             "separability ({:.2} < {:.2})",
-            separability_score,
-            bar.separability_floor
+            separability_score, bar.separability_floor
         ));
     }
     failed
@@ -637,9 +659,24 @@ pub fn evaluate_readiness(
     progress: &dyn Progress,
 ) -> Result<ReadinessReport> {
     let (train, test) = deterministic_split(samples, HOLDOUT_FRACTION, split_seed);
-    let settings = TrainingSettings { epochs, learning_rate, weight_decay };
-    let Evaluation { report, predictions: probs, .. } =
-        train_and_evaluate_split(&train, &test, label_names, groups, settings, device, progress)?;
+    let settings = TrainingSettings {
+        epochs,
+        learning_rate,
+        weight_decay,
+    };
+    let Evaluation {
+        report,
+        predictions: probs,
+        ..
+    } = train_and_evaluate_split(
+        &train,
+        &test,
+        label_names,
+        groups,
+        settings,
+        device,
+        progress,
+    )?;
 
     let thresholds = calibrate_thresholds(&probs, &test, num_labels);
 
@@ -672,7 +709,9 @@ pub fn evaluate_readiness(
             None => None,
         };
         let trend = curve.as_ref().map(|curve| detect_trend(&curve.points));
-        let sufficient_count = curve.as_ref().and_then(|curve| smallest_sufficient_count(curve, bar));
+        let sufficient_count = curve
+            .as_ref()
+            .and_then(|curve| smallest_sufficient_count(curve, bar));
 
         let (recall, precision, n_examples, prevalence_baseline) = match report.per_label.get(i) {
             Some(m) => (
@@ -957,8 +996,13 @@ mod tests {
 
         for role in [PARTLY, None] {
             let mut samples = clear.clone();
-            samples.extend((0..20).map(|i| sample(vec![0.9 - i as f32 * 1e-3, 0.1005], &[role, NO])));
-            assert_eq!(separability(&samples)[0].loo_agreement, expected, "{role:?}");
+            samples
+                .extend((0..20).map(|i| sample(vec![0.9 - i as f32 * 1e-3, 0.1005], &[role, NO])));
+            assert_eq!(
+                separability(&samples)[0].loo_agreement,
+                expected,
+                "{role:?}"
+            );
         }
     }
 
@@ -973,7 +1017,11 @@ mod tests {
             let test: Vec<&EvalSample> = clear.iter().chain([&left_out]).collect();
             for score in [0.1f32, 0.95] {
                 let scores = [&clear_scores[..], &[vec![score]]].concat();
-                assert_eq!(calibrate_thresholds(&scores, &test, 1), expected, "{role:?} scored {score}");
+                assert_eq!(
+                    calibrate_thresholds(&scores, &test, 1),
+                    expected,
+                    "{role:?} scored {score}"
+                );
             }
         }
     }
@@ -1017,7 +1065,10 @@ mod tests {
         let mut samples = Vec::new();
         for i in 0..40 {
             let jitter = (i as f32 % 7.0) * 1e-3;
-            samples.push(sample(vec![0.5 + jitter, 0.5 - jitter], &[if i % 2 == 0 { YES } else { NO }]));
+            samples.push(sample(
+                vec![0.5 + jitter, 0.5 - jitter],
+                &[if i % 2 == 0 { YES } else { NO }],
+            ));
         }
 
         let seps = separability(&samples);
@@ -1131,7 +1182,10 @@ mod tests {
             vec![10, 20, 40, 60, 80]
         );
         // Small counts still produce at least the fractional floor.
-        assert_eq!(absolute_schedule(3, &[0.125, 0.25, 0.5, 1.0]), vec![1, 2, 3]);
+        assert_eq!(
+            absolute_schedule(3, &[0.125, 0.25, 0.5, 1.0]),
+            vec![1, 2, 3]
+        );
     }
 
     #[test]
@@ -1154,7 +1208,11 @@ mod tests {
         // A high-prevalence, well-separated label clears every criterion.
         let bar = ReadinessBar::default();
         let failed = failed_criteria(0.92, 0.60, 0.83, 553, 0.95, &bar);
-        assert!(failed.is_empty(), "strong label should pass, got {:?}", failed);
+        assert!(
+            failed.is_empty(),
+            "strong label should pass, got {:?}",
+            failed
+        );
     }
 
     #[test]
@@ -1174,7 +1232,10 @@ mod tests {
         assert_eq!(ranked[0].0, TrackId(3), "nearest candidate first");
         assert_eq!(ranked[1].0, TrackId(1));
         assert_eq!(ranked[2].0, TrackId(2));
-        assert!(ranked[0].1 > ranked[2].1, "similarity must fall with distance");
+        assert!(
+            ranked[0].1 > ranked[2].1,
+            "similarity must fall with distance"
+        );
 
         // An empty side degrades to nothing rather than panicking.
         assert!(suggest_candidates(&[], &candidates, 10).is_empty());
@@ -1235,13 +1296,14 @@ mod tests {
 
     #[test]
     fn audit_accuracy_ignores_indices_outside_the_samples() {
-        let samples: Vec<EvalSample> = vec![
-            sample(vec![0.0; 2], &[YES]),
-        ];
+        let samples: Vec<EvalSample> = vec![sample(vec![0.0; 2], &[YES])];
         let refs: Vec<&EvalSample> = samples.iter().collect();
         let probs = vec![vec![0.9f32]];
         let acc = audit_accuracy(&probs, &refs, &[0, 5, 99], &["A".to_string()], &[0.5]);
-        assert_eq!(acc.n, 1, "out-of-range indices must be skipped, not counted");
+        assert_eq!(
+            acc.n, 1,
+            "out-of-range indices must be skipped, not counted"
+        );
     }
 
     #[test]
@@ -1249,19 +1311,39 @@ mod tests {
         // CLAP cannot tell the labels apart; MuQ separates them perfectly.
         let with_muq: Vec<EvalSample> = (0..40)
             .map(|i| {
-                let label = if i % 2 == 0 { vec![1.0, 0.0] } else { vec![0.0, 1.0] };
+                let label = if i % 2 == 0 {
+                    vec![1.0, 0.0]
+                } else {
+                    vec![0.0, 1.0]
+                };
                 let roles = if i % 2 == 0 { &[YES, NO] } else { &[NO, YES] };
-                EvalSample { muq: label, ..sample(vec![1.0, i as f32 / 40.0], roles) }
+                EvalSample {
+                    muq: label,
+                    ..sample(vec![1.0, i as f32 / 40.0], roles)
+                }
             })
             .collect();
         let without_muq: Vec<EvalSample> = with_muq
             .iter()
-            .map(|s| EvalSample { muq: Vec::new(), ..s.clone() })
+            .map(|s| EvalSample {
+                muq: Vec::new(),
+                ..s.clone()
+            })
             .collect();
 
         let scores = |samples: &[EvalSample]| -> Vec<f64> {
-            let report = measure(samples, Some(CurvePlan { fractions: &[1.0], draws: 1 }));
-            report.verdicts.iter().map(|v| v.separability.score()).collect()
+            let report = measure(
+                samples,
+                Some(CurvePlan {
+                    fractions: &[1.0],
+                    draws: 1,
+                }),
+            );
+            report
+                .verdicts
+                .iter()
+                .map(|v| v.separability.score())
+                .collect()
         };
 
         assert_eq!(scores(&with_muq), scores(&without_muq));

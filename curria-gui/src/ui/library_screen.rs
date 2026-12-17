@@ -5,7 +5,8 @@ use gpui_kit::base::v_flex;
 use gpui_kit::component::table::{DataTable, TableState};
 use gpui_kit::component::{Sizable as _, Size};
 use gpui_kit::{
-    AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, Styled as _, Subscription, Window, div, px,
+    AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, Styled as _,
+    Subscription, Window, div, px,
 };
 
 use crate::look::PAGE_MARGIN;
@@ -30,7 +31,12 @@ impl LibraryScreen {
                 .col_selectable(false)
         });
         let subscriptions = vec![cx.observe(&state, |this, _, cx| this.show_latest_tracks(cx))];
-        Self { toolbar: cx.new(|cx| Toolbar::new(state.clone(), window, cx)), state, table, _subscriptions: subscriptions }
+        Self {
+            toolbar: cx.new(|cx| Toolbar::new(state.clone(), window, cx)),
+            state,
+            table,
+            _subscriptions: subscriptions,
+        }
     }
 
     fn show_latest_tracks(&mut self, cx: &mut Context<Self>) {
@@ -59,14 +65,19 @@ impl LibraryScreen {
 impl Render for LibraryScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.fit_list_to(window, cx);
-        v_flex().size_full().px(px(PAGE_MARGIN)).pt(px(20.)).child(self.toolbar.clone()).child(
-            div().flex_1().min_h_0().mt(px(14.)).child(
-                DataTable::new(&self.table)
-                    .with_size(Size::Size(px(ROW_HEIGHT)))
-                    .header_row_height(px(HEADER_HEIGHT))
-                    .bordered(false)
-                    .scrollbar_visible(true, false),
-            ),
-        )
+        v_flex()
+            .size_full()
+            .px(px(PAGE_MARGIN))
+            .pt(px(20.))
+            .child(self.toolbar.clone())
+            .child(
+                div().flex_1().min_h_0().mt(px(14.)).child(
+                    DataTable::new(&self.table)
+                        .with_size(Size::Size(px(ROW_HEIGHT)))
+                        .header_row_height(px(HEADER_HEIGHT))
+                        .bordered(false)
+                        .scrollbar_visible(true, false),
+                ),
+            )
     }
 }

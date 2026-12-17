@@ -116,8 +116,16 @@ impl TrainedModel {
 
     /// Per-label confidences for one feature vector.
     pub fn predict(&self, example: &[f32]) -> Result<Vec<f32>> {
-        let features = Tensor::from_vec(example.to_vec(), &[1, self.feature_dim()], self.head.device())?;
-        Ok(self.head.predict(&features)?.flatten_all()?.to_vec1::<f32>()?)
+        let features = Tensor::from_vec(
+            example.to_vec(),
+            &[1, self.feature_dim()],
+            self.head.device(),
+        )?;
+        Ok(self
+            .head
+            .predict(&features)?
+            .flatten_all()?
+            .to_vec1::<f32>()?)
     }
 
     /// The linear head's weights, row-major over `[label][feature]`, and its

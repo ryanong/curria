@@ -7,7 +7,10 @@ use crate::modeling::evaluation::EvalReport;
 pub fn print_eval_report(report: &EvalReport, heading: &str) {
     println!("\n{heading}");
     println!("  train / held-out: {} / {}", report.n_train, report.n_test);
-    println!("  in-sample top-1:       {:>6.1}%", report.in_sample * 100.0);
+    println!(
+        "  in-sample top-1:       {:>6.1}%",
+        report.in_sample * 100.0
+    );
     println!("  overall held-out top-1: {:>6.1}%", report.overall * 100.0);
     println!(
         "  train/held-out gap:    {:>6.1} pp",
@@ -48,7 +51,10 @@ pub fn print_eval_report(report: &EvalReport, heading: &str) {
 
     println!("\n  Per label (recall is the headline; precision and the label's");
     println!("  chance baseline are shown so a weak label cannot hide):");
-    println!("  {:<16} {:>6} {:>10} {:>10} {:>11} {:>11}", "Label", "n", "Precision", "Recall", "Baseline", "vs base");
+    println!(
+        "  {:<16} {:>6} {:>10} {:>10} {:>11} {:>11}",
+        "Label", "n", "Precision", "Recall", "Baseline", "vs base"
+    );
     for m in &report.per_label {
         let flag = if m.recall - m.prevalence_baseline < 0.25 {
             "  <- weak"

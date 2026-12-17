@@ -21,7 +21,11 @@ impl App {
     fn with_songs(name: &str, songs: &[&str]) -> Self {
         let path = library_of(name, songs);
         let (state, events) = state_on(&path);
-        let mut app = Self { state, events, path };
+        let mut app = Self {
+            state,
+            events,
+            path,
+        };
         app.state.refresh_tracks();
         app.until(|state| !state.tracks().is_empty());
         app
@@ -30,7 +34,10 @@ impl App {
     fn until(&mut self, reached: impl Fn(&LibraryState) -> bool) {
         let deadline = Instant::now() + Duration::from_secs(10);
         while !reached(&self.state) {
-            let event = self.events.recv_deadline(deadline).expect("the app never got there");
+            let event = self
+                .events
+                .recv_deadline(deadline)
+                .expect("the app never got there");
             self.state.apply(event);
         }
     }
@@ -47,11 +54,15 @@ impl App {
     }
 
     fn press(&mut self, key: &str) {
-        self.state.do_while_teaching(TeachAction::for_key(key).expect("the key does nothing"));
+        self.state
+            .do_while_teaching(TeachAction::for_key(key).expect("the key does nothing"));
     }
 
     fn current(&self) -> Option<String> {
-        self.state.teaching()?.current().map(|song| song.track.display_title().to_string())
+        self.state
+            .teaching()?
+            .current()
+            .map(|song| song.track.display_title().to_string())
     }
 
     fn songs_left(&self) -> usize {
@@ -65,10 +76,17 @@ impl App {
     /// Wait until a rating, or its undoing, shows in the library.
     fn saved_fit_becomes(&self, song: &str, fit: Option<u8>) {
         let library = open(&self.path);
-        let track = library.catalog().track_id_at(&path_of(song)).unwrap().unwrap();
+        let track = library
+            .catalog()
+            .track_id_at(&path_of(song))
+            .unwrap()
+            .unwrap();
         let saved = || {
             let labels = library.catalog().labels_for(track).unwrap();
-            labels.iter().find(|label| label.name == TAG).and_then(|label| label.fit)
+            labels
+                .iter()
+                .find(|label| label.name == TAG)
+                .and_then(|label| label.fit)
         };
         let wanted = fit.map(|fit| Fit::new(fit).unwrap());
         let deadline = Instant::now() + Duration::from_secs(5);
@@ -108,7 +126,12 @@ fn songs_stay_the_same_when_the_library_is_listed_again_during_a_run() {
     app.saved_fit_becomes("a", Some(5));
 
     app.state.refresh_tracks();
-    app.until(|state| state.tracks().find(TrackId(2)).is_some_and(|song| !song.labels.is_empty()));
+    app.until(|state| {
+        state
+            .tracks()
+            .find(TrackId(2))
+            .is_some_and(|song| !song.labels.is_empty())
+    });
 
     assert_eq!(app.current(), Some("b".into()));
     assert_eq!(app.songs_left(), 2);
@@ -185,7 +208,16 @@ fn the_down_arrow_goes_to_the_next_song() {
 fn a_song_can_be_picked_from_the_run() {
     let mut app = App::with_songs("pick", &["a", "b", "c"]);
     app.teach();
-    let last = app.state.teaching().unwrap().songs().last().unwrap().0.track.id();
+    let last = app
+        .state
+        .teaching()
+        .unwrap()
+        .songs()
+        .last()
+        .unwrap()
+        .0
+        .track
+        .id();
 
     app.state.teach_song(last);
     app.until_current_plays();
@@ -247,7 +279,11 @@ fn each_song_starts_a_third_of_the_way_in() {
     app.until_current_plays();
 
     assert!((first - SONG_SECS / 3.0).abs() < 0.1, "started at {first}");
-    assert!((app.position() - SONG_SECS / 3.0).abs() < 0.1, "started at {}", app.position());
+    assert!(
+        (app.position() - SONG_SECS / 3.0).abs() < 0.1,
+        "started at {}",
+        app.position()
+    );
 }
 
 #[test]
@@ -292,7 +328,9 @@ fn a_song_whose_file_is_missing_is_passed_over_with_a_note() {
     app.until_current_plays();
 
     assert_eq!(app.current(), Some("c".into()));
-    assert!(matches!(app.state.take_notices().as_slice(), [Notice::Info(note)] if note.contains("missing")));
+    assert!(
+        matches!(app.state.take_notices().as_slice(), [Notice::Info(note)] if note.contains("missing"))
+    );
 }
 
 #[test]
@@ -326,5 +364,8 @@ fn a_run_that_cannot_start_is_closed_with_an_error() {
     app.state.teach("NEVER USED".into());
     app.until(|state| state.teaching().is_none());
 
-    assert!(matches!(app.state.take_notices().as_slice(), [Notice::Error(_)]));
+    assert!(matches!(
+        app.state.take_notices().as_slice(),
+        [Notice::Error(_)]
+    ));
 }

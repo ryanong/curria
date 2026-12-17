@@ -4,9 +4,9 @@
 use anyhow::Result;
 use rusqlite::{Connection, OptionalExtension, params};
 
+use crate::catalog::AudioSource;
 use crate::catalog::TrackId;
 use crate::catalog::repository::{AUDIO_SOURCE_COLUMNS, PRESENT_IN_HOME, row_to_audio_source};
-use crate::catalog::AudioSource;
 use crate::embedding::encoder::{homogeneity, mean_embedding};
 
 /// One chunk embedding belonging to a track.
@@ -81,8 +81,10 @@ impl<'a> EmbeddingRepository<'a> {
         embedding: &TrackEmbedding,
         analyzer_version: i64,
     ) -> Result<()> {
-        self.conn
-            .execute("DELETE FROM embeddings WHERE track_id = ?1", params![track_id])?;
+        self.conn.execute(
+            "DELETE FROM embeddings WHERE track_id = ?1",
+            params![track_id],
+        )?;
         {
             let mut stmt = self.conn.prepare(
                 "INSERT INTO embeddings (track_id, chunk_index, offset_secs, embedding, analyzer_version)
@@ -245,7 +247,9 @@ pub(super) fn embedding_to_blob(embedding: &[f32]) -> Vec<u8> {
 
 /// Convert SQLite BLOB bytes back to an f32 embedding vector.
 pub(super) fn blob_to_embedding(blob: &[u8]) -> Vec<f32> {
-    blob.as_chunks::<4>().0.iter()
+    blob.as_chunks::<4>()
+        .0
+        .iter()
         .map(|&bytes| f32::from_le_bytes(bytes))
         .collect()
 }

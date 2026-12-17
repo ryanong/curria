@@ -6,7 +6,8 @@ pub const INTENSITY_TO: f32 = 85.0;
 const STOPS: [Rgb; 5] = [0x3f78d8, 0x3fb5a8, 0xa8cf5a, 0xf5c542, 0xf2564a];
 
 pub fn intensity_colour(intensity: f32) -> Rgb {
-    let spread = (intensity.clamp(INTENSITY_FROM, INTENSITY_TO) - INTENSITY_FROM) / (INTENSITY_TO - INTENSITY_FROM);
+    let spread = (intensity.clamp(INTENSITY_FROM, INTENSITY_TO) - INTENSITY_FROM)
+        / (INTENSITY_TO - INTENSITY_FROM);
     let along = spread * (STOPS.len() - 1) as f32;
     let lower = (along.floor() as usize).min(STOPS.len() - 2);
     blend(STOPS[lower], STOPS[lower + 1], along - lower as f32)
@@ -14,7 +15,10 @@ pub fn intensity_colour(intensity: f32) -> Rgb {
 
 fn blend(from: Rgb, to: Rgb, amount: f32) -> Rgb {
     let channel = |shift: u32| {
-        let (from, to) = (((from >> shift) & 0xff) as f32, ((to >> shift) & 0xff) as f32);
+        let (from, to) = (
+            ((from >> shift) & 0xff) as f32,
+            ((to >> shift) & 0xff) as f32,
+        );
         (from + (to - from) * amount).round() as u32
     };
     channel(16) << 16 | channel(8) << 8 | channel(0)

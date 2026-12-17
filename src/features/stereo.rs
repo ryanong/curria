@@ -55,7 +55,10 @@ impl StereoCollector {
         let channels = channels.max(1);
         if channels == 1 {
             self.frames += interleaved.len() as u64;
-            self.mid_energy += interleaved.iter().map(|&s| s as f64 * s as f64).sum::<f64>();
+            self.mid_energy += interleaved
+                .iter()
+                .map(|&s| s as f64 * s as f64)
+                .sum::<f64>();
             return;
         }
         self.stereo = true;
@@ -99,17 +102,12 @@ mod tests {
 
     /// Interleave two channels.
     fn interleave(left: &[f32], right: &[f32]) -> Vec<f32> {
-        left.iter()
-            .zip(right)
-            .flat_map(|(&l, &r)| [l, r])
-            .collect()
+        left.iter().zip(right).flat_map(|(&l, &r)| [l, r]).collect()
     }
 
     fn tone(hz: f64, n: usize, phase: f64) -> Vec<f32> {
         (0..n)
-            .map(|i| {
-                (2.0 * std::f64::consts::PI * hz * i as f64 / 22_050.0 + phase).sin() as f32
-            })
+            .map(|i| (2.0 * std::f64::consts::PI * hz * i as f64 / 22_050.0 + phase).sin() as f32)
             .collect()
     }
 

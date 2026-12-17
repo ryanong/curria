@@ -45,12 +45,23 @@ pub trait Output: Send {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum PlaybackEvent {
-    Started { path: String, duration_secs: Option<f64>, from_secs: f64 },
-    Position { secs: f64 },
+    Started {
+        path: String,
+        duration_secs: Option<f64>,
+        from_secs: f64,
+    },
+    Position {
+        secs: f64,
+    },
     Paused,
     Resumed,
     Stopped,
     Finished,
-    CouldNotPlay { path: String, reason: OpenError },
-    OutputLost { reason: String },
+    CouldNotPlay {
+        path: String,
+        reason: OpenError,
+    },
+    OutputLost {
+        reason: String,
+    },
 }

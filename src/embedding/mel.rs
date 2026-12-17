@@ -139,7 +139,10 @@ fn mel_filterbank() -> MelFilterbank {
         let first = row.iter().position(|w| *w != 0.0);
         let (start_bin, len) = match first {
             // UNWRAP: `rposition` cannot fail once `position` succeeded.
-            Some(start) => (start, row.iter().rposition(|w| *w != 0.0).unwrap() + 1 - start),
+            Some(start) => (
+                start,
+                row.iter().rposition(|w| *w != 0.0).unwrap() + 1 - start,
+            ),
             // A filter with no support would make the projection meaningless;
             // `filterbank_shape_and_support` asserts this never happens.
             None => (0, 0),
@@ -367,7 +370,9 @@ impl MelExtractor {
         for frame in 0..num_frames {
             // Only bins some mel filter actually reads are computed; above
             // 14 kHz every weight is zero, which is ~40% of the spectrum.
-            let power = self.stft.power_frame(scratch, frame, self.filters.live_bins);
+            let power = self
+                .stft
+                .power_frame(scratch, frame, self.filters.live_bins);
 
             // Project onto mel filters, floor, then convert to dB.
             let row = &mut out[frame * N_MELS..(frame + 1) * N_MELS];
@@ -478,7 +483,11 @@ mod fixture {
         // Steps of 1/128 are exact.
         let triangle = |i: usize| -> f32 {
             let phase = (i % 128) as f32 / 128.0;
-            if phase < 0.5 { phase * 2.0 - 0.5 } else { 1.5 - phase * 2.0 }
+            if phase < 0.5 {
+                phase * 2.0 - 0.5
+            } else {
+                1.5 - phase * 2.0
+            }
         };
 
         for i in 0..LEN {
@@ -503,7 +512,9 @@ mod fixture {
         let bytes = std::fs::read(file()).ok()?;
         Some(
             bytes
-                .as_chunks::<4>().0.iter()
+                .as_chunks::<4>()
+                .0
+                .iter()
                 .map(|&bytes| f32::from_le_bytes(bytes))
                 .collect(),
         )

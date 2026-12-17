@@ -4,8 +4,9 @@ use std::sync::Arc;
 use curria::ListedTrack;
 use gpui_kit::component::table::{Column, TableDelegate, TableState};
 use gpui_kit::{
-    AnyElement, App, Context, Div, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Window, div, px, rgb,
+    AnyElement, App, Context, Div, Entity, FontWeight, InteractiveElement as _, IntoElement,
+    ParentElement as _, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _,
+    Window, div, px, rgb,
 };
 
 use crate::look::{self, ACCENT, ON_ACCENT, RAISED, SURFACE, TEXT, TEXT_MUTED, TEXT_SOFT};
@@ -33,7 +34,14 @@ enum Place {
 }
 
 impl Place {
-    const ALL: [Place; 6] = [Self::Play, Self::Song, Self::Feel, Self::Shape, Self::Key, Self::Length];
+    const ALL: [Place; 6] = [
+        Self::Play,
+        Self::Song,
+        Self::Feel,
+        Self::Shape,
+        Self::Key,
+        Self::Length,
+    ];
 
     fn sorts_by(self) -> &'static [TrackColumn] {
         match self {
@@ -47,7 +55,11 @@ impl Place {
     }
 
     fn name(self) -> String {
-        self.sorts_by().iter().map(|column| column.name()).collect::<Vec<_>>().join(", ")
+        self.sorts_by()
+            .iter()
+            .map(|column| column.name())
+            .collect::<Vec<_>>()
+            .join(", ")
     }
 
     /// The song takes whatever room the others leave.
@@ -55,7 +67,11 @@ impl Place {
         match self {
             Self::Play => 40.0 + GAP,
             Self::Song => {
-                let others: f32 = Self::ALL.iter().filter(|&&place| place != Self::Song).map(|place| place.width(0.0)).sum();
+                let others: f32 = Self::ALL
+                    .iter()
+                    .filter(|&&place| place != Self::Song)
+                    .map(|place| place.width(0.0))
+                    .sum();
                 (list_width - others).max(NARROWEST_SONG)
             }
             Self::Feel => 200.0 + GAP,
@@ -77,7 +93,14 @@ pub struct SongList {
 
 impl SongList {
     pub fn new(state: Entity<LibraryState>) -> Self {
-        Self { state, tracks: Arc::default(), rows: Vec::new(), order: Vec::new(), sorting: None, width: 0.0 }
+        Self {
+            state,
+            tracks: Arc::default(),
+            rows: Vec::new(),
+            order: Vec::new(),
+            sorting: None,
+            width: 0.0,
+        }
     }
 
     pub fn is_showing(&self, tracks: &Arc<Vec<ListedTrack>>) -> bool {
@@ -106,7 +129,8 @@ impl SongList {
         self.order = (0..self.rows.len()).collect();
         let Some(sorting) = self.sorting else { return };
         let rows = &self.rows;
-        self.order.sort_by(|&a, &b| sorting.compare(&rows[a], &rows[b]));
+        self.order
+            .sort_by(|&a, &b| sorting.compare(&rows[a], &rows[b]));
     }
 
     fn row(&self, row_ix: usize) -> &TrackRow {
@@ -121,7 +145,11 @@ impl SongList {
         }
     }
 
-    fn sort_button(&self, column: TrackColumn, cx: &mut Context<TableState<Self>>) -> impl IntoElement + use<> {
+    fn sort_button(
+        &self,
+        column: TrackColumn,
+        cx: &mut Context<TableState<Self>>,
+    ) -> impl IntoElement + use<> {
         let arrow = self.sort_arrow(column);
         div()
             .id(column.name())
@@ -141,24 +169,39 @@ impl SongList {
     fn play_button(&self, row: &TrackRow, cx: &App) -> AnyElement {
         let player = self.state.read(cx).player();
         let loaded = player.has_loaded(row.id);
-        let (fill, ink) = if loaded { (ACCENT, ON_ACCENT) } else { (RAISED, TEXT) };
+        let (fill, ink) = if loaded {
+            (ACCENT, ON_ACCENT)
+        } else {
+            (RAISED, TEXT)
+        };
         let (id, state) = (row.id, self.state.clone());
-        PlayButton { playing: loaded && player.is_playing(), diameter: 40.0, icon: 14.0, fill, ink }
-            .render(SharedString::from(format!("play-{}", id.0)), &row.title, cx)
-            .on_click(move |_, _, cx: &mut App| {
-                state.update(cx, |state, cx| {
-                    state.play_or_pause(id);
-                    cx.notify();
-                })
+        PlayButton {
+            playing: loaded && player.is_playing(),
+            diameter: 40.0,
+            icon: 14.0,
+            fill,
+            ink,
+        }
+        .render(SharedString::from(format!("play-{}", id.0)), &row.title, cx)
+        .on_click(move |_, _, cx: &mut App| {
+            state.update(cx, |state, cx| {
+                state.play_or_pause(id);
+                cx.notify();
             })
-            .into_any_element()
+        })
+        .into_any_element()
     }
 
     fn song(&self, row: &TrackRow) -> AnyElement {
         div()
             .w_full()
             .min_w_0()
-            .child(div().truncate().font_weight(FontWeight::SEMIBOLD).child(row.title.clone()))
+            .child(
+                div()
+                    .truncate()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(row.title.clone()),
+            )
             .child(
                 div()
                     .truncate()
@@ -175,7 +218,11 @@ impl SongList {
             .flex()
             .flex_wrap()
             .gap_x(px(6.))
-            .children(row.tags.iter().map(|tag| tag_name(tag, colours.of(&tag.name))))
+            .children(
+                row.tags
+                    .iter()
+                    .map(|tag| tag_name(tag, colours.of(&tag.name))),
+            )
             .children(row.suggestion_words().map(suggestion))
             .into_any_element()
     }
@@ -195,7 +242,11 @@ impl SongList {
             height: 28.0,
             on_pick,
         };
-        div().w_full().h(px(44.)).child(shape.render(SharedString::from(format!("shape-{}", id.0)))).into_any_element()
+        div()
+            .w_full()
+            .h(px(44.))
+            .child(shape.render(SharedString::from(format!("shape-{}", id.0))))
+            .into_any_element()
     }
 }
 
@@ -210,16 +261,36 @@ impl TableDelegate for SongList {
 
     fn column(&self, col_ix: usize, _: &App) -> Column {
         let place = Place::ALL[col_ix];
-        Column::new(format!("{place:?}"), place.name()).width(place.width(self.width)).p_0()
+        Column::new(format!("{place:?}"), place.name())
+            .width(place.width(self.width))
+            .p_0()
     }
 
-    fn render_th(&mut self, col_ix: usize, _: &mut Window, cx: &mut Context<TableState<Self>>) -> impl IntoElement {
-        let buttons: Vec<_> =
-            Place::ALL[col_ix].sorts_by().iter().map(|&column| self.sort_button(column, cx)).collect();
-        div().size_full().flex().gap(px(GAP)).text_size(px(look::size::SMALL)).children(buttons)
+    fn render_th(
+        &mut self,
+        col_ix: usize,
+        _: &mut Window,
+        cx: &mut Context<TableState<Self>>,
+    ) -> impl IntoElement {
+        let buttons: Vec<_> = Place::ALL[col_ix]
+            .sorts_by()
+            .iter()
+            .map(|&column| self.sort_button(column, cx))
+            .collect();
+        div()
+            .size_full()
+            .flex()
+            .gap(px(GAP))
+            .text_size(px(look::size::SMALL))
+            .children(buttons)
     }
 
-    fn render_tr(&mut self, row_ix: usize, _: &mut Window, cx: &mut Context<TableState<Self>>) -> Stateful<Div> {
+    fn render_tr(
+        &mut self,
+        row_ix: usize,
+        _: &mut Window,
+        cx: &mut Context<TableState<Self>>,
+    ) -> Stateful<Div> {
         let loaded = self.state.read(cx).player().has_loaded(self.row(row_ix).id);
         let row = div().id(("row", row_ix));
         if loaded { row.bg(rgb(SURFACE)) } else { row }
@@ -237,7 +308,11 @@ impl TableDelegate for SongList {
             .size_full()
             .flex()
             .items_center()
-            .pr(px(if Place::ALL[col_ix] == Place::Length { 0.0 } else { GAP }))
+            .pr(px(if Place::ALL[col_ix] == Place::Length {
+                0.0
+            } else {
+                GAP
+            }))
             .text_size(px(look::size::BODY))
             .text_color(rgb(TEXT));
         match Place::ALL[col_ix] {
@@ -245,18 +320,31 @@ impl TableDelegate for SongList {
             Place::Song => cell.child(self.song(row)),
             Place::Feel => cell.child(self.feel(row, cx)),
             Place::Shape => cell.child(self.shape(row, cx)),
-            Place::Key => cell.text_size(px(look::size::SMALL)).text_color(rgb(TEXT_SOFT)).child(row.key.clone()),
+            Place::Key => cell
+                .text_size(px(look::size::SMALL))
+                .text_color(rgb(TEXT_SOFT))
+                .child(row.key.clone()),
             Place::Length => cell.text_color(rgb(TEXT_SOFT)).child(row.length()),
         }
     }
 
-    fn render_empty(&mut self, _: &mut Window, cx: &mut Context<TableState<Self>>) -> impl IntoElement {
+    fn render_empty(
+        &mut self,
+        _: &mut Window,
+        cx: &mut Context<TableState<Self>>,
+    ) -> impl IntoElement {
         let search = self.state.read(cx).search();
         let words = match (search.is_pending(), search.is_active()) {
             (true, _) => "Searching…",
-            (false, true) => "Nothing like that in this search. Clear the search to look through your whole library.",
+            (false, true) => {
+                "Nothing like that in this search. Clear the search to look through your whole library."
+            }
             (false, false) => "Nothing like that in your library yet.",
         };
-        div().w_full().py(px(16.)).text_color(rgb(TEXT_MUTED)).child(words)
+        div()
+            .w_full()
+            .py(px(16.))
+            .text_color(rgb(TEXT_MUTED))
+            .child(words)
     }
 }

@@ -50,12 +50,18 @@ pub struct IngestTracks<'a> {
 
 impl<'a> IngestTracks<'a> {
     pub fn new(db: &'a Db) -> Self {
-        Self { db, muq_model: None }
+        Self {
+            db,
+            muq_model: None,
+        }
     }
 
     /// Read the MuQ model from `path` instead of its default location.
     pub fn with_muq_model(self, path: PathBuf) -> Self {
-        Self { muq_model: Some(path), ..self }
+        Self {
+            muq_model: Some(path),
+            ..self
+        }
     }
 
     /// Decide which embeddings each track needs: those it lacks, or has only
@@ -84,7 +90,10 @@ impl<'a> IngestTracks<'a> {
         let muq = self.load_muq(plan, progress)?;
         let encoders = load_clap_per_worker(plan, jobs, device, progress)?
             .into_iter()
-            .map(|clap| Encoders { clap, muq: muq.as_ref() })
+            .map(|clap| Encoders {
+                clap,
+                muq: muq.as_ref(),
+            })
             .collect::<Vec<_>>();
 
         let next = AtomicUsize::new(0);
@@ -249,13 +258,22 @@ struct Encoders<'m> {
 impl Encoders<'_> {
     fn embed(&mut self, track: &PlannedTrack, chunks: &[AudioChunk]) -> Result<ComputedEmbeddings> {
         Ok(ComputedEmbeddings {
-            clap: track.needs_clap.then(|| self.embed_clap(chunks)).transpose()?,
-            muq: track.needs_muq.then(|| self.embed_muq(chunks)).transpose()?,
+            clap: track
+                .needs_clap
+                .then(|| self.embed_clap(chunks))
+                .transpose()?,
+            muq: track
+                .needs_muq
+                .then(|| self.embed_muq(chunks))
+                .transpose()?,
         })
     }
 
     fn embed_clap(&mut self, chunks: &[AudioChunk]) -> Result<TrackEmbedding> {
-        let encoder = self.clap.as_mut().context("The CLAP encoder was not loaded")?;
+        let encoder = self
+            .clap
+            .as_mut()
+            .context("The CLAP encoder was not loaded")?;
         let embeddings = encoder.encode_chunks_individually(&waveforms(chunks))?;
         let rows = chunks
             .iter()

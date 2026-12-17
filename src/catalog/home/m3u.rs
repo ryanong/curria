@@ -13,15 +13,21 @@ impl M3u {
     /// to Latin-1, the encoding most tools wrote it in.
     pub fn decode(bytes: Vec<u8>, utf8_only: bool) -> Result<Self> {
         match String::from_utf8(bytes) {
-            Ok(text) => Ok(Self { text: strip_bom(text) }),
+            Ok(text) => Ok(Self {
+                text: strip_bom(text),
+            }),
             Err(_) if utf8_only => bail!("not valid UTF-8"),
-            Err(error) => Ok(Self { text: error.into_bytes().iter().map(|&b| b as char).collect() }),
+            Err(error) => Ok(Self {
+                text: error.into_bytes().iter().map(|&b| b as char).collect(),
+            }),
         }
     }
 
     /// An empty extended playlist.
     pub fn new_extended() -> Self {
-        Self { text: "#EXTM3U\n".to_string() }
+        Self {
+            text: "#EXTM3U\n".to_string(),
+        }
     }
 
     pub fn text(&self) -> &str {
@@ -47,13 +53,19 @@ impl M3u {
     /// Whether any existing entry is an absolute path, so a new entry should
     /// be written the same way.
     pub fn uses_absolute_entries(&self) -> bool {
-        self.entries().iter().any(|entry| entry.starts_with('/') || entry.starts_with("file:"))
+        self.entries()
+            .iter()
+            .any(|entry| entry.starts_with('/') || entry.starts_with("file:"))
     }
 
     /// Append one entry (and its `#EXTINF` line when the playlist is
     /// extended), in the file's own line ending.
     pub fn append(&mut self, entry: &str, info: Option<&str>) {
-        let newline = if self.text.contains("\r\n") { "\r\n" } else { "\n" };
+        let newline = if self.text.contains("\r\n") {
+            "\r\n"
+        } else {
+            "\n"
+        };
         if !self.text.is_empty() && !self.text.ends_with('\n') {
             self.text.push_str(newline);
         }
@@ -74,7 +86,9 @@ pub fn entry_path(entry: &str) -> String {
 }
 
 fn strip_bom(text: String) -> String {
-    text.strip_prefix('\u{feff}').map(str::to_string).unwrap_or(text)
+    text.strip_prefix('\u{feff}')
+        .map(str::to_string)
+        .unwrap_or(text)
 }
 
 fn percent_decode(text: &str) -> String {
@@ -82,7 +96,9 @@ fn percent_decode(text: &str) -> String {
     let mut decoded = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
-        let hex = bytes.get(i + 1..i + 3).and_then(|h| std::str::from_utf8(h).ok());
+        let hex = bytes
+            .get(i + 1..i + 3)
+            .and_then(|h| std::str::from_utf8(h).ok());
         match (bytes[i], hex.and_then(|h| u8::from_str_radix(h, 16).ok())) {
             (b'%', Some(byte)) => {
                 decoded.push(byte);

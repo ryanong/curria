@@ -81,7 +81,10 @@ fn print_attributions(catalog: &CatalogRepository, report: &ClassifyReport) -> R
             };
             println!(
                 "  {} -> {} ({:.2})",
-                title_of(catalog, track.track_id)?.chars().take(28).collect::<String>(),
+                title_of(catalog, track.track_id)?
+                    .chars()
+                    .take(28)
+                    .collect::<String>(),
                 prediction.label,
                 prediction.confidence
             );

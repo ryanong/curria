@@ -3,8 +3,8 @@ use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::progress::Progress;
 use gpui_kit::{
-    AnyElement, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Subscription, Window, div, px,
+    AnyElement, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px,
 };
 
 use curria::Check;
@@ -18,7 +18,9 @@ const JOBS: [JobKind; 5] = [
     JobKind::Ingest { reprocess: false },
     JobKind::Analyze { reprocess: false },
     JobKind::Train,
-    JobKind::Classify { reclassify_all: false },
+    JobKind::Classify {
+        reclassify_all: false,
+    },
 ];
 
 /// Buttons to start each job and a full check, and the running job's progress.
@@ -31,14 +33,21 @@ pub struct JobBar {
 impl JobBar {
     pub fn new(state: Entity<LibraryState>, cx: &mut Context<Self>) -> Self {
         let state_changes = cx.observe(&state, |_, _, cx| cx.notify());
-        Self { state, warnings_open: false, _state_changes: state_changes }
+        Self {
+            state,
+            warnings_open: false,
+            _state_changes: state_changes,
+        }
     }
 
     fn render_job_button(&self, kind: JobKind, running: bool, cx: &mut Context<Self>) -> Button {
         let name = job_name(kind);
-        Button::new(SharedString::from(name)).label(name).disabled(running).on_click(cx.listener(
-            move |this, _, _, cx| this.state.update(cx, |state, _| state.start_job(kind)),
-        ))
+        Button::new(SharedString::from(name))
+            .label(name)
+            .disabled(running)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.state.update(cx, |state, _| state.start_job(kind))
+            }))
     }
 
     fn render_full_check_button(&self, cx: &mut Context<Self>) -> Button {
@@ -59,9 +68,18 @@ impl JobBar {
         h_flex()
             .gap_2()
             .flex_1()
-            .child(div().w(px(220.)).child(Progress::new("job-progress").value(job.fraction().unwrap_or(0.0) * 100.0)))
+            .child(
+                div().w(px(220.)).child(
+                    Progress::new("job-progress").value(job.fraction().unwrap_or(0.0) * 100.0),
+                ),
+            )
             .child(div().child(status))
-            .children(job.note.clone().map(|note| div().text_color(cx.theme().muted_foreground).truncate().child(note)))
+            .children(job.note.clone().map(|note| {
+                div()
+                    .text_color(cx.theme().muted_foreground)
+                    .truncate()
+                    .child(note)
+            }))
             .children((warnings > 0).then(|| {
                 Button::new("warnings")
                     .label(format!("{warnings} warnings"))
@@ -86,7 +104,11 @@ impl JobBar {
             .overflow_y_scroll()
             .px_2()
             .text_color(cx.theme().muted_foreground)
-            .children(job.warnings.iter().map(|warning| div().child(warning.clone())))
+            .children(
+                job.warnings
+                    .iter()
+                    .map(|warning| div().child(warning.clone())),
+            )
             .into_any_element()
     }
 }
@@ -95,7 +117,10 @@ impl Render for JobBar {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let job = self.state.read(cx).running_job().cloned();
         let running = job.is_some();
-        let buttons: Vec<_> = JOBS.iter().map(|&kind| self.render_job_button(kind, running, cx)).collect();
+        let buttons: Vec<_> = JOBS
+            .iter()
+            .map(|&kind| self.render_job_button(kind, running, cx))
+            .collect();
         let full_check = self.render_full_check_button(cx);
         let progress = job.as_ref().map(|job| self.render_progress(job, cx));
         let warnings = job
@@ -106,7 +131,14 @@ impl Render for JobBar {
         v_flex()
             .border_b_1()
             .border_color(cx.theme().border)
-            .child(h_flex().gap_2().p_2().children(buttons).child(full_check).children(progress))
+            .child(
+                h_flex()
+                    .gap_2()
+                    .p_2()
+                    .children(buttons)
+                    .child(full_check)
+                    .children(progress),
+            )
             .children(warnings)
     }
 }

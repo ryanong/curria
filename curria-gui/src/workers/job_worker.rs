@@ -42,7 +42,9 @@ impl JobWorker {
     }
 
     pub fn send(&self, command: JobCommand) {
-        self.commands.send(command).expect("the job worker has stopped");
+        self.commands
+            .send(command)
+            .expect("the job worker has stopped");
     }
 }
 
@@ -71,19 +73,30 @@ fn conclude(job: JobId, cancel: &CancelFlag, result: Result<JobReport>) -> Event
 fn run(library: &Library, kind: JobKind, progress: &ChannelProgress) -> Result<JobReport> {
     match kind {
         JobKind::Sync => Ok(JobReport::Synced(library.sync().run()?)),
-        JobKind::Ingest { reprocess } => Ok(JobReport::Ingested(ingest(library, reprocess, progress)?)),
+        JobKind::Ingest { reprocess } => {
+            Ok(JobReport::Ingested(ingest(library, reprocess, progress)?))
+        }
         JobKind::Analyze { reprocess } => {
             let analyze = library.analyze();
             let plan = analyze.plan(reprocess)?;
-            Ok(JobReport::Analyzed(analyze.run(&plan, default_analyze_jobs(), progress)?))
+            Ok(JobReport::Analyzed(analyze.run(
+                &plan,
+                default_analyze_jobs(),
+                progress,
+            )?))
         }
         JobKind::Train => {
             let outcome = library.train().run(&TrainOptions::default(), progress)?;
             Ok(JobReport::Trained(Box::new(outcome)))
         }
         JobKind::Classify { reclassify_all } => {
-            let options = ClassifyOptions { reclassify_all, ..ClassifyOptions::default() };
-            Ok(JobReport::Classified(library.classify().run(&options, &detect_device()?)?))
+            let options = ClassifyOptions {
+                reclassify_all,
+                ..ClassifyOptions::default()
+            };
+            Ok(JobReport::Classified(
+                library.classify().run(&options, &detect_device()?)?,
+            ))
         }
     }
 }

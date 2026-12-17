@@ -57,13 +57,19 @@ impl FileSong {
     }
 
     fn skip_frames(&self, frames: usize) -> usize {
-        self.skip_until.saturating_sub(self.decoder.block_start()).min(frames as u64) as usize
+        self.skip_until
+            .saturating_sub(self.decoder.block_start())
+            .min(frames as u64) as usize
     }
 
     fn resample_block(&mut self, out: &mut Vec<f32>) -> Result<()> {
-        let resamplers = self.resamplers.as_mut().expect("resamplers exist until the song ends");
-        for (resampler, (channel, resampled)) in
-            resamplers.iter_mut().zip(self.channels.iter().zip(self.resampled.iter_mut()))
+        let resamplers = self
+            .resamplers
+            .as_mut()
+            .expect("resamplers exist until the song ends");
+        for (resampler, (channel, resampled)) in resamplers
+            .iter_mut()
+            .zip(self.channels.iter().zip(self.resampled.iter_mut()))
         {
             resampled.clear();
             resampler.push(channel, resampled)?;
@@ -73,7 +79,9 @@ impl FileSong {
     }
 
     fn flush(&mut self, out: &mut Vec<f32>) -> Result<()> {
-        let Some([left, right]) = self.resamplers.take() else { return Ok(()) };
+        let Some([left, right]) = self.resamplers.take() else {
+            return Ok(());
+        };
         for resampled in &mut self.resampled {
             resampled.clear();
         }
@@ -116,7 +124,10 @@ impl Song for FileSong {
 }
 
 fn new_resamplers(source_rate: u32, output_rate: u32) -> Result<[StreamResampler; 2]> {
-    Ok([StreamResampler::new(source_rate, output_rate)?, StreamResampler::new(source_rate, output_rate)?])
+    Ok([
+        StreamResampler::new(source_rate, output_rate)?,
+        StreamResampler::new(source_rate, output_rate)?,
+    ])
 }
 
 fn interleave([left, right]: &[Vec<f32>; 2], out: &mut Vec<f32>) {

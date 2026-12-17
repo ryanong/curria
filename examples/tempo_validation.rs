@@ -17,10 +17,10 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use curria::lab::traktor;
 use curria::Library;
 use curria::catalog::{Track, TrackId};
 use curria::lab::repository::{LabRepository, TempoReference};
+use curria::lab::traktor;
 
 /// Relative tolerance for calling an estimate and a reference the same tempo
 /// (D14). Wide enough to absorb the ±0.5 BPM rounding in tag values.
@@ -205,7 +205,10 @@ fn report_abstentions(
             .unwrap_or_default();
         rows.push((
             f.beat_confidence as f64,
-            labels.get(&r.track_id).cloned().unwrap_or_else(|| "-".into()),
+            labels
+                .get(&r.track_id)
+                .cloned()
+                .unwrap_or_else(|| "-".into()),
             name,
             ref_bpm,
         ));
@@ -344,7 +347,9 @@ fn report_hard_cases(
 
     let mut rows: Vec<(f64, String, String, String, f32)> = Vec::new();
     for (id, f) in features {
-        let Some(track) = tracks.get(id) else { continue };
+        let Some(track) = tracks.get(id) else {
+            continue;
+        };
         let haystack = track.path().to_lowercase();
         if !KEYWORDS.iter().any(|k| haystack.contains(k)) {
             continue;
@@ -352,7 +357,12 @@ fn report_hard_cases(
         rows.push((
             f.beat_confidence as f64,
             labels.get(id).cloned().unwrap_or_else(|| "-".into()),
-            track.path().rsplit('/').next().unwrap_or(track.path()).to_string(),
+            track
+                .path()
+                .rsplit('/')
+                .next()
+                .unwrap_or(track.path())
+                .to_string(),
             f.primary_tempo()
                 .map(|b| format!("{b:.1}"))
                 .unwrap_or_else(|| "none".into()),
@@ -566,7 +576,8 @@ fn score(
             continue;
         };
 
-        let agrees = |value: f64, ratio: f64| ((value * ratio - ref_bpm) / ref_bpm).abs() <= TOLERANCE;
+        let agrees =
+            |value: f64, ratio: f64| ((value * ratio - ref_bpm) / ref_bpm).abs() <= TOLERANCE;
         if agrees(est, 1.0) {
             score.raw += 1;
         }
@@ -576,11 +587,10 @@ fn score(
         if !agrees(est, 1.0) && [2.0, 0.5].iter().any(|&ratio| agrees(est, ratio)) {
             score.octave_error += 1;
         }
-        if f.tempo_candidates.iter().any(|c| {
-            RATIOS
-                .iter()
-                .any(|&ratio| agrees(c.bpm as f64, ratio))
-        }) {
+        if f.tempo_candidates
+            .iter()
+            .any(|c| RATIOS.iter().any(|&ratio| agrees(c.bpm as f64, ratio)))
+        {
             score.any_candidate += 1;
         }
     }
