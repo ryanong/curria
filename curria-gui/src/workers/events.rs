@@ -1,4 +1,5 @@
 use curria::catalog::TrackId;
+use curria::journeys::{Journey, JourneyEntry};
 use curria::{
     ApprovalReport, Check, ChooseHomeReport, HomePlaylistEntry, LabelOutcome, LibraryStanding,
     LibraryUpdateReport, ListedTrack, MarkOutcome, ReadinessAssessment, SearchReport, Suggestions,
@@ -107,6 +108,20 @@ pub enum Event {
     HomeChosen {
         request: RequestId,
         report: ChooseHomeReport,
+    },
+    /// The journey waits in Sources to be approved.
+    JourneySent {
+        request: RequestId,
+        name: String,
+    },
+    /// The journey now open, and every journey there is.
+    JourneyOpened {
+        request: RequestId,
+        entries: Vec<JourneyEntry>,
+        journey: Journey,
+    },
+    JourneySaved {
+        request: RequestId,
     },
     /// A query failed. The worker carries on with the next command.
     Error {

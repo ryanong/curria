@@ -29,6 +29,7 @@ pub fn listed(id: i64, labels: &[&str]) -> ListedTrack {
             .collect(),
         scores: HashMap::new(),
         intensity: None,
+        camelot: None,
     }
 }
 

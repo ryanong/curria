@@ -3,10 +3,17 @@
 mod appearance;
 mod assets;
 mod choose_home;
+mod compare_bar;
 mod controls;
 mod job_bar;
+mod journey_drag;
+mod journey_header;
+mod journey_panel;
+mod journey_picture;
+mod journey_size;
 mod library_screen;
 mod main_window;
+mod narrow_song_list;
 mod nav_bar;
 mod new_songs_list;
 mod new_songs_screen;

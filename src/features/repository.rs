@@ -1,5 +1,7 @@
 //! Persistence for the features context's table: `audio_features`.
 
+use std::collections::HashMap;
+
 use anyhow::{Context, Result};
 use rusqlite::{Connection, OptionalExtension, params};
 
@@ -128,6 +130,15 @@ impl<'a> FeatureRepository<'a> {
             })?)),
             None => Ok(None),
         }
+    }
+
+    /// Each track's Camelot key, where the analysis was confident of it.
+    pub fn camelot_keys(&self) -> Result<HashMap<TrackId, String>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT track_id, camelot FROM audio_features WHERE camelot IS NOT NULL")?;
+        let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     /// Read computed features for every track that has them.

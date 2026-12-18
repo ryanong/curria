@@ -9,6 +9,7 @@ pub mod cli;
 pub mod embedding;
 pub mod features;
 pub mod infra;
+pub mod journeys;
 #[cfg(feature = "lab")]
 pub mod lab;
 mod library;

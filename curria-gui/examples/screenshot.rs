@@ -1,0 +1,138 @@
+//! Render the main window offscreen to a PNG, for comparing with the design.
+//!
+//! `cargo run -p curria-gui --example screenshot -- LIBRARY.db OUT.png [WIDTH HEIGHT [WORDS…]]`
+//!
+//! WORDS: `expanded`; `similar`, `more` or `calmer`, which also select the
+//! first song of the journey's second section; `menu`, which opens the
+//! Journeys menu.
+//!
+//! Opens LIBRARY.db, so run it on a copy: it may create a journey.
+
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use anyhow::{Context as _, Result};
+use curria::journeys::Direction;
+use curria::{Config, Library};
+use curria_gui::state::LibraryState;
+use curria_gui::ui::MainWindow;
+use curria_gui::workers::{JobWorker, PlaybackWorker, QueryWorker, UpdateTiming, UpdateWorker};
+use gpui_kit::test::TestWindowExt as _;
+use gpui_kit::{
+    AppContext as _, Bounds, HeadlessAppContext, WindowBounds, WindowOptions, px, size,
+};
+
+/// How long the workers get to answer before the picture is taken.
+const SETTLE: Duration = Duration::from_secs(4);
+
+fn main() -> Result<()> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let db = PathBuf::from(args.first().context("give a library")?);
+    let out = PathBuf::from(args.get(1).context("give a PNG to write")?);
+    let width: f32 = args.get(2).map_or(Ok(1280.0), |w| w.parse())?;
+    let height: f32 = args.get(3).map_or(Ok(860.0), |h| h.parse())?;
+    let words = args.get(4..).unwrap_or_default();
+    let expanded = words.iter().any(|word| word == "expanded");
+    let direction = words.iter().find_map(|word| match word.as_str() {
+        "similar" => Some(Direction::Similar),
+        "more" => Some(Direction::MoreIntense),
+        "calmer" => Some(Direction::Calmer),
+        _ => None,
+    });
+    let open = || Library::open_with(&db, Config::default());
+
+    let (events, inbox) = flume::unbounded();
+    let queries = QueryWorker::spawn(open()?, events.clone());
+    let jobs = JobWorker::spawn(open()?, events.clone());
+    let updates = UpdateWorker::spawn(open()?, events.clone(), UpdateTiming::default());
+    let playback = PlaybackWorker::spawn(events);
+
+    let mut cx = HeadlessAppContext::with_platform(
+        gpui_kit::platform::current_platform(true).text_system(),
+        std::sync::Arc::new(curria_gui::ui::Assets),
+        gpui_kit::platform::current_headless_renderer,
+    );
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        curria_gui::ui::dress(cx).expect("failed to load the fonts");
+    });
+    let state = cx.update(|cx| cx.new(|_| LibraryState::new(queries, jobs, updates, playback)));
+    let opening = cx.update(|cx| {
+        let options = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds {
+                origin: Default::default(),
+                size: size(px(width), px(height)),
+            })),
+            focus: false,
+            show: false,
+            ..Default::default()
+        };
+        let state = state.clone();
+        gpui_kit::open_window(options, cx, move |window, cx| {
+            cx.new(|cx| MainWindow::new(state, window, cx))
+        })
+    });
+    cx.run_until_parked();
+    let (handle, _) = finished(opening)?;
+
+    let deadline = Instant::now() + SETTLE;
+    while Instant::now() < deadline {
+        while let Ok(event) = inbox.try_recv() {
+            cx.update(|cx| {
+                state.update(cx, |state, cx| {
+                    state.apply(event);
+                    cx.notify();
+                })
+            });
+        }
+        cx.run_until_parked();
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    if expanded {
+        cx.update(|cx| {
+            state.update(cx, |state, cx| {
+                state.expand_or_shrink_journey();
+                cx.notify();
+            })
+        });
+        cx.run_until_parked();
+    }
+    if words.iter().any(|word| word == "menu") {
+        cx.update(|cx| {
+            state.update(cx, |state, cx| {
+                state.open_or_close_journey_menu();
+                cx.notify();
+            })
+        });
+        cx.run_until_parked();
+    }
+    if let Some(direction) = direction {
+        cx.update(|cx| {
+            state.update(cx, |state, cx| {
+                let journey = state.journey_panel().journey().expect("no journey");
+                let song = journey.sections()[1].songs[0];
+                state.select_journey_song(song);
+                state.choose_direction(Some(direction));
+                cx.notify();
+            })
+        });
+        cx.run_until_parked();
+    }
+    cx.update_window(handle, |_, window, cx| window.render_frame(cx))?;
+    cx.capture_screenshot(handle)?.save(&out)?;
+    println!("wrote {}", out.display());
+    Ok(())
+}
+
+/// The output of a task already run to completion.
+fn finished<T: 'static>(task: gpui_kit::Task<T>) -> T {
+    use std::future::Future as _;
+    let mut task = std::pin::pin!(task);
+    match task
+        .as_mut()
+        .poll(&mut std::task::Context::from_waker(std::task::Waker::noop()))
+    {
+        std::task::Poll::Ready(output) => output,
+        std::task::Poll::Pending => panic!("the window did not open"),
+    }
+}

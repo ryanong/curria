@@ -48,7 +48,11 @@ impl TrackRow {
             tags: tags_of(listed),
             suggestion: suggestion_of(listed),
             intensity: listed.intensity.map(|curve| *curve.parts()),
-            key: listed.track.tags.key.clone().unwrap_or_default(),
+            key: listed
+                .camelot
+                .clone()
+                .or_else(|| listed.track.tags.key.clone())
+                .unwrap_or_default(),
             duration_secs: listed.track.source.duration_secs,
         }
     }

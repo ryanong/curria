@@ -11,8 +11,13 @@ use curria::{
     SearchReport, TrackOrder,
 };
 
+use curria::journeys::{Journey, JourneyId};
+
 use super::events::{Event, RequestId};
 use crate::state::SONGS_PER_RUN;
+
+/// What the journey made for a user who has none is called.
+const FIRST_JOURNEY: &str = "My journey";
 
 /// How many hits a search returns.
 const SEARCH_LIMIT: usize = 50;
@@ -111,6 +116,34 @@ pub enum QueryCommand {
     ChooseHome {
         request: RequestId,
         home: ChosenHome,
+    },
+    /// The journey the user built last, or a new one when there is none.
+    OpenLatestJourney {
+        request: RequestId,
+    },
+    /// Queue the journey as a new home playlist, waiting for approval.
+    SendJourney {
+        request: RequestId,
+        journey: Journey,
+    },
+    OpenJourney {
+        request: RequestId,
+        journey: JourneyId,
+    },
+    /// Start a journey and open it.
+    CreateJourney {
+        request: RequestId,
+        name: String,
+    },
+    /// Delete a journey and open the latest one left, or a new one.
+    DeleteJourney {
+        request: RequestId,
+        journey: JourneyId,
+    },
+    /// Store the journey as it now is.
+    SaveJourney {
+        request: RequestId,
+        journey: Journey,
     },
 }
 
@@ -347,6 +380,53 @@ impl Answerer {
                     .and_then(|location| library.choose_home().run(&location)),
                 |report| Event::HomeChosen { request, report },
             ),
+            QueryCommand::OpenLatestJourney { request } => {
+                self.journeys_with(request, self.latest_journey())
+            }
+            QueryCommand::SendJourney { request, journey } => {
+                reply(request, library.send_journey(&journey), |_| {
+                    Event::JourneySent {
+                        request,
+                        name: journey.name.clone(),
+                    }
+                })
+            }
+            QueryCommand::OpenJourney { request, journey } => {
+                self.journeys_with(request, library.journeys().open(journey))
+            }
+            QueryCommand::CreateJourney { request, name } => {
+                self.journeys_with(request, library.create_journey(&name))
+            }
+            QueryCommand::DeleteJourney { request, journey } => {
+                let left = library
+                    .journeys()
+                    .delete(journey)
+                    .and_then(|()| self.latest_journey());
+                self.journeys_with(request, left)
+            }
+            QueryCommand::SaveJourney { request, journey } => {
+                reply(request, library.save_journey(&journey), |()| {
+                    Event::JourneySaved { request }
+                })
+            }
+        }
+    }
+
+    /// The journey now open, with every journey to choose from.
+    fn journeys_with(&self, request: RequestId, open: Result<Journey>) -> Event {
+        let listed = open.and_then(|journey| Ok((self.library.journeys().list()?, journey)));
+        reply(request, listed, |(entries, journey)| Event::JourneyOpened {
+            request,
+            entries,
+            journey,
+        })
+    }
+
+    fn latest_journey(&self) -> Result<Journey> {
+        let journeys = self.library.journeys();
+        match journeys.list()?.last() {
+            Some(entry) => journeys.open(entry.id),
+            None => self.library.create_journey(FIRST_JOURNEY),
         }
     }
 

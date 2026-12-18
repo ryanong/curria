@@ -4,15 +4,16 @@ use std::sync::Arc;
 use curria::ListedTrack;
 use gpui_kit::component::table::{Column, TableDelegate, TableState};
 use gpui_kit::{
-    AnyElement, App, Context, Div, Entity, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _,
-    Window, div, px, rgb,
+    AnyElement, App, AppContext as _, Context, Div, Entity, FontWeight, InteractiveElement as _,
+    IntoElement, ParentElement as _, SharedString, Stateful, StatefulInteractiveElement as _,
+    Styled as _, Window, div, px, rgb,
 };
 
 use crate::look::{self, ACCENT, ON_ACCENT, RAISED, SURFACE, TEXT, TEXT_MUTED, TEXT_SOFT};
 use crate::state::{LibraryState, TrackRow};
 use crate::track_column::{Sorting, TrackColumn};
-use crate::ui::controls::PlayButton;
+use crate::ui::controls::{PlayButton, outlined_button};
+use crate::ui::journey_drag::{DragPreview, DraggedSong};
 use crate::ui::shape::{IntensityShape, Pick, Progress};
 use crate::ui::tag_chip::{suggestion, tag_name};
 
@@ -31,21 +32,23 @@ enum Place {
     Shape,
     Key,
     Length,
+    Journey,
 }
 
 impl Place {
-    const ALL: [Place; 6] = [
+    const ALL: [Place; 7] = [
         Self::Play,
         Self::Song,
         Self::Feel,
         Self::Shape,
         Self::Key,
         Self::Length,
+        Self::Journey,
     ];
 
     fn sorts_by(self) -> &'static [TrackColumn] {
         match self {
-            Self::Play => &[],
+            Self::Play | Self::Journey => &[],
             Self::Song => &[TrackColumn::Title, TrackColumn::Artist],
             Self::Feel => &[TrackColumn::Tags, TrackColumn::Suggestion],
             Self::Shape => &[TrackColumn::Shape],
@@ -76,8 +79,9 @@ impl Place {
             }
             Self::Feel => 200.0 + GAP,
             Self::Shape => 84.0 + GAP,
-            Self::Key => 60.0 + GAP,
-            Self::Length => 72.0,
+            Self::Key => 110.0 + GAP,
+            Self::Length => 72.0 + GAP,
+            Self::Journey => 48.0,
         }
     }
 }
@@ -192,6 +196,31 @@ impl SongList {
         .into_any_element()
     }
 
+    /// Adds the song after the journey's selected song, or takes it out.
+    fn journey_button(&self, row: &TrackRow, cx: &App) -> AnyElement {
+        let in_journey = self
+            .state
+            .read(cx)
+            .journey_panel()
+            .journey()
+            .is_some_and(|journey| journey.contains(row.id));
+        let (sign, action) = if in_journey {
+            ("−", "Take out of the journey")
+        } else {
+            ("+", "Add to the journey")
+        };
+        let (id, state) = (row.id, self.state.clone());
+        outlined_button(SharedString::from(format!("journey-{}", id.0)), sign, cx)
+            .accessibility_label(format!("{action}: {}", row.title))
+            .on_click(move |_, _, cx: &mut App| {
+                state.update(cx, |state, cx| {
+                    state.add_or_remove_song(id);
+                    cx.notify();
+                })
+            })
+            .into_any_element()
+    }
+
     fn song(&self, row: &TrackRow) -> AnyElement {
         div()
             .w_full()
@@ -291,8 +320,17 @@ impl TableDelegate for SongList {
         _: &mut Window,
         cx: &mut Context<TableState<Self>>,
     ) -> Stateful<Div> {
-        let loaded = self.state.read(cx).player().has_loaded(self.row(row_ix).id);
-        let row = div().id(("row", row_ix));
+        let row = self.row(row_ix);
+        let loaded = self.state.read(cx).player().has_loaded(row.id);
+        let dragged = DraggedSong {
+            id: row.id,
+            title: row.title.clone().into(),
+        };
+        let row = div()
+            .id(("row", row_ix))
+            .on_drag(dragged, |song, _, _, cx| {
+                cx.new(|_| DragPreview::of(song.title.clone()))
+            });
         if loaded { row.bg(rgb(SURFACE)) } else { row }
     }
 
@@ -308,7 +346,7 @@ impl TableDelegate for SongList {
             .size_full()
             .flex()
             .items_center()
-            .pr(px(if Place::ALL[col_ix] == Place::Length {
+            .pr(px(if Place::ALL[col_ix] == Place::Journey {
                 0.0
             } else {
                 GAP
@@ -323,8 +361,9 @@ impl TableDelegate for SongList {
             Place::Key => cell
                 .text_size(px(look::size::SMALL))
                 .text_color(rgb(TEXT_SOFT))
-                .child(row.key.clone()),
+                .child(self.state.read(cx).key_words(row.id, &row.key)),
             Place::Length => cell.text_color(rgb(TEXT_SOFT)).child(row.length()),
+            Place::Journey => cell.child(self.journey_button(row, cx)),
         }
     }
 
@@ -333,14 +372,7 @@ impl TableDelegate for SongList {
         _: &mut Window,
         cx: &mut Context<TableState<Self>>,
     ) -> impl IntoElement {
-        let search = self.state.read(cx).search();
-        let words = match (search.is_pending(), search.is_active()) {
-            (true, _) => "Searching…",
-            (false, true) => {
-                "Nothing like that in this search. Clear the search to look through your whole library."
-            }
-            (false, false) => "Nothing like that in your library yet.",
-        };
+        let words = self.state.read(cx).nothing_listed();
         div()
             .w_full()
             .py(px(16.))

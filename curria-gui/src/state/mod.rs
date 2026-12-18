@@ -7,9 +7,12 @@ mod approvals;
 mod counts;
 mod creating_tag;
 mod job_status;
+mod journey_panel;
+mod journey_view;
 mod learning;
 mod navigation;
 mod new_songs;
+mod next_songs;
 mod notices;
 mod player;
 mod playlists;
@@ -42,6 +45,8 @@ pub use answers::{Answer, Undoable, tag_to_add};
 pub use approvals::{Approvals, describe_change};
 pub use counts::{counted, songs, with_thousands};
 pub use job_status::{RunningJob, can_stop, job_name};
+pub use journey_panel::{JourneyPanel, Landing};
+pub use journey_view::{JourneySong, JourneyView, SectionView, TagRun};
 pub use learning::Learning;
 pub use navigation::{Area, Navigation};
 pub use new_songs::{Confirmation, NewSongs};
@@ -93,6 +98,7 @@ pub struct LibraryState {
     /// A playlist was chosen to teach a tag, and its songs are still to be read.
     sync_is_wanted: bool,
     learning: Learning,
+    journey: JourneyPanel,
     notices: Vec<Notice>,
 }
 
@@ -125,6 +131,7 @@ impl LibraryState {
             running_job: None,
             sync_is_wanted: false,
             learning: Learning::default(),
+            journey: JourneyPanel::default(),
             notices: Vec::new(),
         }
     }
@@ -445,6 +452,13 @@ impl LibraryState {
                 blocked_by,
             } => self.changes_listed(request, changes, blocked_by),
             Event::HomeChosen { report, .. } => self.home_chosen(&report),
+            Event::JourneySent { name, .. } => self.journey_sent(&name),
+            Event::JourneyOpened {
+                request,
+                entries,
+                journey,
+            } => self.journey_opened(request, entries, journey),
+            Event::JourneySaved { .. } => {}
             Event::Error { request, error } => self.query_failed(request, error),
             Event::JobProgress { update, .. } => {
                 if let Some(job) = &mut self.running_job {
@@ -507,7 +521,16 @@ impl LibraryState {
     }
 
     fn rebuild_shown(&mut self) {
-        self.shown = shown_tracks_of(&self.tracks, &self.search);
+        self.shown = match self.comparison() {
+            Some(comparison) => Arc::new(match self.search.hits() {
+                Some(hits) => comparison.within_search(&self.tracks.within_filter(hits)),
+                None => {
+                    let journey = self.journey.journey().expect("comparing needs a journey");
+                    comparison.across_library(self.tracks.shown(), journey)
+                }
+            }),
+            None => shown_tracks_of(&self.tracks, &self.search),
+        };
     }
 
     fn marked(&mut self, request: RequestId, outcome: MarkOutcome) {
@@ -624,6 +647,38 @@ mod tests {
             .shown_tracks()
             .iter()
             .map(|listed| listed.track.id().0)
+            .collect();
+        assert_eq!(shown, vec![2]);
+        assert_eq!(state.search().query(), "dark");
+    }
+
+    #[test]
+    fn expanding_the_journey_keeps_the_selected_song_and_the_search() {
+        let mut state = state();
+        with_tracks(&mut state, vec![listed(1, &[]), listed(2, &[])]);
+        state.journey.awaiting_for_test(RequestId(5));
+        state.apply(Event::JourneyOpened {
+            request: RequestId(5),
+            entries: Vec::new(),
+            journey: curria::journeys::Journey::new(curria::journeys::JourneyId(1), "Friday"),
+        });
+        state.add_or_remove_song(TrackId(1));
+        state.search.awaiting(RequestId(2), "dark".into());
+        state.search.receive(
+            RequestId(2),
+            report_ranking(&state.tracks, &[2]),
+            &state.tracks,
+        );
+        state.rebuild_shown();
+
+        state.expand_or_shrink_journey();
+
+        assert!(state.journey_panel().is_expanded());
+        assert_eq!(state.journey_panel().selected(), Some(TrackId(1)));
+        let shown: Vec<_> = state
+            .shown_tracks()
+            .iter()
+            .map(|l| l.track.id().0)
             .collect();
         assert_eq!(shown, vec![2]);
         assert_eq!(state.search().query(), "dark");

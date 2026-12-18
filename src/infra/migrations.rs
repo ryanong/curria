@@ -14,6 +14,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Owner {
     Catalog,
+    Journeys,
     Embedding,
     Features,
     Modeling,
@@ -138,6 +139,11 @@ pub const STEPS: &[Step] = &[
         owner: Owner::Catalog,
         description: "changes to the home waiting for approval",
         run: create_waiting_changes_table,
+    },
+    Step {
+        owner: Owner::Journeys,
+        description: "journeys, their sections and their songs",
+        run: create_journey_tables,
     },
 ];
 
@@ -667,6 +673,35 @@ fn create_waiting_changes_table(conn: &Connection, _: &mut Vec<String>) -> Resul
             ",
     )
     .context("Failed to create the waiting changes table")
+}
+
+/// Sets the user builds in curria. A song's place is its section's position
+/// and its own position within it.
+fn create_journey_tables(conn: &Connection, _: &mut Vec<String>) -> Result<()> {
+    conn.execute_batch(
+        "
+            CREATE TABLE IF NOT EXISTS journeys (
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                name       TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+            CREATE TABLE IF NOT EXISTS journey_sections (
+                journey_id INTEGER NOT NULL REFERENCES journeys(id) ON DELETE CASCADE,
+                position   INTEGER NOT NULL,
+                name       TEXT NOT NULL,
+                PRIMARY KEY (journey_id, position)
+            );
+            CREATE TABLE IF NOT EXISTS journey_songs (
+                journey_id INTEGER NOT NULL REFERENCES journeys(id) ON DELETE CASCADE,
+                section    INTEGER NOT NULL,
+                position   INTEGER NOT NULL,
+                track_id   INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+                PRIMARY KEY (journey_id, section, position),
+                UNIQUE (journey_id, track_id)
+            );
+            ",
+    )
+    .context("Failed to create the journey tables")
 }
 
 fn column_is_required(conn: &Connection, table: &str, column: &str) -> Result<bool> {

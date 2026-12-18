@@ -15,7 +15,7 @@ use crate::catalog::mark_training_playlist::MarkTrainingPlaylist;
 use crate::catalog::playlists_from_folders::PlaylistsFromFolders;
 use crate::catalog::sync_library::SyncLibrary;
 use crate::catalog::unmark_training_playlist::UnmarkTrainingPlaylist;
-use crate::catalog::waiting_changes::WaitingChanges;
+use crate::catalog::waiting_changes::{ChangeId, HomeChange, WaitingChanges};
 use crate::catalog::write_to_home::WriteToHome;
 use crate::catalog::{CatalogRepository, Fit, TrackId};
 use crate::embedding::ingest_tracks::IngestTracks;
@@ -27,6 +27,7 @@ use crate::features::repository::FeatureRepository;
 use crate::infra::config::{self, Config};
 use crate::infra::db::Db;
 use crate::infra::paths::Paths;
+use crate::journeys::{Journey, JourneyRepository};
 use crate::modeling::assess_readiness::AssessReadiness;
 use crate::modeling::classify_tracks::ClassifyTracks;
 use crate::modeling::readiness::ReadinessBar;
@@ -123,6 +124,11 @@ impl Library {
         ScoreRepository::new(self.db.conn())
     }
 
+    /// The journeys the user has built.
+    pub fn journeys(&self) -> JourneyRepository<'_> {
+        JourneyRepository::new(self.db.conn())
+    }
+
     // ── Use cases ───────────────────────────────────────────────────────
 
     pub fn choose_home(&self) -> ChooseHome<'_> {
@@ -197,6 +203,31 @@ impl Library {
     /// Withdraw the user's latest rating of a track's label.
     pub fn undo_rating(&self, track_id: TrackId, label: &str) -> Result<Option<Fit>> {
         self.catalog().undo_rating(track_id, label)
+    }
+
+    /// Start a journey with the first sections, in one transaction.
+    pub fn create_journey(&self, name: &str) -> Result<Journey> {
+        let tx = self.db.transaction()?;
+        let journey = JourneyRepository::new(&tx).create(name)?;
+        tx.commit()?;
+        Ok(journey)
+    }
+
+    /// Store the journey as it now is, in one transaction.
+    pub fn save_journey(&self, journey: &Journey) -> Result<()> {
+        let tx = self.db.transaction()?;
+        JourneyRepository::new(&tx).replace(journey)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Queue the journey as a new home playlist of its songs in order, to
+    /// wait for approval. Sections are not sent: a home playlist is flat.
+    pub fn send_journey(&self, journey: &Journey) -> Result<ChangeId> {
+        self.waiting_changes().queue(&HomeChange::CreatePlaylist {
+            name: journey.name.clone(),
+            songs: journey.songs().collect(),
+        })
     }
 
     pub fn classify(&self) -> ClassifyTracks<'_> {

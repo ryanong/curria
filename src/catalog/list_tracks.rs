@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use crate::catalog::{CatalogRepository, Label, Track};
 use crate::features::intensity::IntensityCurve;
 use crate::features::intensity_repository::IntensityRepository;
+use crate::features::repository::FeatureRepository;
 use crate::infra::db::Db;
 use crate::modeling::scores::{LabelScore, ScoreRepository};
 
@@ -41,6 +42,8 @@ pub struct ListedTrack {
     pub scores: HashMap<String, LabelScore>,
     /// How intense the track is from start to end; `None` until measured.
     pub intensity: Option<IntensityCurve>,
+    /// Its key on the Camelot wheel, where the analysis is confident of it.
+    pub camelot: Option<String>,
 }
 
 impl ListedTrack {
@@ -86,6 +89,7 @@ impl<'a> ListTracks<'a> {
         let scores = ScoreRepository::new(self.db.conn());
         let ids: Vec<_> = tracks.iter().map(Track::id).collect();
         let mut curves = IntensityRepository::new(self.db.conn()).for_tracks(&ids)?;
+        let mut camelots = FeatureRepository::new(self.db.conn()).camelot_keys()?;
 
         tracks
             .into_iter()
@@ -93,11 +97,13 @@ impl<'a> ListTracks<'a> {
                 let labels = catalog.labels_for(track.id())?;
                 let scores = scores.latest_for(track.id())?;
                 let intensity = curves.remove(&track.id());
+                let camelot = camelots.remove(&track.id());
                 Ok(ListedTrack {
                     track,
                     labels,
                     scores,
                     intensity,
+                    camelot,
                 })
             })
             .collect()
