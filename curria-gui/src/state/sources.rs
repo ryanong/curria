@@ -50,6 +50,7 @@ impl Sources {
     pub fn home_name(&self) -> Option<&'static str> {
         Some(match self.standing.as_ref()?.home.as_ref()? {
             HomeLocation::Rekordbox { .. } => "Rekordbox",
+            HomeLocation::Traktor { .. } => "Traktor",
             HomeLocation::PlaylistFiles { .. } => "Your folder of playlists",
         })
     }
@@ -128,6 +129,10 @@ impl LibraryState {
 
     pub fn choose_rekordbox(&mut self) {
         self.choose_home(ChosenHome::InstalledRekordbox);
+    }
+
+    pub fn choose_traktor(&mut self) {
+        self.choose_home(ChosenHome::InstalledTraktor);
     }
 
     pub fn pick_music_folder(&mut self, folder: PathBuf) {

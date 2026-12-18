@@ -10,6 +10,7 @@ pub mod playlist_files;
 #[cfg(feature = "rekordbox")]
 pub mod rekordbox;
 pub mod repository;
+pub mod traktor;
 
 use anyhow::Result;
 use serde::{Deserialize, Serialize};

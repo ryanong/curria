@@ -7,23 +7,37 @@ use crate::library::Library;
 /// The playlist directory a playlist-file home uses unless told otherwise.
 const DEFAULT_PLAYLIST_DIR: &str = "Playlists";
 
-/// `rekordbox` is `Some(None)` for `--rekordbox` with no path: the installed
-/// library.
-pub fn set(
-    library: &Library,
-    rekordbox: Option<Option<PathBuf>>,
-    music_dir: Option<PathBuf>,
-    playlist_dir: Option<PathBuf>,
-) -> Result<()> {
-    let location = match (rekordbox, music_dir) {
-        (Some(Some(master_db)), None) => HomeLocation::rekordbox_at(master_db)?,
-        (Some(None), None) => HomeLocation::installed_rekordbox()?,
-        (None, Some(music_dir)) => HomeLocation::PlaylistFiles {
-            playlist_dir: playlist_dir.unwrap_or_else(|| music_dir.join(DEFAULT_PLAYLIST_DIR)),
-            music_dir,
-        },
-        _ => bail!("Choose one home: --rekordbox [MASTER_DB] or --playlists <MUSIC_DIR>"),
-    };
+/// The `home set` flags. `rekordbox` and `traktor` are `Some(None)` when
+/// given with no path: the installed library.
+pub struct Choice {
+    pub rekordbox: Option<Option<PathBuf>>,
+    pub traktor: Option<Option<PathBuf>>,
+    pub music_dir: Option<PathBuf>,
+    pub playlist_dir: Option<PathBuf>,
+}
+
+impl Choice {
+    fn location(self) -> Result<HomeLocation> {
+        match (self.rekordbox, self.traktor, self.music_dir) {
+            (Some(Some(master_db)), None, None) => HomeLocation::rekordbox_at(master_db),
+            (Some(None), None, None) => HomeLocation::installed_rekordbox(),
+            (None, Some(Some(collection_nml)), None) => HomeLocation::traktor_at(collection_nml),
+            (None, Some(None), None) => HomeLocation::installed_traktor(),
+            (None, None, Some(music_dir)) => Ok(HomeLocation::PlaylistFiles {
+                playlist_dir: self
+                    .playlist_dir
+                    .unwrap_or_else(|| music_dir.join(DEFAULT_PLAYLIST_DIR)),
+                music_dir,
+            }),
+            _ => bail!(
+                "Choose one home: --rekordbox [MASTER_DB], --traktor [COLLECTION_NML] or --playlists <MUSIC_DIR>"
+            ),
+        }
+    }
+}
+
+pub fn set(library: &Library, choice: Choice) -> Result<()> {
+    let location = choice.location()?;
 
     let report = library.choose_home().run(&location)?;
     println!("Home library: {}", describe(&location));
@@ -68,5 +82,8 @@ fn describe(location: &HomeLocation) -> String {
             playlist_dir.display()
         ),
         HomeLocation::Rekordbox { master_db, .. } => format!("Rekordbox — {}", master_db.display()),
+        HomeLocation::Traktor { collection_nml, .. } => {
+            format!("Traktor — {}", collection_nml.display())
+        }
     }
 }

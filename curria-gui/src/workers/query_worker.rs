@@ -151,6 +151,7 @@ pub enum QueryCommand {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ChosenHome {
     InstalledRekordbox,
+    InstalledTraktor,
     Folders {
         music_dir: PathBuf,
         playlist_dir: PathBuf,
@@ -161,6 +162,7 @@ impl ChosenHome {
     fn location(self) -> Result<HomeLocation> {
         match self {
             Self::InstalledRekordbox => HomeLocation::installed_rekordbox(),
+            Self::InstalledTraktor => HomeLocation::installed_traktor(),
             Self::Folders {
                 music_dir,
                 playlist_dir,

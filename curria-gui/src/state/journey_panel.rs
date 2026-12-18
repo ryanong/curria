@@ -291,10 +291,10 @@ impl LibraryState {
         self.refresh_sources();
     }
 
-    /// "Send to Rekordbox", or plain "Send" before a home is chosen.
+    /// "Send to Rekordbox" or "Traktor", or plain "Send" before a home is chosen.
     pub fn send_words(&self) -> String {
         match self.sources.home_name() {
-            Some("Rekordbox") => "Send to Rekordbox".into(),
+            Some(app @ ("Rekordbox" | "Traktor")) => format!("Send to {app}"),
             Some(_) => "Send to your playlists".into(),
             None => "Send".into(),
         }

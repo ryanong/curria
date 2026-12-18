@@ -98,12 +98,30 @@ impl Render for ChooseHomePanel {
                 v_flex()
                     .gap(px(12.))
                     .items_start()
-                    .child("Rekordbox on this computer")
+                    .child("Rekordbox or Traktor on this computer")
                     .child(
-                        filled_button("use-rekordbox", "Use Rekordbox", TEXT, BACKGROUND, cx)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.state.update(cx, |state, _| state.choose_rekordbox())
-                            })),
+                        h_flex()
+                            .gap(px(12.))
+                            .child(
+                                filled_button(
+                                    "use-rekordbox",
+                                    "Use Rekordbox",
+                                    TEXT,
+                                    BACKGROUND,
+                                    cx,
+                                )
+                                .on_click(cx.listener(
+                                    |this, _, _, cx| {
+                                        this.state.update(cx, |state, _| state.choose_rekordbox())
+                                    },
+                                )),
+                            )
+                            .child(
+                                filled_button("use-traktor", "Use Traktor", TEXT, BACKGROUND, cx)
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.state.update(cx, |state, _| state.choose_traktor())
+                                    })),
+                            ),
                     ),
             )
             .child(

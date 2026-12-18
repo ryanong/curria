@@ -269,6 +269,10 @@ pub enum HomeAction {
         #[arg(long, num_args = 0..=1, value_name = "MASTER_DB", conflicts_with = "playlists")]
         rekordbox: Option<Option<PathBuf>>,
 
+        /// A Traktor collection.nml (default: the newest installed Traktor's)
+        #[arg(long, num_args = 0..=1, value_name = "COLLECTION_NML", conflicts_with_all = ["rekordbox", "playlists"])]
+        traktor: Option<Option<PathBuf>>,
+
         /// A music directory with M3U playlists
         #[arg(long, value_name = "MUSIC_DIR")]
         playlists: Option<PathBuf>,
@@ -300,10 +304,19 @@ pub fn run(cli: Cli) -> Result<()> {
             action:
                 HomeAction::Set {
                     rekordbox,
+                    traktor,
                     playlists,
                     playlist_dir,
                 },
-        } => home::set(&library, rekordbox, playlists, playlist_dir),
+        } => home::set(
+            &library,
+            home::Choice {
+                rekordbox,
+                traktor,
+                music_dir: playlists,
+                playlist_dir,
+            },
+        ),
         Commands::Home {
             action: HomeAction::Show,
         } => home::show(&library),
