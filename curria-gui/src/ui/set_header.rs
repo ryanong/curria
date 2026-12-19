@@ -1,7 +1,7 @@
-//! The top of the journey panel: its name, which the user types over, its
-//! length, Undo, and the Journeys menu for switching, starting and deleting.
+//! The top of the set panel: its name, which the user types over, its
+//! length, Undo, and the Sets menu for switching, starting and deleting.
 
-use curria::journeys::JourneyId;
+use curria::sets::SetId;
 use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
@@ -13,17 +13,17 @@ use gpui_kit::{
 
 use crate::look::{self, ACCENT, BORDER, OUTLINE, RAISED, TEXT, TEXT_MUTED};
 use crate::state::LibraryState;
-use crate::ui::journey_size::Measures;
+use crate::ui::set_size::Measures;
 
-pub struct JourneyHeader {
+pub struct SetHeader {
     state: Entity<LibraryState>,
     name: Entity<InputState>,
-    /// The journey whose name the input holds, so another's replaces it.
-    named: Option<JourneyId>,
+    /// The set whose name the input holds, so another's replaces it.
+    named: Option<SetId>,
     _subscriptions: Vec<Subscription>,
 }
 
-impl JourneyHeader {
+impl SetHeader {
     pub fn new(state: Entity<LibraryState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let name = cx.new(|cx| InputState::new(window, cx));
         let subscriptions = vec![
@@ -47,18 +47,18 @@ impl JourneyHeader {
     ) {
         if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
             let typed = self.name.read(cx).value().to_string();
-            self.change(cx, |state| state.rename_journey(&typed));
+            self.change(cx, |state| state.rename_set(&typed));
         }
     }
 
-    /// Show the open journey's name when another journey opens.
+    /// Show the open set's name when another set opens.
     fn keep_name_in_step(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let open = self
             .state
             .read(cx)
-            .journey_panel()
-            .journey()
-            .map(|journey| (journey.id, journey.name.clone()));
+            .set_panel()
+            .set()
+            .map(|set| (set.id, set.name.clone()));
         let Some((id, name)) = open else { return };
         if self.named == Some(id) {
             return;
@@ -69,22 +69,22 @@ impl JourneyHeader {
     }
 
     fn render_menu(&self, cx: &mut Context<Self>) -> AnyElement {
-        let panel = self.state.read(cx).journey_panel();
-        let open = panel.journey().map(|journey| journey.id);
+        let panel = self.state.read(cx).set_panel();
+        let open = panel.set().map(|set| set.id);
         let entries: Vec<_> = panel
             .entries()
             .iter()
             .map(|entry| {
                 let id = entry.id;
                 menu_item(
-                    SharedString::from(format!("journey-entry-{}", id.0)),
+                    SharedString::from(format!("set-entry-{}", id.0)),
                     entry.name.clone(),
                     TEXT,
                 )
                 .when(open == Some(id), |item| item.bg(rgb(BORDER)))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.change(cx, |state| state.open_journey(id))
-                }))
+                .on_click(
+                    cx.listener(move |this, _, _, cx| this.change(cx, |state| state.open_set(id))),
+                )
                 .into_any_element()
             })
             .collect();
@@ -96,20 +96,15 @@ impl JourneyHeader {
             .bg(rgb(RAISED))
             .children(entries)
             .child(
-                menu_item("new-journey".into(), "New journey".into(), ACCENT)
+                menu_item("new-set".into(), "New set".into(), ACCENT)
                     .font_weight(FontWeight::SEMIBOLD)
                     .on_click(
-                        cx.listener(|this, _, _, cx| this.change(cx, LibraryState::create_journey)),
+                        cx.listener(|this, _, _, cx| this.change(cx, LibraryState::create_set)),
                     ),
             )
             .child(
-                menu_item(
-                    "delete-journey".into(),
-                    "Delete this journey".into(),
-                    TEXT_MUTED,
-                )
-                .on_click(
-                    cx.listener(|this, _, _, cx| this.change(cx, LibraryState::delete_journey)),
+                menu_item("delete-set".into(), "Delete this set".into(), TEXT_MUTED).on_click(
+                    cx.listener(|this, _, _, cx| this.change(cx, LibraryState::delete_set)),
                 ),
             )
             .into_any_element()
@@ -123,16 +118,16 @@ impl JourneyHeader {
     }
 }
 
-impl Render for JourneyHeader {
+impl Render for SetHeader {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.keep_name_in_step(window, cx);
-        let panel = self.state.read(cx).journey_panel();
+        let panel = self.state.read(cx).set_panel();
         let m = Measures::of(panel.is_expanded());
         let (can_undo, menu_open) = (panel.can_undo(), panel.is_menu_open());
         let totals = self
             .state
             .read(cx)
-            .journey_view()
+            .set_view()
             .map(|view| view.totals())
             .unwrap_or_default();
         let send_words = self.state.read(cx).send_words();
@@ -151,45 +146,33 @@ impl Render for JourneyHeader {
                             .child(
                                 Input::new(&self.name)
                                     .appearance(false)
-                                    .aria_label("Journey name"),
+                                    .aria_label("Set name"),
                             ),
                     )
                     .child(
-                        text_button("journey-size", size_word, true).on_click(cx.listener(
-                            |this, _, _, cx| {
-                                this.change(cx, LibraryState::expand_or_shrink_journey)
-                            },
+                        text_button("set-size", size_word, true).on_click(cx.listener(
+                            |this, _, _, cx| this.change(cx, LibraryState::expand_or_shrink_set),
                         )),
                     )
                     .when(!m.expanded, |row| {
-                        row.child(
-                            text_button("journey-hide", "Hide", true).on_click(cx.listener(
-                                |this, _, _, cx| {
-                                    this.change(cx, LibraryState::show_or_hide_journey)
-                                },
-                            )),
-                        )
+                        row.child(text_button("set-hide", "Hide", true).on_click(cx.listener(
+                            |this, _, _, cx| this.change(cx, LibraryState::show_or_hide_set),
+                        )))
                     }),
             )
             .child(
                 h_flex()
                     .text_color(rgb(TEXT_MUTED))
                     .child(div().flex_1().child(totals))
-                    .child(
-                        text_button("journey-undo", "Undo", can_undo).on_click(cx.listener(
-                            |this, _, _, cx| this.change(cx, LibraryState::undo_journey_edit),
-                        )),
-                    )
-                    .child(send_button(send_words).on_click(
-                        cx.listener(|this, _, _, cx| this.change(cx, LibraryState::send_journey)),
+                    .child(text_button("set-undo", "Undo", can_undo).on_click(
+                        cx.listener(|this, _, _, cx| this.change(cx, LibraryState::undo_set_edit)),
                     ))
-                    .child(
-                        text_button("journey-menu", "Journeys", true).on_click(cx.listener(
-                            |this, _, _, cx| {
-                                this.change(cx, LibraryState::open_or_close_journey_menu)
-                            },
-                        )),
-                    ),
+                    .child(send_button(send_words).on_click(
+                        cx.listener(|this, _, _, cx| this.change(cx, LibraryState::send_set)),
+                    ))
+                    .child(text_button("set-menu", "Sets", true).on_click(cx.listener(
+                        |this, _, _, cx| this.change(cx, LibraryState::open_or_close_set_menu),
+                    ))),
             )
             .when(menu_open, |header| header.child(self.render_menu(cx)))
     }
@@ -212,7 +195,7 @@ fn menu_item(id: SharedString, words: String, ink: look::Rgb) -> Stateful<Div> {
 
 fn send_button(words: String) -> Stateful<Div> {
     div()
-        .id("journey-send")
+        .id("set-send")
         .min_h(px(36.))
         .px(px(8.))
         .flex()

@@ -1,17 +1,17 @@
-//! The journey beside the library: the one being edited, and where a song or
+//! The set beside the library: the one being edited, and where a song or
 //! section being dragged would land.
 
 use anyhow::Result;
 use curria::catalog::TrackId;
-use curria::journeys::{Direction, EditedJourney, Journey, JourneyEntry, JourneyId, KeyFit, Place};
+use curria::sets::{Direction, EditedSet, KeyFit, Place, Set, SetEntry, SetId};
 
 use super::next_songs::Comparison;
-use super::{JourneyView, LibraryState, Notice, TrackRow, describe};
+use super::{LibraryState, Notice, SetView, TrackRow, describe};
 use crate::track_column::{Sorting, TrackColumn};
 use crate::workers::{QueryCommand, RequestId};
 
-/// What a journey the user starts is called until they rename it.
-const NEW_JOURNEY: &str = "New journey";
+/// What a set the user starts is called until they rename it.
+const NEW_SET: &str = "New set";
 
 /// Where a drag would land if let go now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -22,18 +22,18 @@ pub enum Landing {
 }
 
 #[derive(Default)]
-pub struct JourneyPanel {
+pub struct SetPanel {
     request: Option<RequestId>,
-    edited: Option<EditedJourney>,
+    edited: Option<EditedSet>,
     landing: Option<Landing>,
-    /// How the journey was last sorted, so sorting again turns it round.
+    /// How the set was last sorted, so sorting again turns it round.
     sorted: Option<Sorting>,
-    /// Every journey, to choose one from.
-    entries: Vec<JourneyEntry>,
+    /// Every set, to choose one from.
+    entries: Vec<SetEntry>,
     menu_open: bool,
     /// Which way from the selected song the library is narrowed, if any.
     direction: Option<Direction>,
-    /// The journey takes most of the window, and the library a narrow list.
+    /// The set takes most of the window, and the library a narrow list.
     expanded: bool,
     /// The library has the window to itself.
     hidden: bool,
@@ -41,16 +41,16 @@ pub struct JourneyPanel {
     selected: Option<TrackId>,
 }
 
-impl JourneyPanel {
-    pub fn journey(&self) -> Option<&Journey> {
-        self.edited.as_ref().map(EditedJourney::journey)
+impl SetPanel {
+    pub fn set(&self) -> Option<&Set> {
+        self.edited.as_ref().map(EditedSet::set)
     }
 
     pub fn landing(&self) -> Option<Landing> {
         self.landing
     }
 
-    pub fn entries(&self) -> &[JourneyEntry] {
+    pub fn entries(&self) -> &[SetEntry] {
         &self.entries
     }
 
@@ -75,19 +75,19 @@ impl JourneyPanel {
     }
 
     fn select(&mut self, song: TrackId) {
-        if self.journey().is_some_and(|journey| journey.contains(song)) {
+        if self.set().is_some_and(|set| set.contains(song)) {
             self.selected = Some(song);
         }
     }
 
     /// Select the song before or after the selected one, or the first.
     fn select_beside(&mut self, later: bool) {
-        let Some(journey) = self.journey() else {
+        let Some(set) = self.set() else {
             return;
         };
         let beside = match self.selected {
-            Some(song) => journey.song_beside(song, later),
-            None => journey.songs().next(),
+            Some(song) => set.song_beside(song, later),
+            None => set.songs().next(),
         };
         if let Some(song) = beside {
             self.selected = Some(song);
@@ -95,16 +95,16 @@ impl JourneyPanel {
     }
 
     /// Take out the selected song, selecting the one after it, or else before.
-    fn remove_selected(&mut self) -> Result<Option<Journey>> {
+    fn remove_selected(&mut self) -> Result<Option<Set>> {
         let Some(song) = self.selected else {
             return Ok(None);
         };
-        let journey = self.journey().expect("a selected song is in a journey");
-        let next = journey
+        let set = self.set().expect("a selected song is in a set");
+        let next = set
             .song_beside(song, true)
-            .or_else(|| journey.song_beside(song, false));
-        let saved = self.edit(|journey| {
-            journey.remove(song);
+            .or_else(|| set.song_beside(song, false));
+        let saved = self.edit(|set| {
+            set.remove(song);
             Ok(())
         })?;
         self.selected = next;
@@ -112,27 +112,27 @@ impl JourneyPanel {
     }
 
     /// Where an added song goes: after the selected song, or else at the end.
-    fn place_for_added(&self, journey: &Journey) -> Place {
-        let after_selected = self.selected.and_then(|song| journey.place_of(song));
+    fn place_for_added(&self, set: &Set) -> Place {
+        let after_selected = self.selected.and_then(|song| set.place_of(song));
         match after_selected {
             Some(place) => Place::new(place.section, place.index + 1),
             None => {
-                let last = journey.sections().len() - 1;
-                Place::new(last, journey.sections()[last].songs.len())
+                let last = set.sections().len() - 1;
+                Place::new(last, set.sections()[last].songs.len())
             }
         }
     }
 
     /// Add a library song after the selected one, and select it.
-    fn add(&mut self, song: TrackId) -> Result<Option<Journey>> {
-        let Some(journey) = self.journey() else {
+    fn add(&mut self, song: TrackId) -> Result<Option<Set>> {
+        let Some(set) = self.set() else {
             return Ok(None);
         };
-        if journey.contains(song) {
+        if set.contains(song) {
             return Ok(None);
         }
-        let place = self.place_for_added(journey);
-        let saved = self.edit(|journey| journey.place(song, place))?;
+        let place = self.place_for_added(set);
+        let saved = self.edit(|set| set.place(song, place))?;
         self.selected = Some(song);
         Ok(saved)
     }
@@ -156,7 +156,7 @@ impl JourneyPanel {
     }
 
     pub fn can_undo(&self) -> bool {
-        self.edited.as_ref().is_some_and(EditedJourney::can_undo)
+        self.edited.as_ref().is_some_and(EditedSet::can_undo)
     }
 
     #[cfg(test)]
@@ -168,14 +168,14 @@ impl JourneyPanel {
         self.request = Some(request);
     }
 
-    /// Open another journey: nothing of the last one's selection, sorting or
+    /// Open another set: nothing of the last one's selection, sorting or
     /// undo carries over.
-    fn receive(&mut self, request: RequestId, entries: Vec<JourneyEntry>, journey: Journey) {
+    fn receive(&mut self, request: RequestId, entries: Vec<SetEntry>, set: Set) {
         if self.request != Some(request) {
             return;
         }
         self.entries = entries;
-        self.edited = Some(EditedJourney::new(journey));
+        self.edited = Some(EditedSet::new(set));
         self.selected = None;
         self.sorted = None;
         self.direction = None;
@@ -183,37 +183,37 @@ impl JourneyPanel {
         self.menu_open = false;
     }
 
-    /// Keep the list's name for the open journey in step with it.
+    /// Keep the list's name for the open set in step with it.
     fn rename_entry(&mut self) {
-        let Some(journey) = self.journey() else {
+        let Some(set) = self.set() else {
             return;
         };
-        let (id, name) = (journey.id, journey.name.clone());
+        let (id, name) = (set.id, set.name.clone());
         if let Some(entry) = self.entries.iter_mut().find(|entry| entry.id == id) {
             entry.name = name;
         }
     }
 
-    /// Apply an edit; returns the journey to save when it changed it.
-    fn edit(&mut self, change: impl FnOnce(&mut Journey) -> Result<()>) -> Result<Option<Journey>> {
+    /// Apply an edit; returns the set to save when it changed it.
+    fn edit(&mut self, change: impl FnOnce(&mut Set) -> Result<()>) -> Result<Option<Set>> {
         self.landing = None;
         let Some(edited) = self.edited.as_mut() else {
             return Ok(None);
         };
-        let before = edited.journey().clone();
+        let before = edited.set().clone();
         edited.edit(change)?;
-        if edited.journey() == &before {
+        if edited.set() == &before {
             edited.undo();
             return Ok(None);
         }
-        Ok(Some(edited.journey().clone()))
+        Ok(Some(edited.set().clone()))
     }
 
-    fn undo(&mut self) -> Option<Journey> {
+    fn undo(&mut self) -> Option<Set> {
         let edited = self.edited.as_mut()?;
-        let undone = edited.undo().then(|| edited.journey().clone());
+        let undone = edited.undo().then(|| edited.set().clone());
         if let Some(song) = self.selected
-            && !edited.journey().contains(song)
+            && !edited.set().contains(song)
         {
             self.selected = None;
         }
@@ -222,69 +222,60 @@ impl JourneyPanel {
 }
 
 impl LibraryState {
-    pub fn journey_panel(&self) -> &JourneyPanel {
-        &self.journey
+    pub fn set_panel(&self) -> &SetPanel {
+        &self.set
     }
 
-    pub fn open_latest_journey(&mut self) {
+    pub fn open_latest_set(&mut self) {
         let request = self.take_request_id();
-        self.journey.awaiting(request);
-        self.queries
-            .send(QueryCommand::OpenLatestJourney { request });
+        self.set.awaiting(request);
+        self.queries.send(QueryCommand::OpenLatestSet { request });
     }
 
-    pub(super) fn journey_opened(
-        &mut self,
-        request: RequestId,
-        entries: Vec<JourneyEntry>,
-        journey: Journey,
-    ) {
-        self.journey.receive(request, entries, journey);
+    pub(super) fn set_opened(&mut self, request: RequestId, entries: Vec<SetEntry>, set: Set) {
+        self.set.receive(request, entries, set);
         self.rebuild_shown();
     }
 
-    pub fn open_or_close_journey_menu(&mut self) {
-        self.journey.menu_open = !self.journey.menu_open;
+    pub fn open_or_close_set_menu(&mut self) {
+        self.set.menu_open = !self.set.menu_open;
     }
 
-    pub fn open_journey(&mut self, journey: JourneyId) {
+    pub fn open_set(&mut self, set: SetId) {
         let request = self.take_request_id();
-        self.journey.awaiting(request);
-        self.queries
-            .send(QueryCommand::OpenJourney { request, journey });
+        self.set.awaiting(request);
+        self.queries.send(QueryCommand::OpenSet { request, set });
     }
 
-    pub fn create_journey(&mut self) {
+    pub fn create_set(&mut self) {
         let request = self.take_request_id();
-        self.journey.awaiting(request);
-        self.queries.send(QueryCommand::CreateJourney {
+        self.set.awaiting(request);
+        self.queries.send(QueryCommand::CreateSet {
             request,
-            name: NEW_JOURNEY.into(),
+            name: NEW_SET.into(),
         });
     }
 
-    /// Delete the open journey, opening the latest one left.
-    pub fn delete_journey(&mut self) {
-        let Some(journey) = self.journey.journey().map(|journey| journey.id) else {
+    /// Delete the open set, opening the latest one left.
+    pub fn delete_set(&mut self) {
+        let Some(set) = self.set.set().map(|set| set.id) else {
             return;
         };
         let request = self.take_request_id();
-        self.journey.awaiting(request);
-        self.queries
-            .send(QueryCommand::DeleteJourney { request, journey });
+        self.set.awaiting(request);
+        self.queries.send(QueryCommand::DeleteSet { request, set });
     }
 
-    /// Queue the journey as a new playlist in the home, to approve in Sources.
-    pub fn send_journey(&mut self) {
-        let Some(journey) = self.journey.journey().cloned() else {
+    /// Queue the set as a new playlist in the home, to approve in Sources.
+    pub fn send_set(&mut self) {
+        let Some(set) = self.set.set().cloned() else {
             return;
         };
         let request = self.take_request_id();
-        self.queries
-            .send(QueryCommand::SendJourney { request, journey });
+        self.queries.send(QueryCommand::SendSet { request, set });
     }
 
-    pub(super) fn journey_sent(&mut self, name: &str) {
+    pub(super) fn set_sent(&mut self, name: &str) {
         self.notices.push(Notice::Info(format!(
             "{name} is waiting in Sources for you to approve."
         )));
@@ -300,81 +291,78 @@ impl LibraryState {
         }
     }
 
-    pub fn rename_journey(&mut self, name: &str) {
-        self.edit_journey(|journey| journey.rename(name));
-        self.journey.rename_entry();
+    pub fn rename_set(&mut self, name: &str) {
+        self.edit_set(|set| set.rename(name));
+        self.set.rename_entry();
     }
 
     pub fn rename_section(&mut self, index: usize, name: &str) {
-        self.edit_journey(|journey| journey.rename_section(index, name));
+        self.edit_set(|set| set.rename_section(index, name));
     }
 
     /// Show where a drag would land, or nothing when it would land nowhere.
     pub fn show_landing(&mut self, landing: Option<Landing>) {
-        self.journey.landing = landing;
+        self.set.landing = landing;
     }
 
     /// Put a song where the drag shows it landing. A song already in the
-    /// journey moves there.
+    /// set moves there.
     pub fn drop_song(&mut self, song: TrackId) {
-        let Some(Landing::Song(place)) = self.journey.landing else {
-            self.journey.landing = None;
+        let Some(Landing::Song(place)) = self.set.landing else {
+            self.set.landing = None;
             return;
         };
-        self.edit_journey(|journey| journey.place(song, place));
+        self.edit_set(|set| set.place(song, place));
     }
 
     /// Move a section to where the drag shows it landing.
     pub fn drop_section(&mut self, from: usize) {
-        let Some(Landing::Section(before)) = self.journey.landing else {
-            self.journey.landing = None;
+        let Some(Landing::Section(before)) = self.set.landing else {
+            self.set.landing = None;
             return;
         };
         let to = if before > from { before - 1 } else { before };
-        self.edit_journey(|journey| journey.move_section(from, to));
+        self.edit_set(|set| set.move_section(from, to));
     }
 
-    pub fn remove_from_journey(&mut self, song: TrackId) {
-        self.edit_journey(|journey| {
-            journey.remove(song);
+    pub fn remove_from_set(&mut self, song: TrackId) {
+        self.edit_set(|set| {
+            set.remove(song);
             Ok(())
         });
     }
 
     /// The button on a library row: add the song after the selected one, or
-    /// take it out when the journey has it.
+    /// take it out when the set has it.
     pub fn add_or_remove_song(&mut self, song: TrackId) {
-        let has_it = self
-            .journey
-            .journey()
-            .is_some_and(|journey| journey.contains(song));
+        let has_it = self.set.set().is_some_and(|set| set.contains(song));
         if has_it {
-            self.remove_from_journey(song);
+            self.remove_from_set(song);
             return;
         }
-        let saved = self.journey.add(song);
+        let saved = self.set.add(song);
         self.saved_or_told(saved);
     }
 
-    /// The journey's selected song, when the journey is in sight.
+    /// The set's selected song, when the set is in sight.
     pub fn compared_song(&self) -> Option<&curria::ListedTrack> {
-        if self.journey.hidden {
+        if self.set.hidden {
             return None;
         }
-        self.tracks.find(self.journey.selected?)
+        self.tracks.find(self.set.selected?)
     }
 
     /// Narrow the library to songs going `direction` from the selected song,
     /// or show every song again with `None`.
     pub fn choose_direction(&mut self, direction: Option<Direction>) {
-        self.journey.direction = direction;
+        self.set.direction = direction;
         self.rebuild_shown();
     }
 
     pub(super) fn comparison(&self) -> Option<Comparison<'_>> {
         Some(Comparison {
             from: self.compared_song()?,
-            direction: self.journey.direction?,
+            direction: self.set.direction?,
         })
     }
 
@@ -415,104 +403,103 @@ impl LibraryState {
         self.comparison().is_some()
     }
 
-    pub fn expand_or_shrink_journey(&mut self) {
-        self.journey.expanded = !self.journey.expanded;
+    pub fn expand_or_shrink_set(&mut self) {
+        self.set.expanded = !self.set.expanded;
     }
 
-    pub fn show_or_hide_journey(&mut self) {
-        self.journey.hidden = !self.journey.hidden;
+    pub fn show_or_hide_set(&mut self) {
+        self.set.hidden = !self.set.hidden;
         self.rebuild_shown();
     }
 
-    /// What the panel draws of the open journey.
-    pub fn journey_view(&self) -> Option<JourneyView> {
-        let journey = self.journey.journey()?;
-        Some(JourneyView::of(journey, &self.tracks))
+    /// What the panel draws of the open set.
+    pub fn set_view(&self) -> Option<SetView> {
+        let set = self.set.set()?;
+        Some(SetView::of(set, &self.tracks))
     }
 
     /// Sort every section by `column`; songs the library lacks come first.
-    pub fn sort_journey(&mut self, column: TrackColumn) {
-        let sorting = self.journey.sorting_by(column);
+    pub fn sort_set(&mut self, column: TrackColumn) {
+        let sorting = self.set.sorting_by(column);
         let tracks = &self.tracks;
         let row = |song| tracks.find(song).map(TrackRow::of);
-        let saved = self.journey.edit(|journey| {
-            journey.sort_within_sections(|a, b| match (row(a), row(b)) {
+        let saved = self.set.edit(|set| {
+            set.sort_within_sections(|a, b| match (row(a), row(b)) {
                 (Some(a), Some(b)) => sorting.compare(&a, &b),
                 (a, b) => a.is_some().cmp(&b.is_some()),
             });
             Ok(())
         });
-        self.journey.sorted = Some(sorting);
+        self.set.sorted = Some(sorting);
         self.saved_or_told(saved);
     }
 
     pub fn add_section(&mut self) {
-        self.edit_journey(|journey| {
-            let end = journey.sections().len();
-            journey.add_section("New section", end)
+        self.edit_set(|set| {
+            let end = set.sections().len();
+            set.add_section("New section", end)
         });
     }
 
     pub fn remove_section(&mut self, index: usize) {
-        self.edit_journey(|journey| journey.remove_section(index));
+        self.edit_set(|set| set.remove_section(index));
     }
 
-    pub fn select_journey_song(&mut self, song: TrackId) {
-        self.journey.select(song);
+    pub fn select_set_song(&mut self, song: TrackId) {
+        self.set.select(song);
         self.rebuild_shown();
     }
 
     pub fn select_song_beside(&mut self, later: bool) {
-        self.journey.select_beside(later);
+        self.set.select_beside(later);
         self.rebuild_shown();
     }
 
     /// Move the selected song one place; it stays selected.
     pub fn nudge_selected_song(&mut self, later: bool) {
-        let Some(song) = self.journey.selected else {
+        let Some(song) = self.set.selected else {
             return;
         };
-        self.edit_journey(|journey| journey.nudge(song, later));
+        self.edit_set(|set| set.nudge(song, later));
     }
 
     /// Move the selected song's section one place.
     pub fn nudge_selected_section(&mut self, later: bool) {
-        let Some(song) = self.journey.selected else {
+        let Some(song) = self.set.selected else {
             return;
         };
-        self.edit_journey(|journey| journey.nudge_section_of(song, later));
+        self.edit_set(|set| set.nudge_section_of(song, later));
     }
 
     pub fn remove_selected_song(&mut self) {
-        let saved = self.journey.remove_selected();
+        let saved = self.set.remove_selected();
         self.saved_or_told(saved);
     }
 
-    pub fn undo_journey_edit(&mut self) {
-        if let Some(journey) = self.journey.undo() {
-            self.save_journey(journey);
+    pub fn undo_set_edit(&mut self) {
+        if let Some(set) = self.set.undo() {
+            self.save_set(set);
         }
         self.rebuild_shown();
     }
 
-    fn edit_journey(&mut self, change: impl FnOnce(&mut Journey) -> Result<()>) {
-        let saved = self.journey.edit(change);
+    fn edit_set(&mut self, change: impl FnOnce(&mut Set) -> Result<()>) {
+        let saved = self.set.edit(change);
         self.saved_or_told(saved);
     }
 
-    fn saved_or_told(&mut self, saved: Result<Option<Journey>>) {
+    fn saved_or_told(&mut self, saved: Result<Option<Set>>) {
         self.rebuild_shown();
         match saved {
-            Ok(Some(journey)) => self.save_journey(journey),
+            Ok(Some(set)) => self.save_set(set),
             Ok(None) => {}
             Err(error) => self.notices.push(Notice::Error(describe(&error))),
         }
     }
 
-    fn save_journey(&mut self, journey: Journey) {
+    fn save_set(&mut self, set: Set) {
         let request = self.take_request_id();
-        self.queries
-            .send(QueryCommand::SaveJourney { request, journey });
+        self.queries.send(QueryCommand::SaveSet { request, set });
     }
 }
 
@@ -520,14 +507,14 @@ impl LibraryState {
 mod tests {
     use super::*;
 
-    fn panel_with(songs: &[i64]) -> JourneyPanel {
-        let mut journey = Journey::new(curria::journeys::JourneyId(1), "Friday");
+    fn panel_with(songs: &[i64]) -> SetPanel {
+        let mut set = Set::new(curria::sets::SetId(1), "Friday");
         for (index, &song) in songs.iter().enumerate() {
-            journey.place(TrackId(song), Place::new(0, index)).unwrap();
+            set.place(TrackId(song), Place::new(0, index)).unwrap();
         }
-        let mut panel = JourneyPanel::default();
+        let mut panel = SetPanel::default();
         panel.awaiting(RequestId(1));
-        panel.receive(RequestId(1), Vec::new(), journey);
+        panel.receive(RequestId(1), Vec::new(), set);
         panel
     }
 
@@ -536,7 +523,7 @@ mod tests {
         let mut panel = panel_with(&[1, 2]);
 
         let saved = panel
-            .edit(|journey| journey.place(TrackId(1), Place::new(0, 0)))
+            .edit(|set| set.place(TrackId(1), Place::new(0, 0)))
             .unwrap();
 
         assert!(saved.is_none());
@@ -548,12 +535,10 @@ mod tests {
         let mut panel = panel_with(&[1, 2]);
         panel.select(TrackId(2));
 
-        panel
-            .edit(|journey| journey.nudge(TrackId(2), true))
-            .unwrap();
+        panel.edit(|set| set.nudge(TrackId(2), true)).unwrap();
 
-        let journey = panel.journey().unwrap();
-        assert_eq!(journey.place_of(TrackId(2)), Some(Place::new(1, 0)));
+        let set = panel.set().unwrap();
+        assert_eq!(set.place_of(TrackId(2)), Some(Place::new(1, 0)));
         assert_eq!(panel.selected(), Some(TrackId(2)));
     }
 
@@ -574,19 +559,19 @@ mod tests {
 
         panel.add(TrackId(9)).unwrap();
 
-        let songs: Vec<_> = panel.journey().unwrap().songs().collect();
+        let songs: Vec<_> = panel.set().unwrap().songs().collect();
         assert_eq!(songs, [TrackId(1), TrackId(9), TrackId(2)]);
         assert_eq!(panel.selected(), Some(TrackId(9)));
     }
 
     #[test]
-    fn an_added_song_with_nothing_selected_ends_the_journey() {
+    fn an_added_song_with_nothing_selected_ends_the_set() {
         let mut panel = panel_with(&[1]);
 
         panel.add(TrackId(9)).unwrap();
 
-        let journey = panel.journey().unwrap();
-        assert_eq!(journey.place_of(TrackId(9)), Some(Place::new(2, 0)));
+        let set = panel.set().unwrap();
+        assert_eq!(set.place_of(TrackId(9)), Some(Place::new(2, 0)));
     }
 
     #[test]
@@ -605,7 +590,7 @@ mod tests {
         panel.landing = Some(Landing::Song(Place::new(0, 0)));
 
         panel
-            .edit(|journey| journey.place(TrackId(2), Place::new(0, 0)))
+            .edit(|set| set.place(TrackId(2), Place::new(0, 0)))
             .unwrap();
 
         assert_eq!(panel.landing(), None);

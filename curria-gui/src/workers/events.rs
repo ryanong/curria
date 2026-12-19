@@ -1,5 +1,5 @@
 use curria::catalog::TrackId;
-use curria::journeys::{Journey, JourneyEntry};
+use curria::sets::{Set, SetEntry};
 use curria::{
     ApprovalReport, Check, ChooseHomeReport, HomePlaylistEntry, LabelOutcome, LibraryStanding,
     LibraryUpdateReport, ListedTrack, MarkOutcome, ReadinessAssessment, SearchReport, Suggestions,
@@ -109,18 +109,18 @@ pub enum Event {
         request: RequestId,
         report: ChooseHomeReport,
     },
-    /// The journey waits in Sources to be approved.
-    JourneySent {
+    /// The set waits in Sources to be approved.
+    SetSent {
         request: RequestId,
         name: String,
     },
-    /// The journey now open, and every journey there is.
-    JourneyOpened {
+    /// The set now open, and every set there is.
+    SetOpened {
         request: RequestId,
-        entries: Vec<JourneyEntry>,
-        journey: Journey,
+        entries: Vec<SetEntry>,
+        set: Set,
     },
-    JourneySaved {
+    SetSaved {
         request: RequestId,
     },
     /// A query failed. The worker carries on with the next command.

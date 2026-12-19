@@ -1,4 +1,4 @@
-//! Journeys: creating, renaming, switching between and deleting them, from
+//! Sets: creating, renaming, switching between and deleting them, from
 //! what the user presses to what the library keeps.
 
 mod support;
@@ -17,7 +17,7 @@ struct App {
 }
 
 impl App {
-    fn with_a_journey(name: &str) -> Self {
+    fn with_a_set(name: &str) -> Self {
         let path = library_of(name, &[]);
         let (state, events) = state_on(&path);
         let mut app = Self {
@@ -25,8 +25,8 @@ impl App {
             events,
             path,
         };
-        app.state.open_latest_journey();
-        app.until(|state| state.journey_panel().journey().is_some());
+        app.state.open_latest_set();
+        app.until(|state| state.set_panel().set().is_some());
         app
     }
 
@@ -57,11 +57,11 @@ impl App {
     }
 
     fn open_name(&self) -> String {
-        self.state.journey_panel().journey().unwrap().name.clone()
+        self.state.set_panel().set().unwrap().name.clone()
     }
 
     fn names(&self) -> Vec<String> {
-        let panel = self.state.journey_panel();
+        let panel = self.state.set_panel();
         panel
             .entries()
             .iter()
@@ -72,76 +72,76 @@ impl App {
     /// What the library holds, read afresh.
     fn stored_names(&self) -> Vec<String> {
         let library = open(&self.path);
-        let entries = library.journeys().list().unwrap();
+        let entries = library.sets().list().unwrap();
         entries.into_iter().map(|entry| entry.name).collect()
     }
 }
 
 #[test]
-fn a_new_journey_opens_and_joins_the_list() {
-    let mut app = App::with_a_journey("create");
+fn a_new_set_opens_and_joins_the_list() {
+    let mut app = App::with_a_set("create");
 
-    app.state.create_journey();
-    app.until(|state| state.journey_panel().entries().len() == 2);
+    app.state.create_set();
+    app.until(|state| state.set_panel().entries().len() == 2);
 
-    assert_eq!(app.open_name(), "New journey");
-    assert_eq!(app.names(), ["My journey", "New journey"]);
+    assert_eq!(app.open_name(), "New set");
+    assert_eq!(app.names(), ["My set", "New set"]);
 }
 
 #[test]
-fn a_renamed_journey_keeps_its_name_in_the_library() {
-    let mut app = App::with_a_journey("rename");
+fn a_renamed_set_keeps_its_name_in_the_library() {
+    let mut app = App::with_a_set("rename");
 
-    app.state.rename_journey("Friday night");
-    app.until_event(|event| matches!(event, Event::JourneySaved { .. }));
+    app.state.rename_set("Friday night");
+    app.until_event(|event| matches!(event, Event::SetSaved { .. }));
 
     assert_eq!(app.names(), ["Friday night"]);
     assert_eq!(app.stored_names(), ["Friday night"]);
 }
 
 #[test]
-fn switching_opens_the_chosen_journey() {
-    let mut app = App::with_a_journey("switch");
-    app.state.create_journey();
-    app.until(|state| state.journey_panel().entries().len() == 2);
-    let first = app.state.journey_panel().entries()[0].id;
+fn switching_opens_the_chosen_set() {
+    let mut app = App::with_a_set("switch");
+    app.state.create_set();
+    app.until(|state| state.set_panel().entries().len() == 2);
+    let first = app.state.set_panel().entries()[0].id;
 
-    app.state.open_journey(first);
-    app.until(|state| state.journey_panel().journey().unwrap().id == first);
+    app.state.open_set(first);
+    app.until(|state| state.set_panel().set().unwrap().id == first);
 
-    assert_eq!(app.open_name(), "My journey");
+    assert_eq!(app.open_name(), "My set");
 }
 
 #[test]
-fn deleting_a_journey_removes_it_and_opens_another() {
-    let mut app = App::with_a_journey("delete");
-    app.state.create_journey();
-    app.until(|state| state.journey_panel().entries().len() == 2);
+fn deleting_a_set_removes_it_and_opens_another() {
+    let mut app = App::with_a_set("delete");
+    app.state.create_set();
+    app.until(|state| state.set_panel().entries().len() == 2);
 
-    app.state.delete_journey();
-    app.until(|state| state.journey_panel().entries().len() == 1);
+    app.state.delete_set();
+    app.until(|state| state.set_panel().entries().len() == 1);
 
-    assert_eq!(app.open_name(), "My journey");
-    assert_eq!(app.stored_names(), ["My journey"]);
+    assert_eq!(app.open_name(), "My set");
+    assert_eq!(app.stored_names(), ["My set"]);
 }
 
 #[test]
-fn deleting_the_only_journey_starts_a_new_one() {
-    let mut app = App::with_a_journey("delete-last");
-    let only = app.state.journey_panel().journey().unwrap().id;
+fn deleting_the_only_set_starts_a_new_one() {
+    let mut app = App::with_a_set("delete-last");
+    let only = app.state.set_panel().set().unwrap().id;
 
-    app.state.delete_journey();
-    app.until(|state| state.journey_panel().journey().unwrap().id != only);
+    app.state.delete_set();
+    app.until(|state| state.set_panel().set().unwrap().id != only);
 
-    assert_eq!(app.stored_names(), ["My journey"]);
+    assert_eq!(app.stored_names(), ["My set"]);
 }
 
 #[test]
-fn sending_a_journey_leaves_it_waiting_for_approval() {
-    let mut app = App::with_a_journey("send");
+fn sending_a_set_leaves_it_waiting_for_approval() {
+    let mut app = App::with_a_set("send");
 
-    app.state.send_journey();
-    app.until_event(|event| matches!(event, Event::JourneySent { .. }));
+    app.state.send_set();
+    app.until_event(|event| matches!(event, Event::SetSent { .. }));
 
     let library = open(&app.path);
     assert_eq!(library.waiting_changes().list().unwrap().len(), 1);

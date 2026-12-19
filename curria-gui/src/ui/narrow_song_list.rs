@@ -1,4 +1,4 @@
-//! The library as a narrow list, beside an expanded journey: each song's
+//! The library as a narrow list, beside an expanded set: each song's
 //! tag, key and artist share one line under its title.
 
 use std::ops::Range;
@@ -14,7 +14,7 @@ use gpui_kit::{
 use crate::look::{self, ACCENT, ON_ACCENT, RAISED, SURFACE, TEXT, TEXT_MUTED};
 use crate::state::{LibraryState, TrackRow};
 use crate::ui::controls::{PlayButton, outlined_button};
-use crate::ui::journey_drag::{DragPreview, DraggedSong};
+use crate::ui::set_drag::{DragPreview, DraggedSong};
 use crate::ui::shape::{IntensityShape, Pick, Progress};
 
 const ROW_HEIGHT: f32 = 76.0;
@@ -54,7 +54,7 @@ impl NarrowSongList {
             .child(self.play_button(row, cx))
             .child(self.words(row, cx))
             .child(self.shape(row, cx))
-            .child(self.journey_button(row, cx))
+            .child(self.set_button(row, cx))
             .on_drag(dragged, |song, _, _, cx| {
                 cx.new(|_| DragPreview::of(song.title.clone()))
             })
@@ -150,32 +150,28 @@ impl NarrowSongList {
             .into_any_element()
     }
 
-    fn journey_button(&self, row: &TrackRow, cx: &App) -> AnyElement {
-        let in_journey = self
+    fn set_button(&self, row: &TrackRow, cx: &App) -> AnyElement {
+        let in_set = self
             .state
             .read(cx)
-            .journey_panel()
-            .journey()
-            .is_some_and(|journey| journey.contains(row.id));
-        let (sign, action) = if in_journey {
-            ("−", "Take out of the journey")
+            .set_panel()
+            .set()
+            .is_some_and(|set| set.contains(row.id));
+        let (sign, action) = if in_set {
+            ("−", "Take out of the set")
         } else {
-            ("+", "Add to the journey")
+            ("+", "Add to the set")
         };
         let (id, state) = (row.id, self.state.clone());
-        outlined_button(
-            SharedString::from(format!("narrow-journey-{}", id.0)),
-            sign,
-            cx,
-        )
-        .accessibility_label(format!("{action}: {}", row.title))
-        .on_click(move |_, _, cx: &mut App| {
-            state.update(cx, |state, cx| {
-                state.add_or_remove_song(id);
-                cx.notify();
+        outlined_button(SharedString::from(format!("narrow-set-{}", id.0)), sign, cx)
+            .accessibility_label(format!("{action}: {}", row.title))
+            .on_click(move |_, _, cx: &mut App| {
+                state.update(cx, |state, cx| {
+                    state.add_or_remove_song(id);
+                    cx.notify();
+                })
             })
-        })
-        .into_any_element()
+            .into_any_element()
     }
 }
 

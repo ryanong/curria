@@ -14,10 +14,10 @@ use crate::ui::compare_bar::CompareBar;
 use crate::ui::controls::filled_button;
 use crate::ui::narrow_song_list::NarrowSongList;
 
-/// How wide the library is beside an expanded journey.
+/// How wide the library is beside an expanded set.
 const NARROW_LIBRARY: f32 = 420.0;
 use crate::state::LibraryState;
-use crate::ui::journey_panel::{JOURNEY_WIDTH, JourneyPanel};
+use crate::ui::set_panel::{SET_WIDTH, SetPanel};
 use crate::ui::song_list::{HEADER_HEIGHT, ROW_HEIGHT, SongList};
 use crate::ui::toolbar::Toolbar;
 
@@ -25,7 +25,7 @@ use crate::ui::toolbar::Toolbar;
 pub struct LibraryScreen {
     state: Entity<LibraryState>,
     toolbar: Entity<Toolbar>,
-    journey: Entity<JourneyPanel>,
+    set: Entity<SetPanel>,
     narrow_list: Entity<NarrowSongList>,
     compare_bar: Entity<CompareBar>,
     table: Entity<TableState<SongList>>,
@@ -43,7 +43,7 @@ impl LibraryScreen {
         let subscriptions = vec![cx.observe(&state, |this, _, cx| this.show_latest_tracks(cx))];
         Self {
             toolbar: cx.new(|cx| Toolbar::new(state.clone(), window, cx)),
-            journey: cx.new(|cx| JourneyPanel::new(state.clone(), window, cx)),
+            set: cx.new(|cx| SetPanel::new(state.clone(), window, cx)),
             narrow_list: cx.new(|cx| NarrowSongList::new(state.clone(), cx)),
             compare_bar: cx.new(|cx| CompareBar::new(state.clone(), cx)),
             state,
@@ -65,8 +65,8 @@ impl LibraryScreen {
         cx.notify();
     }
 
-    fn fit_list_to(&self, window: &Window, journey_hidden: bool, cx: &mut Context<Self>) {
-        let beside = if journey_hidden { 0.0 } else { JOURNEY_WIDTH };
+    fn fit_list_to(&self, window: &Window, set_hidden: bool, cx: &mut Context<Self>) {
+        let beside = if set_hidden { 0.0 } else { SET_WIDTH };
         let width = f32::from(window.viewport_size().width) - 2.0 * PAGE_MARGIN - beside;
         self.table.update(cx, |table, cx| {
             if table.delegate_mut().fit_to(width) {
@@ -86,20 +86,20 @@ impl LibraryScreen {
             .into_any_element()
     }
 
-    fn render_show_journey(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn render_show_set(&self, cx: &mut Context<Self>) -> AnyElement {
         div()
             .absolute()
             .right(px(PAGE_MARGIN))
             .bottom(px(16.))
             .child(
-                filled_button("show-journey", "Show journey", SELECTED, TEXT, cx).on_click(
-                    cx.listener(|this, _, _, cx| {
+                filled_button("show-set", "Show set", SELECTED, TEXT, cx).on_click(cx.listener(
+                    |this, _, _, cx| {
                         this.state.update(cx, |state, cx| {
-                            state.show_or_hide_journey();
+                            state.show_or_hide_set();
                             cx.notify();
                         })
-                    }),
-                ),
+                    },
+                )),
             )
             .into_any_element()
     }
@@ -107,7 +107,7 @@ impl LibraryScreen {
 
 impl Render for LibraryScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let panel = self.state.read(cx).journey_panel();
+        let panel = self.state.read(cx).set_panel();
         let (expanded, hidden) = (panel.is_expanded(), panel.is_hidden());
         self.fit_list_to(window, hidden, cx);
         let songs = if expanded {
@@ -131,7 +131,7 @@ impl Render for LibraryScreen {
             } else {
                 library.flex_1().min_w_0()
             })
-            .when(!hidden, |screen| screen.child(self.journey.clone()))
-            .when(hidden, |screen| screen.child(self.render_show_journey(cx)))
+            .when(!hidden, |screen| screen.child(self.set.clone()))
+            .when(hidden, |screen| screen.child(self.render_show_set(cx)))
     }
 }

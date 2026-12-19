@@ -3,16 +3,16 @@
 //! `cargo run -p curria-gui --example screenshot -- LIBRARY.db OUT.png [WIDTH HEIGHT [WORDS…]]`
 //!
 //! WORDS: `expanded`; `similar`, `more` or `calmer`, which also select the
-//! first song of the journey's second section; `menu`, which opens the
-//! Journeys menu.
+//! first song of the set's second section; `menu`, which opens the
+//! Sets menu.
 //!
-//! Opens LIBRARY.db, so run it on a copy: it may create a journey.
+//! Opens LIBRARY.db, so run it on a copy: it may create a set.
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result};
-use curria::journeys::Direction;
+use curria::sets::Direction;
 use curria::{Config, Library};
 use curria_gui::state::LibraryState;
 use curria_gui::ui::MainWindow;
@@ -91,7 +91,7 @@ fn main() -> Result<()> {
     if expanded {
         cx.update(|cx| {
             state.update(cx, |state, cx| {
-                state.expand_or_shrink_journey();
+                state.expand_or_shrink_set();
                 cx.notify();
             })
         });
@@ -100,7 +100,7 @@ fn main() -> Result<()> {
     if words.iter().any(|word| word == "menu") {
         cx.update(|cx| {
             state.update(cx, |state, cx| {
-                state.open_or_close_journey_menu();
+                state.open_or_close_set_menu();
                 cx.notify();
             })
         });
@@ -109,9 +109,9 @@ fn main() -> Result<()> {
     if let Some(direction) = direction {
         cx.update(|cx| {
             state.update(cx, |state, cx| {
-                let journey = state.journey_panel().journey().expect("no journey");
-                let song = journey.sections()[1].songs[0];
-                state.select_journey_song(song);
+                let set = state.set_panel().set().expect("no set");
+                let song = set.sections()[1].songs[0];
+                state.select_set_song(song);
                 state.choose_direction(Some(direction));
                 cx.notify();
             })

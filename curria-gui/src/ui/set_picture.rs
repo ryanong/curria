@@ -1,4 +1,4 @@
-//! The whole journey as one picture: each song as wide as it is long, drawn
+//! The whole set as one picture: each song as wide as it is long, drawn
 //! by its intensity, with its tag's colour beneath.
 
 use std::rc::Rc;
@@ -11,19 +11,19 @@ use gpui_kit::{
 };
 
 use crate::look::{self, OUTLINE, TEXT, TEXT_MUTED, TEXT_SOFT};
-use crate::state::{JourneySong, JourneyView, LibraryState, SectionView, TagColours};
-use crate::ui::journey_size::Measures;
+use crate::state::{LibraryState, SectionView, SetSong, SetView, TagColours};
+use crate::ui::set_size::Measures;
 use crate::ui::shape::{IntensityShape, Pick, Progress};
 
-pub struct JourneyPicture<'a> {
-    pub view: &'a JourneyView,
+pub struct SetPicture<'a> {
+    pub view: &'a SetView,
     pub selected: Option<TrackId>,
     pub colours: &'a TagColours,
     pub state: Entity<LibraryState>,
     pub measures: Measures,
 }
 
-impl JourneyPicture<'_> {
+impl SetPicture<'_> {
     pub fn render(self) -> AnyElement {
         let whole: f64 = self.view.sections.iter().map(|s| s.width()).sum();
         if whole == 0.0 {
@@ -57,11 +57,11 @@ impl JourneyPicture<'_> {
             .into_any_element()
     }
 
-    fn bar(&self, song: &JourneySong, share: f32) -> AnyElement {
+    fn bar(&self, song: &SetSong, share: f32) -> AnyElement {
         let (id, state) = (song.id, self.state.clone());
         let on_pick: Pick = Rc::new(move |fraction, _, cx| {
             state.update(cx, |state, cx| {
-                state.select_journey_song(id);
+                state.select_set_song(id);
                 state.play(id, fraction);
                 cx.notify();
             })

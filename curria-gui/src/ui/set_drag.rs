@@ -1,4 +1,4 @@
-//! What is carried while dragging onto a journey, and how it looks on the way.
+//! What is carried while dragging onto a set, and how it looks on the way.
 
 use curria::catalog::TrackId;
 use gpui_kit::{
@@ -8,14 +8,14 @@ use gpui_kit::{
 
 use crate::look::{self, BORDER, RAISED, TEXT};
 
-/// A song from the library or the journey.
+/// A song from the library or the set.
 #[derive(Clone)]
 pub struct DraggedSong {
     pub id: TrackId,
     pub title: SharedString,
 }
 
-/// A section of the journey, by where it is now.
+/// A section of the set, by where it is now.
 #[derive(Clone)]
 pub struct DraggedSection {
     pub index: usize,

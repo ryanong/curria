@@ -38,7 +38,7 @@ impl MainWindow {
             state.refresh_tracks();
             state.refresh_playlists();
             state.refresh_readiness();
-            state.open_latest_journey();
+            state.open_latest_set();
             state.refresh_sources();
         });
         let job_bar = cx.new(|cx| JobBar::new(state.clone(), cx));

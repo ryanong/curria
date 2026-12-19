@@ -1,4 +1,4 @@
-//! The journey panel's measurements, small beside the library or expanded.
+//! The set panel's measurements, small beside the library or expanded.
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Measures {

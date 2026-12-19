@@ -13,7 +13,7 @@ use crate::look::{self, ACCENT, ON_ACCENT, RAISED, SURFACE, TEXT, TEXT_MUTED, TE
 use crate::state::{LibraryState, TrackRow};
 use crate::track_column::{Sorting, TrackColumn};
 use crate::ui::controls::{PlayButton, outlined_button};
-use crate::ui::journey_drag::{DragPreview, DraggedSong};
+use crate::ui::set_drag::{DragPreview, DraggedSong};
 use crate::ui::shape::{IntensityShape, Pick, Progress};
 use crate::ui::tag_chip::{suggestion, tag_name};
 
@@ -32,7 +32,7 @@ enum Place {
     Shape,
     Key,
     Length,
-    Journey,
+    Set,
 }
 
 impl Place {
@@ -43,12 +43,12 @@ impl Place {
         Self::Shape,
         Self::Key,
         Self::Length,
-        Self::Journey,
+        Self::Set,
     ];
 
     fn sorts_by(self) -> &'static [TrackColumn] {
         match self {
-            Self::Play | Self::Journey => &[],
+            Self::Play | Self::Set => &[],
             Self::Song => &[TrackColumn::Title, TrackColumn::Artist],
             Self::Feel => &[TrackColumn::Tags, TrackColumn::Suggestion],
             Self::Shape => &[TrackColumn::Shape],
@@ -81,7 +81,7 @@ impl Place {
             Self::Shape => 84.0 + GAP,
             Self::Key => 110.0 + GAP,
             Self::Length => 72.0 + GAP,
-            Self::Journey => 48.0,
+            Self::Set => 48.0,
         }
     }
 }
@@ -196,21 +196,21 @@ impl SongList {
         .into_any_element()
     }
 
-    /// Adds the song after the journey's selected song, or takes it out.
-    fn journey_button(&self, row: &TrackRow, cx: &App) -> AnyElement {
-        let in_journey = self
+    /// Adds the song after the set's selected song, or takes it out.
+    fn set_button(&self, row: &TrackRow, cx: &App) -> AnyElement {
+        let in_set = self
             .state
             .read(cx)
-            .journey_panel()
-            .journey()
-            .is_some_and(|journey| journey.contains(row.id));
-        let (sign, action) = if in_journey {
-            ("−", "Take out of the journey")
+            .set_panel()
+            .set()
+            .is_some_and(|set| set.contains(row.id));
+        let (sign, action) = if in_set {
+            ("−", "Take out of the set")
         } else {
-            ("+", "Add to the journey")
+            ("+", "Add to the set")
         };
         let (id, state) = (row.id, self.state.clone());
-        outlined_button(SharedString::from(format!("journey-{}", id.0)), sign, cx)
+        outlined_button(SharedString::from(format!("set-{}", id.0)), sign, cx)
             .accessibility_label(format!("{action}: {}", row.title))
             .on_click(move |_, _, cx: &mut App| {
                 state.update(cx, |state, cx| {
@@ -346,7 +346,7 @@ impl TableDelegate for SongList {
             .size_full()
             .flex()
             .items_center()
-            .pr(px(if Place::ALL[col_ix] == Place::Journey {
+            .pr(px(if Place::ALL[col_ix] == Place::Set {
                 0.0
             } else {
                 GAP
@@ -363,7 +363,7 @@ impl TableDelegate for SongList {
                 .text_color(rgb(TEXT_SOFT))
                 .child(self.state.read(cx).key_words(row.id, &row.key)),
             Place::Length => cell.text_color(rgb(TEXT_SOFT)).child(row.length()),
-            Place::Journey => cell.child(self.journey_button(row, cx)),
+            Place::Set => cell.child(self.set_button(row, cx)),
         }
     }
 

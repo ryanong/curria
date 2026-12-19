@@ -1,7 +1,7 @@
-//! With a journey song selected: the library narrowed to songs similar to
+//! With a set song selected: the library narrowed to songs similar to
 //! it, more intense or calmer.
 
-use curria::journeys::Direction;
+use curria::sets::Direction;
 use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::{
     AnyElement, Context, Entity, FontWeight, IntoElement, ParentElement as _, Render, SharedString,
@@ -23,7 +23,7 @@ impl CompareBar {
     }
 
     fn choice(&self, direction: Option<Direction>, cx: &mut Context<Self>) -> AnyElement {
-        let chosen = self.state.read(cx).journey_panel().direction() == direction;
+        let chosen = self.state.read(cx).set_panel().direction() == direction;
         let (fill, ink) = if chosen {
             (TEXT, BACKGROUND)
         } else {

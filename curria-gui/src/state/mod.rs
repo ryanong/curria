@@ -7,8 +7,6 @@ mod approvals;
 mod counts;
 mod creating_tag;
 mod job_status;
-mod journey_panel;
-mod journey_view;
 mod learning;
 mod navigation;
 mod new_songs;
@@ -20,6 +18,8 @@ mod review_action;
 mod reviewed_song;
 mod reviewing;
 mod search;
+mod set_panel;
+mod set_view;
 mod sources;
 mod tag_colours;
 mod tag_draft;
@@ -45,8 +45,6 @@ pub use answers::{Answer, Undoable, tag_to_add};
 pub use approvals::{Approvals, describe_change};
 pub use counts::{counted, songs, with_thousands};
 pub use job_status::{RunningJob, can_stop, job_name};
-pub use journey_panel::{JourneyPanel, Landing};
-pub use journey_view::{JourneySong, JourneyView, SectionView, TagRun};
 pub use learning::Learning;
 pub use navigation::{Area, Navigation};
 pub use new_songs::{Confirmation, NewSongs};
@@ -56,6 +54,8 @@ pub use playlists::Playlists;
 pub use review_action::{KeyPress, ReviewAction};
 pub use reviewed_song::{ReviewedSong, Standing};
 pub use search::Search;
+pub use set_panel::{Landing, SetPanel};
+pub use set_view::{SectionView, SetSong, SetView, TagRun};
 pub use sources::{HomeFolders, Sources};
 pub use tag_colours::TagColours;
 pub use tag_draft::{TagDraft, TagStep, TeachWay};
@@ -98,7 +98,7 @@ pub struct LibraryState {
     /// A playlist was chosen to teach a tag, and its songs are still to be read.
     sync_is_wanted: bool,
     learning: Learning,
-    journey: JourneyPanel,
+    set: SetPanel,
     notices: Vec<Notice>,
 }
 
@@ -131,7 +131,7 @@ impl LibraryState {
             running_job: None,
             sync_is_wanted: false,
             learning: Learning::default(),
-            journey: JourneyPanel::default(),
+            set: SetPanel::default(),
             notices: Vec::new(),
         }
     }
@@ -452,13 +452,13 @@ impl LibraryState {
                 blocked_by,
             } => self.changes_listed(request, changes, blocked_by),
             Event::HomeChosen { report, .. } => self.home_chosen(&report),
-            Event::JourneySent { name, .. } => self.journey_sent(&name),
-            Event::JourneyOpened {
+            Event::SetSent { name, .. } => self.set_sent(&name),
+            Event::SetOpened {
                 request,
                 entries,
-                journey,
-            } => self.journey_opened(request, entries, journey),
-            Event::JourneySaved { .. } => {}
+                set,
+            } => self.set_opened(request, entries, set),
+            Event::SetSaved { .. } => {}
             Event::Error { request, error } => self.query_failed(request, error),
             Event::JobProgress { update, .. } => {
                 if let Some(job) = &mut self.running_job {
@@ -525,8 +525,8 @@ impl LibraryState {
             Some(comparison) => Arc::new(match self.search.hits() {
                 Some(hits) => comparison.within_search(&self.tracks.within_filter(hits)),
                 None => {
-                    let journey = self.journey.journey().expect("comparing needs a journey");
-                    comparison.across_library(self.tracks.shown(), journey)
+                    let set = self.set.set().expect("comparing needs a set");
+                    comparison.across_library(self.tracks.shown(), set)
                 }
             }),
             None => shown_tracks_of(&self.tracks, &self.search),
@@ -653,14 +653,14 @@ mod tests {
     }
 
     #[test]
-    fn expanding_the_journey_keeps_the_selected_song_and_the_search() {
+    fn expanding_the_set_keeps_the_selected_song_and_the_search() {
         let mut state = state();
         with_tracks(&mut state, vec![listed(1, &[]), listed(2, &[])]);
-        state.journey.awaiting_for_test(RequestId(5));
-        state.apply(Event::JourneyOpened {
+        state.set.awaiting_for_test(RequestId(5));
+        state.apply(Event::SetOpened {
             request: RequestId(5),
             entries: Vec::new(),
-            journey: curria::journeys::Journey::new(curria::journeys::JourneyId(1), "Friday"),
+            set: curria::sets::Set::new(curria::sets::SetId(1), "Friday"),
         });
         state.add_or_remove_song(TrackId(1));
         state.search.awaiting(RequestId(2), "dark".into());
@@ -671,10 +671,10 @@ mod tests {
         );
         state.rebuild_shown();
 
-        state.expand_or_shrink_journey();
+        state.expand_or_shrink_set();
 
-        assert!(state.journey_panel().is_expanded());
-        assert_eq!(state.journey_panel().selected(), Some(TrackId(1)));
+        assert!(state.set_panel().is_expanded());
+        assert_eq!(state.set_panel().selected(), Some(TrackId(1)));
         let shown: Vec<_> = state
             .shown_tracks()
             .iter()

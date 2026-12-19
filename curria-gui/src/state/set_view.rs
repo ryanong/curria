@@ -1,24 +1,24 @@
-//! What the journey panel draws: each section's songs with what the library
+//! What the set panel draws: each section's songs with what the library
 //! knows of them, and the length of the whole.
 
 use curria::catalog::TrackId;
-use curria::journeys::Journey;
+use curria::sets::Set;
 
 use super::{TrackList, TrackRow};
 
 /// How long a song of unknown length is drawn, so it can still be seen.
 const UNKNOWN_LENGTH_SECS: f64 = 60.0;
 
-pub struct JourneyView {
+pub struct SetView {
     pub sections: Vec<SectionView>,
 }
 
 pub struct SectionView {
     pub name: String,
-    pub songs: Vec<JourneySong>,
+    pub songs: Vec<SetSong>,
 }
 
-pub struct JourneySong {
+pub struct SetSong {
     pub id: TrackId,
     /// `None` when the library no longer has the song.
     pub row: Option<TrackRow>,
@@ -31,7 +31,7 @@ pub struct TagRun {
     pub width: f64,
 }
 
-impl JourneySong {
+impl SetSong {
     pub fn tag(&self) -> Option<String> {
         Some(self.row.as_ref()?.tags.first()?.name.clone())
     }
@@ -60,7 +60,7 @@ impl JourneySong {
 
 impl SectionView {
     pub fn width(&self) -> f64 {
-        self.songs.iter().map(JourneySong::width).sum()
+        self.songs.iter().map(SetSong::width).sum()
     }
 
     /// The section's songs in runs that share their first tag, with how
@@ -100,9 +100,9 @@ impl SectionView {
     }
 }
 
-impl JourneyView {
-    pub fn of(journey: &Journey, tracks: &TrackList) -> Self {
-        let sections = journey
+impl SetView {
+    pub fn of(set: &Set, tracks: &TrackList) -> Self {
+        let sections = set
             .sections()
             .iter()
             .map(|section| SectionView {
@@ -110,7 +110,7 @@ impl JourneyView {
                 songs: section
                     .songs
                     .iter()
-                    .map(|&id| JourneySong {
+                    .map(|&id| SetSong {
                         id,
                         row: tracks.find(id).map(TrackRow::of),
                     })
@@ -141,7 +141,7 @@ mod tests {
     use super::*;
     use crate::state::test_tracks::{listed, with_fit};
     use crate::workers::RequestId;
-    use curria::journeys::{JourneyId, Place};
+    use curria::sets::{Place, SetId};
 
     fn tracks_lasting(lengths: &[(i64, f64)]) -> TrackList {
         let tracks = lengths
@@ -158,19 +158,19 @@ mod tests {
         list
     }
 
-    fn journey_of(songs: &[i64]) -> Journey {
-        let mut journey = Journey::new(JourneyId(1), "Friday");
+    fn set_of(songs: &[i64]) -> Set {
+        let mut set = Set::new(SetId(1), "Friday");
         for (index, &song) in songs.iter().enumerate() {
-            journey.place(TrackId(song), Place::new(0, index)).unwrap();
+            set.place(TrackId(song), Place::new(0, index)).unwrap();
         }
-        journey
+        set
     }
 
     #[test]
     fn a_six_minute_song_is_twice_as_wide_as_a_three_minute_one() {
         let tracks = tracks_lasting(&[(1, 180.0), (2, 360.0)]);
 
-        let view = JourneyView::of(&journey_of(&[1, 2]), &tracks);
+        let view = SetView::of(&set_of(&[1, 2]), &tracks);
 
         let songs = &view.sections[0].songs;
         assert_eq!(songs[1].width(), 2.0 * songs[0].width());
@@ -190,7 +190,7 @@ mod tests {
         list.awaiting(RequestId(1));
         list.receive(RequestId(1), tracks);
 
-        let view = JourneyView::of(&journey_of(&[1, 2, 3]), &list);
+        let view = SetView::of(&set_of(&[1, 2, 3]), &list);
 
         let runs = view.sections[0].tag_runs();
         assert_eq!(runs.len(), 2);
@@ -201,14 +201,14 @@ mod tests {
     fn the_totals_count_songs_and_their_length() {
         let tracks = tracks_lasting(&[(1, 1800.0), (2, 1920.0)]);
 
-        let view = JourneyView::of(&journey_of(&[1, 2]), &tracks);
+        let view = SetView::of(&set_of(&[1, 2]), &tracks);
 
         assert_eq!(view.totals(), "2 songs, 1 h 2 min");
     }
 
     #[test]
     fn a_song_the_library_no_longer_has_is_shown_as_missing() {
-        let view = JourneyView::of(&journey_of(&[7]), &TrackList::default());
+        let view = SetView::of(&set_of(&[7]), &TrackList::default());
 
         assert_eq!(view.sections[0].songs[0].title(), "Missing song");
     }

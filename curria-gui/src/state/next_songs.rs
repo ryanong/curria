@@ -1,10 +1,10 @@
-//! The library narrowed to songs that could follow the journey's selected
+//! The library narrowed to songs that could follow the set's selected
 //! song: similar, more intense or calmer, with keys that mix first.
 
 use std::cmp::Ordering;
 
 use curria::ListedTrack;
-use curria::journeys::{Direction, Journey, KeyFit};
+use curria::sets::{Direction, KeyFit, Set};
 
 /// The song the others are compared with.
 pub struct Comparison<'a> {
@@ -21,12 +21,12 @@ impl Comparison<'_> {
             .collect()
     }
 
-    /// Every song not in the journey that fits, best key match first and then
+    /// Every song not in the set that fits, best key match first and then
     /// closest in intensity.
-    pub fn across_library(&self, library: &[ListedTrack], journey: &Journey) -> Vec<ListedTrack> {
+    pub fn across_library(&self, library: &[ListedTrack], set: &Set) -> Vec<ListedTrack> {
         let mut songs: Vec<_> = library
             .iter()
-            .filter(|song| !journey.contains(song.track.id()) && self.fits(song))
+            .filter(|song| !set.contains(song.track.id()) && self.fits(song))
             .cloned()
             .collect();
         songs.sort_by(|a, b| self.rank(a, b));
@@ -69,7 +69,7 @@ mod tests {
     use curria::IntensityCurve;
     use curria::catalog::TrackId;
     use curria::features::INTENSITY_PARTS;
-    use curria::journeys::{JourneyId, Place};
+    use curria::sets::{Place, SetId};
 
     fn song(id: i64, intensity: f32, camelot: &str) -> ListedTrack {
         let mut song = listed(id, &[]);
@@ -82,16 +82,16 @@ mod tests {
         songs.iter().map(|song| song.track.id().0).collect()
     }
 
-    fn journey_with(songs: &[i64]) -> Journey {
-        let mut journey = Journey::new(JourneyId(1), "Friday");
+    fn set_with(songs: &[i64]) -> Set {
+        let mut set = Set::new(SetId(1), "Friday");
         for (index, &id) in songs.iter().enumerate() {
-            journey.place(TrackId(id), Place::new(0, index)).unwrap();
+            set.place(TrackId(id), Place::new(0, index)).unwrap();
         }
-        journey
+        set
     }
 
     #[test]
-    fn calmer_without_a_search_lists_calmer_songs_outside_the_journey_best_key_first() {
+    fn calmer_without_a_search_lists_calmer_songs_outside_the_set_best_key_first() {
         let from = song(1, 50.0, "8A");
         let library = vec![
             from.clone(),
@@ -106,7 +106,7 @@ mod tests {
             direction: Direction::Calmer,
         };
 
-        let listed = comparison.across_library(&library, &journey_with(&[1, 6]));
+        let listed = comparison.across_library(&library, &set_with(&[1, 6]));
 
         assert_eq!(ids(&listed), [3, 4, 2]);
     }
@@ -145,7 +145,7 @@ mod tests {
         };
 
         assert_eq!(
-            ids(&comparison.across_library(&library, &journey_with(&[1]))),
+            ids(&comparison.across_library(&library, &set_with(&[1]))),
             [4, 3]
         );
     }
@@ -160,7 +160,7 @@ mod tests {
         };
 
         assert_eq!(
-            ids(&comparison.across_library(&library, &journey_with(&[1]))),
+            ids(&comparison.across_library(&library, &set_with(&[1]))),
             [3, 2]
         );
     }

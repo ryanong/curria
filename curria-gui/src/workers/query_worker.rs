@@ -11,13 +11,13 @@ use curria::{
     SearchReport, TrackOrder,
 };
 
-use curria::journeys::{Journey, JourneyId};
+use curria::sets::{Set, SetId};
 
 use super::events::{Event, RequestId};
 use crate::state::SONGS_PER_RUN;
 
-/// What the journey made for a user who has none is called.
-const FIRST_JOURNEY: &str = "My journey";
+/// What the set made for a user who has none is called.
+const FIRST_SET: &str = "My set";
 
 /// How many hits a search returns.
 const SEARCH_LIMIT: usize = 50;
@@ -117,33 +117,33 @@ pub enum QueryCommand {
         request: RequestId,
         home: ChosenHome,
     },
-    /// The journey the user built last, or a new one when there is none.
-    OpenLatestJourney {
+    /// The set the user built last, or a new one when there is none.
+    OpenLatestSet {
         request: RequestId,
     },
-    /// Queue the journey as a new home playlist, waiting for approval.
-    SendJourney {
+    /// Queue the set as a new home playlist, waiting for approval.
+    SendSet {
         request: RequestId,
-        journey: Journey,
+        set: Set,
     },
-    OpenJourney {
+    OpenSet {
         request: RequestId,
-        journey: JourneyId,
+        set: SetId,
     },
-    /// Start a journey and open it.
-    CreateJourney {
+    /// Start a set and open it.
+    CreateSet {
         request: RequestId,
         name: String,
     },
-    /// Delete a journey and open the latest one left, or a new one.
-    DeleteJourney {
+    /// Delete a set and open the latest one left, or a new one.
+    DeleteSet {
         request: RequestId,
-        journey: JourneyId,
+        set: SetId,
     },
-    /// Store the journey as it now is.
-    SaveJourney {
+    /// Store the set as it now is.
+    SaveSet {
         request: RequestId,
-        journey: Journey,
+        set: Set,
     },
 }
 
@@ -382,53 +382,46 @@ impl Answerer {
                     .and_then(|location| library.choose_home().run(&location)),
                 |report| Event::HomeChosen { request, report },
             ),
-            QueryCommand::OpenLatestJourney { request } => {
-                self.journeys_with(request, self.latest_journey())
-            }
-            QueryCommand::SendJourney { request, journey } => {
-                reply(request, library.send_journey(&journey), |_| {
-                    Event::JourneySent {
-                        request,
-                        name: journey.name.clone(),
-                    }
+            QueryCommand::OpenLatestSet { request } => self.sets_with(request, self.latest_set()),
+            QueryCommand::SendSet { request, set } => {
+                reply(request, library.send_set(&set), |_| Event::SetSent {
+                    request,
+                    name: set.name.clone(),
                 })
             }
-            QueryCommand::OpenJourney { request, journey } => {
-                self.journeys_with(request, library.journeys().open(journey))
+            QueryCommand::OpenSet { request, set } => {
+                self.sets_with(request, library.sets().open(set))
             }
-            QueryCommand::CreateJourney { request, name } => {
-                self.journeys_with(request, library.create_journey(&name))
+            QueryCommand::CreateSet { request, name } => {
+                self.sets_with(request, library.create_set(&name))
             }
-            QueryCommand::DeleteJourney { request, journey } => {
-                let left = library
-                    .journeys()
-                    .delete(journey)
-                    .and_then(|()| self.latest_journey());
-                self.journeys_with(request, left)
+            QueryCommand::DeleteSet { request, set } => {
+                let left = library.sets().delete(set).and_then(|()| self.latest_set());
+                self.sets_with(request, left)
             }
-            QueryCommand::SaveJourney { request, journey } => {
-                reply(request, library.save_journey(&journey), |()| {
-                    Event::JourneySaved { request }
+            QueryCommand::SaveSet { request, set } => {
+                reply(request, library.save_set(&set), |()| Event::SetSaved {
+                    request,
                 })
             }
         }
     }
 
-    /// The journey now open, with every journey to choose from.
-    fn journeys_with(&self, request: RequestId, open: Result<Journey>) -> Event {
-        let listed = open.and_then(|journey| Ok((self.library.journeys().list()?, journey)));
-        reply(request, listed, |(entries, journey)| Event::JourneyOpened {
+    /// The set now open, with every set to choose from.
+    fn sets_with(&self, request: RequestId, open: Result<Set>) -> Event {
+        let listed = open.and_then(|set| Ok((self.library.sets().list()?, set)));
+        reply(request, listed, |(entries, set)| Event::SetOpened {
             request,
             entries,
-            journey,
+            set,
         })
     }
 
-    fn latest_journey(&self) -> Result<Journey> {
-        let journeys = self.library.journeys();
-        match journeys.list()?.last() {
-            Some(entry) => journeys.open(entry.id),
-            None => self.library.create_journey(FIRST_JOURNEY),
+    fn latest_set(&self) -> Result<Set> {
+        let sets = self.library.sets();
+        match sets.list()?.last() {
+            Some(entry) => sets.open(entry.id),
+            None => self.library.create_set(FIRST_SET),
         }
     }
 
