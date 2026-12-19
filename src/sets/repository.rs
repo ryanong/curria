@@ -1,77 +1,75 @@
-//! Persistence for journeys. Each save replaces the whole journey, so there is
+//! Persistence for sets. Each save replaces the whole set, so there is
 //! never a half-saved order.
 
 use anyhow::{Context, Result, anyhow};
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::catalog::TrackId;
-use crate::journeys::journey::{Journey, JourneyId, Section};
+use crate::sets::set::{Section, Set, SetId};
 
-/// A journey's name, for choosing one to open.
+/// A set's name, for choosing one to open.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct JourneyEntry {
-    pub id: JourneyId,
+pub struct SetEntry {
+    pub id: SetId,
     pub name: String,
 }
 
-pub struct JourneyRepository<'a> {
+pub struct SetRepository<'a> {
     conn: &'a Connection,
 }
 
-impl<'a> JourneyRepository<'a> {
+impl<'a> SetRepository<'a> {
     pub fn new(conn: &'a Connection) -> Self {
         Self { conn }
     }
 
-    /// Start a journey with the first sections, and store it. Call inside a
-    /// transaction, so a journey is never stored without its sections.
-    pub fn create(&self, name: &str) -> Result<Journey> {
-        let mut journey = Journey::new(JourneyId(0), "untitled");
-        journey.rename(name)?;
-        self.conn.execute(
-            "INSERT INTO journeys (name) VALUES (?1)",
-            params![journey.name],
-        )?;
-        journey.id = JourneyId(self.conn.last_insert_rowid());
-        self.write_sections(&journey)?;
-        Ok(journey)
+    /// Start a set with the first sections, and store it. Call inside a
+    /// transaction, so a set is never stored without its sections.
+    pub fn create(&self, name: &str) -> Result<Set> {
+        let mut set = Set::new(SetId(0), "untitled");
+        set.rename(name)?;
+        self.conn
+            .execute("INSERT INTO journeys (name) VALUES (?1)", params![set.name])?;
+        set.id = SetId(self.conn.last_insert_rowid());
+        self.write_sections(&set)?;
+        Ok(set)
     }
 
-    /// Replace the stored journey with this one. Call inside a transaction.
-    pub fn replace(&self, journey: &Journey) -> Result<()> {
+    /// Replace the stored set with this one. Call inside a transaction.
+    pub fn replace(&self, set: &Set) -> Result<()> {
         let updated = self.conn.execute(
             "UPDATE journeys SET name = ?2 WHERE id = ?1",
-            params![journey.id.0, journey.name],
+            params![set.id.0, set.name],
         )?;
         if updated == 0 {
-            return Err(anyhow!("Journey {} is not stored", journey.id.0));
+            return Err(anyhow!("Set {} is not stored", set.id.0));
         }
         self.conn.execute(
             "DELETE FROM journey_songs WHERE journey_id = ?1",
-            params![journey.id.0],
+            params![set.id.0],
         )?;
         self.conn.execute(
             "DELETE FROM journey_sections WHERE journey_id = ?1",
-            params![journey.id.0],
+            params![set.id.0],
         )?;
-        self.write_sections(journey)
+        self.write_sections(set)
     }
 
-    /// Every journey, oldest first.
-    pub fn list(&self) -> Result<Vec<JourneyEntry>> {
+    /// Every set, oldest first.
+    pub fn list(&self) -> Result<Vec<SetEntry>> {
         let mut stmt = self
             .conn
             .prepare("SELECT id, name FROM journeys ORDER BY id")?;
         let rows = stmt.query_map([], |row| {
-            Ok(JourneyEntry {
-                id: JourneyId(row.get(0)?),
+            Ok(SetEntry {
+                id: SetId(row.get(0)?),
                 name: row.get(1)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    pub fn open(&self, id: JourneyId) -> Result<Journey> {
+    pub fn open(&self, id: SetId) -> Result<Set> {
         let name: String = self
             .conn
             .query_row(
@@ -80,21 +78,21 @@ impl<'a> JourneyRepository<'a> {
                 |row| row.get(0),
             )
             .optional()?
-            .ok_or_else(|| anyhow!("Journey {} is not stored", id.0))?;
+            .ok_or_else(|| anyhow!("Set {} is not stored", id.0))?;
         let sections = self.read_sections(id)?;
         if sections.is_empty() {
-            return Err(anyhow!("Journey '{name}' has no section"));
+            return Err(anyhow!("Set '{name}' has no section"));
         }
-        Ok(Journey::with_sections(id, &name, sections))
+        Ok(Set::with_sections(id, &name, sections))
     }
 
-    pub fn delete(&self, id: JourneyId) -> Result<()> {
+    pub fn delete(&self, id: SetId) -> Result<()> {
         self.conn
             .execute("DELETE FROM journeys WHERE id = ?1", params![id.0])?;
         Ok(())
     }
 
-    fn write_sections(&self, journey: &Journey) -> Result<()> {
+    fn write_sections(&self, set: &Set) -> Result<()> {
         let mut section_stmt = self.conn.prepare(
             "INSERT INTO journey_sections (journey_id, position, name) VALUES (?1, ?2, ?3)",
         )?;
@@ -102,18 +100,18 @@ impl<'a> JourneyRepository<'a> {
             "INSERT INTO journey_songs (journey_id, section, position, track_id)
              VALUES (?1, ?2, ?3, ?4)",
         )?;
-        for (position, section) in (0_i64..).zip(journey.sections()) {
-            section_stmt.execute(params![journey.id.0, position, section.name])?;
+        for (position, section) in (0_i64..).zip(set.sections()) {
+            section_stmt.execute(params![set.id.0, position, section.name])?;
             for (index, song) in (0_i64..).zip(&section.songs) {
                 song_stmt
-                    .execute(params![journey.id.0, position, index, song])
-                    .with_context(|| format!("Failed to store song {song} in the journey"))?;
+                    .execute(params![set.id.0, position, index, song])
+                    .with_context(|| format!("Failed to store song {song} in the set"))?;
             }
         }
         Ok(())
     }
 
-    fn read_sections(&self, id: JourneyId) -> Result<Vec<Section>> {
+    fn read_sections(&self, id: SetId) -> Result<Vec<Section>> {
         let mut stmt = self
             .conn
             .prepare("SELECT name FROM journey_sections WHERE journey_id = ?1 ORDER BY position")?;
@@ -137,7 +135,7 @@ impl<'a> JourneyRepository<'a> {
             let (section, track) = song?;
             sections
                 .get_mut(usize::try_from(section)?)
-                .ok_or_else(|| anyhow!("A song of journey {} has no section", id.0))?
+                .ok_or_else(|| anyhow!("A song of set {} has no section", id.0))?
                 .songs
                 .push(track);
         }

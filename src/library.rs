@@ -27,7 +27,6 @@ use crate::features::repository::FeatureRepository;
 use crate::infra::config::{self, Config};
 use crate::infra::db::Db;
 use crate::infra::paths::Paths;
-use crate::journeys::{Journey, JourneyRepository};
 use crate::modeling::assess_readiness::AssessReadiness;
 use crate::modeling::classify_tracks::ClassifyTracks;
 use crate::modeling::readiness::ReadinessBar;
@@ -37,6 +36,7 @@ use crate::modeling::suggest_candidates::SuggestCandidates;
 use crate::modeling::train_model::TrainModel;
 use crate::modeling::update_model::UpdateModel;
 use crate::search::search_library::SearchLibrary;
+use crate::sets::{Set, SetRepository};
 use crate::updating::library_standing::ReviewStanding;
 use crate::updating::update_library::UpdateLibrary;
 
@@ -124,9 +124,9 @@ impl Library {
         ScoreRepository::new(self.db.conn())
     }
 
-    /// The journeys the user has built.
-    pub fn journeys(&self) -> JourneyRepository<'_> {
-        JourneyRepository::new(self.db.conn())
+    /// The sets the user has built.
+    pub fn sets(&self) -> SetRepository<'_> {
+        SetRepository::new(self.db.conn())
     }
 
     // ── Use cases ───────────────────────────────────────────────────────
@@ -205,28 +205,28 @@ impl Library {
         self.catalog().undo_rating(track_id, label)
     }
 
-    /// Start a journey with the first sections, in one transaction.
-    pub fn create_journey(&self, name: &str) -> Result<Journey> {
+    /// Start a set with the first sections, in one transaction.
+    pub fn create_set(&self, name: &str) -> Result<Set> {
         let tx = self.db.transaction()?;
-        let journey = JourneyRepository::new(&tx).create(name)?;
+        let set = SetRepository::new(&tx).create(name)?;
         tx.commit()?;
-        Ok(journey)
+        Ok(set)
     }
 
-    /// Store the journey as it now is, in one transaction.
-    pub fn save_journey(&self, journey: &Journey) -> Result<()> {
+    /// Store the set as it now is, in one transaction.
+    pub fn save_set(&self, set: &Set) -> Result<()> {
         let tx = self.db.transaction()?;
-        JourneyRepository::new(&tx).replace(journey)?;
+        SetRepository::new(&tx).replace(set)?;
         tx.commit()?;
         Ok(())
     }
 
-    /// Queue the journey as a new home playlist of its songs in order, to
+    /// Queue the set as a new home playlist of its songs in order, to
     /// wait for approval. Sections are not sent: a home playlist is flat.
-    pub fn send_journey(&self, journey: &Journey) -> Result<ChangeId> {
+    pub fn send_set(&self, set: &Set) -> Result<ChangeId> {
         self.waiting_changes().queue(&HomeChange::CreatePlaylist {
-            name: journey.name.clone(),
-            songs: journey.songs().collect(),
+            name: set.name.clone(),
+            songs: set.songs().collect(),
         })
     }
 

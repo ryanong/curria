@@ -1,9 +1,9 @@
-//! Journeys: kept as they are edited, and in a library from before them.
+//! Sets: kept as they are edited, and in a library from before them.
 
 use curria::catalog::home::HomeLibrary;
 use curria::catalog::home::playlist_files::PlaylistFileHome;
 use curria::catalog::{TrackId, TrackMetadata};
-use curria::journeys::Place;
+use curria::sets::Place;
 use curria::{HomeLocation, Library};
 
 fn add_track(library: &Library, path: &str) -> TrackId {
@@ -24,33 +24,33 @@ fn temp_db(name: &str) -> std::path::PathBuf {
 
 #[test]
 fn a_moved_song_is_in_its_new_place_after_reopening() {
-    let path = temp_db("journey-reopen");
+    let path = temp_db("set-reopen");
     let library = Library::open_with(&path, Default::default()).unwrap();
     let a = add_track(&library, "/music/a.mp3");
     let b = add_track(&library, "/music/b.mp3");
-    let mut journey = library.journeys().create("Friday").unwrap();
-    journey.place(a, Place::new(0, 0)).unwrap();
-    journey.place(b, Place::new(0, 1)).unwrap();
-    library.save_journey(&journey).unwrap();
-    journey.place(b, Place::new(2, 0)).unwrap();
-    library.save_journey(&journey).unwrap();
+    let mut set = library.sets().create("Friday").unwrap();
+    set.place(a, Place::new(0, 0)).unwrap();
+    set.place(b, Place::new(0, 1)).unwrap();
+    library.save_set(&set).unwrap();
+    set.place(b, Place::new(2, 0)).unwrap();
+    library.save_set(&set).unwrap();
     drop(library);
 
     let reopened = Library::open_with(&path, Default::default()).unwrap();
-    let stored = reopened.journeys().open(journey.id).unwrap();
+    let stored = reopened.sets().open(set.id).unwrap();
 
-    assert_eq!(stored, journey);
+    assert_eq!(stored, set);
     let _ = std::fs::remove_file(&path);
 }
 
 #[test]
-fn journeys_are_listed_by_name_oldest_first() {
+fn sets_are_listed_by_name_oldest_first() {
     let library = Library::in_memory().unwrap();
-    library.journeys().create("Friday").unwrap();
-    library.journeys().create("Sunday").unwrap();
+    library.sets().create("Friday").unwrap();
+    library.sets().create("Sunday").unwrap();
 
     let names: Vec<_> = library
-        .journeys()
+        .sets()
         .list()
         .unwrap()
         .into_iter()
@@ -61,17 +61,17 @@ fn journeys_are_listed_by_name_oldest_first() {
 }
 
 #[test]
-fn a_deleted_journey_is_gone_and_its_songs_stay_in_the_library() {
+fn a_deleted_set_is_gone_and_its_songs_stay_in_the_library() {
     let library = Library::in_memory().unwrap();
     let a = add_track(&library, "/music/a.mp3");
-    let mut journey = library.journeys().create("Friday").unwrap();
-    journey.place(a, Place::new(0, 0)).unwrap();
-    library.save_journey(&journey).unwrap();
+    let mut set = library.sets().create("Friday").unwrap();
+    set.place(a, Place::new(0, 0)).unwrap();
+    library.save_set(&set).unwrap();
 
-    library.journeys().delete(journey.id).unwrap();
+    library.sets().delete(set.id).unwrap();
 
-    assert!(library.journeys().list().unwrap().is_empty());
-    assert!(library.journeys().open(journey.id).is_err());
+    assert!(library.sets().list().unwrap().is_empty());
+    assert!(library.sets().open(set.id).is_err());
     let tracks: i64 = library
         .db()
         .conn()
@@ -81,8 +81,8 @@ fn a_deleted_journey_is_gone_and_its_songs_stay_in_the_library() {
 }
 
 #[test]
-fn a_library_from_before_journeys_opens_with_none() {
-    let path = temp_db("before-journeys");
+fn a_library_from_before_sets_opens_with_none() {
+    let path = temp_db("before-sets");
     let library = Library::open_with(&path, Default::default()).unwrap();
     library
         .db()
@@ -95,7 +95,7 @@ fn a_library_from_before_journeys_opens_with_none() {
 
     let upgraded = Library::open_with(&path, Default::default()).unwrap();
 
-    assert!(upgraded.journeys().list().unwrap().is_empty());
+    assert!(upgraded.sets().list().unwrap().is_empty());
     let _ = std::fs::remove_file(&path);
 }
 
@@ -137,19 +137,13 @@ fn members(root: &std::path::Path, playlist: &str) -> Vec<String> {
 }
 
 #[test]
-fn a_sent_journey_becomes_a_playlist_in_journey_order_across_sections() {
+fn a_sent_set_becomes_a_playlist_in_set_order_across_sections() {
     let (root, library) = library_at_home("send-order");
-    let mut journey = library.journeys().create("Friday").unwrap();
-    journey
-        .place(song(&library, "c"), Place::new(0, 0))
-        .unwrap();
-    journey
-        .place(song(&library, "a"), Place::new(1, 0))
-        .unwrap();
-    journey
-        .place(song(&library, "d"), Place::new(2, 0))
-        .unwrap();
-    let change = library.send_journey(&journey).unwrap();
+    let mut set = library.sets().create("Friday").unwrap();
+    set.place(song(&library, "c"), Place::new(0, 0)).unwrap();
+    set.place(song(&library, "a"), Place::new(1, 0)).unwrap();
+    set.place(song(&library, "d"), Place::new(2, 0)).unwrap();
+    let change = library.send_set(&set).unwrap();
 
     library.approve_changes().run(&[change]).unwrap();
 
@@ -157,16 +151,12 @@ fn a_sent_journey_becomes_a_playlist_in_journey_order_across_sections() {
 }
 
 #[test]
-fn a_journey_song_gone_from_the_home_is_left_out_and_named() {
+fn a_set_song_gone_from_the_home_is_left_out_and_named() {
     let (root, library) = library_at_home("send-missing");
-    let mut journey = library.journeys().create("Friday").unwrap();
-    journey
-        .place(song(&library, "a"), Place::new(0, 0))
-        .unwrap();
-    journey
-        .place(song(&library, "b"), Place::new(0, 1))
-        .unwrap();
-    let change = library.send_journey(&journey).unwrap();
+    let mut set = library.sets().create("Friday").unwrap();
+    set.place(song(&library, "a"), Place::new(0, 0)).unwrap();
+    set.place(song(&library, "b"), Place::new(0, 1)).unwrap();
+    let change = library.send_set(&set).unwrap();
     std::fs::remove_file(root.join("Music/b.mp3")).unwrap();
 
     let report = library.approve_changes().run(&[change]).unwrap();

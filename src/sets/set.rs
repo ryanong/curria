@@ -1,16 +1,16 @@
-//! A journey: an ordered set of songs in named sections, built by the user.
+//! A set: an ordered set of songs in named sections, built by the user.
 //!
 //! A plain value. Every edit either applies whole or fails and leaves the
-//! journey as it was, so the state layer can keep earlier copies for undo.
+//! set as it was, so the state layer can keep earlier copies for undo.
 
 use anyhow::{Result, bail};
 use std::cmp::Ordering;
 
 use crate::catalog::TrackId;
 
-/// A journey's identity: the `journeys.id` primary key.
+/// A set's identity: the `sets.id` primary key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct JourneyId(pub i64);
+pub struct SetId(pub i64);
 
 /// Where a song goes: before the song now at `index` of `section`, or at the
 /// end when `index` is the section's length.
@@ -42,25 +42,25 @@ impl Section {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Journey {
-    pub id: JourneyId,
+pub struct Set {
+    pub id: SetId,
     pub name: String,
     sections: Vec<Section>,
 }
 
-/// The sections a new journey starts with.
+/// The sections a new set starts with.
 const FIRST_SECTIONS: [&str; 3] = ["Beginning", "Middle", "End"];
 
-impl Journey {
-    /// A new, empty journey with the first sections.
-    pub fn new(id: JourneyId, name: &str) -> Self {
+impl Set {
+    /// A new, empty set with the first sections.
+    pub fn new(id: SetId, name: &str) -> Self {
         let sections = FIRST_SECTIONS.iter().map(|n| Section::named(n)).collect();
         Self::with_sections(id, name, sections)
     }
 
-    /// A journey as it was stored. Panics if it has no section.
-    pub fn with_sections(id: JourneyId, name: &str, sections: Vec<Section>) -> Self {
-        assert!(!sections.is_empty(), "A journey needs a section");
+    /// A set as it was stored. Panics if it has no section.
+    pub fn with_sections(id: SetId, name: &str, sections: Vec<Section>) -> Self {
+        assert!(!sections.is_empty(), "A set needs a section");
         Self {
             id,
             name: name.to_string(),
@@ -89,13 +89,13 @@ impl Journey {
     }
 
     pub fn rename(&mut self, name: &str) -> Result<()> {
-        self.name = required_name(name, "journey")?;
+        self.name = required_name(name, "set")?;
         Ok(())
     }
 
     // ── Songs ───────────────────────────────────────────────────────────
 
-    /// Put `song` at `place`. A song already in the journey moves there,
+    /// Put `song` at `place`. A song already in the set moves there,
     /// so it never appears twice. `place` is read before the song leaves.
     pub fn place(&mut self, song: TrackId, place: Place) -> Result<()> {
         self.check_place(place)?;
@@ -108,10 +108,10 @@ impl Journey {
     }
 
     /// Move `song` one place earlier or later, crossing into the next section
-    /// at either end of its own. At either end of the journey it stays.
+    /// at either end of its own. At either end of the set it stays.
     pub fn nudge(&mut self, song: TrackId, later: bool) -> Result<()> {
         let Some(from) = self.place_of(song) else {
-            bail!("Song {song} is not in the journey");
+            bail!("Song {song} is not in the set");
         };
         match self.neighbouring_place(from, later) {
             Some(place) => self.place(song, place),
@@ -122,7 +122,7 @@ impl Journey {
     /// Move the section holding `song` one place earlier or later.
     pub fn nudge_section_of(&mut self, song: TrackId, later: bool) -> Result<()> {
         let Some(from) = self.place_of(song) else {
-            bail!("Song {song} is not in the journey");
+            bail!("Song {song} is not in the set");
         };
         let to = if later {
             from.section + 1
@@ -152,7 +152,7 @@ impl Journey {
         }
     }
 
-    /// The song before or after `song` in the whole journey.
+    /// The song before or after `song` in the whole set.
     pub fn song_beside(&self, song: TrackId, later: bool) -> Option<TrackId> {
         let songs: Vec<_> = self.songs().collect();
         let index = songs.iter().position(|&s| s == song)?;
@@ -182,7 +182,7 @@ impl Journey {
 
     fn check_place(&self, place: Place) -> Result<()> {
         let Some(section) = self.sections.get(place.section) else {
-            bail!("The journey has no section {}", place.section);
+            bail!("The set has no section {}", place.section);
         };
         if place.index > section.songs.len() {
             bail!("Section '{}' has no place {}", section.name, place.index);
@@ -205,7 +205,7 @@ impl Journey {
     /// Add an empty section before the one now at `index`, or at the end.
     pub fn add_section(&mut self, name: &str, index: usize) -> Result<()> {
         if index > self.sections.len() {
-            bail!("The journey has no place {index} for a section");
+            bail!("The set has no place {index} for a section");
         }
         let name = required_name(name, "section")?;
         self.sections.insert(index, Section::named(&name));
@@ -222,7 +222,7 @@ impl Journey {
     pub fn move_section(&mut self, from: usize, to: usize) -> Result<()> {
         self.section_mut(from)?;
         if to >= self.sections.len() {
-            bail!("The journey has no section {to}");
+            bail!("The set has no section {to}");
         }
         let section = self.sections.remove(from);
         self.sections.insert(to, section);
@@ -234,7 +234,7 @@ impl Journey {
     pub fn remove_section(&mut self, index: usize) -> Result<()> {
         self.section_mut(index)?;
         if self.sections.len() == 1 {
-            bail!("A journey keeps at least one section");
+            bail!("A set keeps at least one section");
         }
         let removed = self.sections.remove(index);
         match index.checked_sub(1) {
@@ -249,7 +249,7 @@ impl Journey {
     fn section_mut(&mut self, index: usize) -> Result<&mut Section> {
         match self.sections.get_mut(index) {
             Some(section) => Ok(section),
-            None => bail!("The journey has no section {index}"),
+            None => bail!("The set has no section {index}"),
         }
     }
 }

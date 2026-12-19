@@ -6,7 +6,7 @@
 use std::path::PathBuf;
 
 use anyhow::{Context as _, Result};
-use curria::journeys::{Direction, KeyFit};
+use curria::sets::{Direction, KeyFit};
 use curria::{Config, Library, ListedTrack, TrackOrder};
 
 const SAMPLES: usize = 5;

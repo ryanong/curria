@@ -1,31 +1,31 @@
-//! A journey being edited, with the earlier versions kept while the app is
+//! A set being edited, with the earlier versions kept while the app is
 //! open so each edit can be undone.
 
 use anyhow::Result;
 
-use crate::journeys::journey::Journey;
+use crate::sets::set::Set;
 
 #[derive(Debug, Clone)]
-pub struct EditedJourney {
-    current: Journey,
-    earlier: Vec<Journey>,
+pub struct EditedSet {
+    current: Set,
+    earlier: Vec<Set>,
 }
 
-impl EditedJourney {
-    pub fn new(journey: Journey) -> Self {
+impl EditedSet {
+    pub fn new(set: Set) -> Self {
         Self {
-            current: journey,
+            current: set,
             earlier: Vec::new(),
         }
     }
 
-    pub fn journey(&self) -> &Journey {
+    pub fn set(&self) -> &Set {
         &self.current
     }
 
-    /// Apply one edit. A failed edit leaves the journey and its history as
+    /// Apply one edit. A failed edit leaves the set and its history as
     /// they were.
-    pub fn edit(&mut self, change: impl FnOnce(&mut Journey) -> Result<()>) -> Result<()> {
+    pub fn edit(&mut self, change: impl FnOnce(&mut Set) -> Result<()>) -> Result<()> {
         let mut changed = self.current.clone();
         change(&mut changed)?;
         let before = std::mem::replace(&mut self.current, changed);
@@ -51,44 +51,44 @@ impl EditedJourney {
 mod tests {
     use super::*;
     use crate::catalog::TrackId;
-    use crate::journeys::journey::{JourneyId, Place};
+    use crate::sets::set::{Place, SetId};
 
     const A: TrackId = TrackId(1);
     const B: TrackId = TrackId(2);
     const C: TrackId = TrackId(3);
 
     #[test]
-    fn undoing_a_move_a_sort_and_a_removal_returns_each_earlier_journey() {
-        let mut journey = Journey::new(JourneyId(1), "Friday");
-        journey.place(A, Place::new(0, 0)).unwrap();
-        journey.place(B, Place::new(0, 1)).unwrap();
-        journey.place(C, Place::new(1, 0)).unwrap();
-        let start = journey.clone();
-        let mut edited = EditedJourney::new(journey);
+    fn undoing_a_move_a_sort_and_a_removal_returns_each_earlier_set() {
+        let mut set = Set::new(SetId(1), "Friday");
+        set.place(A, Place::new(0, 0)).unwrap();
+        set.place(B, Place::new(0, 1)).unwrap();
+        set.place(C, Place::new(1, 0)).unwrap();
+        let start = set.clone();
+        let mut edited = EditedSet::new(set);
         edited.edit(|j| j.place(C, Place::new(0, 0))).unwrap();
-        let after_move = edited.journey().clone();
+        let after_move = edited.set().clone();
         edited
             .edit(|j| {
                 j.sort_within_sections(|a, b| b.cmp(&a));
                 Ok(())
             })
             .unwrap();
-        let after_sort = edited.journey().clone();
+        let after_sort = edited.set().clone();
         edited.edit(|j| j.remove_section(0)).unwrap();
 
         edited.undo();
-        assert_eq!(edited.journey(), &after_sort);
+        assert_eq!(edited.set(), &after_sort);
         edited.undo();
-        assert_eq!(edited.journey(), &after_move);
+        assert_eq!(edited.set(), &after_move);
         edited.undo();
-        assert_eq!(edited.journey(), &start);
+        assert_eq!(edited.set(), &start);
         assert!(!edited.can_undo());
     }
 
     #[test]
     fn a_refused_edit_is_not_kept_for_undo() {
-        let journey = Journey::new(JourneyId(1), "Friday");
-        let mut edited = EditedJourney::new(journey);
+        let set = Set::new(SetId(1), "Friday");
+        let mut edited = EditedSet::new(set);
 
         let refused = edited.edit(|j| j.place(A, Place::new(7, 0)));
 
