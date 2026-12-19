@@ -30,7 +30,12 @@ fn main() -> Result<()> {
         .run(move |cx| {
             gpui_kit::init(cx);
             curria_gui::ui::dress(cx).expect("failed to load the fonts");
-            let state = cx.new(|_| LibraryState::new(queries, jobs, updates, playback));
+            let sidebar_file = paths.db.with_extension("sidebar-collapsed");
+            let state = cx.new(|_| {
+                let mut state = LibraryState::new(queries, jobs, updates, playback);
+                state.remember_sidebar_in(sidebar_file);
+                state
+            });
             forward_events(inbox, state.downgrade(), cx);
             open_main_window(state, cx);
             cx.on_window_closed(|cx, _| cx.quit()).detach();

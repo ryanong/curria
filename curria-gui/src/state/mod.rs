@@ -18,8 +18,10 @@ mod review_action;
 mod reviewed_song;
 mod reviewing;
 mod search;
+mod selection;
 mod set_panel;
 mod set_view;
+mod song_panel;
 mod sounds;
 mod sources;
 mod tag_colours;
@@ -47,7 +49,7 @@ pub use approvals::{Approvals, describe_change};
 pub use counts::{counted, songs, with_thousands};
 pub use job_status::{RunningJob, can_stop, job_name};
 pub use learning::Learning;
-pub use navigation::{Area, Navigation};
+pub use navigation::{Area, Navigation, sidebar_order};
 pub use new_songs::{Confirmation, NewSongs};
 pub use notices::{Notice, describe};
 pub use player::{Loaded, Player, position_of_click};
@@ -55,8 +57,10 @@ pub use playlists::Playlists;
 pub use review_action::{KeyPress, ReviewAction};
 pub use reviewed_song::{ReviewedSong, Standing};
 pub use search::Search;
+pub use selection::SoundSwitch;
 pub use set_panel::{Landing, SetPanel};
 pub use set_view::{SectionView, SetSong, SetView, TagRun};
+pub use song_panel::{Likeness, SongPanel, percent, personal_suggestions, sound_suggestions};
 pub use sounds::{SAVED_GROUP, Sounds, TermGroup};
 pub use sources::{HomeFolders, Sources};
 pub use tag_colours::TagColours;
@@ -102,6 +106,9 @@ pub struct LibraryState {
     sync_is_wanted: bool,
     learning: Learning,
     set: SetPanel,
+    song_panel: SongPanel,
+    /// Where the sidebar's collapsed choice is kept; none in tests.
+    sidebar_file: Option<std::path::PathBuf>,
     notices: Vec<Notice>,
 }
 
@@ -136,6 +143,8 @@ impl LibraryState {
             sync_is_wanted: false,
             learning: Learning::default(),
             set: SetPanel::default(),
+            song_panel: SongPanel::default(),
+            sidebar_file: None,
             notices: Vec::new(),
         }
     }
@@ -224,20 +233,6 @@ impl LibraryState {
         self.rebuild_shown();
     }
 
-    pub fn open_area(&mut self, area: Area) {
-        self.navigation.open(area);
-        if self.is_reviewing() {
-            self.start_reviewing();
-        }
-        if area == Area::Sources {
-            self.refresh_playlists();
-            self.refresh_sources();
-        }
-        if area == Area::Sounds {
-            self.filter_sounds(self.sounds.filter().to_string());
-        }
-    }
-
     // ── Sounds ──────────────────────────────────────────────────────────
 
     pub fn sounds(&self) -> &Sounds {
@@ -286,6 +281,7 @@ impl LibraryState {
     }
 
     fn sound_changed(&mut self) {
+        self.refresh_selected_details();
         self.filter_sounds(self.sounds.filter().to_string());
         if let Some(term) = self.sounds.opened().map(str::to_string) {
             self.open_sound(term);
@@ -408,7 +404,7 @@ impl LibraryState {
         self.send_label(path, tag, fit);
     }
 
-    fn send_label(&mut self, path: String, label: String, fit: Option<u8>) {
+    pub(super) fn send_label(&mut self, path: String, label: String, fit: Option<u8>) {
         let request = self.take_request_id();
         self.queries.send(QueryCommand::Label {
             request,
@@ -479,7 +475,10 @@ impl LibraryState {
                 let (reviewing, before) = (self.is_reviewing(), self.open_new_song());
                 self.new_songs
                     .receive(request, songs, &self.tracks, reviewing);
-                self.play_open_song_unless(before);
+                // The first song waits for the user to press play.
+                if before.is_some() {
+                    self.play_open_song_unless(before);
+                }
             }
             Event::RatingUndone { .. }
             | Event::RatedTogether { .. }
@@ -523,6 +522,7 @@ impl LibraryState {
             Event::SoundTerms { request, terms } => self.sounds.receive_terms(request, terms),
             Event::SoundSongs { request, songs } => self.sounds.receive_songs(request, songs),
             Event::SoundChanged { .. } => self.sound_changed(),
+            Event::SongDetails { request, details } => self.song_details_arrived(request, details),
             Event::Error { request, error } => self.query_failed(request, error),
             Event::JobProgress { update, .. } => {
                 if let Some(job) = &mut self.running_job {
@@ -562,6 +562,7 @@ impl LibraryState {
     }
 
     fn rating_changed(&mut self) {
+        self.refresh_selected_details();
         self.updates.send(UpdateSignal::Rated);
         self.refresh_tracks();
     }

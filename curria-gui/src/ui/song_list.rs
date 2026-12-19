@@ -9,18 +9,20 @@ use gpui_kit::{
     Styled as _, Window, div, px, rgb,
 };
 
-use crate::look::{self, ACCENT, ON_ACCENT, RAISED, SURFACE, TEXT, TEXT_MUTED, TEXT_SOFT};
+use crate::look::{
+    self, ACCENT, ON_ACCENT, RAISED, SELECTED, SURFACE, TEXT, TEXT_MUTED, TEXT_SOFT,
+};
 use crate::state::{LibraryState, TrackRow};
 use crate::track_column::{Sorting, TrackColumn};
 use crate::ui::controls::{PlayButton, outlined_button};
 use crate::ui::set_drag::{DragPreview, DraggedSong};
 use crate::ui::shape::{IntensityShape, Pick, Progress};
-use crate::ui::tag_chip::{suggestion, tag_name};
+use crate::ui::tag_chip::tag_pill;
 
 pub const ROW_HEIGHT: f32 = 60.0;
 pub const HEADER_HEIGHT: f32 = 36.0;
 const GAP: f32 = 14.0;
-const NARROWEST_SONG: f32 = 200.0;
+const NARROWEST_SONG: f32 = 150.0;
 
 /// What sits side by side in a row. Title and artist share a place, as do
 /// tags and the suggestion, and each can still be sorted by.
@@ -30,17 +32,19 @@ enum Place {
     Song,
     Feel,
     Shape,
+    Tempo,
     Key,
     Length,
     Set,
 }
 
 impl Place {
-    const ALL: [Place; 7] = [
+    const ALL: [Place; 8] = [
         Self::Play,
         Self::Song,
         Self::Feel,
         Self::Shape,
+        Self::Tempo,
         Self::Key,
         Self::Length,
         Self::Set,
@@ -52,6 +56,7 @@ impl Place {
             Self::Song => &[TrackColumn::Title, TrackColumn::Artist],
             Self::Feel => &[TrackColumn::Tags, TrackColumn::Suggestion],
             Self::Shape => &[TrackColumn::Shape],
+            Self::Tempo => &[TrackColumn::Tempo],
             Self::Key => &[TrackColumn::Key],
             Self::Length => &[TrackColumn::Length],
         }
@@ -77,9 +82,10 @@ impl Place {
                     .sum();
                 (list_width - others).max(NARROWEST_SONG)
             }
-            Self::Feel => 200.0 + GAP,
-            Self::Shape => 84.0 + GAP,
-            Self::Key => 110.0 + GAP,
+            Self::Feel => 160.0 + GAP,
+            Self::Shape => 70.0 + GAP,
+            Self::Tempo => 48.0 + GAP,
+            Self::Key => 64.0 + GAP,
             Self::Length => 72.0 + GAP,
             Self::Set => 48.0,
         }
@@ -109,6 +115,16 @@ impl SongList {
 
     pub fn is_showing(&self, tracks: &Arc<Vec<ListedTrack>>) -> bool {
         Arc::ptr_eq(&self.tracks, tracks)
+    }
+
+    /// Whether these are the songs shown, in the same order.
+    pub fn shows_the_same(&self, tracks: &[ListedTrack]) -> bool {
+        self.tracks.len() == tracks.len()
+            && self
+                .tracks
+                .iter()
+                .zip(tracks)
+                .all(|(shown, track)| shown.track.id() == track.track.id())
     }
 
     pub fn show(&mut self, tracks: Arc<Vec<ListedTrack>>) {
@@ -241,18 +257,18 @@ impl SongList {
             .into_any_element()
     }
 
+    /// Two tags at most, as small pills, so every row is the same height.
     fn feel(&self, row: &TrackRow, cx: &App) -> AnyElement {
         let colours = self.state.read(cx).tag_colours();
         div()
             .flex()
-            .flex_wrap()
             .gap_x(px(6.))
+            .overflow_hidden()
             .children(
-                row.tags
+                row.top_tags()
                     .iter()
-                    .map(|tag| tag_name(tag, colours.of(&tag.name))),
+                    .map(|tag| tag_pill(tag, colours.of(&tag.name))),
             )
-            .children(row.suggestion_words().map(suggestion))
             .into_any_element()
     }
 
@@ -321,17 +337,32 @@ impl TableDelegate for SongList {
         cx: &mut Context<TableState<Self>>,
     ) -> Stateful<Div> {
         let row = self.row(row_ix);
-        let loaded = self.state.read(cx).player().has_loaded(row.id);
+        let id = row.id;
+        let state = self.state.read(cx);
+        let selected = state.navigation().selected() == Some(id);
+        let loaded = state.player().has_loaded(id);
         let dragged = DraggedSong {
-            id: row.id,
+            id,
             title: row.title.clone().into(),
         };
+        let select = self.state.clone();
         let row = div()
             .id(("row", row_ix))
+            .cursor_pointer()
+            .on_click(move |_, _, cx: &mut App| {
+                select.update(cx, |state, cx| {
+                    state.select_song(id);
+                    cx.notify();
+                })
+            })
             .on_drag(dragged, |song, _, _, cx| {
                 cx.new(|_| DragPreview::of(song.title.clone()))
             });
-        if loaded { row.bg(rgb(SURFACE)) } else { row }
+        match (selected, loaded) {
+            (true, _) => row.bg(rgb(SELECTED)),
+            (false, true) => row.bg(rgb(SURFACE)),
+            (false, false) => row,
+        }
     }
 
     fn render_td(
@@ -362,6 +393,7 @@ impl TableDelegate for SongList {
                 .text_size(px(look::size::SMALL))
                 .text_color(rgb(TEXT_SOFT))
                 .child(self.state.read(cx).key_words(row.id, &row.key)),
+            Place::Tempo => cell.text_color(rgb(TEXT_SOFT)).child(row.tempo()),
             Place::Length => cell.text_color(rgb(TEXT_SOFT)).child(row.length()),
             Place::Set => cell.child(self.set_button(row, cx)),
         }

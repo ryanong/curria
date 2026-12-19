@@ -7,10 +7,10 @@ use objc2_core_foundation::{CFArray, CFData, CFDictionary, CFRetained, CFString,
 
 type KeyCode = u16;
 
-/// The virtual key codes of Q W E R T, A S D F G and Z X C V B on a US
-/// keyboard. A code names a position, whatever the layout types there.
-pub(super) const LEFT_HAND: [KeyCode; super::KEYED_TAGS] =
-    [12, 13, 14, 15, 17, 0, 1, 2, 3, 5, 6, 7, 8, 9, 11];
+/// The virtual key codes of Y U I O P, H J K L and N M on a US keyboard. A
+/// code names a position, whatever the layout types there.
+pub(super) const RIGHT_HAND: [KeyCode; super::KEYED_SOUNDS] =
+    [16, 32, 34, 31, 35, 4, 38, 40, 37, 45, 46];
 
 const KEY_DOWN: u16 = 0;
 const NO_MODIFIERS: u32 = 0;

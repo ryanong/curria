@@ -44,6 +44,30 @@ fn a_moved_song_is_in_its_new_place_after_reopening() {
 }
 
 #[test]
+fn a_song_knows_its_section_and_place_in_each_set() {
+    let library = Library::in_memory().unwrap();
+    let a = add_track(&library, "/music/a.mp3");
+    let b = add_track(&library, "/music/b.mp3");
+    let mut set = library.sets().create("Sunday Wave").unwrap();
+    set.place(a, Place::new(1, 0)).unwrap();
+    set.place(b, Place::new(1, 1)).unwrap();
+    library.save_set(&set).unwrap();
+    let middle = set.sections()[1].name.clone();
+
+    let places = library.sets().places_of(b).unwrap();
+
+    assert_eq!(places.len(), 1);
+    assert_eq!(
+        (
+            places[0].set_name.as_str(),
+            places[0].section.as_str(),
+            places[0].place
+        ),
+        ("Sunday Wave", middle.as_str(), 2)
+    );
+}
+
+#[test]
 fn sets_are_listed_by_name_oldest_first() {
     let library = Library::in_memory().unwrap();
     library.sets().create("Friday").unwrap();
@@ -189,4 +213,19 @@ fn a_library_from_when_sets_were_journeys_keeps_its_sets() {
 
     assert_eq!(upgraded.sets().open(set.id).unwrap(), set);
     let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn a_songs_details_list_its_sets_and_when_it_was_added() {
+    let library = Library::in_memory().unwrap();
+    let song = add_track(&library, "/music/a.mp3");
+    let mut set = library.sets().create("Sunday Wave").unwrap();
+    set.place(song, Place::new(0, 0)).unwrap();
+    library.save_set(&set).unwrap();
+
+    let details = library.song_details(song).unwrap();
+
+    assert_eq!(details.sets[0].set_name, "Sunday Wave");
+    assert!(!details.added_at.is_empty());
+    assert!(details.sounds.is_empty());
 }

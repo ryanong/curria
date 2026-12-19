@@ -26,7 +26,7 @@ Use cases MUST run on worker threads, never on the UI thread. Fast operations (l
 - **THEN** the search area shows that a result is pending, and the rest of the window stays interactive
 
 ### Requirement: Browse tracks in a virtualized table
-The app MUST show the library's tracks in a table that renders only visible rows, with at least title, artist, tags, unrated suggestion, intensity, key and length. Clicking a column header MUST sort by that column. The table MUST be filterable by label.
+The app MUST show the library's tracks in a table that renders only visible rows, with at least title, artist, up to two tags, intensity, BPM, key and length. Clicking a column header MUST sort by that column. Clicking a row MUST select the song and show it in the song details panel. The table MUST be filterable by label.
 
 #### Scenario: Large library
 - **WHEN** the library holds 5,000 tracks
@@ -36,6 +36,9 @@ The app MUST show the library's tracks in a table that renders only visible rows
 - **WHEN** the user selects a label filter
 - **THEN** only tracks carrying that label are listed
 
+#### Scenario: Two tags shown
+- **WHEN** a song is FLOWING and partly LYRICAL and STILL is suggested
+- **THEN** its row shows FLOWING and LYRICAL
 ### Requirement: Search the library
 The app MUST let the user enter a free-text query and show ranked semantic search hits. Selecting a hit MUST select that track.
 
@@ -101,8 +104,19 @@ An error from any use case MUST be shown to the user, and MUST NOT close the win
 - **THEN** the app shows that no labeled tracks are available, and remains usable
 
 ### Requirement: Navigate between areas
-The app MUST let the user move between Library, New songs, Tags and Sources, MUST show which one is open, and MUST open on Library. Moving MUST NOT interrupt running jobs or playback, and returning MUST show the area as it was left.
+The app MUST show a sidebar on every screen with Library and New songs, then the user's sets, personal tags and sound tags each as a list, then Sources. New songs MUST show how many songs wait to be confirmed. Choosing a set or tag MUST open it. The open area MUST be marked. The app MUST open on Library. Moving MUST NOT interrupt running jobs or playback, and returning MUST show the area as it was left.
 
 #### Scenario: Returning to a search
-- **WHEN** the user searches in Library, opens Tags, and returns
+- **WHEN** the user searches in Library, opens a personal tag, and returns
 - **THEN** the search and its results are still there
+
+#### Scenario: Open a set from the sidebar
+- **WHEN** the user chooses "Sunday Wave" under Sets
+- **THEN** the set opens and "Sunday Wave" is marked in the sidebar
+
+### Requirement: Collapsible sidebar
+The sidebar MUST collapse to icons and expand again, and MUST stay in view while the content scrolls. The choice MUST be kept when the app is reopened.
+
+#### Scenario: Collapse
+- **WHEN** the user collapses the sidebar
+- **THEN** the content area widens and every destination is still reachable

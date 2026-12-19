@@ -36,8 +36,8 @@ use crate::modeling::suggest_candidates::SuggestCandidates;
 use crate::modeling::train_model::TrainModel;
 use crate::modeling::update_model::UpdateModel;
 use crate::search::search_library::SearchLibrary;
-use crate::sets::{Set, SetRepository};
-use crate::sound_tags::membership::SoundTags;
+use crate::sets::{Set, SetRepository, SongPlace};
+use crate::sound_tags::membership::{SongSound, SoundTags};
 use crate::updating::library_standing::ReviewStanding;
 use crate::updating::update_library::UpdateLibrary;
 
@@ -45,6 +45,17 @@ use crate::updating::update_library::UpdateLibrary;
 ///
 /// Holds a single SQLite connection, so it is `Send` but not `Sync`: share it
 /// across threads by moving it, not by reference.
+/// What the song details panel shows beyond the song's own row.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SongDetails {
+    pub track_id: TrackId,
+    /// When it joined the library, as SQLite wrote it (UTC).
+    pub added_at: String,
+    /// Every saved sound tag, most alike first.
+    pub sounds: Vec<SongSound>,
+    pub sets: Vec<SongPlace>,
+}
+
 pub struct Library {
     db: Db,
     config: Config,
@@ -246,6 +257,16 @@ impl Library {
     /// Sound tags: vetted terms a song has by CLAP likeness.
     pub fn sound_tags(&self) -> SoundTags<'_> {
         SoundTags::new(&self.db)
+    }
+
+    /// When the song was added, its sound tags and its places in sets.
+    pub fn song_details(&self, track_id: TrackId) -> Result<SongDetails> {
+        Ok(SongDetails {
+            track_id,
+            added_at: self.catalog().added_at(track_id)?,
+            sounds: self.sound_tags().of_song(track_id)?,
+            sets: self.sets().places_of(track_id)?,
+        })
     }
 
     pub fn search(&self) -> SearchLibrary<'_> {

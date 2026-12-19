@@ -29,6 +29,15 @@ pub struct SoundSong {
     pub switched: bool,
 }
 
+/// A saved sound tag beside one song: how alike they are, and whether the
+/// song has it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SongSound {
+    pub term: String,
+    pub likeness: f32,
+    pub has_sound: bool,
+}
+
 /// Songs that joined or left a sound tag since its members were last recorded.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct MembershipChange {
@@ -118,6 +127,36 @@ impl<'a> SoundTags<'a> {
     pub fn songs(&self, term: &str) -> Result<Vec<SoundSong>> {
         let term = self.term(term)?;
         self.songs_from(term, &self.library_means()?)
+    }
+
+    /// Every saved sound tag with the song's likeness to it, most alike
+    /// first. None for a song not heard yet.
+    pub fn of_song(&self, track_id: TrackId) -> Result<Vec<SongSound>> {
+        let Some(song) = EmbeddingRepository::new(self.db.conn()).mean_embedding(track_id)? else {
+            return Ok(Vec::new());
+        };
+        let mut sounds = self
+            .saved()?
+            .iter()
+            .map(|text| self.song_sound(self.term(text)?, track_id, &song))
+            .collect::<Result<Vec<_>>>()?;
+        sounds.sort_by(|a, b| b.likeness.total_cmp(&a.likeness));
+        Ok(sounds)
+    }
+
+    fn song_sound(&self, term: &Term, track_id: TrackId, song: &[f32]) -> Result<SongSound> {
+        let embedding = self.term_embedding(&term.text)?;
+        let likeness = whole_track_similarities(&embedding, &[(track_id, song.to_vec())])[0].score;
+        let switch = self
+            .repository()
+            .switches(&term.text)?
+            .get(&track_id)
+            .copied();
+        Ok(SongSound {
+            term: term.text.clone(),
+            likeness,
+            has_sound: switch.unwrap_or(likeness >= term.threshold),
+        })
     }
 
     /// The songs that have `term`.

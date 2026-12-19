@@ -1,5 +1,5 @@
-//! The keys tags have on the New songs screen. They belong to positions on the
-//! keyboard, so their letters depend on the user's layout.
+//! The keys tags and sound tags have on the New songs screen. They belong to
+//! positions on the keyboard, so their letters depend on the user's layout.
 
 #[cfg(target_os = "macos")]
 mod mac_layout;
@@ -7,38 +7,54 @@ mod mac_layout;
 #[cfg(target_os = "macos")]
 pub use mac_layout::Layout;
 
-pub const KEYED_TAGS: usize = 15;
+/// Tags on New songs have the number keys, 1 to 9 then 0.
+pub const KEYED_TAGS: usize = 10;
+/// Sound tags on New songs have the right hand's letters.
+pub const KEYED_SOUNDS: usize = 11;
 
-const QWERTY: &str = "QWERTASDFGZXCVB";
+const NUMBERS: &str = "1234567890";
+const RIGHT_HAND_QWERTY: &str = "YUIOPHJKLNM";
 
-/// The letters at the left hand's 15 positions: five in the top row, then five
-/// in the middle and five in the bottom row.
+/// The characters at a row of keyboard positions. Each position's character
+/// depends on the user's layout.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TagKeys([Option<char>; KEYED_TAGS]);
+pub struct TagKeys(Vec<Option<char>>);
 
 impl TagKeys {
-    pub fn qwerty() -> Self {
-        let mut letters = QWERTY.chars();
-        Self(std::array::from_fn(|_| letters.next()))
+    /// The number row, which every layout keeps in place.
+    pub fn numbers() -> Self {
+        Self(NUMBERS.chars().map(Some).collect())
     }
 
-    /// The letters of the layout in use. Call it on the main thread.
+    pub fn right_hand_qwerty() -> Self {
+        Self(RIGHT_HAND_QWERTY.chars().map(Some).collect())
+    }
+
+    /// The right hand's letters in the layout in use. Call it on the main
+    /// thread.
     #[cfg(target_os = "macos")]
-    pub fn of_current_layout() -> Self {
-        Layout::current().map_or_else(Self::qwerty, |layout| Self::of(&layout))
+    pub fn right_hand_of_current_layout() -> Self {
+        Layout::current().map_or_else(Self::right_hand_qwerty, |layout| {
+            Self::right_hand_of(&layout)
+        })
     }
 
     #[cfg(not(target_os = "macos"))]
-    pub fn of_current_layout() -> Self {
-        Self::qwerty()
+    pub fn right_hand_of_current_layout() -> Self {
+        Self::right_hand_qwerty()
     }
 
     #[cfg(target_os = "macos")]
-    pub fn of(layout: &Layout) -> Self {
-        Self(mac_layout::LEFT_HAND.map(|key| layout.letter_at(key)))
+    pub fn right_hand_of(layout: &Layout) -> Self {
+        Self(
+            mac_layout::RIGHT_HAND
+                .iter()
+                .map(|&key| layout.letter_at(key))
+                .collect(),
+        )
     }
 
-    /// The letter to show on the nth tag, if it has a key.
+    /// The character to show on the nth tag, if it has a key.
     pub fn letter(&self, nth: usize) -> Option<char> {
         self.0.get(nth).copied().flatten()
     }
@@ -57,10 +73,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_sixteenth_tag_has_no_key() {
-        let keys = TagKeys::qwerty();
+    fn an_eleventh_tag_has_no_number() {
+        let keys = TagKeys::numbers();
 
-        assert_eq!(keys.letter(14), Some('B'));
-        assert_eq!(keys.letter(15), None);
+        assert_eq!(keys.letter(9), Some('0'));
+        assert_eq!(keys.letter(10), None);
     }
 }

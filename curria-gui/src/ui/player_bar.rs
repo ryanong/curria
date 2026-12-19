@@ -179,6 +179,22 @@ impl PlayerBar {
             .into_any_element()
     }
 
+    fn render_key_and_tempo(&self, row: &TrackRow, cx: &App) -> AnyElement {
+        let key = self.state.read(cx).key_words(row.id, &row.key);
+        let tempo = row.tempo();
+        let words: Vec<String> = [key, tempo.clone()]
+            .into_iter()
+            .zip(["", " BPM"])
+            .filter(|(value, _)| !value.is_empty())
+            .map(|(value, unit)| format!("{value}{unit}"))
+            .collect();
+        div()
+            .flex_none()
+            .text_color(rgb(TEXT_SOFT))
+            .child(words.join(" · "))
+            .into_any_element()
+    }
+
     fn render_tags(&self, row: &TrackRow, cx: &App) -> Vec<AnyElement> {
         let colours = self.state.read(cx).tag_colours();
         row.tags
@@ -211,6 +227,7 @@ impl PlayerBar {
                             .child(row.artist.clone()),
                     ),
             )
+            .child(self.render_key_and_tempo(&row, cx))
             .child(self.render_shape(&row, cx))
             .child(
                 h_flex()

@@ -85,6 +85,15 @@ impl<'a> CatalogRepository<'a> {
         Self { conn }
     }
 
+    /// When the song joined the library, as SQLite wrote it (UTC).
+    pub fn added_at(&self, track_id: TrackId) -> Result<String> {
+        Ok(self.conn.query_row(
+            "SELECT created_at FROM tracks WHERE id = ?1",
+            params![track_id],
+            |row| row.get(0),
+        )?)
+    }
+
     // ── Tracks ──────────────────────────────────────────────────────────
 
     /// Insert or update a track from imported metadata.

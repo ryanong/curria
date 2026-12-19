@@ -286,3 +286,33 @@ fn a_saved_term_is_marked_saved() {
     let piano = &sound_tags.terms("piano").unwrap()[0];
     assert!(piano.saved);
 }
+
+#[test]
+fn a_songs_saved_sound_tags_are_listed_most_alike_first() {
+    let library = Library::in_memory().unwrap();
+    let song = add_song(&library, "keys", [0.3, 0.954, 0.0]);
+    let sound_tags = sound_tags(&library);
+    sound_tags.save("tribal drums").unwrap();
+    sound_tags.save("piano").unwrap();
+
+    let sounds = sound_tags.of_song(song).unwrap();
+
+    let listed: Vec<_> = sounds
+        .iter()
+        .map(|s| (s.term.as_str(), s.has_sound))
+        .collect();
+    assert_eq!(listed, [("piano", true), ("tribal drums", false)]);
+}
+
+#[test]
+fn a_sound_switched_off_for_a_song_is_not_on_it() {
+    let library = Library::in_memory().unwrap();
+    let song = add_song(&library, "keys", [0.0, 1.0, 0.0]);
+    let sound_tags = sound_tags(&library);
+    sound_tags.save("piano").unwrap();
+    sound_tags.switch("piano", song, false).unwrap();
+
+    let sounds = sound_tags.of_song(song).unwrap();
+
+    assert!(!sounds[0].has_sound);
+}

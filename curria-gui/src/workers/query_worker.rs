@@ -158,6 +158,11 @@ pub enum QueryCommand {
         request: RequestId,
         change: SoundChange,
     },
+    /// When a song was added, its sound tags and its places in sets.
+    SongDetails {
+        request: RequestId,
+        track: TrackId,
+    },
 }
 
 /// What the user does to a sound tag.
@@ -441,6 +446,11 @@ impl Answerer {
             QueryCommand::ChangeSound { request, change } => {
                 reply(request, change_sound(library, change), |()| {
                     Event::SoundChanged { request }
+                })
+            }
+            QueryCommand::SongDetails { request, track } => {
+                reply(request, library.song_details(track), |details| {
+                    Event::SongDetails { request, details }
                 })
             }
             QueryCommand::SaveSet { request, set } => {

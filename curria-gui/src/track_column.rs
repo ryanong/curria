@@ -11,6 +11,7 @@ pub enum TrackColumn {
     Suggestion,
     Shape,
     Key,
+    Tempo,
     Length,
 }
 
@@ -23,6 +24,7 @@ impl TrackColumn {
             Self::Suggestion => "Suggestion",
             Self::Shape => "Intensity",
             Self::Key => "Key",
+            Self::Tempo => "BPM",
             Self::Length => "Length",
         }
     }
@@ -35,6 +37,7 @@ impl TrackColumn {
                 .overall_intensity()
                 .partial_cmp(&b.overall_intensity())
                 .unwrap_or(Ordering::Equal),
+            Self::Tempo => a.bpm.partial_cmp(&b.bpm).unwrap_or(Ordering::Equal),
             Self::Length => a
                 .duration_secs
                 .partial_cmp(&b.duration_secs)
@@ -62,7 +65,7 @@ impl TrackColumn {
                 .map(|suggestion| suggestion.tag.clone())
                 .unwrap_or_default(),
             Self::Key => row.key.clone(),
-            Self::Shape | Self::Length => String::new(),
+            Self::Shape | Self::Tempo | Self::Length => String::new(),
         }
     }
 }
@@ -113,6 +116,18 @@ mod tests {
         let unknown = listed(2, &[]);
 
         let order = TrackColumn::Length.compare(&TrackRow::of(&unknown), &TrackRow::of(&long));
+
+        assert_eq!(order, Ordering::Less);
+    }
+
+    #[test]
+    fn songs_sort_by_tempo_as_numbers() {
+        let mut slow = listed(1, &[]);
+        slow.track.tags.bpm = Some(90.0);
+        let mut fast = listed(2, &[]);
+        fast.track.tags.bpm = Some(124.0);
+
+        let order = TrackColumn::Tempo.compare(&TrackRow::of(&slow), &TrackRow::of(&fast));
 
         assert_eq!(order, Ordering::Less);
     }

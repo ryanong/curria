@@ -13,6 +13,7 @@ pub struct TrackRow {
     pub suggestion: Option<Suggestion>,
     pub intensity: Option<[f32; SHAPE_PARTS]>,
     pub key: String,
+    pub bpm: Option<f64>,
     pub duration_secs: Option<f64>,
 }
 
@@ -53,6 +54,7 @@ impl TrackRow {
                 .clone()
                 .or_else(|| listed.track.tags.key.clone())
                 .unwrap_or_default(),
+            bpm: listed.track.tags.bpm,
             duration_secs: listed.track.source.duration_secs,
         }
     }
@@ -60,6 +62,25 @@ impl TrackRow {
     pub fn overall_intensity(&self) -> Option<f32> {
         self.intensity
             .map(|parts| parts.iter().sum::<f32>() / SHAPE_PARTS as f32)
+    }
+
+    /// "124", or nothing when the tempo is unknown.
+    pub fn tempo(&self) -> String {
+        self.bpm
+            .map(|bpm| format!("{}", bpm.round()))
+            .unwrap_or_default()
+    }
+
+    /// The two tags a table row has room for: the song's own, those it fully
+    /// has first, then the suggestion if room is left.
+    pub fn top_tags(&self) -> Vec<RowTag> {
+        let mut tags = self.tags.clone();
+        tags.sort_by_key(|tag| tag.partly);
+        let suggested = self.suggestion.as_ref().map(|suggestion| RowTag {
+            name: suggestion.tag.clone(),
+            partly: false,
+        });
+        tags.into_iter().chain(suggested).take(2).collect()
     }
 
     pub fn length(&self) -> String {
@@ -219,6 +240,33 @@ mod tests {
             row.suggestion.map(|suggestion| suggestion.tag),
             Some("FLOWING".into())
         );
+    }
+
+    #[test]
+    fn a_row_shows_the_songs_own_tags_before_a_suggestion() {
+        let track = with_fit(with_fit(listed(1, &[]), "LYRICAL", 3), "FLOWING", 5);
+        let track = with_suggestion(track, "STILL");
+
+        let names: Vec<_> = TrackRow::of(&track)
+            .top_tags()
+            .into_iter()
+            .map(|tag| tag.name)
+            .collect();
+
+        assert_eq!(names, ["FLOWING", "LYRICAL"]);
+    }
+
+    #[test]
+    fn a_song_with_one_tag_shows_its_suggestion_beside_it() {
+        let track = with_suggestion(with_fit(listed(1, &[]), "FLOWING", 5), "STILL");
+
+        let names: Vec<_> = TrackRow::of(&track)
+            .top_tags()
+            .into_iter()
+            .map(|tag| tag.name)
+            .collect();
+
+        assert_eq!(names, ["FLOWING", "STILL"]);
     }
 
     #[test]

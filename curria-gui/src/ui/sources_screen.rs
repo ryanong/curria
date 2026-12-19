@@ -50,8 +50,7 @@ impl SourcesScreen {
 
     /// The user may be back from closing their DJ app, or changing a playlist.
     fn look_again(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if window.is_window_active() && self.state.read(cx).navigation().current() == Area::Sources
-        {
+        if window.is_window_active() && self.state.read(cx).navigation().is_open(&Area::Sources) {
             self.state.update(cx, |state, _| {
                 state.refresh_playlists();
                 state.refresh_sources();

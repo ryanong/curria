@@ -9,4 +9,4 @@ pub use next_song::{Direction, KeyFit, SIMILAR_WITHIN};
 pub use set::{Place, Section, Set, SetId};
 pub mod repository;
 
-pub use repository::{SetEntry, SetRepository};
+pub use repository::{SetEntry, SetRepository, SongPlace};

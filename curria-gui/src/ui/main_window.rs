@@ -1,30 +1,36 @@
-use gpui_kit::base::v_flex;
+use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Div, Entity, InteractiveElement as _, IntoElement,
+    AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, Styled as _, Subscription, Window, div,
-    prelude::FluentBuilder as _, px, rgb,
+    prelude::FluentBuilder as _, px, relative, rgb,
 };
 
 use crate::look::{self, BACKGROUND, PAGE_MARGIN, TEXT};
 use crate::state::{Area, LibraryState, Notice};
 use crate::ui::job_bar::JobBar;
 use crate::ui::library_screen::LibraryScreen;
-use crate::ui::nav_bar::NavBar;
+use crate::ui::new_songs_list::NewSongsList;
 use crate::ui::new_songs_screen::NewSongsScreen;
 use crate::ui::player_bar::PlayerBar;
+use crate::ui::sidebar::{self, Sidebar};
+use crate::ui::song_details::{self, SongDetailsView};
 use crate::ui::sounds_screen::SoundsScreen;
 use crate::ui::sources_screen::SourcesScreen;
+use crate::ui::tag_songs::TagSongs;
 use crate::ui::tags_screen::TagsScreen;
 use crate::ui::teach_screen::TeachScreen;
 
 pub struct MainWindow {
     state: Entity<LibraryState>,
-    nav_bar: Entity<NavBar>,
+    sidebar: Entity<Sidebar>,
     job_bar: Entity<JobBar>,
     library: Entity<LibraryScreen>,
     new_songs: Entity<NewSongsScreen>,
+    new_songs_list: Entity<NewSongsList>,
+    tag_songs: Entity<TagSongs>,
+    details: Entity<SongDetailsView>,
     tags: Entity<TagsScreen>,
     sounds: Entity<SoundsScreen>,
     teach: Entity<TeachScreen>,
@@ -42,14 +48,20 @@ impl MainWindow {
             state.refresh_readiness();
             state.open_latest_set();
             state.refresh_sources();
+            state.filter_sounds(String::new());
         });
         let job_bar = cx.new(|cx| JobBar::new(state.clone(), cx));
+        let new_songs = cx.new(|cx| NewSongsScreen::new(state.clone(), window, cx));
         Self {
-            nav_bar: cx.new(|cx| NavBar::new(state.clone(), cx)),
+            sidebar: cx.new(|cx| Sidebar::new(state.clone(), cx)),
+            new_songs_list: cx.new(|cx| NewSongsList::new(state.clone(), cx)),
+            tag_songs: cx.new(|cx| TagSongs::new(state.clone(), window, cx)),
+            details: cx
+                .new(|cx| SongDetailsView::new(state.clone(), new_songs.clone(), window, cx)),
+            new_songs,
             sources: cx.new(|cx| SourcesScreen::new(state.clone(), job_bar.clone(), window, cx)),
             job_bar,
             library: cx.new(|cx| LibraryScreen::new(state.clone(), window, cx)),
-            new_songs: cx.new(|cx| NewSongsScreen::new(state.clone(), window, cx)),
             tags: cx.new(|cx| TagsScreen::new(state.clone(), cx)),
             sounds: cx.new(|cx| SoundsScreen::new(state.clone(), window, cx)),
             teach: cx.new(|cx| TeachScreen::new(state.clone(), cx)),
@@ -79,44 +91,106 @@ impl MainWindow {
         cx.notify();
     }
 
-    fn area(&self, area: Area) -> AnyElement {
+    /// The main column of the open area.
+    fn main(&self, area: &Area) -> AnyElement {
         match area {
-            Area::Library => self.library.clone().into_any_element(),
-            Area::NewSongs => self.new_songs.clone().into_any_element(),
+            Area::Library | Area::Set(_) => self.library.clone().into_any_element(),
+            Area::NewSongs => self.new_songs_list.clone().into_any_element(),
             Area::Tags => self.tags.clone().into_any_element(),
+            Area::PersonalTag(_) | Area::SoundTag(_) => self.tag_songs.clone().into_any_element(),
             Area::Sounds => self.sounds.clone().into_any_element(),
             Area::Sources => self.sources.clone().into_any_element(),
         }
     }
 
     /// A running job stays in sight, with its Stop button, wherever the user goes.
-    fn job_in_progress(&self, open: Area, cx: &App) -> Option<AnyElement> {
+    fn job_in_progress(&self, open: &Area, cx: &App) -> Option<AnyElement> {
         let running = self.state.read(cx).running_job().is_some();
-        (running && open != Area::Sources).then(|| {
+        (running && open != &Area::Sources).then(|| {
             div()
                 .px(px(PAGE_MARGIN))
-                .pb(px(8.))
+                .pt(px(12.))
                 .child(self.job_bar.clone())
                 .into_any_element()
         })
     }
 
-    fn render_areas(&self, window: Div, cx: &App) -> Div {
-        let open = self.state.read(cx).navigation().current();
-        window
-            .child(self.nav_bar.clone())
-            .children(self.job_in_progress(open, cx))
+    /// The main column and, for an area that lists songs, the song details
+    /// beside it. On a narrow window the details go below.
+    fn render_content(&self, open: &Area, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let main = div()
+            .min_w_0()
+            .min_h_0()
+            .overflow_hidden()
+            .child(self.main(open));
+        if !open.lists_songs() {
+            return main.size_full().into_any_element();
+        }
+        let width = self.content_width(window, cx);
+        let side_by_side = width >= 2.0 * song_details::MIN_WIDTH;
+        self.fit_tables(width, side_by_side, cx);
+        let details = div()
+            .flex_1()
+            .min_w(px(song_details::MIN_WIDTH))
+            .min_h_0()
+            .child(self.details.clone());
+        if side_by_side {
+            h_flex()
+                .size_full()
+                .items_stretch()
+                .child(main.w(relative(2.0 / 3.0)).flex_none().h_full())
+                .child(details.h_full())
+                .into_any_element()
+        } else {
+            v_flex()
+                .size_full()
+                .child(main.flex_1().w_full())
+                .child(details.flex_1().w_full())
+                .into_any_element()
+        }
+    }
+
+    fn content_width(&self, window: &Window, cx: &App) -> f32 {
+        let collapsed = self.state.read(cx).navigation().is_collapsed();
+        f32::from(window.viewport_size().width) - sidebar::width(collapsed)
+    }
+
+    /// Song tables lay out their columns for the room the main column has.
+    fn fit_tables(&self, width: f32, side_by_side: bool, cx: &mut Context<Self>) {
+        let main = if side_by_side {
+            width * 2.0 / 3.0
+        } else {
+            width
+        };
+        let table = main - 2.0 * PAGE_MARGIN;
+        self.tag_songs
+            .update(cx, |songs, cx| songs.fit_to(table, cx));
+        self.library
+            .update(cx, |library, cx| library.fit_to(table, cx));
+    }
+
+    fn render_areas(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let open = self.state.read(cx).navigation().current().clone();
+        let content = self.render_content(&open, window, cx);
+        v_flex()
+            .size_full()
             .child(
-                div()
+                h_flex()
                     .flex_1()
                     .min_h_0()
-                    .overflow_hidden()
-                    .child(self.area(open)),
+                    .items_stretch()
+                    .child(self.sidebar.clone())
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .h_full()
+                            .children(self.job_in_progress(&open, cx))
+                            .child(div().flex_1().min_h_0().child(content)),
+                    ),
             )
-            // The New songs screen has a player of its own.
-            .when(open != Area::NewSongs, |window| {
-                window.child(self.player.clone())
-            })
+            .child(self.player.clone())
+            .into_any_element()
     }
 }
 
@@ -128,7 +202,7 @@ fn notification(notice: Notice) -> Notification {
 }
 
 impl Render for MainWindow {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let teaching = self.state.read(cx).teaching().is_some();
         v_flex()
             .size_full()
@@ -142,11 +216,11 @@ impl Render for MainWindow {
                 cx.listener(|this, _, _, cx| this.state.read(cx).user_is_active()),
             )
             .capture_key_down(cx.listener(|this, _, _, cx| this.state.read(cx).user_is_active()))
-            .map(|window| {
+            .map(|frame| {
                 if teaching {
-                    window.child(self.teach.clone())
+                    frame.child(self.teach.clone())
                 } else {
-                    self.render_areas(window, cx)
+                    frame.child(self.render_areas(window, cx))
                 }
             })
     }

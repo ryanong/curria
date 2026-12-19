@@ -9,15 +9,14 @@ use gpui_kit::{
     Styled as _, Subscription, Window, div, prelude::FluentBuilder as _, px,
 };
 
-use crate::look::{PAGE_MARGIN, SELECTED, TEXT};
+use crate::look::PAGE_MARGIN;
 use crate::ui::compare_bar::CompareBar;
-use crate::ui::controls::filled_button;
 use crate::ui::narrow_song_list::NarrowSongList;
 
 /// How wide the library is beside an expanded set.
 const NARROW_LIBRARY: f32 = 420.0;
-use crate::state::LibraryState;
-use crate::ui::set_panel::{SET_WIDTH, SetPanel};
+use crate::state::{Area, LibraryState};
+use crate::ui::set_panel::SetPanel;
 use crate::ui::song_list::{HEADER_HEIGHT, ROW_HEIGHT, SongList};
 use crate::ui::toolbar::Toolbar;
 
@@ -65,9 +64,8 @@ impl LibraryScreen {
         cx.notify();
     }
 
-    fn fit_list_to(&self, window: &Window, set_hidden: bool, cx: &mut Context<Self>) {
-        let beside = if set_hidden { 0.0 } else { SET_WIDTH };
-        let width = f32::from(window.viewport_size().width) - 2.0 * PAGE_MARGIN - beside;
+    /// Lay the table's columns out for this width.
+    pub fn fit_to(&self, width: f32, cx: &mut Context<Self>) {
         self.table.update(cx, |table, cx| {
             if table.delegate_mut().fit_to(width) {
                 table.refresh(cx);
@@ -85,39 +83,21 @@ impl LibraryScreen {
             .scrollbar_visible(true, false)
             .into_any_element()
     }
-
-    fn render_show_set(&self, cx: &mut Context<Self>) -> AnyElement {
-        div()
-            .absolute()
-            .right(px(PAGE_MARGIN))
-            .bottom(px(16.))
-            .child(
-                filled_button("show-set", "Show set", SELECTED, TEXT, cx).on_click(cx.listener(
-                    |this, _, _, cx| {
-                        this.state.update(cx, |state, cx| {
-                            state.show_or_hide_set();
-                            cx.notify();
-                        })
-                    },
-                )),
-            )
-            .into_any_element()
-    }
 }
 
 impl Render for LibraryScreen {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let panel = self.state.read(cx).set_panel();
-        let (expanded, hidden) = (panel.is_expanded(), panel.is_hidden());
-        self.fit_list_to(window, hidden, cx);
-        let songs = if expanded {
+    /// Library is the full table. A set shows the library narrowed beside it,
+    /// to add songs from.
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let in_set = matches!(self.state.read(cx).navigation().current(), Area::Set(_));
+        let songs = if in_set {
             self.narrow_list.clone().into_any_element()
         } else {
             self.render_table()
         };
         let library = v_flex()
             .h_full()
-            .px(px(if expanded { 24. } else { PAGE_MARGIN }))
+            .px(px(if in_set { 24. } else { PAGE_MARGIN }))
             .pt(px(20.))
             .child(self.toolbar.clone())
             .child(self.compare_bar.clone())
@@ -126,12 +106,11 @@ impl Render for LibraryScreen {
             .relative()
             .size_full()
             .items_start()
-            .child(if expanded {
+            .child(if in_set {
                 library.w(px(NARROW_LIBRARY)).flex_none()
             } else {
                 library.flex_1().min_w_0()
             })
-            .when(!hidden, |screen| screen.child(self.set.clone()))
-            .when(hidden, |screen| screen.child(self.render_show_set(cx)))
+            .when(in_set, |screen| screen.child(self.set.clone()))
     }
 }

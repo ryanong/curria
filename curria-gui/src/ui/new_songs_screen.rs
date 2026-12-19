@@ -1,5 +1,3 @@
-use std::rc::Rc;
-
 use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -11,32 +9,26 @@ use gpui_kit::{
 
 use crate::keyboard::{KEYED_TAGS, TagKeys};
 use crate::look::{
-    self, ACCENT, BACKGROUND, BORDER, KEY_ON_ACCENT, ON_ACCENT, OUTLINE, PAGE_MARGIN, TEXT,
-    TEXT_MUTED, TEXT_SOFT,
+    self, ACCENT, BACKGROUND, BORDER, KEY_ON_ACCENT, ON_ACCENT, OUTLINE, TEXT, TEXT_MUTED,
+    TEXT_SOFT,
 };
-use crate::state::{KeyPress, LibraryState, ReviewAction, ReviewedSong, Standing, TrackRow};
-use crate::ui::controls::{PlayButton, filled_button, plain_button, variant};
-use crate::ui::new_songs_list::NewSongsList;
-use crate::ui::shape::{IntensityShape, Pick, Progress};
+use crate::state::SoundSwitch;
+use crate::state::{KeyPress, LibraryState, ReviewAction, ReviewedSong, Standing};
+use crate::ui::controls::{filled_button, plain_button, variant};
 use crate::ui::tag_tile::TagTile;
-use crate::ui::words::{clock, headline};
+use crate::ui::words::headline;
 
-const SHAPE_HEIGHT: f32 = 72.0;
 const CONFIRM_HEIGHT: f32 = 76.0;
-const TAGS_PER_ROW: u16 = 5;
-/// Windows narrower than this get a narrower list and smaller tag names.
-const ROOMY_WIDTH: f32 = 1200.0;
+const TAGS_PER_ROW: u16 = 2;
 
 /// Plays one unrated song at a time, with curria's suggested tags filled in
 /// for the user to change and confirm.
 pub struct NewSongsScreen {
     state: Entity<LibraryState>,
     focus: FocusHandle,
-    keys: TagKeys,
+    sound_keys: TagKeys,
     new_tag: Entity<InputState>,
     adding_tag: bool,
-    is_roomy: bool,
-    list: Entity<NewSongsList>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -47,7 +39,7 @@ impl NewSongsScreen {
         let layout_changes = cx.on_keyboard_layout_change(move |cx| {
             screen
                 .update(cx, |screen, cx| {
-                    screen.keys = TagKeys::of_current_layout();
+                    screen.sound_keys = TagKeys::right_hand_of_current_layout();
                     cx.notify();
                 })
                 .ok();
@@ -57,15 +49,12 @@ impl NewSongsScreen {
             cx.subscribe_in(&new_tag, window, Self::on_tag_input),
             layout_changes,
         ];
-        let list = cx.new(|cx| NewSongsList::new(state.clone(), cx));
         Self {
             state,
             focus: cx.focus_handle(),
-            keys: TagKeys::of_current_layout(),
+            sound_keys: TagKeys::right_hand_of_current_layout(),
             new_tag,
             adding_tag: false,
-            is_roomy: true,
-            list,
             _subscriptions: subscriptions,
         }
     }
@@ -91,7 +80,7 @@ impl NewSongsScreen {
             types: event.keystroke.key_char.as_deref(),
         };
         let typing_name = self.new_tag.focus_handle(cx).is_focused(window);
-        let Some(action) = ReviewAction::for_key(press, &self.keys, typing_name) else {
+        let Some(action) = ReviewAction::for_key(press, &self.sound_keys, typing_name) else {
             return;
         };
         cx.stop_propagation();
@@ -172,73 +161,22 @@ impl NewSongsScreen {
 
     // ── The open song ───────────────────────────────────────────────────
 
-    fn render_player(&self, row: &TrackRow, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let player = self.state.read(cx).player();
-        let play = PlayButton {
-            playing: player.has_loaded(row.id) && player.is_playing(),
-            diameter: 60.0,
-            icon: 22.0,
-            fill: TEXT,
-            ink: BACKGROUND,
-        }
-        .render("new-song-play", &row.title, cx)
-        .on_click(cx.listener(|this, _, _, cx| this.act(ReviewAction::PlayOrPause, cx)));
-        h_flex()
-            .flex_none()
-            .gap(px(18.))
-            .mt(px(24.))
-            .child(play)
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .h(px(SHAPE_HEIGHT))
-                    .child(self.render_shape(row, cx)),
-            )
-            .child(
-                div()
-                    .text_color(rgb(TEXT_MUTED))
-                    .child(row.duration_secs.map(clock).unwrap_or_default()),
-            )
-    }
-
-    fn render_shape(&self, row: &TrackRow, cx: &App) -> impl IntoElement + use<> {
-        let (id, state) = (row.id, self.state.clone());
-        let on_pick: Pick = Rc::new(move |fraction, _, cx| {
-            state.update(cx, |state, cx| {
-                state.play(id, fraction);
-                cx.notify();
-            })
-        });
-        IntensityShape {
-            intensity: row.intensity,
-            played: self.state.read(cx).player().playhead(id),
-            progress: Progress::Dimmed,
-            height: SHAPE_HEIGHT,
-            on_pick,
-        }
-        .render("new-song-shape")
-    }
-
     fn render_tags(
         &self,
         song: &ReviewedSong,
         tags: &[String],
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let height = if tags.len() < KEYED_TAGS { 84.0 } else { 64.0 };
-        let name_size = if self.is_roomy && tags.len() < KEYED_TAGS {
-            look::size::BRAND
-        } else {
-            look::size::TITLE
-        };
+        let height = if tags.len() < KEYED_TAGS { 64.0 } else { 52.0 };
+        let name_size = look::size::TITLE;
+        let numbers = TagKeys::numbers();
         let tiles: Vec<_> = tags
             .iter()
             .enumerate()
             .map(|(nth, tag)| {
                 TagTile {
                     tag: tag.clone(),
-                    key: self.keys.letter(nth),
+                    key: numbers.letter(nth),
                     answer: song.answer_for(tag),
                     height,
                     name_size,
@@ -265,14 +203,14 @@ impl NewSongsScreen {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let instead = match song.standing() {
-            Standing::Waiting | Standing::Skipped => Some(("Skip", ReviewAction::Skip)),
+            Standing::Waiting | Standing::Skipped => Some(("Later", ReviewAction::Skip)),
             Standing::Confirmed => Some(("Clear answer", ReviewAction::ClearAnswer)),
             Standing::RatedElsewhere => None,
         };
         let instead = instead.map(|(word, action)| {
             plain_button("instead-of-confirming", word, TEXT, cx)
                 .flex_none()
-                .w(px(140.))
+                .w(px(110.))
                 .h(px(CONFIRM_HEIGHT))
                 .rounded(px(16.))
                 .border_2()
@@ -290,36 +228,75 @@ impl NewSongsScreen {
             .children(instead)
     }
 
+    /// Below the song's facts: its tags as tiles, its sound tags as pills,
+    /// and Confirm.
     fn render_song(&self, song: &ReviewedSong, cx: &mut Context<Self>) -> AnyElement {
-        let row = TrackRow::of(song.listed());
         let tags = self.state.read(cx).review_tags();
         v_flex()
-            .flex_1()
             .flex_none()
-            .min_h_full()
             .child(self.render_count(cx))
-            .child(
-                v_flex()
-                    .flex_none()
-                    .mt(px(28.))
-                    .gap(px(8.))
-                    .child(headline(
-                        row.title.clone(),
-                        look::new_song_title_size(&row.title),
-                    ))
-                    .child(
-                        div()
-                            .text_size(px(20.))
-                            .text_color(rgb(TEXT_SOFT))
-                            .child(row.artist.clone()),
-                    ),
-            )
-            .child(self.render_player(&row, cx))
             .child(player_keys())
             .child(tags_heading(hint(song)))
             .child(self.render_tags(song, &tags, cx))
-            .child(div().flex_1())
+            .child(self.render_sounds(cx))
             .child(self.render_confirm_bar(song, &tags, cx))
+            .into_any_element()
+    }
+
+    fn render_sounds(&self, cx: &mut Context<Self>) -> AnyElement {
+        let switches = self.state.read(cx).sound_switches();
+        let pills: Vec<_> = switches
+            .into_iter()
+            .enumerate()
+            .map(|(nth, switch)| self.render_sound(nth, switch, cx))
+            .collect();
+        v_flex()
+            .flex_none()
+            .gap(px(8.))
+            .pt(px(20.))
+            .child(
+                div()
+                    .text_size(px(look::size::TITLE))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child("Sound tags"),
+            )
+            .child(h_flex().flex_wrap().gap(px(8.)).children(pills))
+            .into_any_element()
+    }
+
+    fn render_sound(&self, nth: usize, switch: SoundSwitch, cx: &mut Context<Self>) -> AnyElement {
+        let (fill, ink) = if switch.is_on {
+            (ACCENT, ON_ACCENT)
+        } else {
+            (BACKGROUND, TEXT_SOFT)
+        };
+        let key = self.sound_keys.letter(nth).map(|key| {
+            div()
+                .text_size(px(look::size::CAPTION))
+                .text_color(rgb(if switch.is_on {
+                    KEY_ON_ACCENT
+                } else {
+                    TEXT_MUTED
+                }))
+                .child(key.to_string())
+        });
+        h_flex()
+            .id(("sound-pill", nth))
+            .flex_none()
+            .gap(px(8.))
+            .px(px(12.))
+            .py(px(6.))
+            .rounded_full()
+            .border_1()
+            .border_color(rgb(BORDER))
+            .bg(rgb(fill))
+            .text_color(rgb(ink))
+            .cursor_pointer()
+            .on_click(
+                cx.listener(move |this, _, _, cx| this.act(ReviewAction::ToggleSound(nth), cx)),
+            )
+            .child(format!("{} · {}", switch.term, switch.likeness))
+            .children(key)
             .into_any_element()
     }
 
@@ -341,14 +318,13 @@ impl NewSongsScreen {
         };
         let note = (skipped > 0).then_some("The ones you skipped are still in the list.");
         v_flex()
-            .size_full()
+            .flex_none()
             .child(self.render_count(cx))
             .child(
                 v_flex()
-                    .flex_1()
-                    .justify_center()
-                    .gap(px(20.))
-                    .child(headline(title.into(), 64.0))
+                    .pt(px(24.))
+                    .gap(px(12.))
+                    .child(headline(title.into(), 40.0))
                     .children(note),
             )
             .into_any_element()
@@ -372,11 +348,11 @@ impl NewSongsScreen {
 fn player_keys() -> impl IntoElement {
     div()
         .flex_none()
-        .mt(px(8.))
-        .mb(px(24.))
+        .mt(px(4.))
+        .mb(px(16.))
         .text_size(px(look::size::SMALL))
         .text_color(rgb(TEXT_MUTED))
-        .child("Space plays. ← → jump 10 seconds. ↑ ↓ change song.")
+        .child("Space plays. ← → jump 10 seconds. ↑ ↓ change song. Numbers answer tags.")
 }
 
 fn tags_heading(hint: &'static str) -> impl IntoElement {
@@ -392,7 +368,13 @@ fn tags_heading(hint: &'static str) -> impl IntoElement {
                 .font_weight(FontWeight::SEMIBOLD)
                 .child("Tags"),
         )
-        .child(div().text_color(rgb(TEXT_MUTED)).child(hint))
+        .child(
+            div()
+                .min_w_0()
+                .whitespace_normal()
+                .text_color(rgb(TEXT_MUTED))
+                .child(hint),
+        )
 }
 
 fn confirm_words(song: &ReviewedSong, tags: &[String]) -> String {
@@ -454,31 +436,11 @@ fn confirm_button(words: String, cx: &App) -> Button {
 }
 
 impl Render for NewSongsScreen {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.is_roomy = f32::from(window.viewport_size().width) >= ROOMY_WIDTH;
-        h_flex()
-            .size_full()
-            .items_stretch()
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        v_flex()
+            .flex_none()
             .track_focus(&self.focus)
             .capture_key_down(cx.listener(Self::on_key))
-            .child(
-                div()
-                    .id("new-song")
-                    .flex_1()
-                    .min_w_0()
-                    .h_full()
-                    .overflow_y_scroll()
-                    .px(px(PAGE_MARGIN))
-                    .pt(px(20.))
-                    .pb(px(PAGE_MARGIN))
-                    .child(self.render_main(cx)),
-            )
-            .child(
-                div()
-                    .flex_none()
-                    .w(px(if self.is_roomy { 380.0 } else { 300.0 }))
-                    .h_full()
-                    .child(self.list.clone()),
-            )
+            .child(self.render_main(cx))
     }
 }

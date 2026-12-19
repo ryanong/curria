@@ -14,6 +14,16 @@ pub struct SetEntry {
     pub name: String,
 }
 
+/// Where a song sits in one set.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SongPlace {
+    pub set: SetId,
+    pub set_name: String,
+    pub section: String,
+    /// Counted from 1 within the section.
+    pub place: usize,
+}
+
 pub struct SetRepository<'a> {
     conn: &'a Connection,
 }
@@ -60,6 +70,28 @@ impl<'a> SetRepository<'a> {
             Ok(SetEntry {
                 id: SetId(row.get(0)?),
                 name: row.get(1)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Every place the song has in a set, oldest set first.
+    pub fn places_of(&self, song: TrackId) -> Result<Vec<SongPlace>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT sets.id, sets.name, set_sections.name, set_songs.position
+             FROM set_songs
+             JOIN sets ON sets.id = set_songs.set_id
+             JOIN set_sections ON set_sections.set_id = set_songs.set_id
+                AND set_sections.position = set_songs.section
+             WHERE set_songs.track_id = ?1
+             ORDER BY sets.id, set_songs.section, set_songs.position",
+        )?;
+        let rows = stmt.query_map(params![song], |row| {
+            Ok(SongPlace {
+                set: SetId(row.get(0)?),
+                set_name: row.get(1)?,
+                section: row.get(2)?,
+                place: usize::try_from(row.get::<_, i64>(3)?).unwrap_or(0) + 1,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)

@@ -133,6 +133,10 @@ pub enum Event {
         request: RequestId,
         songs: Vec<SoundSong>,
     },
+    SongDetails {
+        request: RequestId,
+        details: curria::SongDetails,
+    },
     /// A sound tag was saved, removed or switched for a song.
     SoundChanged {
         request: RequestId,

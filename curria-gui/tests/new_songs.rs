@@ -84,11 +84,11 @@ impl App {
 }
 
 #[test]
-fn the_newest_song_is_open_and_playing() {
-    let mut app = App::with_songs("opens", &["older", "newer"]);
+fn the_newest_song_is_open_and_waits_to_be_played() {
+    let app = App::with_songs("opens", &["older", "newer"]);
 
     assert!(app.is_open("newer"));
-    app.until_plays("newer");
+    assert!(app.state.player().loaded().is_none());
 }
 
 #[test]

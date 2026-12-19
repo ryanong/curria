@@ -4,6 +4,8 @@ use crate::keyboard::TagKeys;
 pub enum ReviewAction {
     /// Move the nth tag on to its next answer.
     StepTag(usize),
+    /// Switch the nth sound tag on or off for the open song.
+    ToggleSound(usize),
     Confirm,
     Skip,
     ClearAnswer,
@@ -23,9 +25,10 @@ pub struct KeyPress<'a> {
 }
 
 impl ReviewAction {
-    /// What a key does on the New songs screen. While the user is typing a
+    /// What a key does on the New songs screen: numbers answer tags, the
+    /// right hand's letters switch sound tags. While the user is typing a
     /// tag's name, every key belongs to the name.
-    pub fn for_key(press: KeyPress, keys: &TagKeys, typing_name: bool) -> Option<Self> {
+    pub fn for_key(press: KeyPress, sound_keys: &TagKeys, typing_name: bool) -> Option<Self> {
         if typing_name {
             return None;
         }
@@ -36,7 +39,10 @@ impl ReviewAction {
             "down" => Some(Self::NextSong),
             "left" => Some(Self::JumpBack),
             "right" => Some(Self::JumpForward),
-            _ => keys.tag_for(press.types?).map(Self::StepTag),
+            _ => TagKeys::numbers()
+                .tag_for(press.name)
+                .map(Self::StepTag)
+                .or_else(|| sound_keys.tag_for(press.types?).map(Self::ToggleSound)),
         }
     }
 
@@ -64,15 +70,29 @@ mod tests {
     }
 
     #[test]
-    fn the_seventh_tag_has_the_key_s() {
-        let action = ReviewAction::for_key(letter("s"), &TagKeys::qwerty(), false);
+    fn the_first_tag_has_the_key_1() {
+        let action = ReviewAction::for_key(letter("1"), &TagKeys::right_hand_qwerty(), false);
 
-        assert_eq!(action, Some(ReviewAction::StepTag(6)));
+        assert_eq!(action, Some(ReviewAction::StepTag(0)));
+    }
+
+    #[test]
+    fn the_tenth_tag_has_the_key_0() {
+        let action = ReviewAction::for_key(letter("0"), &TagKeys::right_hand_qwerty(), false);
+
+        assert_eq!(action, Some(ReviewAction::StepTag(9)));
+    }
+
+    #[test]
+    fn the_third_sound_tag_has_the_key_i() {
+        let action = ReviewAction::for_key(letter("i"), &TagKeys::right_hand_qwerty(), false);
+
+        assert_eq!(action, Some(ReviewAction::ToggleSound(2)));
     }
 
     #[test]
     fn enter_confirms() {
-        let action = ReviewAction::for_key(ENTER, &TagKeys::qwerty(), false);
+        let action = ReviewAction::for_key(ENTER, &TagKeys::right_hand_qwerty(), false);
 
         assert_eq!(action, Some(ReviewAction::Confirm));
     }
@@ -84,22 +104,22 @@ mod tests {
             types: None,
         };
 
-        let action = ReviewAction::for_key(down, &TagKeys::qwerty(), false);
+        let action = ReviewAction::for_key(down, &TagKeys::right_hand_qwerty(), false);
 
         assert_eq!(action, Some(ReviewAction::NextSong));
     }
 
     #[test]
     fn keys_do_nothing_while_a_name_is_typed() {
-        let keys = TagKeys::qwerty();
+        let keys = TagKeys::right_hand_qwerty();
 
         assert_eq!(ReviewAction::for_key(letter("q"), &keys, true), None);
         assert_eq!(ReviewAction::for_key(ENTER, &keys, true), None);
     }
 
     #[test]
-    fn a_key_outside_the_left_hand_does_nothing() {
-        let action = ReviewAction::for_key(letter("p"), &TagKeys::qwerty(), false);
+    fn a_left_hand_letter_does_nothing() {
+        let action = ReviewAction::for_key(letter("q"), &TagKeys::right_hand_qwerty(), false);
 
         assert_eq!(action, None);
     }

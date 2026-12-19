@@ -4,7 +4,11 @@
 //!
 //! WORDS: `expanded`; `similar`, `more` or `calmer`, which also select the
 //! first song of the set's second section; `menu`, which opens the
-//! Sets menu; `sounds`, which opens the Sounds screen on "tribal drums".
+//! Sets menu; `sounds`, which opens the Sounds screen on "tribal drums";
+//! `collapsed`, which collapses the sidebar; `select`, which selects the
+//! first song in Library; `tag`, which opens the first personal tag with its
+//! first song selected; `new`, which opens New songs; `set`, which opens the
+//! open set.
 //!
 //! Opens LIBRARY.db, so run it on a copy: it may create a set.
 
@@ -14,7 +18,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context as _, Result};
 use curria::sets::Direction;
 use curria::{Config, Library};
-use curria_gui::state::LibraryState;
+use curria_gui::state::{Area, LibraryState};
 use curria_gui::ui::MainWindow;
 use curria_gui::workers::{JobWorker, PlaybackWorker, QueryWorker, UpdateTiming, UpdateWorker};
 use gpui_kit::test::TestWindowExt as _;
@@ -94,12 +98,54 @@ fn main() -> Result<()> {
     if words.iter().any(|word| word == "sounds") {
         cx.update(|cx| {
             state.update(cx, |state, cx| {
-                state.open_area(curria_gui::state::Area::Sounds);
+                state.open_area(Area::Sounds);
                 state.open_sound("tribal drums".into());
                 cx.notify();
             })
         });
         settle(&mut cx);
+    }
+    let has = |word: &str| words.iter().any(|given| given == word);
+    let mut act = |cx: &mut HeadlessAppContext, change: &dyn Fn(&mut LibraryState)| {
+        cx.update(|cx| {
+            state.update(cx, |state, cx| {
+                change(state);
+                cx.notify();
+            })
+        });
+        settle(cx);
+    };
+    if has("collapsed") {
+        act(&mut cx, &|state| state.collapse_or_expand_sidebar());
+    }
+    if has("tag") {
+        act(&mut cx, &|state| {
+            let tag = state
+                .tag_colours()
+                .names()
+                .first()
+                .cloned()
+                .expect("no tag");
+            state.open_area(Area::PersonalTag(tag));
+        });
+    }
+    if has("new") {
+        act(&mut cx, &|state| state.open_area(Area::NewSongs));
+    }
+    if has("set") {
+        act(&mut cx, &|state| {
+            let set = state.set_panel().set().expect("no set").id;
+            state.open_area(Area::Set(set));
+        });
+    }
+    if has("select") || has("tag") {
+        act(&mut cx, &|state| {
+            let first = state
+                .songs_in_open_area()
+                .first()
+                .map(|song| song.track.id());
+            state.select_song(first.expect("no song"));
+        });
     }
     if expanded {
         cx.update(|cx| {

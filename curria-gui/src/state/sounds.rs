@@ -86,6 +86,15 @@ impl Sounds {
         }
     }
 
+    /// The saved sound tags, as the terms last listed them.
+    pub fn saved_terms(&self) -> Vec<String> {
+        self.terms
+            .iter()
+            .filter(|t| t.saved)
+            .map(|t| t.term.text.clone())
+            .collect()
+    }
+
     pub fn opened(&self) -> Option<&str> {
         self.open.as_deref()
     }

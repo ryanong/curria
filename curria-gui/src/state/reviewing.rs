@@ -19,7 +19,7 @@ impl LibraryState {
     }
 
     pub fn is_reviewing(&self) -> bool {
-        self.navigation.current() == Area::NewSongs && self.teaching.is_none()
+        self.navigation.is_open(&Area::NewSongs) && self.teaching.is_none()
     }
 
     pub fn do_while_reviewing(&mut self, action: ReviewAction) {
@@ -29,6 +29,7 @@ impl LibraryState {
                     self.new_songs.step_tag(tag);
                 }
             }
+            ReviewAction::ToggleSound(nth) => self.toggle_nth_sound(nth),
             ReviewAction::Confirm => {
                 if let Some(id) = self.open_new_song() {
                     self.confirm_new_song(id);
@@ -42,6 +43,18 @@ impl LibraryState {
             ReviewAction::JumpBack => self.jump_in_new_song(-JUMP_SECS),
             ReviewAction::JumpForward => self.jump_in_new_song(JUMP_SECS),
         }
+    }
+
+    /// Switch the open song's nth sound tag, as the panel lists them.
+    fn toggle_nth_sound(&mut self, nth: usize) {
+        let Some(sound) = self
+            .selected_details()
+            .and_then(|details| details.sounds.get(nth))
+            .cloned()
+        else {
+            return;
+        };
+        self.switch_sound_for_selected(sound.term, !sound.has_sound);
     }
 
     pub fn create_tag_while_reviewing(&mut self, typed: &str) {
@@ -139,13 +152,6 @@ impl LibraryState {
     }
 
     /// Play the open song on arriving at the screen, unless it already is.
-    pub(super) fn start_reviewing(&mut self) {
-        let loaded = self.player.loaded().map(|loaded| loaded.track);
-        if self.open_new_song().is_some() {
-            self.play_open_song_unless(loaded);
-        }
-    }
-
     pub(super) fn open_new_song(&self) -> Option<TrackId> {
         self.new_songs.open().map(ReviewedSong::id)
     }
