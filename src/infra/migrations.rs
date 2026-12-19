@@ -14,7 +14,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Owner {
     Catalog,
-    Journeys,
+    Sets,
     Embedding,
     Features,
     Modeling,
@@ -141,9 +141,14 @@ pub const STEPS: &[Step] = &[
         run: create_waiting_changes_table,
     },
     Step {
-        owner: Owner::Journeys,
-        description: "journeys, their sections and their songs",
-        run: create_journey_tables,
+        owner: Owner::Sets,
+        description: "sets stored under their old name, journeys",
+        run: rename_journey_tables,
+    },
+    Step {
+        owner: Owner::Sets,
+        description: "sets, their sections and their songs",
+        run: create_set_tables,
     },
 ];
 
@@ -675,33 +680,51 @@ fn create_waiting_changes_table(conn: &Connection, _: &mut Vec<String>) -> Resul
     .context("Failed to create the waiting changes table")
 }
 
-/// Sets the user builds in curria. A song's place is its section's position
-/// and its own position within it.
-fn create_journey_tables(conn: &Connection, _: &mut Vec<String>) -> Result<()> {
+/// Sets were once called journeys. Rename their tables and the column that
+/// joins them, keeping every stored set.
+fn rename_journey_tables(conn: &Connection, _: &mut Vec<String>) -> Result<()> {
+    if !table_exists(conn, "journeys")? {
+        return Ok(());
+    }
     conn.execute_batch(
         "
-            CREATE TABLE IF NOT EXISTS journeys (
+            ALTER TABLE journeys RENAME TO sets;
+            ALTER TABLE journey_sections RENAME TO set_sections;
+            ALTER TABLE journey_songs RENAME TO set_songs;
+            ALTER TABLE set_sections RENAME COLUMN journey_id TO set_id;
+            ALTER TABLE set_songs RENAME COLUMN journey_id TO set_id;
+            ",
+    )
+    .context("Failed to rename the journey tables")
+}
+
+/// Sets the user builds in curria. A song's place is its section's position
+/// and its own position within it.
+fn create_set_tables(conn: &Connection, _: &mut Vec<String>) -> Result<()> {
+    conn.execute_batch(
+        "
+            CREATE TABLE IF NOT EXISTS sets (
                 id         INTEGER PRIMARY KEY AUTOINCREMENT,
                 name       TEXT NOT NULL,
                 created_at TEXT NOT NULL DEFAULT (datetime('now'))
             );
-            CREATE TABLE IF NOT EXISTS journey_sections (
-                journey_id INTEGER NOT NULL REFERENCES journeys(id) ON DELETE CASCADE,
-                position   INTEGER NOT NULL,
-                name       TEXT NOT NULL,
-                PRIMARY KEY (journey_id, position)
+            CREATE TABLE IF NOT EXISTS set_sections (
+                set_id   INTEGER NOT NULL REFERENCES sets(id) ON DELETE CASCADE,
+                position INTEGER NOT NULL,
+                name     TEXT NOT NULL,
+                PRIMARY KEY (set_id, position)
             );
-            CREATE TABLE IF NOT EXISTS journey_songs (
-                journey_id INTEGER NOT NULL REFERENCES journeys(id) ON DELETE CASCADE,
-                section    INTEGER NOT NULL,
-                position   INTEGER NOT NULL,
-                track_id   INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
-                PRIMARY KEY (journey_id, section, position),
-                UNIQUE (journey_id, track_id)
+            CREATE TABLE IF NOT EXISTS set_songs (
+                set_id   INTEGER NOT NULL REFERENCES sets(id) ON DELETE CASCADE,
+                section  INTEGER NOT NULL,
+                position INTEGER NOT NULL,
+                track_id INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+                PRIMARY KEY (set_id, section, position),
+                UNIQUE (set_id, track_id)
             );
             ",
     )
-    .context("Failed to create the journey tables")
+    .context("Failed to create the set tables")
 }
 
 fn column_is_required(conn: &Connection, table: &str, column: &str) -> Result<bool> {

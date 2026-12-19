@@ -29,7 +29,7 @@ impl<'a> SetRepository<'a> {
         let mut set = Set::new(SetId(0), "untitled");
         set.rename(name)?;
         self.conn
-            .execute("INSERT INTO journeys (name) VALUES (?1)", params![set.name])?;
+            .execute("INSERT INTO sets (name) VALUES (?1)", params![set.name])?;
         set.id = SetId(self.conn.last_insert_rowid());
         self.write_sections(&set)?;
         Ok(set)
@@ -38,18 +38,16 @@ impl<'a> SetRepository<'a> {
     /// Replace the stored set with this one. Call inside a transaction.
     pub fn replace(&self, set: &Set) -> Result<()> {
         let updated = self.conn.execute(
-            "UPDATE journeys SET name = ?2 WHERE id = ?1",
+            "UPDATE sets SET name = ?2 WHERE id = ?1",
             params![set.id.0, set.name],
         )?;
         if updated == 0 {
             return Err(anyhow!("Set {} is not stored", set.id.0));
         }
+        self.conn
+            .execute("DELETE FROM set_songs WHERE set_id = ?1", params![set.id.0])?;
         self.conn.execute(
-            "DELETE FROM journey_songs WHERE journey_id = ?1",
-            params![set.id.0],
-        )?;
-        self.conn.execute(
-            "DELETE FROM journey_sections WHERE journey_id = ?1",
+            "DELETE FROM set_sections WHERE set_id = ?1",
             params![set.id.0],
         )?;
         self.write_sections(set)
@@ -57,9 +55,7 @@ impl<'a> SetRepository<'a> {
 
     /// Every set, oldest first.
     pub fn list(&self) -> Result<Vec<SetEntry>> {
-        let mut stmt = self
-            .conn
-            .prepare("SELECT id, name FROM journeys ORDER BY id")?;
+        let mut stmt = self.conn.prepare("SELECT id, name FROM sets ORDER BY id")?;
         let rows = stmt.query_map([], |row| {
             Ok(SetEntry {
                 id: SetId(row.get(0)?),
@@ -73,7 +69,7 @@ impl<'a> SetRepository<'a> {
         let name: String = self
             .conn
             .query_row(
-                "SELECT name FROM journeys WHERE id = ?1",
+                "SELECT name FROM sets WHERE id = ?1",
                 params![id.0],
                 |row| row.get(0),
             )
@@ -88,16 +84,16 @@ impl<'a> SetRepository<'a> {
 
     pub fn delete(&self, id: SetId) -> Result<()> {
         self.conn
-            .execute("DELETE FROM journeys WHERE id = ?1", params![id.0])?;
+            .execute("DELETE FROM sets WHERE id = ?1", params![id.0])?;
         Ok(())
     }
 
     fn write_sections(&self, set: &Set) -> Result<()> {
-        let mut section_stmt = self.conn.prepare(
-            "INSERT INTO journey_sections (journey_id, position, name) VALUES (?1, ?2, ?3)",
-        )?;
+        let mut section_stmt = self
+            .conn
+            .prepare("INSERT INTO set_sections (set_id, position, name) VALUES (?1, ?2, ?3)")?;
         let mut song_stmt = self.conn.prepare(
-            "INSERT INTO journey_songs (journey_id, section, position, track_id)
+            "INSERT INTO set_songs (set_id, section, position, track_id)
              VALUES (?1, ?2, ?3, ?4)",
         )?;
         for (position, section) in (0_i64..).zip(set.sections()) {
@@ -114,7 +110,7 @@ impl<'a> SetRepository<'a> {
     fn read_sections(&self, id: SetId) -> Result<Vec<Section>> {
         let mut stmt = self
             .conn
-            .prepare("SELECT name FROM journey_sections WHERE journey_id = ?1 ORDER BY position")?;
+            .prepare("SELECT name FROM set_sections WHERE set_id = ?1 ORDER BY position")?;
         let names = stmt.query_map(params![id.0], |row| row.get::<_, String>(0))?;
         let mut sections: Vec<Section> = names
             .map(|name| {
@@ -125,8 +121,8 @@ impl<'a> SetRepository<'a> {
             })
             .collect::<rusqlite::Result<_>>()?;
         let mut stmt = self.conn.prepare(
-            "SELECT section, track_id FROM journey_songs
-             WHERE journey_id = ?1 ORDER BY section, position",
+            "SELECT section, track_id FROM set_songs
+             WHERE set_id = ?1 ORDER BY section, position",
         )?;
         let songs = stmt.query_map(params![id.0], |row| {
             Ok((row.get::<_, i64>(0)?, row.get::<_, TrackId>(1)?))
