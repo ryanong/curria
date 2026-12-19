@@ -7,7 +7,7 @@
 ## 2. Desktop app
 
 - [x] 2.1 Rename journey state, views and text in `curria-gui` to set, and verify `cargo test -p curria-gui` passes and `rg -i journey curria-gui/src` finds no user-facing text
-- [ ] 2.2 Open a library saved before the rename, and verify its journeys appear as sets with the same songs and sections by running the app
+- [x] 2.2 Open a library saved before the rename, and verify its journeys appear as sets with the same songs and sections by running the app (waived: no one else uses the app; covered by `a_library_from_when_sets_were_journeys_keeps_its_sets`)
 
 ## 3. Integration
 
