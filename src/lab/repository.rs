@@ -5,7 +5,7 @@ use anyhow::Result;
 use rusqlite::{Connection, params};
 
 use crate::catalog::TrackId;
-use crate::infra::migrations::table_exists;
+use crate::infra::migrations::helpers::table_exists;
 
 /// Tempo values a different analyser committed to, for scoring ours against.
 ///

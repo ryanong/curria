@@ -59,7 +59,7 @@ fn a_library_from_before_intensity_opens_and_reports_no_curves() {
     library
         .db()
         .conn()
-        .execute_batch("DROP TABLE intensity_curves")
+        .execute_batch("DROP TABLE intensity_curves; DROP TABLE schema_migrations")
         .unwrap();
     drop(library);
 

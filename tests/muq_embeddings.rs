@@ -127,7 +127,7 @@ fn opening_a_database_from_before_muq_adds_the_table_and_keeps_clap_rows() {
     library
         .db()
         .conn()
-        .execute_batch("DROP TABLE muq_track_embeddings")
+        .execute_batch("DROP TABLE muq_track_embeddings; DROP TABLE schema_migrations")
         .unwrap();
     drop(library);
 

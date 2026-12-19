@@ -47,6 +47,7 @@ fn database_before_sync_events(name: &str) -> std::path::PathBuf {
     let conn = rusqlite::Connection::open(&path).unwrap();
     conn.execute_batch(
         "
+        DROP TABLE schema_migrations;
         DROP TABLE label_events;
         CREATE TABLE label_events (
             id       INTEGER PRIMARY KEY AUTOINCREMENT,

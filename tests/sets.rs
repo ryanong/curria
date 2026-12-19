@@ -87,7 +87,7 @@ fn a_library_from_before_sets_opens_with_none() {
     library
         .db()
         .conn()
-        .execute_batch("DROP TABLE set_songs; DROP TABLE set_sections; DROP TABLE sets;")
+        .execute_batch("DROP TABLE set_songs; DROP TABLE set_sections; DROP TABLE sets; DROP TABLE schema_migrations;")
         .unwrap();
     drop(library);
 
@@ -179,7 +179,8 @@ fn a_library_from_when_sets_were_journeys_keeps_its_sets() {
              ALTER TABLE set_songs RENAME COLUMN set_id TO journey_id;
              ALTER TABLE set_sections RENAME TO journey_sections;
              ALTER TABLE set_songs RENAME TO journey_songs;
-             ALTER TABLE sets RENAME TO journeys;",
+             ALTER TABLE sets RENAME TO journeys;
+             DROP TABLE schema_migrations;",
         )
         .unwrap();
     drop(library);
