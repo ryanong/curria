@@ -11,7 +11,7 @@ Homes sit behind the `HomeLibrary` trait (`src/catalog/home/mod.rs`) and are cho
 - Writes that cannot damage data Curria does not model.
 
 **Non-Goals:**
-- Writing tags, ratings, comments or anything else in `COLLECTION`.
+- Writing tags, ratings, comments or anything else in `COLLECTION`. The one exception is the `GENRE` attribute of `ENTRY` elements, which `review-import-tags` writes during sync with the same event-copy approach, changing that attribute only.
 - Serato, Engine DJ or other homes.
 - Supporting Traktor Pro 2 collections. It may work, but it isn't tested.
 
