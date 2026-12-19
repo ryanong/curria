@@ -20,6 +20,7 @@ mod reviewing;
 mod search;
 mod set_panel;
 mod set_view;
+mod sounds;
 mod sources;
 mod tag_colours;
 mod tag_draft;
@@ -56,6 +57,7 @@ pub use reviewed_song::{ReviewedSong, Standing};
 pub use search::Search;
 pub use set_panel::{Landing, SetPanel};
 pub use set_view::{SectionView, SetSong, SetView, TagRun};
+pub use sounds::{SAVED_GROUP, Sounds, TermGroup};
 pub use sources::{HomeFolders, Sources};
 pub use tag_colours::TagColours;
 pub use tag_draft::{TagDraft, TagStep, TeachWay};
@@ -72,7 +74,7 @@ use tag_readiness::TagReadiness;
 use crate::playback::PlaybackEvent;
 use crate::workers::{
     Event, JobCommand, JobId, JobKind, JobWorker, PlaybackCommand, PlaybackWorker, QueryCommand,
-    QueryWorker, RequestId, UpdateSignal, UpdateWorker,
+    QueryWorker, RequestId, SoundChange, UpdateSignal, UpdateWorker,
 };
 
 pub struct LibraryState {
@@ -94,6 +96,7 @@ pub struct LibraryState {
     tag_draft: Option<TagDraft>,
     playlists: Playlists,
     sources: Sources,
+    sounds: Sounds,
     running_job: Option<RunningJob>,
     /// A playlist was chosen to teach a tag, and its songs are still to be read.
     sync_is_wanted: bool,
@@ -128,6 +131,7 @@ impl LibraryState {
             tag_draft: None,
             playlists: Playlists::default(),
             sources: Sources::default(),
+            sounds: Sounds::default(),
             running_job: None,
             sync_is_wanted: false,
             learning: Learning::default(),
@@ -228,6 +232,63 @@ impl LibraryState {
         if area == Area::Sources {
             self.refresh_playlists();
             self.refresh_sources();
+        }
+        if area == Area::Sounds {
+            self.filter_sounds(self.sounds.filter().to_string());
+        }
+    }
+
+    // ── Sounds ──────────────────────────────────────────────────────────
+
+    pub fn sounds(&self) -> &Sounds {
+        &self.sounds
+    }
+
+    /// List the vocabulary's terms containing `filter`, with song counts.
+    pub fn filter_sounds(&mut self, filter: String) {
+        let request = self.take_request_id();
+        self.sounds.awaiting_terms(request, filter.clone());
+        self.queries
+            .send(QueryCommand::SoundTerms { request, filter });
+    }
+
+    /// Show a term's songs, most alike first.
+    pub fn open_sound(&mut self, term: String) {
+        let request = self.take_request_id();
+        self.sounds.open(request, term.clone());
+        self.queries
+            .send(QueryCommand::SoundSongs { request, term });
+    }
+
+    pub fn save_open_sound(&mut self) {
+        self.change_open_sound(|term| SoundChange::Save { term });
+    }
+
+    pub fn remove_open_sound(&mut self) {
+        self.change_open_sound(|term| SoundChange::Remove { term });
+    }
+
+    /// Switch the open sound tag on or off for one song, for good.
+    pub fn switch_sound(&mut self, track: TrackId, is_on: bool) {
+        self.sounds.switched(track, is_on);
+        self.change_open_sound(|term| SoundChange::Switch { term, track, is_on });
+    }
+
+    fn change_open_sound(&mut self, change: impl FnOnce(String) -> SoundChange) {
+        let Some(term) = self.sounds.opened().map(str::to_string) else {
+            return;
+        };
+        let request = self.take_request_id();
+        self.queries.send(QueryCommand::ChangeSound {
+            request,
+            change: change(term),
+        });
+    }
+
+    fn sound_changed(&mut self) {
+        self.filter_sounds(self.sounds.filter().to_string());
+        if let Some(term) = self.sounds.opened().map(str::to_string) {
+            self.open_sound(term);
         }
     }
 
@@ -459,6 +520,9 @@ impl LibraryState {
                 set,
             } => self.set_opened(request, entries, set),
             Event::SetSaved { .. } => {}
+            Event::SoundTerms { request, terms } => self.sounds.receive_terms(request, terms),
+            Event::SoundSongs { request, songs } => self.sounds.receive_songs(request, songs),
+            Event::SoundChanged { .. } => self.sound_changed(),
             Event::Error { request, error } => self.query_failed(request, error),
             Event::JobProgress { update, .. } => {
                 if let Some(job) = &mut self.running_job {
@@ -558,6 +622,9 @@ impl LibraryState {
         }
         if self.search.owns(request) {
             self.search.fail();
+        }
+        if self.sounds.owns(request) {
+            self.sounds.fail();
         }
         self.notices.push(Notice::Error(message));
     }

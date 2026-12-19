@@ -3,17 +3,25 @@ pub enum Area {
     Library,
     NewSongs,
     Tags,
+    Sounds,
     Sources,
 }
 
 impl Area {
-    pub const ALL: [Area; 4] = [Self::Library, Self::NewSongs, Self::Tags, Self::Sources];
+    pub const ALL: [Area; 5] = [
+        Self::Library,
+        Self::NewSongs,
+        Self::Tags,
+        Self::Sounds,
+        Self::Sources,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
             Self::Library => "Library",
             Self::NewSongs => "New songs",
-            Self::Tags => "Tags",
+            Self::Tags => "Personal tags",
+            Self::Sounds => "Sound tags",
             Self::Sources => "Sources",
         }
     }

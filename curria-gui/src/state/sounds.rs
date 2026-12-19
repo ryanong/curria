@@ -1,0 +1,239 @@
+//! The Sounds screen: curria's vocabulary of sounds, filtered by what the
+//! user types, and the songs of the sound they open.
+
+use curria::catalog::TrackId;
+use curria::{SoundSong, TermSummary};
+
+use crate::workers::RequestId;
+
+/// The group saved sound tags are listed under, above the vocabulary's own.
+pub const SAVED_GROUP: &str = "Your sound tags";
+
+/// Terms under one heading.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TermGroup {
+    pub name: String,
+    pub terms: Vec<TermSummary>,
+}
+
+#[derive(Default)]
+pub struct Sounds {
+    filter: String,
+    terms_request: Option<RequestId>,
+    terms: Vec<TermSummary>,
+    open: Option<String>,
+    songs_request: Option<RequestId>,
+    songs: Vec<SoundSong>,
+}
+
+impl Sounds {
+    pub fn awaiting_terms(&mut self, request: RequestId, filter: String) {
+        self.terms_request = Some(request);
+        self.filter = filter;
+    }
+
+    pub fn receive_terms(&mut self, request: RequestId, terms: Vec<TermSummary>) {
+        if self.terms_request == Some(request) {
+            self.terms = terms;
+        }
+    }
+
+    pub fn filter(&self) -> &str {
+        &self.filter
+    }
+
+    /// With nothing typed, saved sound tags first, then the vocabulary in its
+    /// groups. While filtering, one list of the matching terms.
+    pub fn groups(&self) -> Vec<TermGroup> {
+        if !self.filter.trim().is_empty() {
+            return vec![TermGroup {
+                name: "Sounds".into(),
+                terms: self.terms.clone(),
+            }];
+        }
+        let saved: Vec<_> = self.terms.iter().filter(|t| t.saved).cloned().collect();
+        let mut groups: Vec<TermGroup> = Vec::new();
+        if !saved.is_empty() {
+            groups.push(TermGroup {
+                name: SAVED_GROUP.into(),
+                terms: saved,
+            });
+        }
+        for term in &self.terms {
+            match groups.iter_mut().find(|g| g.name == term.term.group) {
+                Some(group) => group.terms.push(term.clone()),
+                None => groups.push(TermGroup {
+                    name: term.term.group.clone(),
+                    terms: vec![term.clone()],
+                }),
+            }
+        }
+        groups
+    }
+
+    pub fn open(&mut self, request: RequestId, term: String) {
+        if self.open.as_deref() != Some(term.as_str()) {
+            self.songs.clear();
+        }
+        self.open = Some(term);
+        self.songs_request = Some(request);
+    }
+
+    pub fn receive_songs(&mut self, request: RequestId, songs: Vec<SoundSong>) {
+        if self.songs_request == Some(request) {
+            self.songs = songs;
+            self.songs_request = None;
+        }
+    }
+
+    pub fn opened(&self) -> Option<&str> {
+        self.open.as_deref()
+    }
+
+    /// The open term's summary, once the terms have arrived.
+    pub fn opened_summary(&self) -> Option<&TermSummary> {
+        let open = self.open.as_deref()?;
+        self.terms.iter().find(|t| t.term.text == open)
+    }
+
+    pub fn opened_is_saved(&self) -> bool {
+        self.opened_summary().is_some_and(|t| t.saved)
+    }
+
+    /// The open term's songs, most alike first. A saved sound tag also lists
+    /// the songs switched off, so they can be switched on again.
+    pub fn songs(&self) -> Vec<&SoundSong> {
+        let saved = self.opened_is_saved();
+        self.songs
+            .iter()
+            .filter(|song| saved || song.has_sound)
+            .collect()
+    }
+
+    pub fn is_loading_songs(&self) -> bool {
+        self.songs_request.is_some()
+    }
+
+    /// Show the switch at once; the stored list follows.
+    pub fn switched(&mut self, track: TrackId, is_on: bool) {
+        if let Some(song) = self.songs.iter_mut().find(|s| s.track_id == track) {
+            song.has_sound = is_on;
+            song.switched = true;
+        }
+    }
+
+    pub fn owns(&self, request: RequestId) -> bool {
+        self.terms_request == Some(request) || self.songs_request == Some(request)
+    }
+
+    pub fn fail(&mut self) {
+        self.songs_request = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use curria::sound_tags::vocabulary::Term;
+
+    fn summary(text: &str, group: &str, saved: bool) -> TermSummary {
+        TermSummary {
+            term: Term {
+                text: text.into(),
+                group: group.into(),
+                threshold: 0.3,
+            },
+            songs: 10,
+            saved,
+        }
+    }
+
+    fn song(id: i64, has_sound: bool) -> SoundSong {
+        SoundSong {
+            track_id: TrackId(id),
+            likeness: 0.4,
+            has_sound,
+            switched: !has_sound,
+        }
+    }
+
+    fn names(groups: &[TermGroup]) -> Vec<&str> {
+        groups.iter().map(|g| g.name.as_str()).collect()
+    }
+
+    #[test]
+    fn with_nothing_typed_saved_sound_tags_come_first_then_the_groups() {
+        let mut sounds = Sounds::default();
+        sounds.awaiting_terms(RequestId(1), String::new());
+        sounds.receive_terms(
+            RequestId(1),
+            vec![
+                summary("piano", "Instruments", false),
+                summary("female vocal", "Vocals", true),
+            ],
+        );
+
+        let groups = sounds.groups();
+
+        assert_eq!(names(&groups), [SAVED_GROUP, "Instruments", "Vocals"]);
+        assert_eq!(groups[0].terms[0].term.text, "female vocal");
+    }
+
+    #[test]
+    fn while_typing_the_matching_terms_are_one_list() {
+        let mut sounds = Sounds::default();
+        sounds.awaiting_terms(RequestId(1), "trib".into());
+        sounds.receive_terms(
+            RequestId(1),
+            vec![summary("tribal drums", "Instruments", true)],
+        );
+
+        assert_eq!(names(&sounds.groups()), ["Sounds"]);
+    }
+
+    #[test]
+    fn terms_from_an_older_filter_are_dropped() {
+        let mut sounds = Sounds::default();
+        sounds.awaiting_terms(RequestId(1), "t".into());
+        sounds.awaiting_terms(RequestId(2), "tr".into());
+
+        sounds.receive_terms(RequestId(1), vec![summary("piano", "Instruments", false)]);
+
+        assert!(sounds.groups()[0].terms.is_empty());
+    }
+
+    #[test]
+    fn a_saved_sound_tag_lists_its_switched_off_songs_too() {
+        let mut sounds = Sounds::default();
+        sounds.awaiting_terms(RequestId(1), String::new());
+        sounds.receive_terms(RequestId(1), vec![summary("piano", "Instruments", true)]);
+        sounds.open(RequestId(2), "piano".into());
+
+        sounds.receive_songs(RequestId(2), vec![song(1, true), song(2, false)]);
+
+        assert_eq!(sounds.songs().len(), 2);
+    }
+
+    #[test]
+    fn a_previewed_term_lists_only_the_songs_that_have_it() {
+        let mut sounds = Sounds::default();
+        sounds.awaiting_terms(RequestId(1), String::new());
+        sounds.receive_terms(RequestId(1), vec![summary("piano", "Instruments", false)]);
+        sounds.open(RequestId(2), "piano".into());
+
+        sounds.receive_songs(RequestId(2), vec![song(1, true), song(2, false)]);
+
+        assert_eq!(sounds.songs().len(), 1);
+    }
+
+    #[test]
+    fn a_switch_shows_at_once() {
+        let mut sounds = Sounds::default();
+        sounds.open(RequestId(1), "piano".into());
+        sounds.receive_songs(RequestId(1), vec![song(1, true)]);
+
+        sounds.switched(TrackId(1), false);
+
+        assert!(!sounds.songs.first().unwrap().has_sound);
+    }
+}

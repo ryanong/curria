@@ -8,7 +8,7 @@ use curria::embedding::encoder::{ClapTextEncoder, detect_device};
 use curria::search::{RankMode, SearchFilters};
 use curria::{
     ChangeId, ExistingExamples, HomeChange, HomeLocation, HomePlaylistId, Library, SearchOutcome,
-    SearchReport, TrackOrder,
+    SearchReport, TermSummary, TrackOrder,
 };
 
 use curria::sets::{Set, SetId};
@@ -144,6 +144,35 @@ pub enum QueryCommand {
     SaveSet {
         request: RequestId,
         set: Set,
+    },
+    /// Vocabulary terms containing `filter`, with song counts.
+    SoundTerms {
+        request: RequestId,
+        filter: String,
+    },
+    SoundSongs {
+        request: RequestId,
+        term: String,
+    },
+    ChangeSound {
+        request: RequestId,
+        change: SoundChange,
+    },
+}
+
+/// What the user does to a sound tag.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SoundChange {
+    Save {
+        term: String,
+    },
+    Remove {
+        term: String,
+    },
+    Switch {
+        term: String,
+        track: TrackId,
+        is_on: bool,
     },
 }
 
@@ -399,6 +428,21 @@ impl Answerer {
                 let left = library.sets().delete(set).and_then(|()| self.latest_set());
                 self.sets_with(request, left)
             }
+            QueryCommand::SoundTerms { request, filter } => {
+                reply(request, self.sound_terms(&filter), |terms| {
+                    Event::SoundTerms { request, terms }
+                })
+            }
+            QueryCommand::SoundSongs { request, term } => {
+                reply(request, library.sound_tags().songs(&term), |songs| {
+                    Event::SoundSongs { request, songs }
+                })
+            }
+            QueryCommand::ChangeSound { request, change } => {
+                reply(request, change_sound(library, change), |()| {
+                    Event::SoundChanged { request }
+                })
+            }
             QueryCommand::SaveSet { request, set } => {
                 reply(request, library.save_set(&set), |()| Event::SetSaved {
                     request,
@@ -415,6 +459,16 @@ impl Answerer {
             entries,
             set,
         })
+    }
+
+    /// Terms are encoded once, the first time the screen is opened.
+    fn sound_terms(&mut self, filter: &str) -> Result<Vec<TermSummary>> {
+        let sound_tags = self.library.sound_tags();
+        if sound_tags.needs_term_embeddings()? {
+            let text_encoder = loaded(&mut self.text_encoder)?;
+            sound_tags.cache_term_embeddings(&|text| text_encoder.encode_text(text))?;
+        }
+        sound_tags.terms(filter)
     }
 
     fn latest_set(&self) -> Result<Set> {
@@ -478,6 +532,17 @@ fn loaded(text_encoder: &mut Option<ClapTextEncoder>) -> Result<&ClapTextEncoder
         *text_encoder = Some(ClapTextEncoder::new(&detect_device()?)?);
     }
     Ok(text_encoder.as_ref().expect("text encoder was just loaded"))
+}
+
+fn change_sound(library: &Library, change: SoundChange) -> Result<()> {
+    let sound_tags = library.sound_tags();
+    match change {
+        SoundChange::Save { term } => sound_tags.save(&term).map(drop),
+        SoundChange::Remove { term } => sound_tags.remove(&term).map(drop),
+        SoundChange::Switch { term, track, is_on } => {
+            sound_tags.switch(&term, track, is_on).map(drop)
+        }
+    }
 }
 
 fn reply<T>(request: RequestId, result: Result<T>, into_event: impl FnOnce(T) -> Event) -> Event {

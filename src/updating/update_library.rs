@@ -13,6 +13,7 @@ use crate::modeling::classify_tracks::{ClassifyOptions, ClassifyReport, Classify
 use crate::modeling::errors::TrainingError;
 use crate::modeling::readiness::ReadinessBar;
 use crate::modeling::train_model::{TrainModel, TrainOptions, TrainOutcome};
+use crate::sound_tags::membership::{MembershipChange, SoundTags};
 use crate::updating::listen_to_songs::{ListenReport, ListenToSongs, Listener};
 use crate::updating::pending_steps::PendingSteps;
 
@@ -42,6 +43,8 @@ impl UpdateProgress for NoProgress {}
 pub struct LibraryUpdateReport {
     pub read: Option<SyncReport>,
     pub listened: Option<ListenReport>,
+    /// Sound tags that new songs joined once heard.
+    pub sound_tag_changes: Vec<MembershipChange>,
     pub learned: Option<TrainOutcome>,
     pub suggested: Option<ClassifyReport>,
     pub cancelled: bool,
@@ -104,7 +107,10 @@ impl<'a> UpdateLibrary<'a> {
     ) -> Result<()> {
         match step {
             UpdateStep::ReadHome => report.read = Some(SyncLibrary::new(self.db).run()?),
-            UpdateStep::Listen => report.listened = Some(self.listen(progress)?),
+            UpdateStep::Listen => {
+                report.listened = Some(self.listen(progress)?);
+                report.sound_tag_changes = SoundTags::new(self.db).refresh()?;
+            }
             UpdateStep::Learn => report.learned = self.learn(progress)?,
             UpdateStep::Suggest => report.suggested = Some(self.suggest()?),
         }

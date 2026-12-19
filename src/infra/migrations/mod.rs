@@ -53,6 +53,8 @@ mod create_label_score_table;
 mod create_muq_embedding_table;
 #[path = "202612190023_create_set_tables.rs"]
 mod create_set_tables;
+#[path = "202612191700_create_sound_tag_tables.rs"]
+mod create_sound_tag_tables;
 #[path = "202612190008_create_tempo_reference_table.rs"]
 mod create_tempo_reference_table;
 #[path = "202612190021_create_waiting_changes_table.rs"]
@@ -198,6 +200,11 @@ pub const MIGRATIONS: &[Migration] = &[
         run: create_set_tables::run,
     },
     // End of the idempotent baseline. New migrations go below.
+    Migration {
+        version: 202612191700,
+        name: "create_sound_tag_tables",
+        run: create_sound_tag_tables::run,
+    },
 ];
 
 /// Bring the schema up to date. Returns any notices a migration produced.

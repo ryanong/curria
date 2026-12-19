@@ -22,6 +22,7 @@ mod set_picture;
 mod set_size;
 mod shape;
 mod song_list;
+mod sounds_screen;
 mod sources_screen;
 mod tag_chip;
 mod tag_tile;

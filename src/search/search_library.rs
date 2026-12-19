@@ -15,6 +15,7 @@ use crate::search::ranking::{
     rank_by_similarity, whole_track_similarities,
 };
 use crate::search::{RankMode, SearchFilters, SearchResult};
+use crate::sound_tags::membership::SoundTags;
 
 /// One ranked match, with what a client needs to show it.
 #[derive(Debug)]
@@ -93,7 +94,8 @@ impl<'a> SearchLibrary<'a> {
         Ok(report)
     }
 
-    fn run_with_encoding(
+    /// As [`run`](Self::run), with text encoded by `encode`.
+    pub fn run_with_encoding(
         &self,
         encode: &dyn Fn(&str) -> Result<Vec<f32>>,
         query: &str,
@@ -102,7 +104,10 @@ impl<'a> SearchLibrary<'a> {
         mode: RankMode,
     ) -> Result<SearchReport> {
         let query = ParsedQuery::parse(query);
-        let unwanted = query.interpret_unwanted(&self.catalog().labels_in_creation_order()?);
+        let unwanted = query.interpret_unwanted(
+            &self.catalog().labels_in_creation_order()?,
+            &self.sound_tags().saved()?,
+        );
         let sounds = unwanted_sounds(&unwanted);
         let only_unwanted = query.wanted.is_empty() && !unwanted.is_empty();
         if only_unwanted && sounds.is_empty() {
@@ -131,6 +136,10 @@ impl<'a> SearchLibrary<'a> {
         })
     }
 
+    fn sound_tags(&self) -> SoundTags<'_> {
+        SoundTags::new(self.db)
+    }
+
     fn catalog(&self) -> CatalogRepository<'_> {
         CatalogRepository::new(self.db.conn())
     }
@@ -156,7 +165,7 @@ impl<'a> SearchLibrary<'a> {
     ) -> Result<Vec<Track>> {
         let excluded = self.tracks_with_unwanted_tags(unwanted)?;
         let tracks = match &filters.label {
-            Some(label) => self.catalog().tracks_with_label(label)?,
+            Some(label) => self.tracks_with_tag(label)?,
             None => self.catalog().tracks()?,
         };
         Ok(tracks
@@ -166,13 +175,27 @@ impl<'a> SearchLibrary<'a> {
             .collect())
     }
 
+    /// The tracks in a saved sound tag named `tag`, or else those that
+    /// belong to the personal tag `tag`.
+    fn tracks_with_tag(&self, tag: &str) -> Result<Vec<Track>> {
+        let Some(term) = self.sound_tags().saved_named(tag)? else {
+            return self.catalog().tracks_with_label(tag);
+        };
+        let members = self.sound_tags().members(&term)?;
+        let mut tracks = self.catalog().tracks()?;
+        tracks.retain(|track| members.contains(&track.id()));
+        Ok(tracks)
+    }
+
     /// Only a positive fit excludes a track: a suggestion is a guess, and a
     /// guess should not hide it.
     fn tracks_with_unwanted_tags(&self, unwanted: &[Unwanted]) -> Result<HashSet<TrackId>> {
         let mut excluded = HashSet::new();
         for term in unwanted {
-            if let Unwanted::Tag(name) = term {
-                excluded.extend(self.catalog().positive_tracks(name)?);
+            match term {
+                Unwanted::Tag(name) => excluded.extend(self.catalog().positive_tracks(name)?),
+                Unwanted::SoundTag(term) => excluded.extend(self.sound_tags().members(term)?),
+                Unwanted::Sound(_) => {}
             }
         }
         Ok(excluded)
@@ -238,7 +261,7 @@ fn unwanted_sounds(unwanted: &[Unwanted]) -> Vec<&str> {
         .iter()
         .filter_map(|term| match term {
             Unwanted::Sound(sound) => Some(sound.as_str()),
-            Unwanted::Tag(_) => None,
+            Unwanted::Tag(_) | Unwanted::SoundTag(_) => None,
         })
         .collect()
 }

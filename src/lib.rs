@@ -16,6 +16,7 @@ pub mod modeling;
 pub mod search;
 pub mod sets;
 pub mod signal;
+pub mod sound_tags;
 pub mod updating;
 
 pub use library::Library;
@@ -57,6 +58,7 @@ pub use modeling::train_model::{Check, TrainModel, TrainOptions, TrainOutcome};
 pub use modeling::update_model::{UpdateModel, UpdateReport};
 pub use search::query::Unwanted;
 pub use search::search_library::{SearchHit, SearchLibrary, SearchOutcome, SearchReport};
+pub use sound_tags::membership::{MembershipChange, SoundSong, SoundTags, TermSummary};
 pub use updating::library_standing::{LibraryStanding, ReviewStanding};
 pub use updating::listen_to_songs::{ListenReport, Listener};
 pub use updating::update_library::{

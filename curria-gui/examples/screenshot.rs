@@ -4,7 +4,7 @@
 //!
 //! WORDS: `expanded`; `similar`, `more` or `calmer`, which also select the
 //! first song of the set's second section; `menu`, which opens the
-//! Sets menu.
+//! Sets menu; `sounds`, which opens the Sounds screen on "tribal drums".
 //!
 //! Opens LIBRARY.db, so run it on a copy: it may create a set.
 
@@ -75,18 +75,31 @@ fn main() -> Result<()> {
     cx.run_until_parked();
     let (handle, _) = finished(opening)?;
 
-    let deadline = Instant::now() + SETTLE;
-    while Instant::now() < deadline {
-        while let Ok(event) = inbox.try_recv() {
-            cx.update(|cx| {
-                state.update(cx, |state, cx| {
-                    state.apply(event);
-                    cx.notify();
-                })
-            });
+    let settle = |cx: &mut HeadlessAppContext| {
+        let deadline = Instant::now() + SETTLE;
+        while Instant::now() < deadline {
+            while let Ok(event) = inbox.try_recv() {
+                cx.update(|cx| {
+                    state.update(cx, |state, cx| {
+                        state.apply(event);
+                        cx.notify();
+                    })
+                });
+            }
+            cx.run_until_parked();
+            std::thread::sleep(Duration::from_millis(50));
         }
-        cx.run_until_parked();
-        std::thread::sleep(Duration::from_millis(50));
+    };
+    settle(&mut cx);
+    if words.iter().any(|word| word == "sounds") {
+        cx.update(|cx| {
+            state.update(cx, |state, cx| {
+                state.open_area(curria_gui::state::Area::Sounds);
+                state.open_sound("tribal drums".into());
+                cx.notify();
+            })
+        });
+        settle(&mut cx);
     }
     if expanded {
         cx.update(|cx| {

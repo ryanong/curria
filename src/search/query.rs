@@ -11,8 +11,10 @@ pub struct ParsedQuery {
 /// How an unwanted term was read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Unwanted {
-    /// The name of a tag: its tracks are excluded.
+    /// The name of a personal tag: its tracks are excluded.
     Tag(String),
+    /// The name of a saved sound tag: its songs are excluded.
+    SoundTag(String),
     /// Anything else: tracks that sound like it rank lower.
     Sound(String),
 }
@@ -50,21 +52,33 @@ impl ParsedQuery {
         }
     }
 
-    /// Sort the unwanted terms into tags, matched by name ignoring case, and
-    /// sounds. Tag names differing only in case are all matched.
-    pub fn interpret_unwanted(&self, tag_names: &[String]) -> Vec<Unwanted> {
+    /// Sort the unwanted terms into personal tags and saved sound tags,
+    /// matched by name ignoring case, and sounds. Tag names differing only in
+    /// case are all matched.
+    pub fn interpret_unwanted(
+        &self,
+        tag_names: &[String],
+        sound_tag_names: &[String],
+    ) -> Vec<Unwanted> {
         self.unwanted
             .iter()
-            .flat_map(|term| interpret(term, tag_names))
+            .flat_map(|term| interpret(term, tag_names, sound_tag_names))
             .collect()
     }
 }
 
-fn interpret(term: &str, tag_names: &[String]) -> Vec<Unwanted> {
-    let tags: Vec<_> = tag_names
-        .iter()
-        .filter(|name| name.to_lowercase() == term.to_lowercase())
-        .map(|name| Unwanted::Tag(name.clone()))
+fn interpret(term: &str, tag_names: &[String], sound_tag_names: &[String]) -> Vec<Unwanted> {
+    let named = |names: &[String]| -> Vec<String> {
+        names
+            .iter()
+            .filter(|name| name.to_lowercase() == term.to_lowercase())
+            .cloned()
+            .collect()
+    };
+    let tags: Vec<_> = named(tag_names)
+        .into_iter()
+        .map(Unwanted::Tag)
+        .chain(named(sound_tag_names).into_iter().map(Unwanted::SoundTag))
         .collect();
     if tags.is_empty() {
         return vec![Unwanted::Sound(term.to_string())];
@@ -148,13 +162,28 @@ mod tests {
     fn an_unwanted_tag_name_is_a_tag_whatever_its_case() {
         let query = ParsedQuery::parse("ethereal -vocals -still");
 
-        let unwanted = query.interpret_unwanted(&["STILL".to_string()]);
+        let unwanted = query.interpret_unwanted(&["STILL".to_string()], &[]);
 
         assert_eq!(
             unwanted,
             [
                 Unwanted::Sound("vocals".into()),
                 Unwanted::Tag("STILL".into())
+            ]
+        );
+    }
+
+    #[test]
+    fn an_unwanted_sound_tag_name_is_a_sound_tag() {
+        let query = ParsedQuery::parse("deep -\"Tribal Drums\" -piano");
+
+        let unwanted = query.interpret_unwanted(&[], &["tribal drums".to_string()]);
+
+        assert_eq!(
+            unwanted,
+            [
+                Unwanted::SoundTag("tribal drums".into()),
+                Unwanted::Sound("piano".into())
             ]
         );
     }

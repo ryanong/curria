@@ -2,8 +2,8 @@ use curria::catalog::TrackId;
 use curria::sets::{Set, SetEntry};
 use curria::{
     ApprovalReport, Check, ChooseHomeReport, HomePlaylistEntry, LabelOutcome, LibraryStanding,
-    LibraryUpdateReport, ListedTrack, MarkOutcome, ReadinessAssessment, SearchReport, Suggestions,
-    SyncReport, UpdateReport, UpdateStep, WaitingChange,
+    LibraryUpdateReport, ListedTrack, MarkOutcome, ReadinessAssessment, SearchReport, SoundSong,
+    Suggestions, SyncReport, TermSummary, UpdateReport, UpdateStep, WaitingChange,
 };
 
 use crate::playback::PlaybackEvent;
@@ -121,6 +121,20 @@ pub enum Event {
         set: Set,
     },
     SetSaved {
+        request: RequestId,
+    },
+    /// Vocabulary terms matching a filter, with song counts.
+    SoundTerms {
+        request: RequestId,
+        terms: Vec<TermSummary>,
+    },
+    /// A term's songs, most alike first.
+    SoundSongs {
+        request: RequestId,
+        songs: Vec<SoundSong>,
+    },
+    /// A sound tag was saved, removed or switched for a song.
+    SoundChanged {
         request: RequestId,
     },
     /// A query failed. The worker carries on with the next command.

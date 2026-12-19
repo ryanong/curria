@@ -408,13 +408,30 @@ impl<'a> CatalogRepository<'a> {
 
     /// The user adds `label` to a track. A pair that already has a row (a
     /// suggestion, say) keeps its provenance and takes the fit.
+    /// A name saved as a sound tag cannot also be a personal tag.
     pub fn assign(&self, track_id: TrackId, label: &str, fit: Fit) -> Result<()> {
+        self.reject_sound_tag_name(label)?;
         self.atomically(|| {
             if !self.insert_label(track_id, label, Provenance::Assigned, Some(fit))? {
                 self.set_fit(track_id, label, fit)?;
             }
             self.record_event(track_id, label, fit, EventSource::User)
         })
+    }
+
+    fn reject_sound_tag_name(&self, label: &str) -> Result<()> {
+        let taken: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT term FROM sound_tags WHERE lower(term) = lower(?1)",
+                [label],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if let Some(term) = taken {
+            bail!("The name \"{term}\" is taken by a sound tag");
+        }
+        Ok(())
     }
 
     /// The user rates an existing label. Always recorded, even when the fit is

@@ -1,0 +1,149 @@
+# The sound tag vocabulary: term, group and the CLAP likeness a song needs
+# to have the sound. Thresholds are set by vetting with
+# `cargo run --release --example vet_sound_terms -- <db>`, never by the user.
+# Each release's thresholds are fixed; changing one rewrites song genres.
+
+[[term]]
+text = "tribal drums"
+group = "Instruments"
+threshold = 0.4
+
+[[term]]
+text = "congas and bongos"
+group = "Instruments"
+threshold = 0.36
+
+[[term]]
+text = "djembe"
+group = "Instruments"
+threshold = 0.22
+
+[[term]]
+text = "piano"
+group = "Instruments"
+threshold = 0.35
+
+[[term]]
+text = "solo piano"
+group = "Instruments"
+threshold = 0.36
+
+[[term]]
+text = "acoustic guitar"
+group = "Instruments"
+threshold = 0.33
+
+[[term]]
+text = "strings"
+group = "Instruments"
+threshold = 0.36
+
+[[term]]
+text = "cello"
+group = "Instruments"
+threshold = 0.28
+
+[[term]]
+text = "harp"
+group = "Instruments"
+threshold = 0.28
+
+[[term]]
+text = "sitar"
+group = "Instruments"
+threshold = 0.36
+
+[[term]]
+text = "didgeridoo"
+group = "Instruments"
+threshold = 0.33
+
+[[term]]
+text = "singing bowls"
+group = "Instruments"
+threshold = 0.2
+
+[[term]]
+text = "marimba"
+group = "Instruments"
+threshold = 0.31
+
+[[term]]
+text = "kalimba"
+group = "Instruments"
+threshold = 0.32
+
+[[term]]
+text = "acoustic bass"
+group = "Instruments"
+threshold = 0.34
+
+[[term]]
+text = "analog synth pads"
+group = "Instruments"
+threshold = 0.32
+
+[[term]]
+text = "female vocal"
+group = "Vocals"
+threshold = 0.34
+
+[[term]]
+text = "breathy female vocal"
+group = "Vocals"
+threshold = 0.44
+
+[[term]]
+text = "male vocal"
+group = "Vocals"
+threshold = 0.28
+
+[[term]]
+text = "choir"
+group = "Vocals"
+threshold = 0.23
+
+[[term]]
+text = "chanting"
+group = "Vocals"
+threshold = 0.26
+
+[[term]]
+text = "ambient drone"
+group = "Texture"
+threshold = 0.23
+
+[[term]]
+text = "reverb-heavy"
+group = "Texture"
+threshold = 0.16
+
+[[term]]
+text = "crackling vinyl"
+group = "Texture"
+threshold = 0.14
+
+[[term]]
+text = "lo-fi"
+group = "Texture"
+threshold = 0.4
+
+[[term]]
+text = "birdsong"
+group = "Texture"
+threshold = 0.23
+
+[[term]]
+text = "breakbeat"
+group = "Rhythm"
+threshold = 0.42
+
+[[term]]
+text = "four on the floor kick"
+group = "Rhythm"
+threshold = 0.2
+
+[[term]]
+text = "shuffle groove"
+group = "Rhythm"
+threshold = 0.32

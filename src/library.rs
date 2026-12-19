@@ -37,6 +37,7 @@ use crate::modeling::train_model::TrainModel;
 use crate::modeling::update_model::UpdateModel;
 use crate::search::search_library::SearchLibrary;
 use crate::sets::{Set, SetRepository};
+use crate::sound_tags::membership::SoundTags;
 use crate::updating::library_standing::ReviewStanding;
 use crate::updating::update_library::UpdateLibrary;
 
@@ -240,6 +241,11 @@ impl Library {
 
     pub fn suggest_candidates(&self) -> SuggestCandidates<'_> {
         SuggestCandidates::new(&self.db)
+    }
+
+    /// Sound tags: vetted terms a song has by CLAP likeness.
+    pub fn sound_tags(&self) -> SoundTags<'_> {
+        SoundTags::new(&self.db)
     }
 
     pub fn search(&self) -> SearchLibrary<'_> {

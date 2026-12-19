@@ -88,7 +88,7 @@ impl TagsScreen {
                         div()
                             .text_size(px(look::size::BRAND))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child("Your tags"),
+                            .child("Your personal tags"),
                     )
                     .child(div().text_color(rgb(TEXT_MUTED)).child(
                         "Use any words you like. A song can have several, fully or partly.",

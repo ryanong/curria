@@ -14,6 +14,7 @@ use crate::ui::library_screen::LibraryScreen;
 use crate::ui::nav_bar::NavBar;
 use crate::ui::new_songs_screen::NewSongsScreen;
 use crate::ui::player_bar::PlayerBar;
+use crate::ui::sounds_screen::SoundsScreen;
 use crate::ui::sources_screen::SourcesScreen;
 use crate::ui::tags_screen::TagsScreen;
 use crate::ui::teach_screen::TeachScreen;
@@ -25,6 +26,7 @@ pub struct MainWindow {
     library: Entity<LibraryScreen>,
     new_songs: Entity<NewSongsScreen>,
     tags: Entity<TagsScreen>,
+    sounds: Entity<SoundsScreen>,
     teach: Entity<TeachScreen>,
     sources: Entity<SourcesScreen>,
     player: Entity<PlayerBar>,
@@ -49,6 +51,7 @@ impl MainWindow {
             library: cx.new(|cx| LibraryScreen::new(state.clone(), window, cx)),
             new_songs: cx.new(|cx| NewSongsScreen::new(state.clone(), window, cx)),
             tags: cx.new(|cx| TagsScreen::new(state.clone(), cx)),
+            sounds: cx.new(|cx| SoundsScreen::new(state.clone(), window, cx)),
             teach: cx.new(|cx| TeachScreen::new(state.clone(), cx)),
             player: cx.new(|cx| PlayerBar::new(state.clone(), window, cx)),
             state,
@@ -81,6 +84,7 @@ impl MainWindow {
             Area::Library => self.library.clone().into_any_element(),
             Area::NewSongs => self.new_songs.clone().into_any_element(),
             Area::Tags => self.tags.clone().into_any_element(),
+            Area::Sounds => self.sounds.clone().into_any_element(),
             Area::Sources => self.sources.clone().into_any_element(),
         }
     }

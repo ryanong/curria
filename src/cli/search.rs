@@ -57,6 +57,7 @@ fn describe_unwanted(term: &Unwanted) -> String {
         Unwanted::Tag(name) => {
             format!("Tracks you tagged {name} are excluded; unrated suggestions stay.")
         }
+        Unwanted::SoundTag(term) => format!("Tracks with the sound tag \"{term}\" are excluded."),
     }
 }
 

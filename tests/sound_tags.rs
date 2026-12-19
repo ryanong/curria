@@ -1,0 +1,288 @@
+//! Sound tags: a song has one when CLAP finds it alike enough to a vetted
+//! term. Term embeddings are stood in for, so these run without the models.
+
+use std::collections::BTreeSet;
+
+use anyhow::Result;
+use curria::catalog::{Fit, TrackId, TrackMetadata};
+use curria::embedding::VERSION;
+use curria::embedding::repository::{ChunkEmbedding, TrackEmbedding};
+use curria::sound_tags::membership::SoundTags;
+use curria::sound_tags::vocabulary::Vocabulary;
+use curria::{Library, Listener, NoProgress, Progress};
+
+/// Each term points along its own axis.
+fn encode(text: &str) -> Result<Vec<f32>> {
+    Ok(match text {
+        "tribal drums" => vec![1.0, 0.0, 0.0],
+        "piano" => vec![0.0, 1.0, 0.0],
+        _ => vec![0.0, 0.0, 1.0],
+    })
+}
+
+fn vocabulary() -> Vocabulary {
+    Vocabulary::parse(
+        r#"
+        [[term]]
+        text = "tribal drums"
+        group = "Instruments"
+        threshold = 0.5
+        [[term]]
+        text = "piano"
+        group = "Instruments"
+        threshold = 0.5
+        "#,
+    )
+    .unwrap()
+}
+
+fn sound_tags(library: &Library) -> SoundTags<'_> {
+    let sound_tags = SoundTags::with_vocabulary(library.db(), vocabulary());
+    sound_tags.cache_term_embeddings(&encode).unwrap();
+    sound_tags
+}
+
+fn add_song(library: &Library, name: &str, embedding: [f32; 3]) -> TrackId {
+    let id = add_unheard_song(library, name);
+    hear(library, id, embedding);
+    id
+}
+
+fn add_unheard_song(library: &Library, name: &str) -> TrackId {
+    let metadata = TrackMetadata {
+        path: format!("/music/{name}.mp3"),
+        title: Some(name.to_string()),
+        ..Default::default()
+    };
+    library.catalog().upsert_track(&metadata).unwrap()
+}
+
+fn hear(library: &Library, id: TrackId, embedding: [f32; 3]) {
+    let chunks = vec![ChunkEmbedding {
+        chunk_index: 0,
+        offset_secs: 0.0,
+        embedding: embedding.to_vec(),
+    }];
+    library
+        .embeddings()
+        .write(id, &TrackEmbedding::from_chunks(chunks), VERSION)
+        .unwrap();
+}
+
+#[test]
+fn a_terms_song_count_is_the_songs_at_or_above_its_threshold() {
+    let library = Library::in_memory().unwrap();
+    add_song(&library, "above", [0.8, 0.6, 0.0]);
+    add_song(&library, "at", [0.5, 0.0, 0.866]);
+    add_song(&library, "below", [0.4, 0.0, 0.917]);
+
+    let terms = sound_tags(&library).terms("trib").unwrap();
+
+    assert_eq!(terms.len(), 1);
+    assert_eq!(terms[0].term.text, "tribal drums");
+    assert_eq!(terms[0].songs, 2);
+}
+
+#[test]
+fn a_saved_sound_tag_is_on_its_songs_at_once() {
+    let library = Library::in_memory().unwrap();
+    let drummed = add_song(&library, "drummed", [0.9, 0.0, 0.436]);
+    add_song(&library, "quiet", [0.0, 0.0, 1.0]);
+    let sound_tags = sound_tags(&library);
+
+    let change = sound_tags.save("Tribal Drums").unwrap();
+
+    assert_eq!(change.term, "tribal drums");
+    assert_eq!(change.joined, BTreeSet::from([drummed]));
+    assert_eq!(
+        sound_tags.members("tribal drums").unwrap(),
+        BTreeSet::from([drummed])
+    );
+}
+
+#[test]
+fn text_outside_the_vocabulary_is_never_saved() {
+    let library = Library::in_memory().unwrap();
+    let sound_tags = sound_tags(&library);
+
+    let error = sound_tags.save("my own sound").unwrap_err();
+
+    assert!(error.to_string().contains("not a sound"), "{error}");
+    assert!(sound_tags.saved().unwrap().is_empty());
+}
+
+#[test]
+fn a_name_taken_by_a_personal_tag_is_not_saved() {
+    let library = Library::in_memory().unwrap();
+    let song = add_song(&library, "keys", [0.0, 1.0, 0.0]);
+    library
+        .catalog()
+        .assign(song, "Piano", Fit::ASSIGNED)
+        .unwrap();
+    let sound_tags = sound_tags(&library);
+
+    let error = sound_tags.save("piano").unwrap_err();
+
+    assert!(error.to_string().contains("taken"), "{error}");
+    assert!(sound_tags.saved().unwrap().is_empty());
+}
+
+#[test]
+fn a_sound_tag_is_never_a_training_example() {
+    let library = Library::in_memory().unwrap();
+    add_song(&library, "drummed", [1.0, 0.0, 0.0]);
+    sound_tags(&library).save("tribal drums").unwrap();
+
+    let training_set = library.catalog().training_set(None).unwrap();
+
+    assert!(training_set.is_empty());
+    assert!(
+        library
+            .catalog()
+            .labels_in_creation_order()
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
+fn a_song_switched_off_stays_off_when_heard_again_above_the_threshold() {
+    let library = Library::in_memory().unwrap();
+    let waltz = add_song(&library, "Farewell Waltz", [0.9, 0.0, 0.436]);
+    let sound_tags = sound_tags(&library);
+    sound_tags.save("tribal drums").unwrap();
+
+    sound_tags.switch("tribal drums", waltz, false).unwrap();
+    hear(&library, waltz, [1.0, 0.0, 0.0]);
+    sound_tags.refresh().unwrap();
+
+    assert!(sound_tags.members("tribal drums").unwrap().is_empty());
+}
+
+#[test]
+fn a_song_switched_on_below_the_threshold_keeps_the_sound() {
+    let library = Library::in_memory().unwrap();
+    let quiet = add_song(&library, "quiet", [0.1, 0.0, 0.995]);
+    let sound_tags = sound_tags(&library);
+    sound_tags.save("tribal drums").unwrap();
+
+    sound_tags.switch("tribal drums", quiet, true).unwrap();
+    hear(&library, quiet, [0.0, 0.0, 1.0]);
+
+    assert_eq!(
+        sound_tags.members("tribal drums").unwrap(),
+        BTreeSet::from([quiet])
+    );
+}
+
+#[test]
+fn removing_a_sound_tag_says_which_songs_had_it() {
+    let library = Library::in_memory().unwrap();
+    let keys = add_song(&library, "keys", [0.0, 1.0, 0.0]);
+    let sound_tags = sound_tags(&library);
+    sound_tags.save("piano").unwrap();
+
+    let change = sound_tags.remove("piano").unwrap();
+
+    assert_eq!(change.left, BTreeSet::from([keys]));
+    assert!(sound_tags.saved().unwrap().is_empty());
+}
+
+/// Hears each waiting song as pure tribal drums, without opening its file.
+struct DrumEar<'a>(&'a Library);
+
+impl Listener for DrumEar<'_> {
+    fn waiting(&self) -> Result<BTreeSet<TrackId>> {
+        let unheard = self.0.embeddings().tracks_needing_embeddings(VERSION)?;
+        Ok(unheard.into_iter().map(|source| source.id).collect())
+    }
+
+    fn listen(&self, _progress: &dyn Progress) -> Result<()> {
+        for track in self.waiting()? {
+            hear(self.0, track, [1.0, 0.0, 0.0]);
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn a_new_song_has_a_saved_sound_tag_once_it_is_heard() {
+    let library = Library::in_memory().unwrap();
+    library.sound_tags().cache_term_embeddings(&encode).unwrap();
+    library.sound_tags().save("tribal drums").unwrap();
+    let new_song = add_unheard_song(&library, "new");
+
+    let report = library
+        .update()
+        .with_listener(DrumEar(&library))
+        .run(&NoProgress)
+        .unwrap();
+
+    assert_eq!(
+        report.sound_tag_changes[0].joined,
+        BTreeSet::from([new_song])
+    );
+    assert!(
+        library
+            .sound_tags()
+            .members("tribal drums")
+            .unwrap()
+            .contains(&new_song)
+    );
+}
+
+#[test]
+fn a_personal_tag_cannot_take_a_sound_tags_name() {
+    let library = Library::in_memory().unwrap();
+    let song = add_song(&library, "drummed", [1.0, 0.0, 0.0]);
+    sound_tags(&library).save("tribal drums").unwrap();
+
+    let error = library
+        .catalog()
+        .assign(song, "Tribal Drums", Fit::ASSIGNED)
+        .unwrap_err();
+
+    assert!(error.to_string().contains("taken"), "{error}");
+}
+
+#[test]
+fn the_library_lists_every_shipped_term_with_its_group_when_unfiltered() {
+    let library = Library::in_memory().unwrap();
+    library.sound_tags().cache_term_embeddings(&encode).unwrap();
+
+    let terms = library.sound_tags().terms("").unwrap();
+
+    assert_eq!(terms.len(), Vocabulary::shipped().terms().len());
+    assert!(terms.iter().any(|t| t.term.group == "Vocals"));
+}
+
+#[test]
+fn a_previewed_term_lists_as_many_songs_as_its_count_most_alike_first() {
+    let library = Library::in_memory().unwrap();
+    let strong = add_song(&library, "strong", [1.0, 0.0, 0.0]);
+    let weaker = add_song(&library, "weaker", [0.9, 0.0, 0.436]);
+    add_song(&library, "none", [0.0, 0.0, 1.0]);
+    let sound_tags = sound_tags(&library);
+
+    let count = sound_tags.terms("tribal drums").unwrap()[0].songs;
+    let songs: Vec<_> = sound_tags
+        .songs("tribal drums")
+        .unwrap()
+        .iter()
+        .map(|song| song.track_id)
+        .collect();
+
+    assert_eq!(songs, [strong, weaker]);
+    assert_eq!(count, songs.len());
+}
+
+#[test]
+fn a_saved_term_is_marked_saved() {
+    let library = Library::in_memory().unwrap();
+    let sound_tags = sound_tags(&library);
+
+    sound_tags.save("piano").unwrap();
+
+    let piano = &sound_tags.terms("piano").unwrap()[0];
+    assert!(piano.saved);
+}
