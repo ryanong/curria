@@ -1,0 +1,47 @@
+## MODIFIED Requirements
+
+### Requirement: One update does everything
+The screen MUST offer a single update that reads the home library, listens to new songs, learns from the user's tags and suggests tags, in that order, skipping what has nothing to do. It MUST show each step, what it did and when. The update MUST NOT write to the home library. The user MUST be able to keep working and to stop it, and work already finished MUST be kept.
+
+#### Scenario: New songs in the home
+- **WHEN** twelve songs were added in the DJ app and the user updates
+- **THEN** the twelve songs are in curria, can be searched, and have suggested tags
+
+#### Scenario: Nothing to do
+- **WHEN** nothing has changed since the last update
+- **THEN** the screen says everything is up to date
+
+#### Scenario: Stopped and continued
+- **WHEN** the user stops an update after 30 of 80 new songs and updates again later
+- **THEN** the second update listens to the remaining 50
+
+#### Scenario: Genre changes found
+- **WHEN** an update finds three songs whose genre in the home differs from their files
+- **THEN** the home is unchanged and the three songs are listed as waiting
+
+## ADDED Requirements
+
+### Requirement: Changes waiting for the home
+The screen MUST list every change waiting to be written to the home library, each with what it does, and let the user skip any of them and write the rest with one action. A playlist sent from a set MUST name the songs left out. Writing MUST be refused with a reason while the DJ app is open.
+
+#### Scenario: Skip one, write the rest
+- **WHEN** a new playlist and genre changes on three songs are waiting, and the user skips the playlist and writes
+- **THEN** only the genre changes are written, and the playlist is no longer waiting
+
+#### Scenario: DJ app open
+- **WHEN** Rekordbox is running and the user writes
+- **THEN** nothing is written and the screen asks to close Rekordbox
+
+### Requirement: Songs that could not be read
+The screen MUST list songs the last update could not read, with the reason for each.
+
+#### Scenario: Missing file
+- **WHEN** a song's file was moved away
+- **THEN** it is listed as missing, and the rest of the update finished
+
+### Requirement: First launch
+With no songs and no home library, Library MUST offer to bring in music from Rekordbox, Traktor or a folder, saying which DJ apps were found, and choosing one MUST start reading it and then the import review.
+
+#### Scenario: Rekordbox found
+- **WHEN** the user opens curria for the first time with Rekordbox installed and chooses it
+- **THEN** curria reads its library and then offers the import review
