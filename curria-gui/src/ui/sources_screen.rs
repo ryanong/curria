@@ -60,39 +60,92 @@ impl SourcesScreen {
         }
     }
 
+    /// Where the music comes from: the home, the playlists that teach, and
+    /// what could not be read.
+    fn render_library(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let has_home = self.has_home(cx);
+        let home = has_home.then(|| self.render_home(cx));
+        let choose = (!has_home).then(|| self.choose_home.clone());
+        v_flex()
+            .flex_grow(2.)
+            .flex_shrink(1.)
+            .flex_basis(px(520.))
+            .min_w_0()
+            .child(section_title("Sources".into()))
+            .child(div().mt(px(4.)).child(headline(
+                "Where your music comes from".into(),
+                look::size::TAG,
+            )))
+            .child(
+                div()
+                    .mt(px(8.))
+                    .mb(px(24.))
+                    .text_color(rgb(TEXT_SOFT))
+                    .child("Curria reads your music library and writes tags back into each song’s genre."),
+            )
+            .children(choose)
+            .children(home)
+    }
+
+    fn render_home(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let sources = self.state.read(cx).sources();
+        let name = sources.home_name().unwrap_or("Your library");
+        let summary = sources.home_summary().unwrap_or_default();
+        v_flex()
+            .child(section_title("Home library".into()))
+            .child(
+                v_flex()
+                    .mt(px(8.))
+                    .px(px(16.))
+                    .py(px(14.))
+                    .rounded(px(12.))
+                    .bg(rgb(RAISED))
+                    .child(div().font_weight(FontWeight::BOLD).child(name))
+                    .child(
+                        div()
+                            .text_size(px(look::size::SMALL))
+                            .text_color(rgb(TEXT_SOFT))
+                            .child(summary),
+                    ),
+            )
+            .child(self.render_review_button(cx))
+            .child(div().mt(px(32.)).child(self.teaching_playlists.clone()))
+            .children(self.render_unreadable(cx))
+    }
+
+    /// The one update for everything, and the changes waiting for an OK.
     fn render_update(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let state = self.state.read(cx);
         let job = state.running_job();
         let words = state.sources().headline(job);
         let failure = state.sources().failure().map(str::to_string);
-        let action = job.is_none().then(|| self.render_update_button(cx));
+        let has_home = self.has_home(cx);
+        let action = (job.is_none() && has_home).then(|| self.render_update_button(cx));
         v_flex()
-            .flex_grow(3.)
+            .flex_grow(1.)
             .flex_shrink(1.)
-            .flex_basis(px(440.))
+            .flex_basis(px(380.))
             .min_w_0()
-            .child(headline(words, look::size::SOURCES_HEADLINE))
+            .gap(px(24.))
+            .p(px(24.))
+            .rounded(px(18.))
+            .bg(rgb(SURFACE))
             .child(
-                div()
-                    .mt(px(16.))
-                    .mb(px(24.))
-                    .max_w(px(540.))
-                    .text_size(px(look::size::TITLE))
-                    .text_color(rgb(TEXT_SOFT))
+                v_flex()
+                    .child(section_title("Updating".into()))
                     .child(
-                        "When you add music or answer questions, one update does the rest. You \
-                         can keep using Curria while it runs.",
-                    ),
+                        div()
+                            .mt(px(4.))
+                            .text_size(px(look::size::SECTION))
+                            .font_weight(FontWeight::BOLD)
+                            .child(words),
+                    )
+                    .children(failure.map(|reason| div().mt(px(8.)).child(reason))),
             )
-            .children(failure.map(|reason| div().mb(px(16.)).child(reason)))
+            .children(has_home.then(|| self.render_steps(cx)))
             .children(action)
             .children(self.render_past_warnings(cx))
-            .children(self.render_unreadable(cx))
-            .children(self.has_home(cx).then(|| self.render_review_button(cx)))
-            .children(
-                self.has_home(cx)
-                    .then(|| div().mt(px(32.)).child(self.teaching_playlists.clone())),
-            )
+            .children(has_home.then(|| self.waiting_changes.clone()))
     }
 
     /// Songs the last update could not read, named once opened.
@@ -121,7 +174,7 @@ impl SourcesScreen {
         h_flex().mt(px(12.)).child(
             plain_button(
                 "review-import",
-                "Review playlists and genres",
+                "Import playlists and genres again",
                 TEXT_MUTED,
                 cx,
             )
@@ -167,10 +220,9 @@ impl SourcesScreen {
         h_flex()
             .child(
                 filled_button("update-now", "Update now", ACCENT, ON_ACCENT, cx)
-                    .h(px(56.))
-                    .px(px(28.))
-                    .rounded(px(14.))
-                    .text_size(px(look::size::TITLE))
+                    .h(px(44.))
+                    .px(px(20.))
+                    .rounded(px(22.))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.state.update(cx, |state, cx| {
                             state.update_library();
@@ -201,26 +253,6 @@ impl SourcesScreen {
                 .child(button)
                 .children(self.warnings_open.then(|| list_of_warnings(&warnings))),
         )
-    }
-
-    fn render_library(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let needs_home = self.state.read(cx).sources().needs_home();
-        let panel = v_flex()
-            .flex_grow(2.)
-            .flex_shrink(1.)
-            .flex_basis(px(340.))
-            .min_w_0()
-            .gap(px(32.))
-            .p(px(28.))
-            .rounded(px(18.))
-            .bg(rgb(SURFACE));
-        if needs_home {
-            panel.child(self.choose_home.clone())
-        } else {
-            panel
-                .child(self.render_steps(cx))
-                .child(self.waiting_changes.clone())
-        }
     }
 }
 
@@ -266,13 +298,13 @@ impl Render for SourcesScreen {
                 .flex()
                 .flex_wrap()
                 .items_start()
-                .gap_x(px(72.))
+                .gap_x(px(32.))
                 .gap_y(px(32.))
                 .px(px(PAGE_MARGIN))
                 .pt(px(28.))
                 .pb(px(40.))
-                .child(self.render_update(cx))
-                .child(self.render_library(cx)),
+                .child(self.render_library(cx))
+                .child(self.render_update(cx)),
         )
     }
 }

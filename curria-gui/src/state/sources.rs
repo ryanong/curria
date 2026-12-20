@@ -59,6 +59,17 @@ impl Sources {
                 .is_some_and(|standing| standing.songs == 0)
     }
 
+    /// How many songs the home holds, and when curria last read it.
+    pub fn home_summary(&self) -> Option<String> {
+        let standing = self.standing.as_ref()?;
+        standing.home.as_ref()?;
+        let read = match &standing.home_read_on {
+            Some(day) => format!("read {day}"),
+            None => "not read yet".to_string(),
+        };
+        Some(format!("{} · {read}", songs(standing.songs)))
+    }
+
     /// What the user calls the app or folder their music library is in.
     pub fn home_name(&self) -> Option<&'static str> {
         Some(match self.standing.as_ref()?.home.as_ref()? {
@@ -515,6 +526,24 @@ mod tests {
         assert_eq!(
             describe_unreadable(&damaged, None),
             "Low Tide.flac (damaged: no audio in it)"
+        );
+    }
+
+    #[test]
+    fn the_home_is_summed_up_by_its_songs_and_when_it_was_read() {
+        let sources = Sources {
+            standing: Some(LibraryStanding {
+                home: Some(HomeLocation::apple_music().unwrap()),
+                songs: 1011,
+                home_read_on: Some("2026-12-20".into()),
+                ..LibraryStanding::default()
+            }),
+            ..Sources::default()
+        };
+
+        assert_eq!(
+            sources.home_summary().as_deref(),
+            Some("1,011 songs · read 2026-12-20")
         );
     }
 
