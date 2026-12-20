@@ -384,9 +384,9 @@ impl LibraryState {
         match outcome {
             MarkOutcome::Linked { label } => {
                 self.sources.teacher_change = TeacherChange::None;
-                self.inform(format!(
-                    "The playlist teaches {label} from the next update on"
-                ));
+                self.inform(format!("The playlist teaches {label}"));
+                self.sync_is_wanted = true;
+                self.sync_if_wanted();
                 self.refresh_after_catalog_change();
                 self.refresh_sources();
             }

@@ -258,6 +258,16 @@ fn a_playlist_teaches_a_new_tag_named_after_it() {
 }
 
 #[test]
+fn a_new_tag_taught_by_a_playlist_is_listed_straight_away() {
+    let root = folders("teach-listed");
+    let mut app = App::on(library_at_home("teach-listed", &root));
+
+    app.add_teacher("Calm", None);
+
+    app.until(|state| state.tag_colours().names().contains(&"Calm".to_string()));
+}
+
+#[test]
 fn songs_a_tag_already_has_wait_to_be_added_to_its_playlist() {
     let root = folders("teach-existing");
     let mut app = App::on(library_at_home("teach-existing", &root));
