@@ -64,6 +64,7 @@ impl Sources {
         Some(match self.standing.as_ref()?.home.as_ref()? {
             HomeLocation::Rekordbox { .. } => "Rekordbox",
             HomeLocation::Traktor { .. } => "Traktor",
+            HomeLocation::AppleMusic { .. } => "Apple Music",
             HomeLocation::PlaylistFiles { .. } => "Your folder of playlists",
         })
     }
@@ -91,7 +92,11 @@ impl Sources {
 
     /// Each song the last update could not read, with why.
     pub fn unreadable(&self) -> Vec<String> {
-        self.unreadable.iter().map(describe_unreadable).collect()
+        let home = self.home_name();
+        self.unreadable
+            .iter()
+            .map(|song| describe_unreadable(song, home))
+            .collect()
     }
 
     pub fn headline(&self, job: Option<&RunningJob>) -> String {
@@ -151,6 +156,10 @@ impl LibraryState {
 
     pub fn choose_traktor(&mut self) {
         self.choose_home(ChosenHome::InstalledTraktor);
+    }
+
+    pub fn choose_apple_music(&mut self) {
+        self.choose_home(ChosenHome::AppleMusic);
     }
 
     pub fn pick_music_folder(&mut self, folder: PathBuf) {
@@ -437,10 +446,15 @@ impl LibraryState {
     }
 }
 
-fn describe_unreadable(song: &UnreadableSong) -> String {
+/// Why `song` could not be read, in words that fit the `home` it came from.
+fn describe_unreadable(song: &UnreadableSong, home: Option<&str>) -> String {
     let why = match &song.reason {
         UnreadableReason::Missing => "file missing".to_string(),
+        UnreadableReason::NotOnThisComputer if home == Some("Apple Music") => {
+            "in iCloud only: download it in Music to include it".to_string()
+        }
         UnreadableReason::NotOnThisComputer => "not on this computer".to_string(),
+        UnreadableReason::Protected => "copy-protected, so it cannot be heard".to_string(),
         UnreadableReason::Damaged(reason) => format!("damaged: {reason}"),
     };
     format!("{} ({why})", song.name)
@@ -495,12 +509,38 @@ mod tests {
         };
 
         assert_eq!(
-            describe_unreadable(&missing),
+            describe_unreadable(&missing, None),
             "Kora Dawn.m4a (file missing)"
         );
         assert_eq!(
-            describe_unreadable(&damaged),
+            describe_unreadable(&damaged, None),
             "Low Tide.flac (damaged: no audio in it)"
+        );
+    }
+
+    #[test]
+    fn a_protected_song_says_it_is_copy_protected() {
+        let song = UnreadableSong {
+            name: "Old Purchase.m4p".into(),
+            reason: UnreadableReason::Protected,
+        };
+
+        assert_eq!(
+            describe_unreadable(&song, Some("Rekordbox")),
+            "Old Purchase.m4p (copy-protected, so it cannot be heard)"
+        );
+    }
+
+    #[test]
+    fn an_apple_music_song_in_icloud_says_to_download_it() {
+        let song = UnreadableSong {
+            name: "Kora Dawn – Ama (Music)".into(),
+            reason: UnreadableReason::NotOnThisComputer,
+        };
+
+        assert_eq!(
+            describe_unreadable(&song, Some("Apple Music")),
+            "Kora Dawn – Ama (Music) (in iCloud only: download it in Music to include it)"
         );
     }
 

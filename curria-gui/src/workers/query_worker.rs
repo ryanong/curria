@@ -209,6 +209,7 @@ pub enum SoundChange {
 pub enum ChosenHome {
     InstalledRekordbox,
     InstalledTraktor,
+    AppleMusic,
     Folders {
         music_dir: PathBuf,
         playlist_dir: PathBuf,
@@ -220,6 +221,7 @@ impl ChosenHome {
         match self {
             Self::InstalledRekordbox => HomeLocation::installed_rekordbox(),
             Self::InstalledTraktor => HomeLocation::installed_traktor(),
+            Self::AppleMusic => HomeLocation::apple_music(),
             Self::Folders {
                 music_dir,
                 playlist_dir,

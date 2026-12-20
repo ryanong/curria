@@ -81,7 +81,7 @@ ort = { version = "=2.0.0-rc.13", features = ["coreml"] }
 # The Apple Music home reads the live Music library through iTunesLibrary.
 objc2 = { version = "0.6", optional = true }
 objc2-foundation = { version = "0.3", optional = true, default-features = false, features = ["std", "NSString", "NSURL", "NSValue", "NSArray", "NSEnumerator", "NSError"] }
-objc2-itunes-library = { version = "0.3", optional = true, default-features = false, features = ["std", "ITLibrary", "ITLibMediaEntity", "ITLibMediaItem", "ITLibPlaylist"] }
+objc2-itunes-library = { version = "0.3", optional = true, default-features = false, features = ["std", "ITLibrary", "ITLibAlbum", "ITLibArtist", "ITLibMediaEntity", "ITLibMediaItem", "ITLibPlaylist"] }
 
 [dev-dependencies]
 # Used by the schema-migration test to create a database in the *previous*

@@ -10,7 +10,7 @@ use crate::catalog::home::lexical_path::{normalize, relative_entry, relative_id}
 use crate::catalog::home::m3u::{M3u, entry_path};
 use crate::catalog::home::{
     HomeLibrary, HomePlaylistId, HomeSnapshot, HomeTrack, HomeTrackId, PlaylistKind, PlaylistNode,
-    SkipReason, SkippedEntry, WriteReadiness, ensure_writable,
+    SkipReason, SkippedEntry, WriteReadiness, ensure_writable, is_protected_file,
 };
 
 pub struct PlaylistFileHome {
@@ -126,6 +126,9 @@ impl PlaylistFileHome {
     ) -> std::result::Result<HomeTrackId, SkipReason> {
         if !file.is_file() {
             return Err(SkipReason::FileNotFound);
+        }
+        if is_protected_file(file) {
+            return Err(SkipReason::Protected);
         }
         if !is_audio_file(file) {
             return Err(SkipReason::Unreadable(

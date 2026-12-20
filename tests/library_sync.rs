@@ -309,6 +309,17 @@ fn playlist_files_skip_entries_whose_file_is_missing() {
 }
 
 #[test]
+fn playlist_files_skip_copy_protected_purchases_as_protected() {
+    let root = home_root("protected");
+    write_file(&root.join("Music/old.m4p"), "drm");
+    write_file(&root.join("Playlists/flow.m3u8"), "../Music/old.m4p\n");
+
+    let snapshot = playlist_home(&root).read().unwrap();
+
+    assert_eq!(snapshot.skipped[0].reason, SkipReason::Protected);
+}
+
+#[test]
 fn playlist_files_read_subdirectories_as_folders() {
     let root = home_root("folders");
     write_file(&root.join("Playlists/Sets/Friday.m3u8"), "#EXTM3U\n");

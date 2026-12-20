@@ -52,6 +52,11 @@ fn main() {
             ITLibPlaylistKind::Smart => smart += 1,
             _ => user += 1,
         }
+        println!(
+            "{}: {} songs",
+            unsafe { playlist.name() },
+            unsafe { playlist.items() }.count()
+        );
         by_name.insert(
             unsafe { playlist.name() }.to_string(),
             hex_id(unsafe { playlist.persistentID().as_u64() }),
@@ -63,6 +68,8 @@ fn main() {
         "playlists: {user}  folders: {folders}  smart: {smart}  built-in (hidden): {built_in}"
     );
 
+    println!("user playlists: {:?}", by_name.keys().collect::<Vec<_>>());
+
     let args: Vec<String> = std::env::args().skip(1).collect();
     if let [command, name] = args.as_slice()
         && command == "add"
@@ -70,6 +77,13 @@ fn main() {
         let playlist_id = by_name.get(name).expect("no such playlist");
         let track_id = first_local_song.expect("no local song");
         add_with_jxa(&track_id, playlist_id);
+        let reloaded =
+            unsafe { ITLibrary::libraryWithAPIVersion_error(&NSString::from_str("1.1")) }.unwrap();
+        let count = unsafe { reloaded.allPlaylists() }
+            .iter()
+            .find(|p| unsafe { p.name() }.to_string() == *name)
+            .map(|p| unsafe { p.items() }.count());
+        println!("after reload in this process: {count:?} songs");
     }
 }
 

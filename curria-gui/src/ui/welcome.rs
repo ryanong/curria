@@ -40,7 +40,8 @@ impl WelcomePanel {
         let standing = self.state.read(cx).sources().standing();
         let rekordbox = standing.is_some_and(|standing| standing.rekordbox_found);
         let traktor = standing.is_some_and(|standing| standing.traktor_found);
-        let dj_apps = [
+        let apple_music = standing.is_some_and(|standing| standing.apple_music_found);
+        let apps = [
             cfg!(feature = "rekordbox").then(|| {
                 dj_app(
                     "bring-rekordbox",
@@ -57,6 +58,15 @@ impl WelcomePanel {
                     LibraryState::choose_traktor,
                 )
             }),
+            // Only offered where a Music library is found.
+            (cfg!(feature = "apple-music") && apple_music).then(|| {
+                dj_app(
+                    "bring-apple-music",
+                    "Apple Music",
+                    apple_music,
+                    LibraryState::choose_apple_music,
+                )
+            }),
         ];
         let folder = Source {
             id: "bring-folder",
@@ -65,7 +75,7 @@ impl WelcomePanel {
             available: true,
             choose: LibraryState::bring_in_a_folder,
         };
-        dj_apps.into_iter().flatten().chain([folder]).collect()
+        apps.into_iter().flatten().chain([folder]).collect()
     }
 
     fn render_source(&self, source: Source, cx: &mut Context<Self>) -> impl IntoElement + use<> {

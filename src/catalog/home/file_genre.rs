@@ -149,4 +149,50 @@ mod tests {
             0
         );
     }
+
+    /// Give `path` the atoms an iTunes Store purchase carries.
+    fn mark_as_purchased(path: &Path) {
+        use lofty::file::AudioFile;
+        use lofty::mp4::{Atom, AtomData, AtomIdent, Mp4File};
+        let mut file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(path)
+            .unwrap();
+        let mut mp4 = Mp4File::read_from(&mut file, lofty::config::ParseOptions::new()).unwrap();
+        let ilst = mp4.ilst_mut().unwrap();
+        for (fourcc, value) in [(*b"apID", "buyer@example.com"), (*b"ownr", "A Buyer")] {
+            ilst.insert(Atom::new(
+                AtomIdent::Fourcc(fourcc),
+                AtomData::UTF8(value.to_string()),
+            ));
+        }
+        ilst.save_to_path(path, WriteOptions::default()).unwrap();
+    }
+
+    fn purchase_atom(path: &Path, fourcc: [u8; 4]) -> Option<String> {
+        use lofty::file::AudioFile;
+        use lofty::mp4::{AtomData, AtomIdent, Mp4File};
+        let mut file = std::fs::File::open(path).unwrap();
+        let mp4 = Mp4File::read_from(&mut file, lofty::config::ParseOptions::new()).unwrap();
+        let atom = mp4.ilst()?.get(&AtomIdent::Fourcc(fourcc))?;
+        match atom.data().next()? {
+            AtomData::UTF8(value) => Some(value.clone()),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn a_genre_written_to_a_purchase_keeps_who_bought_it() {
+        let file = copy_of("tone.m4a");
+        mark_as_purchased(&file);
+
+        write_file_genre(&file, "House; FLOWING").unwrap();
+
+        assert_eq!(
+            purchase_atom(&file, *b"apID").as_deref(),
+            Some("buyer@example.com")
+        );
+        assert_eq!(purchase_atom(&file, *b"ownr").as_deref(), Some("A Buyer"));
+    }
 }

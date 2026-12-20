@@ -28,6 +28,9 @@ pub enum HomeLocation {
         collection_nml: PathBuf,
         backup_dir: PathBuf,
     },
+    /// The live Music library on a Mac; `backup_dir` receives a copy of a
+    /// playlist's membership before its first change in a write batch.
+    AppleMusic { backup_dir: PathBuf },
 }
 
 /// Where Traktor keeps one folder per installed version, under the home
@@ -71,17 +74,42 @@ impl HomeLocation {
         })
     }
 
+    /// The Music library on this Mac, backed up where curria keeps its own
+    /// files.
+    pub fn apple_music() -> Result<Self> {
+        Ok(Self::AppleMusic {
+            backup_dir: paths::data_dir()?.join("backups").join("apple-music"),
+        })
+    }
+
+    /// Whether this Mac has a Music library with a song in it.
+    #[cfg(all(target_os = "macos", feature = "apple-music"))]
+    pub fn apple_music_found() -> bool {
+        use crate::catalog::home::apple_music::library_reader;
+        library_reader::load().is_ok_and(|library| library.items.iter().any(|item| item.is_song))
+    }
+
+    #[cfg(not(all(target_os = "macos", feature = "apple-music")))]
+    pub fn apple_music_found() -> bool {
+        false
+    }
+
     /// The name stored in `home.kind`.
     pub fn kind(&self) -> &'static str {
         match self {
             Self::PlaylistFiles { .. } => "playlist_files",
             Self::Rekordbox { .. } => "rekordbox",
             Self::Traktor { .. } => "traktor",
+            Self::AppleMusic { .. } => "apple_music",
         }
     }
 
-    /// Fail unless every path the home needs exists.
+    /// Fail unless every path the home needs exists. An Apple Music home
+    /// needs a Mac with a Music library.
     pub fn check_exists(&self) -> Result<()> {
+        if let Self::AppleMusic { .. } = self {
+            return check_apple_music_exists();
+        }
         let required: Vec<&PathBuf> = match self {
             Self::PlaylistFiles {
                 music_dir,
@@ -89,6 +117,7 @@ impl HomeLocation {
             } => vec![music_dir, playlist_dir],
             Self::Rekordbox { master_db, .. } => vec![master_db],
             Self::Traktor { collection_nml, .. } => vec![collection_nml],
+            Self::AppleMusic { .. } => unreachable!("checked above"),
         };
         match required.into_iter().find(|path| !path.exists()) {
             Some(missing) => anyhow::bail!("{} does not exist", missing.display()),
@@ -110,6 +139,7 @@ impl HomeLocation {
                 collection_nml,
                 backup_dir,
             } => open_traktor(collection_nml, backup_dir),
+            Self::AppleMusic { backup_dir } => open_apple_music(backup_dir),
         }
     }
 }
@@ -146,6 +176,35 @@ fn open_traktor(collection_nml: &Path, backup_dir: &Path) -> Result<Box<dyn Home
 #[cfg(not(feature = "traktor"))]
 fn open_traktor(_: &Path, _: &Path) -> Result<Box<dyn HomeLibrary>> {
     Err(not_built("Traktor", "traktor"))
+}
+
+#[cfg(not(target_os = "macos"))]
+fn check_apple_music_exists() -> Result<()> {
+    anyhow::bail!("Apple Music homes need macOS")
+}
+
+#[cfg(target_os = "macos")]
+fn check_apple_music_exists() -> Result<()> {
+    match HomeLocation::apple_music_found() {
+        true => Ok(()),
+        false => anyhow::bail!("No Music library with songs was found on this Mac"),
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn open_apple_music(_: &Path) -> Result<Box<dyn HomeLibrary>> {
+    anyhow::bail!("Apple Music homes need macOS")
+}
+
+#[cfg(all(target_os = "macos", not(feature = "apple-music")))]
+fn open_apple_music(_: &Path) -> Result<Box<dyn HomeLibrary>> {
+    Err(not_built("Apple Music", "apple-music"))
+}
+
+#[cfg(all(target_os = "macos", feature = "apple-music"))]
+fn open_apple_music(backup_dir: &Path) -> Result<Box<dyn HomeLibrary>> {
+    use crate::catalog::home::apple_music::AppleMusicHome;
+    Ok(Box::new(AppleMusicHome::new(backup_dir.to_path_buf())))
 }
 
 #[cfg(feature = "traktor")]
@@ -216,6 +275,52 @@ fn traktor_version(folder: &str) -> Option<Vec<u32>> {
         .split('.')
         .map(|part| part.parse().ok())
         .collect()
+}
+
+#[cfg(test)]
+mod apple_music_tests {
+    use super::*;
+
+    #[test]
+    fn an_apple_music_home_survives_being_stored() {
+        let location = HomeLocation::AppleMusic {
+            backup_dir: PathBuf::from("/backups/apple-music"),
+        };
+
+        let stored = serde_json::to_string(&location).unwrap();
+
+        assert_eq!(
+            serde_json::from_str::<HomeLocation>(&stored).unwrap(),
+            location
+        );
+    }
+
+    #[test]
+    fn the_apple_music_backups_sit_with_the_other_backups() {
+        let HomeLocation::AppleMusic { backup_dir } = HomeLocation::apple_music().unwrap() else {
+            panic!("not an Apple Music home");
+        };
+
+        assert!(backup_dir.ends_with("backups/apple-music"));
+    }
+
+    #[cfg(not(all(target_os = "macos", feature = "apple-music")))]
+    #[test]
+    fn apple_music_is_not_found_off_a_mac_or_without_the_feature() {
+        assert!(!HomeLocation::apple_music_found());
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn an_apple_music_home_is_refused_off_a_mac() {
+        let location = HomeLocation::AppleMusic {
+            backup_dir: PathBuf::from("/backups/apple-music"),
+        };
+
+        let error = location.open().err().unwrap();
+
+        assert_eq!(error.to_string(), "Apple Music homes need macOS");
+    }
 }
 
 #[cfg(all(test, feature = "traktor"))]

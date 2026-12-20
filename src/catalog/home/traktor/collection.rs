@@ -5,7 +5,9 @@ use anyhow::{Result, anyhow};
 use crate::catalog::home::file_tags::genre_preferring_file;
 use crate::catalog::home::traktor::location::TraktorLocation;
 use crate::catalog::home::traktor::nml::Element;
-use crate::catalog::home::{HomeSnapshot, HomeTrack, HomeTrackId, SkipReason, SkippedEntry};
+use crate::catalog::home::{
+    HomeSnapshot, HomeTrack, HomeTrackId, SkipReason, SkippedEntry, is_protected_file,
+};
 use crate::catalog::track_metadata::TrackMetadata;
 
 /// Traktor's `RANKING` for one star; five stars is 255.
@@ -57,6 +59,9 @@ fn local_file(location: &TraktorLocation) -> Result<std::path::PathBuf, SkipReas
         return Err(SkipReason::CloudOnly);
     }
     let path = location.path();
+    if is_protected_file(&path) {
+        return Err(SkipReason::Protected);
+    }
     match path.is_file() {
         true => Ok(path),
         false => Err(SkipReason::FileNotFound),

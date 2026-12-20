@@ -31,6 +31,8 @@ pub struct LibraryStanding {
     /// DJ apps whose library is on this computer, to bring music in from.
     pub rekordbox_found: bool,
     pub traktor_found: bool,
+    /// A Music library with at least one song, on a Mac.
+    pub apple_music_found: bool,
 }
 
 impl LibraryStanding {
@@ -76,6 +78,7 @@ impl<'a> ReviewStanding<'a> {
             suggested_on: last_date(conn, "SELECT scored_at AS at FROM label_scores")?,
             rekordbox_found: is_found(HomeLocation::installed_rekordbox()),
             traktor_found: is_found(HomeLocation::installed_traktor()),
+            apple_music_found: HomeLocation::apple_music_found(),
         })
     }
 }

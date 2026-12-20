@@ -3,6 +3,8 @@
 //! [`HomeLibrary`] adapter and writes back only playlist membership and,
 //! where the home keeps its own, a track's genre, each once approved.
 
+#[cfg(all(target_os = "macos", feature = "apple-music"))]
+pub mod apple_music;
 pub mod file_genre;
 // Shared by the file-backed homes; unused in a build with none of them.
 #[cfg_attr(
@@ -76,7 +78,15 @@ pub enum SkipReason {
     /// Listed by the home with no local file, e.g. a streaming track.
     CloudOnly,
     FileNotFound,
+    /// The file is copy-protected (DRM), so its audio cannot be read.
+    Protected,
     Unreadable(String),
+}
+
+/// An old iTunes Store purchase with copy protection, which no home can read.
+pub fn is_protected_file(path: &std::path::Path) -> bool {
+    path.extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("m4p"))
 }
 
 #[derive(Debug, Clone)]

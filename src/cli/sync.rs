@@ -57,6 +57,7 @@ fn print_skips(report: &SyncReport) {
     {
         let reason = match &skip.reason {
             SkipReason::FileNotFound => "file not found".to_string(),
+            SkipReason::Protected => "copy-protected".to_string(),
             SkipReason::Unreadable(why) => why.clone(),
             SkipReason::CloudOnly => unreachable!("filtered above"),
         };

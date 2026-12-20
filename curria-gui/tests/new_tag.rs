@@ -1,6 +1,9 @@
 //! Creating and teaching a tag, from what the user presses to what the library
 //! holds.
 
+// Its homes are folders of playlist files.
+#![cfg(feature = "playlist-files")]
+
 mod support;
 
 use std::path::{Path, PathBuf};

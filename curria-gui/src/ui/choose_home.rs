@@ -83,6 +83,17 @@ impl ChooseHomePanel {
 }
 
 impl ChooseHomePanel {
+    /// Whether this Mac has a Music library to offer.
+    fn apple_music_found(&self, cx: &Context<Self>) -> bool {
+        cfg!(feature = "apple-music")
+            && self
+                .state
+                .read(cx)
+                .sources()
+                .standing()
+                .is_some_and(|standing| standing.apple_music_found)
+    }
+
     fn render_dj_apps(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let rekordbox = cfg!(feature = "rekordbox").then(|| {
             filled_button("use-rekordbox", "Use Rekordbox", TEXT, BACKGROUND, cx).on_click(
@@ -96,11 +107,24 @@ impl ChooseHomePanel {
                 |this, _, _, cx| this.state.update(cx, |state, _| state.choose_traktor()),
             ))
         });
+        let apple_music = self.apple_music_found(cx).then(|| {
+            filled_button("use-apple-music", "Use Apple Music", TEXT, BACKGROUND, cx).on_click(
+                cx.listener(|this, _, _, cx| {
+                    this.state.update(cx, |state, _| state.choose_apple_music())
+                }),
+            )
+        });
         v_flex()
             .gap(px(12.))
             .items_start()
-            .child("A DJ app on this computer")
-            .child(h_flex().gap(px(12.)).children(rekordbox).children(traktor))
+            .child("A music app on this computer")
+            .child(
+                h_flex()
+                    .gap(px(12.))
+                    .children(rekordbox)
+                    .children(traktor)
+                    .children(apple_music),
+            )
     }
 
     fn render_playlist_folders(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -143,8 +167,9 @@ impl ChooseHomePanel {
 
 impl Render for ChooseHomePanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let dj_apps = (cfg!(feature = "rekordbox") || cfg!(feature = "traktor"))
-            .then(|| self.render_dj_apps(cx));
+        let any_app =
+            cfg!(feature = "rekordbox") || cfg!(feature = "traktor") || self.apple_music_found(cx);
+        let dj_apps = any_app.then(|| self.render_dj_apps(cx));
         let playlist_folders =
             cfg!(feature = "playlist-files").then(|| self.render_playlist_folders(cx));
         v_flex()

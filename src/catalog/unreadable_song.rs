@@ -17,6 +17,8 @@ pub enum UnreadableReason {
     Missing,
     /// The home lists it with no file on this computer, e.g. streaming.
     NotOnThisComputer,
+    /// The file is copy-protected (DRM).
+    Protected,
     /// The file is there but could not be read.
     Damaged(String),
 }
@@ -35,6 +37,7 @@ impl From<&SkippedEntry> for UnreadableSong {
         let reason = match &skipped.reason {
             SkipReason::FileNotFound => UnreadableReason::Missing,
             SkipReason::CloudOnly => UnreadableReason::NotOnThisComputer,
+            SkipReason::Protected => UnreadableReason::Protected,
             SkipReason::Unreadable(reason) => UnreadableReason::Damaged(reason.clone()),
         };
         Self {

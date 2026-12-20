@@ -11,7 +11,7 @@ use crate::catalog::home::file_tags::genre_preferring_file;
 use crate::catalog::home::lexical_path::normalize;
 use crate::catalog::home::{
     HomeLibrary, HomePlaylistId, HomeSnapshot, HomeTrack, HomeTrackId, PartlyWritten, PlaylistKind,
-    PlaylistNode, SkipReason, SkippedEntry, WriteReadiness, ensure_writable,
+    PlaylistNode, SkipReason, SkippedEntry, WriteReadiness, ensure_writable, is_protected_file,
 };
 use crate::catalog::track_metadata::TrackMetadata;
 
@@ -244,6 +244,9 @@ fn local_file(content: &DjmdContent) -> std::result::Result<PathBuf, SkipReason>
         .filter(|p| !p.is_empty())
         .ok_or(SkipReason::CloudOnly)?;
     let path = normalize(Path::new(raw)).map_err(|e| SkipReason::Unreadable(e.to_string()))?;
+    if is_protected_file(&path) {
+        return Err(SkipReason::Protected);
+    }
     if path.is_file() {
         Ok(path)
     } else {

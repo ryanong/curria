@@ -85,5 +85,6 @@ fn describe(location: &HomeLocation) -> String {
         HomeLocation::Traktor { collection_nml, .. } => {
             format!("Traktor — {}", collection_nml.display())
         }
+        HomeLocation::AppleMusic { .. } => "Apple Music".to_string(),
     }
 }
