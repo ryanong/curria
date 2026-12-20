@@ -249,5 +249,4 @@ fn make_journey(conn: &rusqlite::Connection, name: &str, songs: Vec<TrackId>) ->
     };
     let journey = Set::with_sections(created.id, &created.name, vec![section]);
     sets.replace(&journey)
-
 }

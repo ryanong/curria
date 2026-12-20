@@ -14,8 +14,8 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{SyncSender, sync_channel};
 
-use crate::catalog::unreadable_song::UnreadableSong;
 use crate::catalog::dedup::compute_file_hash;
+use crate::catalog::unreadable_song::UnreadableSong;
 use crate::catalog::{CatalogRepository, TrackId};
 use crate::embedding;
 use crate::embedding::encoder::ClapAudioEncoder;
@@ -188,7 +188,9 @@ impl<'a> IngestTracks<'a> {
             }
             TrackOutcome::Failed { path, reason } => {
                 progress.error(&format!("{path}: {reason}"));
-                report.unreadable.push(UnreadableSong::damaged(&path, reason));
+                report
+                    .unreadable
+                    .push(UnreadableSong::damaged(&path, reason));
                 report.failed += 1;
             }
         }

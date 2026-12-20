@@ -3,8 +3,9 @@ use curria::catalog::rewrite_genres::GenreWriteReport;
 use curria::sets::{Set, SetEntry};
 use curria::{
     ApprovalReport, Check, ChooseHomeReport, HomePlaylistEntry, LabelOutcome, LibraryStanding,
-    LibraryUpdateReport, ListedTrack, MarkOutcome, ReadinessAssessment, SearchReport, SoundSong,
-    PendingGenre, PendingPlaylist, Suggestions, SyncReport, TermSummary, UpdateReport, UpdateStep, WaitingChange,
+    LibraryUpdateReport, ListedTrack, MarkOutcome, PendingGenre, PendingPlaylist,
+    ReadinessAssessment, SearchReport, SoundSong, Suggestions, SyncReport, TermSummary,
+    UpdateReport, UpdateStep, WaitingChange,
 };
 
 use crate::playback::PlaybackEvent;

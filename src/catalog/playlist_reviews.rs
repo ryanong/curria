@@ -87,6 +87,9 @@ mod tests {
 
         reviews.choose(&playlist, PlaylistChoice::Tag).unwrap();
 
-        assert_eq!(reviews.choice(&playlist).unwrap(), Some(PlaylistChoice::Tag));
+        assert_eq!(
+            reviews.choice(&playlist).unwrap(),
+            Some(PlaylistChoice::Tag)
+        );
     }
 }

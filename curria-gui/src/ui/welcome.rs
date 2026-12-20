@@ -40,8 +40,18 @@ impl WelcomePanel {
         let rekordbox = standing.is_some_and(|standing| standing.rekordbox_found);
         let traktor = standing.is_some_and(|standing| standing.traktor_found);
         [
-            dj_app("bring-rekordbox", "Rekordbox", rekordbox, LibraryState::choose_rekordbox),
-            dj_app("bring-traktor", "Traktor", traktor, LibraryState::choose_traktor),
+            dj_app(
+                "bring-rekordbox",
+                "Rekordbox",
+                rekordbox,
+                LibraryState::choose_rekordbox,
+            ),
+            dj_app(
+                "bring-traktor",
+                "Traktor",
+                traktor,
+                LibraryState::choose_traktor,
+            ),
             Source {
                 id: "bring-folder",
                 name: "A folder",
@@ -95,7 +105,11 @@ fn dj_app(
     Source {
         id,
         name,
-        status: if found { "Found on this computer" } else { "Not found on this computer" },
+        status: if found {
+            "Found on this computer"
+        } else {
+            "Not found on this computer"
+        },
         available: found,
         choose,
     }
@@ -111,7 +125,10 @@ impl Render for WelcomePanel {
         v_flex()
             .gap(px(24.))
             .pt(px(48.))
-            .child(headline("Bring in your music".into(), look::size::SOURCES_HEADLINE))
+            .child(headline(
+                "Bring in your music".into(),
+                look::size::SOURCES_HEADLINE,
+            ))
             .child(
                 div()
                     .max_w(px(540.))

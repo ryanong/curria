@@ -55,10 +55,10 @@ mod create_label_score_table;
 mod create_muq_embedding_table;
 #[path = "202612191801_create_pending_genre_writes_table.rs"]
 mod create_pending_genre_writes_table;
-#[path = "202612191802_create_retired_tags_table.rs"]
-mod create_retired_tags_table;
 #[path = "202612191900_create_playlist_reviews_table.rs"]
 mod create_playlist_reviews_table;
+#[path = "202612191802_create_retired_tags_table.rs"]
+mod create_retired_tags_table;
 #[path = "202612190023_create_set_tables.rs"]
 mod create_set_tables;
 #[path = "202612191700_create_sound_tag_tables.rs"]

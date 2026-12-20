@@ -3,9 +3,9 @@
 use curria::catalog::TrackId;
 use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, Context, Entity, FocusHandle, FontWeight,
-    InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Render, SharedString,
-    StatefulInteractiveElement as _, Subscription, Window, div, px, rgb,
+    AnyElement, Context, Entity, FocusHandle, FontWeight, InteractiveElement as _, IntoElement,
+    KeyDownEvent, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
+    Subscription, Window, div, px, rgb,
 };
 
 use crate::look::{
@@ -78,18 +78,23 @@ impl ImportReviewScreen {
             (ReviewStep::Genres, "2 Genres"),
             (ReviewStep::Sounds, "3 Sounds"),
         ];
-        let current = steps.iter().position(|(each, _)| *each == step).unwrap_or(0);
-        h_flex().gap(px(24.)).children(steps.iter().enumerate().map(|(index, (_, name))| {
-            let (words, ink) = match index.cmp(&current) {
-                std::cmp::Ordering::Less => (format!("✓ {name}"), TEXT_MUTED),
-                std::cmp::Ordering::Equal => (name.to_string(), ACCENT),
-                std::cmp::Ordering::Greater => (name.to_string(), TEXT_MUTED),
-            };
-            div()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(rgb(ink))
-                .child(words)
-        }))
+        let current = steps
+            .iter()
+            .position(|(each, _)| *each == step)
+            .unwrap_or(0);
+        h_flex()
+            .gap(px(24.))
+            .children(steps.iter().enumerate().map(|(index, (_, name))| {
+                let (words, ink) = match index.cmp(&current) {
+                    std::cmp::Ordering::Less => (format!("✓ {name}"), TEXT_MUTED),
+                    std::cmp::Ordering::Equal => (name.to_string(), ACCENT),
+                    std::cmp::Ordering::Greater => (name.to_string(), TEXT_MUTED),
+                };
+                div()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(rgb(ink))
+                    .child(words)
+            }))
     }
 
     fn render_intro(&self, step: ReviewStep) -> impl IntoElement + use<> {
@@ -161,9 +166,9 @@ impl ImportReviewScreen {
             .py(px(10.))
             .rounded(px(10.))
             .when_selected(selected)
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.review(cx, |review| review.select(index))
-            }))
+            .on_click(
+                cx.listener(move |this, _, _, cx| this.review(cx, |review| review.select(index))),
+            )
             .child(
                 v_flex()
                     .flex_1()
@@ -182,7 +187,11 @@ impl ImportReviewScreen {
             .into_any_element()
     }
 
-    fn render_table(&self, review: &ImportReview, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn render_table(
+        &self,
+        review: &ImportReview,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let rows: Vec<_> = review
             .items()
             .iter()
@@ -200,7 +209,11 @@ impl ImportReviewScreen {
             .children(rows)
     }
 
-    fn render_aside(&self, review: &ImportReview, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn render_aside(
+        &self,
+        review: &ImportReview,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let tags = review.chosen(UseAs::TrainTag);
         let sets = review.chosen(UseAs::Set);
         let summary = v_flex()
@@ -248,39 +261,61 @@ impl ImportReviewScreen {
             .children(buttons)
     }
 
-    fn render_song(&self, song: TrackId, name: String, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn render_song(
+        &self,
+        song: TrackId,
+        name: String,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let TrackId(number) = song;
-        plain_button(SharedString::from(format!("play-{number}")), name.clone(), TEXT_SOFT, cx)
-            .px_0()
-            .accessibility_label(format!("Play {name}"))
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.state.update(cx, |state, cx| {
-                    state.play(song, 0.0);
-                    cx.notify();
-                })
-            }))
+        plain_button(
+            SharedString::from(format!("play-{number}")),
+            name.clone(),
+            TEXT_SOFT,
+            cx,
+        )
+        .px_0()
+        .accessibility_label(format!("Play {name}"))
+        .on_click(cx.listener(move |this, _, _, cx| {
+            this.state.update(cx, |state, cx| {
+                state.play(song, 0.0);
+                cx.notify();
+            })
+        }))
     }
 
-    fn render_footer(&self, review: &ImportReview, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn render_footer(
+        &self,
+        review: &ImportReview,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let step = review.step();
         let back = (step != ReviewStep::Playlists).then(|| {
             filled_button("review-back", "Back", RAISED, TEXT, cx)
                 .on_click(cx.listener(|this, _, _, cx| this.review(cx, ImportReview::back)))
         });
         let forward = match step {
-            ReviewStep::Playlists => filled_button("review-next", "Next: genres", ACCENT, ON_ACCENT, cx)
-                .on_click(cx.listener(|this, _, _, cx| this.review(cx, ImportReview::next))),
-            ReviewStep::Genres => filled_button("review-next", "Next: sounds", ACCENT, ON_ACCENT, cx)
-                .on_click(cx.listener(|this, _, _, cx| this.review(cx, ImportReview::next))),
-            ReviewStep::Sounds => {
-                filled_button("review-finish", review.finish_words(), ACCENT, ON_ACCENT, cx)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.state.update(cx, |state, cx| {
-                            state.finish_import_review();
-                            cx.notify();
-                        })
-                    }))
+            ReviewStep::Playlists => {
+                filled_button("review-next", "Next: genres", ACCENT, ON_ACCENT, cx)
+                    .on_click(cx.listener(|this, _, _, cx| this.review(cx, ImportReview::next)))
             }
+            ReviewStep::Genres => {
+                filled_button("review-next", "Next: sounds", ACCENT, ON_ACCENT, cx)
+                    .on_click(cx.listener(|this, _, _, cx| this.review(cx, ImportReview::next)))
+            }
+            ReviewStep::Sounds => filled_button(
+                "review-finish",
+                review.finish_words(),
+                ACCENT,
+                ON_ACCENT,
+                cx,
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.state.update(cx, |state, cx| {
+                    state.finish_import_review();
+                    cx.notify();
+                })
+            })),
         };
         h_flex().gap(px(12.)).children(back).child(forward)
     }
@@ -290,7 +325,11 @@ fn song_name(track: Option<&curria::catalog::Track>) -> String {
     let Some(track) = track else {
         return "A song".into();
     };
-    let title = track.tags.title.clone().unwrap_or_else(|| track.source.path.clone());
+    let title = track
+        .tags
+        .title
+        .clone()
+        .unwrap_or_else(|| track.source.path.clone());
     let name = match &track.tags.artist {
         Some(artist) => format!("{title} · {artist}"),
         None => title,
@@ -324,7 +363,11 @@ trait WhenSelected {
 
 impl<E: Styled> WhenSelected for E {
     fn when_selected(self, selected: bool) -> Self {
-        if selected { self.bg(rgb(SELECTED)) } else { self }
+        if selected {
+            self.bg(rgb(SELECTED))
+        } else {
+            self
+        }
     }
 }
 
@@ -341,12 +384,21 @@ impl Render for ImportReviewScreen {
         };
         let step = review.step();
         let body = if step == ReviewStep::Sounds {
-            div().flex_1().min_h_0().child(self.sounds.clone()).into_any_element()
+            div()
+                .flex_1()
+                .min_h_0()
+                .child(self.sounds.clone())
+                .into_any_element()
         } else {
             h_flex()
                 .items_start()
                 .gap(px(32.))
-                .child(div().flex_1().min_w_0().child(self.render_table(&review, cx)))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(self.render_table(&review, cx)),
+                )
                 .child(self.render_aside(&review, cx))
                 .into_any_element()
         };

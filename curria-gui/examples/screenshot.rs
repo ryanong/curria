@@ -141,7 +141,9 @@ fn main() -> Result<()> {
     if has("import") {
         act(&mut cx, &|state| state.open_import_review());
         if has("genres") {
-            act(&mut cx, &|state| state.change_import_review(|review| review.next()));
+            act(&mut cx, &|state| {
+                state.change_import_review(|review| review.next())
+            });
         }
     }
     if has("new") {

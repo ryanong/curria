@@ -5,8 +5,8 @@
 use anyhow::Result;
 
 use crate::catalog::home::HomeRepository;
-use crate::catalog::unreadable_song::UnreadableSong;
 use crate::catalog::sync_library::{SyncLibrary, SyncReport};
+use crate::catalog::unreadable_song::UnreadableSong;
 use crate::embedding::encoder::detect_device;
 use crate::infra::db::Db;
 use crate::infra::progress::{NoProgress, Progress};
@@ -111,7 +111,9 @@ impl<'a> UpdateLibrary<'a> {
         match step {
             UpdateStep::ReadHome => {
                 let read = SyncLibrary::new(self.db).run()?;
-                report.unreadable.extend(read.skipped.iter().map(UnreadableSong::from));
+                report
+                    .unreadable
+                    .extend(read.skipped.iter().map(UnreadableSong::from));
                 report.read = Some(read);
             }
             UpdateStep::Listen => {

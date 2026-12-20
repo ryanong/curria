@@ -10,8 +10,8 @@ use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{SyncSender, sync_channel};
 
-use crate::catalog::unreadable_song::UnreadableSong;
 use crate::catalog::TrackId;
+use crate::catalog::unreadable_song::UnreadableSong;
 use crate::features;
 use crate::features::analyze_plan::{AnalyzePlan, PlannedAnalysis};
 use crate::features::intensity_repository::IntensityRepository;
@@ -146,7 +146,9 @@ impl<'a> AnalyzeTracks<'a> {
             }
             TrackOutcome::Failed { path, reason } => {
                 progress.error(&format!("{path}: {reason}"));
-                report.unreadable.push(UnreadableSong::damaged(&path, reason));
+                report
+                    .unreadable
+                    .push(UnreadableSong::damaged(&path, reason));
                 report.failed += 1;
             }
         }

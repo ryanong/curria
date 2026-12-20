@@ -276,9 +276,15 @@ mod tests {
         let rows = approvals.rows();
 
         assert_eq!(rows.len(), 2);
-        assert_eq!(rows[1].changes, [ChangeId(1), ChangeId(3), ChangeId(4), ChangeId(5)]);
+        assert_eq!(
+            rows[1].changes,
+            [ChangeId(1), ChangeId(3), ChangeId(4), ChangeId(5)]
+        );
         assert_eq!(rows[1].words, "Genre field on 4 songs");
-        assert_eq!(rows[1].detail.as_deref(), Some("Ke Ahi, Odo, Mirage and 1 more"));
+        assert_eq!(
+            rows[1].detail.as_deref(),
+            Some("Ke Ahi, Odo, Mirage and 1 more")
+        );
     }
 
     #[test]

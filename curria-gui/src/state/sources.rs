@@ -494,8 +494,14 @@ mod tests {
             reason: UnreadableReason::Damaged("no audio in it".into()),
         };
 
-        assert_eq!(describe_unreadable(&missing), "Kora Dawn.m4a (file missing)");
-        assert_eq!(describe_unreadable(&damaged), "Low Tide.flac (damaged: no audio in it)");
+        assert_eq!(
+            describe_unreadable(&missing),
+            "Kora Dawn.m4a (file missing)"
+        );
+        assert_eq!(
+            describe_unreadable(&damaged),
+            "Low Tide.flac (damaged: no audio in it)"
+        );
     }
 
     #[test]

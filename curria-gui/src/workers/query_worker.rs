@@ -417,22 +417,24 @@ impl Answerer {
             }
             QueryCommand::ListImportReview { request } => {
                 let review = library.import_review();
-                let pending = review.pending_playlists().and_then(|playlists| {
-                    Ok((playlists, review.pending_genres()?))
-                });
+                let pending = review
+                    .pending_playlists()
+                    .and_then(|playlists| Ok((playlists, review.pending_genres()?)));
                 let examples_needed = library.readiness_bar().min_examples;
-                reply(request, pending, |(playlists, genres)| Event::ImportToReview {
-                    request,
-                    playlists,
-                    genres,
-                    examples_needed,
+                reply(request, pending, |(playlists, genres)| {
+                    Event::ImportToReview {
+                        request,
+                        playlists,
+                        genres,
+                        examples_needed,
+                    }
                 })
             }
-            QueryCommand::ApplyImportReview { request, decisions } => reply(
-                request,
-                apply_import_review(library, &decisions),
-                |()| Event::ImportReviewed { request },
-            ),
+            QueryCommand::ApplyImportReview { request, decisions } => {
+                reply(request, apply_import_review(library, &decisions), |()| {
+                    Event::ImportReviewed { request }
+                })
+            }
             QueryCommand::UnignoreGenre { request, token } => reply(
                 request,
                 library
@@ -477,8 +479,9 @@ impl Answerer {
             }
             QueryCommand::DiscardChanges { request, changes } => {
                 let waiting = library.waiting_changes();
-                let discarded: anyhow::Result<()> =
-                    changes.into_iter().try_for_each(|change| waiting.discard(change));
+                let discarded: anyhow::Result<()> = changes
+                    .into_iter()
+                    .try_for_each(|change| waiting.discard(change));
                 match discarded {
                     Ok(()) => self.waiting_changes(request),
                     Err(error) => Event::Error { request, error },

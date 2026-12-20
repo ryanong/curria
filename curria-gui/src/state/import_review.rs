@@ -181,7 +181,11 @@ impl ImportReview {
 
     /// Ignore every genre still undecided.
     pub fn ignore_all(&mut self) {
-        for genre in self.genres.iter_mut().filter(|genre| genre.choice.is_none()) {
+        for genre in self
+            .genres
+            .iter_mut()
+            .filter(|genre| genre.choice.is_none())
+        {
             genre.choice = Some(UseAs::Ignore);
         }
     }
@@ -273,7 +277,8 @@ impl LibraryState {
         self.navigation.open(Area::ImportReview);
         let request = self.take_request_id();
         self.import_request = Some(request);
-        self.queries.send(QueryCommand::ListImportReview { request });
+        self.queries
+            .send(QueryCommand::ListImportReview { request });
     }
 
     pub fn change_import_review(&mut self, change: impl FnOnce(&mut ImportReview)) {
@@ -289,7 +294,10 @@ impl LibraryState {
         };
         let undecided = review.undecided();
         if undecided > 0 {
-            self.inform(format!("{} ignored, as they were undecided", counted(undecided, "item")));
+            self.inform(format!(
+                "{} ignored, as they were undecided",
+                counted(undecided, "item")
+            ));
         }
         let request = self.take_request_id();
         self.queries.send(QueryCommand::ApplyImportReview {
@@ -374,7 +382,11 @@ mod tests {
                 playlist("Peak Tech", 80, PlaylistChoice::Tag),
                 playlist("Sunday Wave", 18, PlaylistChoice::Journey),
             ],
-            vec![genre("Tribal", 42), genre("Electronic", 300), genre("Deep", 7)],
+            vec![
+                genre("Tribal", 42),
+                genre("Electronic", 300),
+                genre("Deep", 7),
+            ],
             50,
         )
     }
@@ -407,7 +419,10 @@ mod tests {
 
         review.press("1");
 
-        assert_eq!(review.too_few(&review.items()[0]).as_deref(), Some("42 of 50"));
+        assert_eq!(
+            review.too_few(&review.items()[0]).as_deref(),
+            Some("42 of 50")
+        );
     }
 
     #[test]
@@ -419,7 +434,10 @@ mod tests {
         let words = review.finish_words();
         let decisions = review.decisions();
 
-        assert_eq!(words, "Finish: 2 train tags, 1 set (2 undecided will be ignored)");
+        assert_eq!(
+            words,
+            "Finish: 2 train tags, 1 set (2 undecided will be ignored)"
+        );
         assert_eq!(
             decisions.genres,
             [

@@ -370,7 +370,12 @@ fn songs_that_could_not_be_read_are_listed_with_why() {
     let reasons: Vec<_> = report
         .unreadable
         .iter()
-        .map(|song| (song.name.as_str(), matches!(song.reason, UnreadableReason::Damaged(_))))
+        .map(|song| {
+            (
+                song.name.as_str(),
+                matches!(song.reason, UnreadableReason::Damaged(_)),
+            )
+        })
         .collect();
     assert_eq!(reasons, [("gone.mp3", false), ("new.mp3", true)]);
     assert_eq!(report.unreadable[0].reason, UnreadableReason::Missing);

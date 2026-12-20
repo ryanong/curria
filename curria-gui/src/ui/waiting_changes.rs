@@ -3,8 +3,8 @@ use gpui_kit::base::{Disableable as _, h_flex, v_flex};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
-    FontWeight, SharedString, Styled, Subscription, Window, div, px, rgb,
+    AnyElement, AppContext as _, Context, Entity, FontWeight, IntoElement, ParentElement as _,
+    Render, SharedString, Styled, Subscription, Window, div, px, rgb,
 };
 
 use crate::look::{self, ACCENT, BACKGROUND, SELECTED, TEXT, TEXT_MUTED};
@@ -62,16 +62,23 @@ impl WaitingChangesPanel {
 
     fn render_row(&self, row: ChangeRow, cx: &mut Context<Self>) -> AnyElement {
         let ChangeId(number) = row.changes[0];
-        let retry = row.partly_written.then(|| {
-            let id = row.changes[0];
-            let ticked = self.state.read(cx).sources().approvals().ticked().contains(&id);
-            Checkbox::new(SharedString::from(format!("retry-{number}")))
-                .label("Write it again")
-                .checked(ticked)
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.change(cx, |state| state.flip_change(id))
-                }))
-        });
+        let retry =
+            row.partly_written.then(|| {
+                let id = row.changes[0];
+                let ticked = self
+                    .state
+                    .read(cx)
+                    .sources()
+                    .approvals()
+                    .ticked()
+                    .contains(&id);
+                Checkbox::new(SharedString::from(format!("retry-{number}")))
+                    .label("Write it again")
+                    .checked(ticked)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.change(cx, |state| state.flip_change(id))
+                    }))
+            });
         let problem = row.problem.clone().map(|reason| {
             let words = if row.partly_written {
                 format!("{reason}. Look at it in your music library before writing again.")
@@ -91,7 +98,11 @@ impl WaitingChangesPanel {
                         v_flex()
                             .flex_1()
                             .min_w_0()
-                            .child(div().font_weight(FontWeight::SEMIBOLD).child(row.words.clone()))
+                            .child(
+                                div()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(row.words.clone()),
+                            )
                             .children(row.detail.clone().map(|detail| small(detail, TEXT_MUTED))),
                     )
                     .child(
@@ -172,7 +183,10 @@ impl Render for WaitingChangesPanel {
         let home = sources.home_name().unwrap_or("Your music library");
         let rows = sources.approvals().rows();
         let empty = rows.is_empty();
-        let rows: Vec<_> = rows.into_iter().map(|row| self.render_row(row, cx)).collect();
+        let rows: Vec<_> = rows
+            .into_iter()
+            .map(|row| self.render_row(row, cx))
+            .collect();
         let nothing = empty.then(|| {
             div()
                 .text_color(rgb(TEXT_MUTED))
@@ -182,7 +196,9 @@ impl Render for WaitingChangesPanel {
         v_flex()
             .child(section(
                 "Waiting for your OK",
-                format!("Curria won’t change {home} until you say so. It backs up the library first."),
+                format!(
+                    "Curria won’t change {home} until you say so. It backs up the library first."
+                ),
             ))
             .child(v_flex().mt(px(12.)).children(nothing).children(rows))
             .children(write)

@@ -89,11 +89,10 @@ impl SourcesScreen {
             .children(self.render_past_warnings(cx))
             .children(self.render_unreadable(cx))
             .children(self.has_home(cx).then(|| self.render_review_button(cx)))
-            .children(self.has_home(cx).then(|| {
-                div()
-                    .mt(px(32.))
-                    .child(self.teaching_playlists.clone())
-            }))
+            .children(
+                self.has_home(cx)
+                    .then(|| div().mt(px(32.)).child(self.teaching_playlists.clone())),
+            )
     }
 
     /// Songs the last update could not read, named once opened.
@@ -120,14 +119,19 @@ impl SourcesScreen {
 
     fn render_review_button(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         h_flex().mt(px(12.)).child(
-            plain_button("review-import", "Review playlists and genres", TEXT_MUTED, cx)
-                .px_0()
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.state.update(cx, |state, cx| {
-                        state.open_import_review();
-                        cx.notify();
-                    })
-                })),
+            plain_button(
+                "review-import",
+                "Review playlists and genres",
+                TEXT_MUTED,
+                cx,
+            )
+            .px_0()
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.state.update(cx, |state, cx| {
+                    state.open_import_review();
+                    cx.notify();
+                })
+            })),
         )
     }
 
@@ -153,7 +157,10 @@ impl SourcesScreen {
                     .border_color(rgb(RAISED))
                     .children(steps.into_iter().map(render_step)),
             )
-            .children(job.is_some().then(|| div().mt(px(16.)).child(self.job_bar.clone())))
+            .children(
+                job.is_some()
+                    .then(|| div().mt(px(16.)).child(self.job_bar.clone())),
+            )
     }
 
     fn render_update_button(&self, cx: &mut Context<Self>) -> AnyElement {

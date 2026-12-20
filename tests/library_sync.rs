@@ -1,9 +1,9 @@
 //! Tests for syncing a home library: the schema it adds, training playlists,
 //! and the playlist-file and Rekordbox homes.
 
-use curria::{HomeChange, Library};
 use curria::catalog::TrackMetadata;
 use curria::catalog::{Fit, Provenance, TrackId};
+use curria::{HomeChange, Library};
 
 fn test_library() -> Library {
     Library::in_memory().expect("Failed to open in-memory library")
@@ -939,7 +939,10 @@ mod rekordbox_home {
 
         let genres: Vec<_> = songs.iter().map(|id| home_genre(&master_db, id)).collect();
         assert_eq!(genres, vec![Some("Tribal".to_string()); 3]);
-        let snapshot = RekordboxHome::open(&master_db, &backups).unwrap().read().unwrap();
+        let snapshot = RekordboxHome::open(&master_db, &backups)
+            .unwrap()
+            .read()
+            .unwrap();
         assert!(snapshot.playlists.iter().all(|p| p.name != "Sunday Wave"));
         assert_eq!(library.waiting_changes().list().unwrap(), []);
     }
@@ -1724,11 +1727,7 @@ mod traktor_home {
             .unwrap();
 
         let after = std::fs::read_to_string(&collection).unwrap();
-        let expected = before.replacen(
-            "GENRE=\"Downtempo\"",
-            "GENRE=\"Downtempo; FLOWING\"",
-            1,
-        );
+        let expected = before.replacen("GENRE=\"Downtempo\"", "GENRE=\"Downtempo; FLOWING\"", 1);
         assert_eq!(after, expected);
     }
 
@@ -1753,7 +1752,10 @@ mod traktor_home {
 
         assert_eq!(waiting.len(), 1);
         assert!(unchanged.contains("GENRE=\"Downtempo\""));
-        let genre = TraktorHome::new(&collection, &backups).read().unwrap().tracks[0]
+        let genre = TraktorHome::new(&collection, &backups)
+            .read()
+            .unwrap()
+            .tracks[0]
             .metadata
             .home_genre
             .clone();

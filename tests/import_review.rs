@@ -102,8 +102,14 @@ fn making_a_genre_a_tag_confirms_it_on_its_songs() {
     let tag = library.import_review().make_genre_tag("Tribal").unwrap();
 
     assert_eq!(tag, "TRIBAL");
-    assert_eq!(fit_of(&library, song(&library, "a.mp3"), "TRIBAL"), Some(Fit::SEED));
-    assert_eq!(fit_of(&library, song(&library, "b.mp3"), "TRIBAL"), Some(Fit::SEED));
+    assert_eq!(
+        fit_of(&library, song(&library, "a.mp3"), "TRIBAL"),
+        Some(Fit::SEED)
+    );
+    assert_eq!(
+        fit_of(&library, song(&library, "b.mp3"), "TRIBAL"),
+        Some(Fit::SEED)
+    );
     assert_eq!(pending_tokens(&library), [("House".to_string(), 1)]);
 }
 
@@ -133,8 +139,14 @@ fn a_genre_and_a_playlist_with_the_same_name_become_one_tag() {
         .choose_playlist(&HomePlaylistId("Deep.m3u8".into()), PlaylistChoice::Tag)
         .unwrap();
 
-    assert_eq!(library.catalog().labels_in_creation_order().unwrap(), ["DEEP"]);
-    assert_eq!(fit_of(&library, song(&library, "b.mp3"), "DEEP"), Some(Fit::SEED));
+    assert_eq!(
+        library.catalog().labels_in_creation_order().unwrap(),
+        ["DEEP"]
+    );
+    assert_eq!(
+        fit_of(&library, song(&library, "b.mp3"), "DEEP"),
+        Some(Fit::SEED)
+    );
 }
 
 #[test]
@@ -191,7 +203,10 @@ fn a_reviewed_library_keeps_its_genres_and_labels_through_a_tag_an_undo_and_a_sy
     song_with_genre(&root.join("Music/a.mp3"), "Tribal; House");
     song_with_genre(&root.join("Music/b.mp3"), "Tribal");
     song_with_genre(&root.join("Music/c.mp3"), "Electronic");
-    write_file(&root.join("Playlists/Calm.m3u8"), "#EXTM3U\n../Music/a.mp3\n../Music/b.mp3\n");
+    write_file(
+        &root.join("Playlists/Calm.m3u8"),
+        "#EXTM3U\n../Music/a.mp3\n../Music/b.mp3\n",
+    );
     let library = synced_library(&root);
     let review = library.import_review();
     let tribal = review.make_genre_tag("Tribal").unwrap();
@@ -203,7 +218,10 @@ fn a_reviewed_library_keeps_its_genres_and_labels_through_a_tag_an_undo_and_a_sy
     library.rewrite_genres().run_queued().unwrap();
     let c = song(&library, "c.mp3");
 
-    library.catalog().assign(c, &tribal, Fit::new(5).unwrap()).unwrap();
+    library
+        .catalog()
+        .assign(c, &tribal, Fit::new(5).unwrap())
+        .unwrap();
     library.rewrite_genres().run_queued().unwrap();
     let tagged = file_genre(&root, "c.mp3");
     library.catalog().undo_rating(c, &tribal).unwrap();
@@ -217,5 +235,11 @@ fn a_reviewed_library_keeps_its_genres_and_labels_through_a_tag_an_undo_and_a_sy
     assert!(fit_of(&library, song(&library, "b.mp3"), &tribal).is_some());
     assert_eq!(fit_of(&library, c, &tribal), None);
     assert_eq!(pending_tokens(&library), []);
-    assert!(library.import_review().pending_playlists().unwrap().is_empty());
+    assert!(
+        library
+            .import_review()
+            .pending_playlists()
+            .unwrap()
+            .is_empty()
+    );
 }

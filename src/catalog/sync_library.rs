@@ -8,8 +8,8 @@ use std::collections::{HashMap, HashSet};
 
 use crate::catalog::CatalogRepository;
 use crate::catalog::genre_labels::confirm_genre_labels;
-use crate::catalog::home_genre_changes::queue_home_genre_changes;
 use crate::catalog::home::{HomeRepository, HomeSnapshot, HomeTrackId, SkippedEntry};
+use crate::catalog::home_genre_changes::queue_home_genre_changes;
 use crate::catalog::repository::SyncOutcome;
 use crate::catalog::rewrite_genres::{GenreWriteReport, RewriteGenres};
 use crate::catalog::training_playlists::{TrainingPlaylistChange, reconcile_all};
