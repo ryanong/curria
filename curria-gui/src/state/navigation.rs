@@ -96,6 +96,10 @@ impl Navigation {
         self.selected.insert(self.open.clone(), song);
     }
 
+    pub fn deselect(&mut self) {
+        self.selected.remove(&self.open);
+    }
+
     pub fn selected(&self) -> Option<TrackId> {
         self.selected.get(&self.open).copied()
     }

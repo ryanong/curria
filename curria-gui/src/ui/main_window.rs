@@ -1,10 +1,12 @@
+mod actions;
+
 use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, Styled as _, Subscription, Window, div,
-    prelude::FluentBuilder as _, px, relative, rgb,
+    AnyElement, App, AppContext as _, Context, Entity, FocusHandle, Focusable,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, Styled as _, Subscription,
+    Window, div, prelude::FluentBuilder as _, px, relative, rgb,
 };
 
 use crate::look::{self, BACKGROUND, PAGE_MARGIN, TEXT};
@@ -15,6 +17,7 @@ use crate::ui::library_screen::LibraryScreen;
 use crate::ui::new_songs_list::NewSongsList;
 use crate::ui::new_songs_screen::NewSongsScreen;
 use crate::ui::player_bar::PlayerBar;
+use crate::ui::shortcuts::MAIN_WINDOW;
 use crate::ui::sidebar::{self, Sidebar};
 use crate::ui::song_details::{self, SongDetailsView};
 use crate::ui::sounds_screen::SoundsScreen;
@@ -38,6 +41,7 @@ pub struct MainWindow {
     sources: Entity<SourcesScreen>,
     import_review: Entity<ImportReviewScreen>,
     player: Entity<PlayerBar>,
+    focus: FocusHandle,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -55,8 +59,9 @@ impl MainWindow {
         let job_bar = cx.new(|cx| JobBar::new(state.clone(), cx));
         let new_songs = cx.new(|cx| NewSongsScreen::new(state.clone(), window, cx));
         let sounds = cx.new(|cx| SoundsScreen::new(state.clone(), window, cx));
-        let import_review =
-            cx.new(|cx| ImportReviewScreen::new(state.clone(), sounds.clone(), cx));
+        let import_review = cx.new(|cx| ImportReviewScreen::new(state.clone(), sounds.clone(), cx));
+        let focus = cx.focus_handle();
+        focus.focus(window, cx);
         Self {
             sidebar: cx.new(|cx| Sidebar::new(state.clone(), cx)),
             new_songs_list: cx.new(|cx| NewSongsList::new(state.clone(), cx)),
@@ -73,6 +78,7 @@ impl MainWindow {
             teach: cx.new(|cx| TeachScreen::new(state.clone(), cx)),
             player: cx.new(|cx| PlayerBar::new(state.clone(), window, cx)),
             state,
+            focus,
             _subscriptions: subscriptions,
         }
     }
@@ -93,9 +99,12 @@ impl MainWindow {
         } else if state.read(cx).navigation().current() == &Area::ImportReview {
             self.import_review
                 .update(cx, |review, cx| review.take_keys(window, cx));
-        } else if state.read(cx).is_reviewing() {
+        } else if state.read(cx).is_reviewing() && state.read(cx).selected_song().is_some() {
             self.new_songs
                 .update(cx, |new_songs, cx| new_songs.take_keys(window, cx));
+        } else if !self.focus.contains_focused(window, cx) {
+            // A screen that held the keys has gone; the app-wide keys need focus here.
+            self.focus.focus(window, cx);
         }
         cx.notify();
     }
@@ -214,7 +223,8 @@ fn notification(notice: Notice) -> Notification {
 impl Render for MainWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let teaching = self.state.read(cx).teaching().is_some();
-        v_flex()
+        let frame = v_flex().track_focus(&self.focus).key_context(MAIN_WINDOW);
+        self.answer_actions(frame, cx)
             .size_full()
             .bg(rgb(BACKGROUND))
             .font_family(look::font::BODY)
@@ -233,5 +243,11 @@ impl Render for MainWindow {
                     frame.child(self.render_areas(window, cx))
                 }
             })
+    }
+}
+
+impl Focusable for MainWindow {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
     }
 }

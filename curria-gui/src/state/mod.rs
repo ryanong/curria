@@ -23,6 +23,7 @@ mod search;
 mod selection;
 mod set_panel;
 mod set_view;
+mod shortcuts;
 mod song_panel;
 mod sounds;
 mod sources;

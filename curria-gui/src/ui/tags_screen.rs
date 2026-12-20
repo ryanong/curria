@@ -42,6 +42,11 @@ impl TagsScreen {
     }
 
     /// Begin on a tag with empty inputs, whichever tag was open before.
+    /// Show a new tag's first step, as the New tag button does.
+    pub fn start_new_tag(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_tag(LibraryState::open_new_tag, window, cx);
+    }
+
     fn open_tag(
         &mut self,
         start: impl FnOnce(&mut LibraryState),

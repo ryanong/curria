@@ -84,7 +84,7 @@ impl NewSongsScreen {
             return;
         };
         cx.stop_propagation();
-        if !event.is_held || action.repeats() {
+        if !event.is_held {
             self.act(action, cx);
         }
     }

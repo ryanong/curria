@@ -9,10 +9,10 @@ use gpui_kit::{
     Styled as _, Subscription, Window, div, prelude::FluentBuilder as _, px,
 };
 
-use crate::ui::welcome::WelcomePanel;
 use crate::look::PAGE_MARGIN;
 use crate::ui::compare_bar::CompareBar;
 use crate::ui::narrow_song_list::NarrowSongList;
+use crate::ui::welcome::WelcomePanel;
 
 /// How wide the library is beside an expanded set.
 const NARROW_LIBRARY: f32 = 420.0;
@@ -65,6 +65,11 @@ impl LibraryScreen {
             cx.notify();
         });
         cx.notify();
+    }
+
+    pub fn focus_search(&self, window: &mut Window, cx: &mut Context<Self>) {
+        self.toolbar
+            .update(cx, |toolbar, cx| toolbar.focus_search(window, cx));
     }
 
     /// Lay the table's columns out for this width.

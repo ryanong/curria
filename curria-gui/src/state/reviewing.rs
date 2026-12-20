@@ -4,7 +4,6 @@
 use curria::catalog::TrackId;
 
 use super::new_songs::ToSave;
-use super::teaching::JUMP_SECS;
 use super::{Area, LibraryState, NewSongs, ReviewAction, ReviewedSong};
 use crate::workers::{PlaybackCommand, QueryCommand, RequestId};
 
@@ -39,9 +38,6 @@ impl LibraryState {
             ReviewAction::ClearAnswer => self.withdraw_confirmation(NewSongs::clear),
             ReviewAction::PreviousSong => self.change_queue(NewSongs::go_to_previous),
             ReviewAction::NextSong => self.change_queue(NewSongs::go_to_next),
-            ReviewAction::PlayOrPause => self.play_or_pause_new_song(),
-            ReviewAction::JumpBack => self.jump_in_new_song(-JUMP_SECS),
-            ReviewAction::JumpForward => self.jump_in_new_song(JUMP_SECS),
         }
     }
 
@@ -119,7 +115,7 @@ impl LibraryState {
         self.play_open_song_unless(before);
     }
 
-    fn play_or_pause_new_song(&mut self) {
+    pub(super) fn play_or_pause_new_song(&mut self) {
         let Some(id) = self.open_new_song() else {
             return;
         };
@@ -130,7 +126,7 @@ impl LibraryState {
         }
     }
 
-    fn jump_in_new_song(&mut self, by_secs: f64) {
+    pub(super) fn jump_in_new_song(&mut self, by_secs: f64) {
         if let Some(song) = self.new_songs.open() {
             self.jump_in(song.listed().track.source.clone(), by_secs);
         }

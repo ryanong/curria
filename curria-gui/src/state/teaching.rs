@@ -37,9 +37,6 @@ impl LibraryState {
             TeachAction::ClearAnswer => self.clear_taught_answer(),
             TeachAction::PreviousSong => self.change_taught_song(TeachRun::go_to_previous),
             TeachAction::NextSong => self.change_taught_song(TeachRun::go_to_next),
-            TeachAction::PlayOrPause => self.play_or_pause_taught_song(),
-            TeachAction::JumpBack => self.jump_in_taught_song(-JUMP_SECS),
-            TeachAction::JumpForward => self.jump_in_taught_song(JUMP_SECS),
         }
     }
 
@@ -132,7 +129,7 @@ impl LibraryState {
         self.play_from(source, from_secs);
     }
 
-    fn play_or_pause_taught_song(&mut self) {
+    pub(super) fn play_or_pause_taught_song(&mut self) {
         let Some(source) = self.taught_song() else {
             return;
         };
@@ -143,7 +140,7 @@ impl LibraryState {
         }
     }
 
-    fn jump_in_taught_song(&mut self, by_secs: f64) {
+    pub(super) fn jump_in_taught_song(&mut self, by_secs: f64) {
         if let Some(source) = self.taught_song() {
             self.jump_in(source, by_secs);
         }

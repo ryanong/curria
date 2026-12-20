@@ -24,6 +24,10 @@ objc2-core-foundation = "0.3"
 name = "keyboard_layouts"
 harness = false
 
+[[test]]
+name = "shortcuts"
+harness = false
+
 [dev-dependencies]
 # The offscreen renderer, for examples/screenshot.rs.
 gpui-kit = { version = "=1.0.0", features = ["test-support"] }

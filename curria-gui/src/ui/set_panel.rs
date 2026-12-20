@@ -571,6 +571,7 @@ impl Render for SetPanel {
         div()
             .id("set-panel")
             .track_focus(&self.focus)
+            .key_context(crate::ui::shortcuts::OWN_KEYS)
             .capture_key_down(cx.listener(Self::on_key))
             .map(|panel| {
                 if m.expanded {

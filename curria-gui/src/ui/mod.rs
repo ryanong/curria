@@ -22,6 +22,7 @@ mod set_panel;
 mod set_picture;
 mod set_size;
 mod shape;
+pub mod shortcuts;
 mod sidebar;
 mod song_details;
 mod song_list;

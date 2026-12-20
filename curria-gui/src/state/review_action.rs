@@ -11,9 +11,6 @@ pub enum ReviewAction {
     ClearAnswer,
     PreviousSong,
     NextSong,
-    PlayOrPause,
-    JumpBack,
-    JumpForward,
 }
 
 /// A key the user pressed, as the toolkit reports it.
@@ -34,22 +31,13 @@ impl ReviewAction {
         }
         match press.name {
             "enter" => Some(Self::Confirm),
-            "space" => Some(Self::PlayOrPause),
             "up" => Some(Self::PreviousSong),
             "down" => Some(Self::NextSong),
-            "left" => Some(Self::JumpBack),
-            "right" => Some(Self::JumpForward),
             _ => TagKeys::numbers()
                 .tag_for(press.name)
                 .map(Self::StepTag)
                 .or_else(|| sound_keys.tag_for(press.types?).map(Self::ToggleSound)),
         }
-    }
-
-    /// Whether holding the key down repeats it. Only jumps do: a key held a
-    /// moment too long must not confirm the next song as well.
-    pub fn repeats(self) -> bool {
-        matches!(self, Self::JumpBack | Self::JumpForward)
     }
 }
 

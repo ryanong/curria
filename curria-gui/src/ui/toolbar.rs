@@ -34,6 +34,11 @@ impl Toolbar {
         }
     }
 
+    pub fn focus_search(&self, window: &mut Window, cx: &mut Context<Self>) {
+        self.search_input
+            .update(cx, |input, cx| input.focus(window, cx));
+    }
+
     fn on_search_input(
         &mut self,
         input: Entity<InputState>,

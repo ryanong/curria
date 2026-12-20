@@ -290,33 +290,33 @@ fn each_song_starts_a_third_of_the_way_in() {
 }
 
 #[test]
-fn space_pauses_and_plays_again() {
+fn play_or_pause_pauses_and_plays_the_taught_song_again() {
     let mut app = App::with_songs("space", &["a"]);
     app.teach();
 
-    app.press("space");
+    app.state.play_or_pause_anything();
     app.until(|state| !state.player().is_playing());
-    app.press("space");
+    app.state.play_or_pause_anything();
     app.until(|state| state.player().is_playing());
 }
 
 #[test]
-fn the_right_arrow_jumps_ten_seconds_forward() {
+fn jumping_forward_moves_the_taught_song_ten_seconds_on() {
     let mut app = App::with_songs("right", &["a"]);
     app.teach();
 
-    app.press("right");
+    app.state.jump_forward();
 
     app.until(|state| state.player().loaded().unwrap().position_secs > 109.9);
     assert!((app.position() - 110.0).abs() < 0.1);
 }
 
 #[test]
-fn the_left_arrow_jumps_ten_seconds_back() {
+fn jumping_back_moves_the_taught_song_ten_seconds_back() {
     let mut app = App::with_songs("left", &["a"]);
     app.teach();
 
-    app.press("left");
+    app.state.jump_back();
 
     app.until(|state| state.player().loaded().unwrap().position_secs < 90.1);
     assert!((app.position() - 90.0).abs() < 0.1);

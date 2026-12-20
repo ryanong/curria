@@ -44,7 +44,7 @@ impl TeachScreen {
         }
     }
 
-    /// Runs before a focused button sees the key, so Space plays rather than
+    /// Runs before a focused button sees the key, so a key answers rather than
     /// pressing whichever button was clicked last.
     fn on_key(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         let held = event.keystroke.modifiers;
@@ -55,7 +55,7 @@ impl TeachScreen {
             return;
         };
         cx.stop_propagation();
-        if !event.is_held || action.repeats() {
+        if !event.is_held {
             self.act(action, cx);
         }
     }
@@ -159,7 +159,12 @@ impl TeachScreen {
             .gap(px(20.))
             .mt(px(28.))
             .mb(px(24.))
-            .child(self.acting(play, TeachAction::PlayOrPause, cx))
+            .child(play.on_click(cx.listener(|this, _, _, cx| {
+                this.state.update(cx, |state, cx| {
+                    state.play_or_pause_anything();
+                    cx.notify();
+                })
+            })))
             .child(
                 v_flex()
                     .flex_1()
