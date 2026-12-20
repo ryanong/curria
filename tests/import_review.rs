@@ -178,3 +178,44 @@ fn a_reviewed_playlist_is_not_offered_again() {
 
     assert!(review.pending_playlists().unwrap().is_empty());
 }
+
+// ── End to end ──────────────────────────────────────────────────────────
+
+fn file_genre(root: &Path, file: &str) -> Option<String> {
+    curria::catalog::home::file_genre::read_file_genre(&root.join("Music").join(file))
+}
+
+#[test]
+fn a_reviewed_library_keeps_its_genres_and_labels_through_a_tag_an_undo_and_a_sync() {
+    let root = home_root("end-to-end");
+    song_with_genre(&root.join("Music/a.mp3"), "Tribal; House");
+    song_with_genre(&root.join("Music/b.mp3"), "Tribal");
+    song_with_genre(&root.join("Music/c.mp3"), "Electronic");
+    write_file(&root.join("Playlists/Calm.m3u8"), "#EXTM3U\n../Music/a.mp3\n../Music/b.mp3\n");
+    let library = synced_library(&root);
+    let review = library.import_review();
+    let tribal = review.make_genre_tag("Tribal").unwrap();
+    review.ignore_genre("House").unwrap();
+    review.ignore_genre("Electronic").unwrap();
+    review
+        .choose_playlist(&HomePlaylistId("Calm.m3u8".into()), PlaylistChoice::Journey)
+        .unwrap();
+    library.rewrite_genres().run_queued().unwrap();
+    let c = song(&library, "c.mp3");
+
+    library.catalog().assign(c, &tribal, Fit::new(5).unwrap()).unwrap();
+    library.rewrite_genres().run_queued().unwrap();
+    let tagged = file_genre(&root, "c.mp3");
+    library.catalog().undo_rating(c, &tribal).unwrap();
+    library.rewrite_genres().run_queued().unwrap();
+    library.sync().run().unwrap();
+
+    assert_eq!(tagged, Some(format!("Electronic; {tribal}")));
+    assert_eq!(file_genre(&root, "c.mp3").as_deref(), Some("Electronic"));
+    assert_eq!(file_genre(&root, "a.mp3").as_deref(), Some("Tribal; House"));
+    assert!(fit_of(&library, song(&library, "a.mp3"), &tribal).is_some());
+    assert!(fit_of(&library, song(&library, "b.mp3"), &tribal).is_some());
+    assert_eq!(fit_of(&library, c, &tribal), None);
+    assert_eq!(pending_tokens(&library), []);
+    assert!(library.import_review().pending_playlists().unwrap().is_empty());
+}

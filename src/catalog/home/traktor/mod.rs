@@ -1,5 +1,5 @@
 //! A Traktor home: its `collection.nml`. Writes are limited to the playlist
-//! tree; everything outside `PLAYLISTS` survives a write byte for byte.
+//! tree and a track's genre; everything else survives a write byte for byte.
 
 mod collection;
 mod collection_file;
@@ -13,7 +13,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use crate::catalog::home::traktor::playlist_tree::PlaylistTree;
-use crate::catalog::home::traktor::splice::PlaylistsSplice;
+use crate::catalog::home::traktor::splice::Splice;
 use crate::catalog::home::{
     HomeLibrary, HomePlaylistId, HomeSnapshot, HomeTrackId, PartlyWritten, WriteReadiness,
     ensure_writable,
@@ -43,10 +43,21 @@ impl TraktorHome {
 
     /// Reread the collection, change its playlist tree and replace the file.
     fn edit<T>(&self, change: impl FnOnce(&mut PlaylistTree) -> Result<T>) -> Result<T> {
+        self.edit_section("PLAYLISTS", |playlists| {
+            change(&mut PlaylistTree::new(playlists))
+        })
+    }
+
+    /// Reread the collection, change one section of it and replace the file.
+    fn edit_section<T>(
+        &self,
+        section: &str,
+        change: impl FnOnce(&mut nml::Element) -> Result<T>,
+    ) -> Result<T> {
         ensure_writable(self)?;
         let src = self.read_file()?;
-        let mut splice = PlaylistsSplice::parse(&src)?;
-        let result = change(&mut PlaylistTree::new(&mut splice.playlists))?;
+        let mut splice = Splice::parse(&src, section)?;
+        let result = change(&mut splice.element)?;
         collection_file::replace_atomically(&self.collection_nml, &splice.to_bytes())?;
         Ok(result)
     }
@@ -68,7 +79,7 @@ impl HomeLibrary for TraktorHome {
         if let Some((_, collection)) = nml::find_element(&src, "COLLECTION")? {
             collection::read_tracks(&collection, &mut snapshot);
         }
-        let playlists = PlaylistsSplice::parse(&src)?.playlists;
+        let playlists = Splice::parse(&src, "PLAYLISTS")?.element;
         let ids: HashSet<&HomeTrackId> = snapshot.tracks.iter().map(|t| &t.id).collect();
         snapshot.playlists = playlist_tree::read_nodes(&playlists, &ids)?;
         Ok(snapshot)
@@ -132,5 +143,11 @@ impl HomeLibrary for TraktorHome {
         name: &str,
     ) -> Result<HomePlaylistId> {
         self.edit(|tree| tree.add_folder(parent, name))
+    }
+
+    fn set_genre(&mut self, track: &HomeTrackId, genre: &str) -> Result<()> {
+        self.edit_section("COLLECTION", |entries| {
+            collection::set_genre(entries, track, genre)
+        })
     }
 }

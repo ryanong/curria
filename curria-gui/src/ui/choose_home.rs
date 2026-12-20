@@ -90,8 +90,8 @@ impl Render for ChooseHomePanel {
             .gap(px(32.))
             .child(section(
                 "Choose your music library",
-                "Curria can follow the library you already have, and make playlists in it once \
-                 you approve them. Songs in Curria that are not in it are hidden, and keep their \
+                "Curria can follow the library you already have, and make playlists and update \
+                 genres in it once you approve them. Songs in Curria that are not in it are hidden, and keep their \
                  tags.",
             ))
             .child(

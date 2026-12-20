@@ -16,8 +16,8 @@
 - [x] 3.2 Rewrite genre from a song's tags (add or remove tag names, keep other tokens in order) and verify the add, remove and duplicate-copy scenarios
 - [x] 3.3 Add a background genre-write queue triggered by every label change, including undo, with pending retry on sync, and verify a failed write is retried and undo restores genre
 - [x] 3.4 On sync, queue differing file genres as waiting changes instead of writing them (done in `sources-update-and-approvals`: `home_genre_changes.rs`, `HomeLibrary::set_genre`), write approved ones into a Rekordbox home via `rbox` with backup and readiness, and verify the waiting, Rekordbox-closed and app-open scenarios against a fixture DB
-- [ ] 3.5 On sync, rewrite only the `GENRE` attribute of differing Traktor entries (needs `add-traktor-home`), and verify a byte-for-byte test that nothing else in the fixture collection changes
-- [ ] 3.6 Update the library-sync docs and the Sources screen copy so playlist approval no longer implies it is the only home write
+- [x] 3.5 On sync, queue differing Traktor genres for approval and, once approved, rewrite only the `GENRE` attribute of their entries (needs `add-traktor-home`), and verify a byte-for-byte test that nothing else in the fixture collection changes
+- [x] 3.6 Update the library-sync docs and the Sources screen copy so playlist approval no longer implies it is the only home write
 
 ## 4. Import review
 
@@ -31,4 +31,4 @@
 
 ## 6. Integration
 
-- [ ] 6.1 Run end to end: sync a fixture library, review genres and playlists, tag a song, undo, re-sync. Verify the file genres and labels match the specs and `openspec validate review-import-tags --strict` passes
+- [x] 6.1 Run end to end: sync a fixture library, review genres and playlists, tag a song, undo, re-sync. Verify the file genres and labels match the specs and `openspec validate review-import-tags --strict` passes

@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: Traktor home
-A Traktor home MUST read and write Traktor's `collection.nml`. Writes MUST be limited to adding a track to a playlist and creating playlists and playlist folders. Curria MUST NOT change the collection's track entries, cue points, beat grids or any other part of the file outside the playlist tree, which MUST survive a write byte for byte. Genre writes during sync, defined separately, are the only exception.
+A Traktor home MUST read and write Traktor's `collection.nml`. Writes MUST be limited to adding a track to a playlist and creating playlists and playlist folders. Curria MUST NOT change the collection's track entries, cue points, beat grids or any other part of the file outside the playlist tree, which MUST survive a write byte for byte. Approved genre writes, defined separately, are the only exception.
 
 #### Scenario: Traktor playlists read
 - **WHEN** sync runs against a Traktor home

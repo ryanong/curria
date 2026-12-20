@@ -81,3 +81,10 @@ The user MUST be able to rename a tag to a name that is not empty and not anothe
 #### Scenario: Delete
 - **WHEN** the user deletes CHAOS and confirms
 - **THEN** no song has CHAOS and it is removed from their genre fields
+
+### Requirement: See and restore ignored genres
+The Tags screen MUST list the ignored genre tokens with the number of songs carrying each. The user MUST be able to un-ignore a token, which offers it again for review.
+
+#### Scenario: Un-ignore
+- **WHEN** the user un-ignores `Tribal`
+- **THEN** `Tribal` leaves the ignored list and is offered for review as a new tag

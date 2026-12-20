@@ -1,4 +1,6 @@
-//! Reading the tracks in an NML file's `COLLECTION`.
+//! Reading the tracks in an NML file's `COLLECTION`, and setting their genre.
+
+use anyhow::{Result, anyhow};
 
 use crate::catalog::home::file_tags::genre_preferring_file;
 use crate::catalog::home::traktor::location::TraktorLocation;
@@ -25,6 +27,20 @@ pub fn read_tracks(collection: &Element, snapshot: &mut HomeSnapshot) {
             }),
         }
     }
+}
+
+/// Give the entry for `track` this genre, changing only its `INFO` tag.
+pub fn set_genre(collection: &mut Element, track: &HomeTrackId, genre: &str) -> Result<()> {
+    let entry = collection
+        .elements_mut()
+        .filter(|e| e.name == "ENTRY")
+        .find(|entry| location_of(entry).is_some_and(|location| location.key() == track.0))
+        .ok_or_else(|| anyhow!("No track '{}' in the Traktor collection", track.0))?;
+    match entry.child_mut("INFO") {
+        Some(info) => info.set_attribute("GENRE", genre),
+        None => entry.push(Element::new("INFO", &[("GENRE", genre)])),
+    }
+    Ok(())
 }
 
 fn location_of(entry: &Element) -> Option<TraktorLocation> {
@@ -73,6 +89,7 @@ fn metadata(entry: &Element, path: &std::path::Path) -> TrackMetadata {
         album: text(album, "TITLE"),
         track_number: number(album, "TRACK").map(|n| n as i32).filter(|n| *n > 0),
         genre: genre_preferring_file(path, text(info, "GENRE")),
+        home_genre: Some(text(info, "GENRE").unwrap_or_default()),
         key: text(info, "KEY"),
         year: text(info, "RELEASE_DATE")
             .and_then(|date| date.split('/').next()?.parse().ok())

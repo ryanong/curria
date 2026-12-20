@@ -1715,6 +1715,52 @@ mod traktor_home {
     }
 
     #[test]
+    fn setting_a_traktor_genre_changes_nothing_else_in_the_collection() {
+        let (collection, backups) = fixture_collection("genre");
+        let before = std::fs::read_to_string(&collection).unwrap();
+        let mut home = TraktorHome::new(&collection, &backups);
+
+        home.set_genre(&key_of(&collection, "a.mp3"), "Downtempo; FLOWING")
+            .unwrap();
+
+        let after = std::fs::read_to_string(&collection).unwrap();
+        let expected = before.replacen(
+            "GENRE=\"Downtempo\"",
+            "GENRE=\"Downtempo; FLOWING\"",
+            1,
+        );
+        assert_eq!(after, expected);
+    }
+
+    #[test]
+    fn a_traktor_genre_difference_waits_and_is_written_once_approved() {
+        use curria::catalog::home::file_genre::write_file_genre;
+        let (collection, backups) = fixture_collection("genre-approval");
+        let file = collection.parent().unwrap().join("Music/a.mp3");
+        std::fs::copy("tests/fixtures/audio/tone.mp3", &file).unwrap();
+        write_file_genre(&file, "Downtempo; FLOWING").unwrap();
+        let library = test_library();
+        let location = HomeLocation::Traktor {
+            collection_nml: collection.clone(),
+            backup_dir: backups.clone(),
+        };
+        library.choose_home().run(&location).unwrap();
+        library.sync().run().unwrap();
+        let waiting = library.waiting_changes().list().unwrap();
+        let unchanged = std::fs::read_to_string(&collection).unwrap();
+
+        library.approve_changes().run(&[waiting[0].id]).unwrap();
+
+        assert_eq!(waiting.len(), 1);
+        assert!(unchanged.contains("GENRE=\"Downtempo\""));
+        let genre = TraktorHome::new(&collection, &backups).read().unwrap().tracks[0]
+            .metadata
+            .home_genre
+            .clone();
+        assert_eq!(genre.as_deref(), Some("Downtempo; FLOWING"));
+    }
+
+    #[test]
     fn adding_to_a_traktor_playlist_recounts_its_entries() {
         let (collection, backups) = fixture_collection("entries");
         let mut home = TraktorHome::new(&collection, &backups);

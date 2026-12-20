@@ -1,6 +1,7 @@
 //! The home library: the one DJ app (or directory of playlist files) that
 //! owns the user's audio files and playlists. Curria reads it through a
-//! [`HomeLibrary`] adapter and writes back only playlist membership.
+//! [`HomeLibrary`] adapter and writes back only playlist membership and,
+//! where the home keeps its own, a track's genre, each once approved.
 
 pub mod file_genre;
 pub mod file_tags;
