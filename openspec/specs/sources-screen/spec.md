@@ -30,7 +30,7 @@ When no home library is chosen, the screen MUST say so and let the user choose o
 
 #### Scenario: No home yet
 - **WHEN** the user opens Sources with no home chosen
-- **THEN** they can choose a Rekordbox library or a folder of playlists, and can still update the songs already in curria
+- **THEN** they can choose a Rekordbox library, a Traktor collection or a folder of playlists, and can still update the songs already in curria
 
 ### Requirement: Playlists that teach
 The screen MUST list the playlists that teach a tag, with the tag, and let the user add and remove them. Where the tag already has songs, the user MUST be told what will happen to them before it is done.
