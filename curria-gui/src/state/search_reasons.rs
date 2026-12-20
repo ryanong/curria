@@ -8,20 +8,34 @@ use curria::search::query::ParsedQuery;
 const MOSTLY_DRUMS: f32 = 0.4;
 const MOSTLY_MELODY: f32 = 0.7;
 
-/// What the query looked for, then one line per unwanted term.
-pub fn interpretation(query: &str, unwanted: &[Unwanted]) -> Vec<String> {
+/// What a search looked for, and each word it left out with what that did.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Interpretation {
+    pub looking_for: Option<String>,
+    /// `vocal · songs with vocal rank lower`.
+    pub leaving_out: Vec<String>,
+}
+
+impl Interpretation {
+    pub fn is_empty(&self) -> bool {
+        self.looking_for.is_none() && self.leaving_out.is_empty()
+    }
+}
+
+pub fn interpretation(query: &str, unwanted: &[Unwanted]) -> Interpretation {
     let wanted = ParsedQuery::parse(query).wanted;
-    let looked_for = (!wanted.is_empty()).then(|| format!("Looked for \"{wanted}\""));
-    looked_for
-        .into_iter()
-        .chain(unwanted.iter().map(unwanted_words))
-        .collect()
+    Interpretation {
+        looking_for: Some(wanted).filter(|wanted| !wanted.is_empty()),
+        leaving_out: unwanted.iter().map(unwanted_words).collect(),
+    }
 }
 
 fn unwanted_words(term: &Unwanted) -> String {
     match term {
-        Unwanted::Sound(sound) => format!("songs with {sound} rank lower"),
-        Unwanted::Tag(tag) | Unwanted::SoundTag(tag) => format!("songs tagged {tag} left out"),
+        Unwanted::Sound(sound) => format!("{sound} · songs with {sound} rank lower"),
+        Unwanted::Tag(tag) | Unwanted::SoundTag(tag) => {
+            format!("{tag} · songs tagged {tag} left out")
+        }
     }
 }
 
@@ -140,14 +154,14 @@ mod tests {
     fn unwanted_sound_is_shown_as_ranking_lower() {
         let unwanted = vec![Unwanted::Sound("vocal".into())];
 
-        let lines = interpretation("warm tribal drums -vocal", &unwanted);
+        let understood = interpretation("warm tribal drums -vocal", &unwanted);
 
         assert_eq!(
-            lines,
-            vec![
-                "Looked for \"warm tribal drums\"".to_string(),
-                "songs with vocal rank lower".to_string(),
-            ]
+            understood,
+            Interpretation {
+                looking_for: Some("warm tribal drums".into()),
+                leaving_out: vec!["vocal · songs with vocal rank lower".into()],
+            }
         );
     }
 
@@ -155,9 +169,12 @@ mod tests {
     fn unwanted_tag_is_shown_as_left_out() {
         let unwanted = vec![Unwanted::Tag("STILL".into())];
 
-        let lines = interpretation("dark -still", &unwanted);
+        let understood = interpretation("dark -still", &unwanted);
 
-        assert_eq!(lines[1], "songs tagged STILL left out");
+        assert_eq!(
+            understood.leaving_out,
+            ["STILL · songs tagged STILL left out"]
+        );
     }
 
     #[test]

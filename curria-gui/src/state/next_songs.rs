@@ -6,10 +6,12 @@ use std::cmp::Ordering;
 use curria::ListedTrack;
 use curria::sets::{Direction, KeyFit, Set};
 
-/// The song the others are compared with.
+/// The song the others are compared with, and the one after it when the
+/// songs must go between the two.
 pub struct Comparison<'a> {
     pub from: &'a ListedTrack,
     pub direction: Direction,
+    pub to: Option<&'a ListedTrack>,
 }
 
 impl Comparison<'_> {
@@ -33,15 +35,29 @@ impl Comparison<'_> {
         songs
     }
 
+    /// Between two songs, the worse of how it mixes with each.
     pub fn key_fit(&self, song: &ListedTrack) -> KeyFit {
-        KeyFit::between(self.from.camelot.as_deref(), song.camelot.as_deref())
+        let fit = |other: &ListedTrack| {
+            KeyFit::between(other.camelot.as_deref(), song.camelot.as_deref())
+        };
+        match self.to {
+            Some(to) => fit(self.from).max(fit(to)),
+            None => fit(self.from),
+        }
     }
 
     fn fits(&self, song: &ListedTrack) -> bool {
         let (Some(from), Some(next)) = (overall(self.from), overall(song)) else {
             return false;
         };
-        song.track.id() != self.from.track.id() && self.direction.fits(from, next)
+        let is_either = |other: &ListedTrack| song.track.id() == other.track.id();
+        if is_either(self.from) || self.to.is_some_and(is_either) {
+            return false;
+        }
+        match self.to.and_then(overall) {
+            Some(to) => goes_between(from, to, next),
+            None => self.direction.fits(from, next),
+        }
     }
 
     fn rank(&self, a: &ListedTrack, b: &ListedTrack) -> Ordering {
@@ -50,12 +66,24 @@ impl Comparison<'_> {
             .then_with(|| self.distance(a).total_cmp(&self.distance(b)))
     }
 
+    /// From the song, or from halfway between the two.
     fn distance(&self, song: &ListedTrack) -> f32 {
-        match (overall(self.from), overall(song)) {
-            (Some(from), Some(next)) => (next - from).abs(),
+        let aim = match (overall(self.from), self.to.and_then(overall)) {
+            (Some(from), Some(to)) => Some((from + to) / 2.0),
+            (from, _) => from,
+        };
+        match (aim, overall(song)) {
+            (Some(aim), Some(next)) => (next - aim).abs(),
             _ => f32::INFINITY,
         }
     }
+}
+
+/// Within the two songs' intensities, or similar to either.
+fn goes_between(from: f32, to: f32, next: f32) -> bool {
+    let within = from.min(to) <= next && next <= from.max(to);
+    let similar = |end: f32| Direction::Similar.fits(end, next);
+    within || similar(from) || similar(to)
 }
 
 fn overall(song: &ListedTrack) -> Option<f32> {
@@ -91,6 +119,28 @@ mod tests {
     }
 
     #[test]
+    fn between_two_songs_lists_songs_of_intensity_between_them_that_mix_with_both() {
+        let from = song(1, 30.0, "8A");
+        let to = song(2, 70.0, "9A");
+        let library = vec![
+            from.clone(),
+            to.clone(),
+            song(3, 50.0, "3B"),
+            song(4, 55.0, "8A"),
+            song(5, 95.0, "8A"),
+        ];
+        let comparison = Comparison {
+            from: &from,
+            direction: Direction::Similar,
+            to: Some(&to),
+        };
+
+        let listed = comparison.across_library(&library, &set_with(&[1, 2]));
+
+        assert_eq!(ids(&listed), [4, 3]);
+    }
+
+    #[test]
     fn calmer_without_a_search_lists_calmer_songs_outside_the_set_best_key_first() {
         let from = song(1, 50.0, "8A");
         let library = vec![
@@ -104,6 +154,7 @@ mod tests {
         let comparison = Comparison {
             from: &from,
             direction: Direction::Calmer,
+            to: None,
         };
 
         let listed = comparison.across_library(&library, &set_with(&[1, 6]));
@@ -118,6 +169,7 @@ mod tests {
         let comparison = Comparison {
             from: &from,
             direction: Direction::Similar,
+            to: None,
         };
 
         assert_eq!(ids(&comparison.within_search(&hits)), [2, 4]);
@@ -130,6 +182,7 @@ mod tests {
         let comparison = Comparison {
             from: &from,
             direction: Direction::MoreIntense,
+            to: None,
         };
 
         assert_eq!(ids(&comparison.within_search(&hits)), [3]);
@@ -142,6 +195,7 @@ mod tests {
         let comparison = Comparison {
             from: &from,
             direction: Direction::MoreIntense,
+            to: None,
         };
 
         assert_eq!(
@@ -157,6 +211,7 @@ mod tests {
         let comparison = Comparison {
             from: &from,
             direction: Direction::Similar,
+            to: None,
         };
 
         assert_eq!(
@@ -172,6 +227,7 @@ mod tests {
         let comparison = Comparison {
             from: &from,
             direction: Direction::Similar,
+            to: None,
         };
 
         assert!(comparison.within_search(&[unmeasured]).is_empty());

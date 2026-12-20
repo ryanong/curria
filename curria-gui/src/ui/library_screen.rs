@@ -6,13 +6,14 @@ use gpui_kit::component::table::{DataTable, TableState};
 use gpui_kit::component::{Sizable as _, Size};
 use gpui_kit::{
     AnyElement, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
-    Styled as _, Subscription, Window, div, prelude::FluentBuilder as _, px,
+    Styled as _, Subscription, Window, div, prelude::FluentBuilder as _, px, rgb,
 };
 
-use crate::look::PAGE_MARGIN;
+use crate::look::{self, PAGE_MARGIN, TEXT_MUTED};
 use crate::ui::compare_bar::CompareBar;
 use crate::ui::narrow_song_list::NarrowSongList;
 use crate::ui::welcome::WelcomePanel;
+use crate::ui::words::headline;
 
 /// How wide the library is beside an expanded set.
 const NARROW_LIBRARY: f32 = 420.0;
@@ -83,6 +84,22 @@ impl LibraryScreen {
 }
 
 impl LibraryScreen {
+    /// `Library  1,011 songs · 86 hours`.
+    fn render_heading(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let summary = self.state.read(cx).tracks().summary();
+        h_flex()
+            .mt(px(16.))
+            .items_baseline()
+            .gap(px(12.))
+            .child(headline("Library".into(), look::size::SECTION + 8.))
+            .child(
+                div()
+                    .text_size(px(look::size::SMALL))
+                    .text_color(rgb(TEXT_MUTED))
+                    .child(summary),
+            )
+    }
+
     fn render_table(&self) -> AnyElement {
         DataTable::new(&self.table)
             .with_size(Size::Size(px(ROW_HEIGHT)))
@@ -113,6 +130,7 @@ impl Render for LibraryScreen {
             .when(!first_launch, |library| {
                 library
                     .child(self.toolbar.clone())
+                    .when(!in_set, |library| library.child(self.render_heading(cx)))
                     .child(self.compare_bar.clone())
             })
             .child(div().flex_1().min_h_0().mt(px(14.)).child(songs));

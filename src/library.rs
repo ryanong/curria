@@ -253,6 +253,17 @@ impl Library {
         Ok(set)
     }
 
+    /// A new set named after `set`, with its sections and songs in order.
+    pub fn duplicate_set(&self, set: &Set) -> Result<Set> {
+        let tx = self.db.transaction()?;
+        let sets = SetRepository::new(&tx);
+        let created = sets.create(&format!("{} copy", set.name))?;
+        let copy = Set::with_sections(created.id, &created.name, set.sections().to_vec());
+        sets.replace(&copy)?;
+        tx.commit()?;
+        Ok(copy)
+    }
+
     /// Store the set as it now is, in one transaction.
     pub fn save_set(&self, set: &Set) -> Result<()> {
         let tx = self.db.transaction()?;

@@ -78,6 +78,19 @@ impl LibraryState {
         }
     }
 
+    /// Confirm every song still waiting as it is filled in, the user's
+    /// changes included. Skipped songs are left alone.
+    pub fn confirm_all_guesses(&mut self) {
+        let known = self.tag_colours.names().to_vec();
+        for id in self.new_songs.waiting_ids() {
+            let request = self.take_request_id();
+            if let Some(to_save) = self.new_songs.confirm(id, &known, request) {
+                self.save_confirmation(request, id, to_save);
+            }
+        }
+        self.change_queue(NewSongs::open_next_waiting);
+    }
+
     fn save_confirmation(&mut self, request: RequestId, track: TrackId, to_save: ToSave) {
         if !to_save.withdrawn.is_empty() {
             let request = self.take_request_id();

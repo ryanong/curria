@@ -71,6 +71,21 @@ impl NewSongs {
         self.songs.iter().filter(|song| song.is_unrated()).count()
     }
 
+    /// `3 of 12 confirmed`.
+    pub fn progress(&self) -> String {
+        let confirmed = self.songs.iter().filter(|song| !song.is_unrated()).count();
+        format!("{confirmed} of {} confirmed", self.songs.len())
+    }
+
+    /// Songs neither confirmed nor skipped, in list order.
+    pub(super) fn waiting_ids(&self) -> Vec<TrackId> {
+        self.songs
+            .iter()
+            .filter(|song| song.standing == Standing::Waiting)
+            .map(ReviewedSong::id)
+            .collect()
+    }
+
     pub fn songs(&self) -> &[ReviewedSong] {
         &self.songs
     }

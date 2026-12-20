@@ -33,6 +33,8 @@ pub struct SetPanel {
     menu_open: bool,
     /// Which way from the selected song the library is narrowed, if any.
     direction: Option<Direction>,
+    /// Songs to go between the selected song and the next, not after it.
+    between: bool,
     /// The set takes most of the window, and the library a narrow list.
     expanded: bool,
     /// The library has the window to itself.
@@ -60,6 +62,10 @@ impl SetPanel {
 
     pub fn direction(&self) -> Option<Direction> {
         self.direction
+    }
+
+    pub fn is_between(&self) -> bool {
+        self.between
     }
 
     pub fn is_expanded(&self) -> bool {
@@ -179,6 +185,7 @@ impl SetPanel {
         self.selected = None;
         self.sorted = None;
         self.direction = None;
+        self.between = false;
         self.landing = None;
         self.menu_open = false;
     }
@@ -256,6 +263,17 @@ impl LibraryState {
         });
     }
 
+    /// Copy the open set, as it now is, and open the copy.
+    pub fn duplicate_set(&mut self) {
+        let Some(set) = self.set.set().cloned() else {
+            return;
+        };
+        let request = self.take_request_id();
+        self.set.awaiting(request);
+        self.queries
+            .send(QueryCommand::DuplicateSet { request, set });
+    }
+
     /// Delete the open set, opening the latest one left.
     pub fn delete_set(&mut self) {
         let Some(set) = self.set.set().map(|set| set.id) else {
@@ -285,7 +303,7 @@ impl LibraryState {
     /// "Send to Rekordbox" or "Traktor", or plain "Send" before a home is chosen.
     pub fn send_words(&self) -> String {
         match self.sources.home_name() {
-            Some(app @ ("Rekordbox" | "Traktor")) => format!("Send to {app}"),
+            Some(app @ ("Rekordbox" | "Traktor" | "Apple Music")) => format!("Send to {app}"),
             Some(_) => "Send to your playlists".into(),
             None => "Send".into(),
         }
@@ -359,15 +377,41 @@ impl LibraryState {
         self.rebuild_shown();
     }
 
+    /// The song after the selected one, when suggesting songs to go between.
+    pub fn song_after_compared(&self) -> Option<&curria::ListedTrack> {
+        let selected = self.compared_song()?.track.id();
+        let next = self.set.set()?.song_beside(selected, true)?;
+        self.tracks.find(next)
+    }
+
+    /// Suggest songs to go between the selected song and the next, or after it.
+    pub fn choose_between(&mut self, between: bool) {
+        self.set.between = between;
+        self.rebuild_shown();
+    }
+
     pub(super) fn comparison(&self) -> Option<Comparison<'_>> {
+        let from = self.compared_song()?;
+        let to = self
+            .set
+            .between
+            .then(|| self.song_after_compared())
+            .flatten();
+        if to.is_none() && self.set.direction.is_none() {
+            return None;
+        }
         Some(Comparison {
-            from: self.compared_song()?,
-            direction: self.set.direction?,
+            from,
+            direction: self.set.direction.unwrap_or(Direction::Similar),
+            to,
         })
     }
 
     /// How a library song's key mixes with the selected song's.
     pub fn key_fit(&self, song: &curria::ListedTrack) -> KeyFit {
+        if let Some(comparison) = self.comparison() {
+            return comparison.key_fit(song);
+        }
         let Some(from) = self.compared_song() else {
             return KeyFit::Apart;
         };

@@ -1,3 +1,4 @@
+use super::counts::{counted, songs};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -68,6 +69,17 @@ impl TrackList {
         self.all.is_empty()
     }
 
+    /// `1,011 songs · 86 hours`: songs with no known length add nothing.
+    pub fn summary(&self) -> String {
+        let seconds: f64 = self
+            .all
+            .iter()
+            .filter_map(|listed| listed.track.source.duration_secs)
+            .sum();
+        let hours = (seconds / 3600.0) as usize;
+        format!("{} · {}", songs(self.all.len()), counted(hours, "hour"))
+    }
+
     pub fn find(&self, id: TrackId) -> Option<&ListedTrack> {
         self.all.iter().find(|listed| listed.track.id() == id)
     }
@@ -104,6 +116,19 @@ fn carries(listed: &ListedTrack, label: &str) -> bool {
 mod tests {
     use super::*;
     use crate::state::test_tracks::listed;
+
+    #[test]
+    fn the_summary_counts_whole_hours_of_songs() {
+        let mut list = TrackList::default();
+        let mut long = listed(1, &[]);
+        long.track.source.duration_secs = Some(3.0 * 3600.0 - 1.0);
+        let mut short = listed(2, &[]);
+        short.track.source.duration_secs = Some(600.0);
+        list.awaiting(RequestId(1));
+        list.receive(RequestId(1), vec![long, short, listed(3, &[])]);
+
+        assert_eq!(list.summary(), "3 songs · 3 hours");
+    }
 
     #[test]
     fn filtering_by_label_shows_only_tracks_carrying_it() {

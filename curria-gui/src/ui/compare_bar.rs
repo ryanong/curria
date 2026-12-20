@@ -1,11 +1,12 @@
-//! With a set song selected: the library narrowed to songs similar to
-//! it, more intense or calmer.
+//! With a set song selected: the library narrowed to songs that could come
+//! after it (similar, more intense or calmer) or between it and the next.
 
+use curria::ListedTrack;
 use curria::sets::Direction;
 use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::{
     AnyElement, Context, Entity, FontWeight, IntoElement, ParentElement as _, Render, SharedString,
-    Styled as _, Window, div, px, rgb,
+    Styled as _, Window, div, prelude::FluentBuilder as _, px, rgb,
 };
 
 use crate::look::{BACKGROUND, RAISED, TEXT, TEXT_MUTED, TEXT_SOFT};
@@ -48,16 +49,64 @@ impl CompareBar {
     }
 }
 
+impl CompareBar {
+    fn mode(&self, between: bool, cx: &mut Context<Self>) -> AnyElement {
+        let chosen = self.state.read(cx).set_panel().is_between() == between;
+        let (fill, ink) = if chosen {
+            (TEXT, BACKGROUND)
+        } else {
+            (RAISED, TEXT_SOFT)
+        };
+        let words = if between {
+            "Between this and next"
+        } else {
+            "After this song"
+        };
+        filled_button(
+            SharedString::from(format!("compare-mode-{between}")),
+            words,
+            fill,
+            ink,
+            cx,
+        )
+        .rounded(px(9.))
+        .on_click(cx.listener(move |this, _, _, cx| {
+            this.state.update(cx, |state, cx| {
+                state.choose_between(between);
+                cx.notify();
+            })
+        }))
+        .into_any_element()
+    }
+}
+
+/// `Kora Dawn · 8A · 122 BPM`.
+fn song_line(song: &ListedTrack) -> String {
+    let key = song.camelot.clone();
+    let bpm = song.track.tags.bpm.map(|bpm| format!("{bpm:.0} BPM"));
+    std::iter::once(song.track.display_title().to_string())
+        .chain(key)
+        .chain(bpm)
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
 impl Render for CompareBar {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let Some(title) = self
-            .state
-            .read(cx)
-            .compared_song()
-            .map(|song| song.track.display_title().to_string())
-        else {
+        let state = self.state.read(cx);
+        let Some(from) = state.compared_song().map(song_line) else {
             return div().into_any_element();
         };
+        let between = state.set_panel().is_between();
+        let next = state.song_after_compared().map(song_line);
+        let has_next = next.is_some();
+        let fitting_to: Vec<String> = std::iter::once(from)
+            .chain(next.filter(|_| between))
+            .collect();
+        let modes: Vec<_> = std::iter::once(false)
+            .chain(has_next.then_some(true))
+            .map(|between| self.mode(between, cx))
+            .collect();
         let choices: Vec<_> = std::iter::once(None)
             .chain(Direction::ALL.into_iter().map(Some))
             .map(|direction| self.choice(direction, cx))
@@ -66,19 +115,19 @@ impl Render for CompareBar {
             .mt(px(14.))
             .gap(px(6.))
             .child(
-                h_flex()
-                    .gap(px(5.))
-                    .text_color(rgb(TEXT_MUTED))
-                    .child("Compared with")
-                    .child(
-                        div()
-                            .truncate()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(TEXT))
-                            .child(title),
-                    ),
+                div()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child("What comes next?"),
             )
-            .child(h_flex().flex_wrap().gap(px(6.)).children(choices))
+            .child(h_flex().flex_wrap().gap(px(6.)).children(modes))
+            .children(
+                fitting_to
+                    .into_iter()
+                    .map(|line| div().truncate().text_color(rgb(TEXT_MUTED)).child(line)),
+            )
+            .when(!between, |bar| {
+                bar.child(h_flex().flex_wrap().gap(px(6.)).children(choices))
+            })
             .into_any_element()
     }
 }

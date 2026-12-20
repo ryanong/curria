@@ -103,7 +103,19 @@ impl SetHeader {
                     ),
             )
             .child(
-                menu_item("delete-set".into(), "Delete this set".into(), TEXT_MUTED).on_click(
+                menu_item("rename-set".into(), "Rename".into(), TEXT).on_click(cx.listener(
+                    |this, _, window, cx| {
+                        this.name.update(cx, |input, cx| input.focus(window, cx));
+                    },
+                )),
+            )
+            .child(
+                menu_item("duplicate-set".into(), "Duplicate".into(), TEXT).on_click(
+                    cx.listener(|this, _, _, cx| this.change(cx, LibraryState::duplicate_set)),
+                ),
+            )
+            .child(
+                menu_item("delete-set".into(), "Delete set".into(), TEXT_MUTED).on_click(
                     cx.listener(|this, _, _, cx| this.change(cx, LibraryState::delete_set)),
                 ),
             )

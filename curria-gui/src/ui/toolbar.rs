@@ -119,17 +119,24 @@ impl Toolbar {
 
     /// What the latest search looked for and left out, under the box.
     fn render_interpretation(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let lines = self.state.read(cx).search().interpretation();
-        if lines.is_empty() {
+        let understood = self.state.read(cx).search().interpretation();
+        if understood.is_empty() {
             return None;
         }
+        let looking_for = understood
+            .looking_for
+            .clone()
+            .map(|words| understood_row("Looking for", words));
+        let leaving_out = understood
+            .leaving_out
+            .iter()
+            .map(|words| understood_row("Leaving out", words.clone()));
         Some(
-            div()
-                .mt(px(6.))
-                .truncate()
-                .text_size(px(look::size::SMALL))
-                .text_color(rgb(TEXT_MUTED))
-                .child(lines.join(" · "))
+            v_flex()
+                .mt(px(8.))
+                .gap(px(4.))
+                .children(looking_for)
+                .children(leaving_out)
                 .into_any_element(),
         )
     }
@@ -188,4 +195,19 @@ impl Render for Toolbar {
                     .children(self.render_search_status(cx)),
             )
     }
+}
+
+/// `Looking for   warm tribal drums`.
+fn understood_row(label: &'static str, words: String) -> impl IntoElement {
+    h_flex()
+        .gap(px(12.))
+        .text_size(px(look::size::SMALL))
+        .child(
+            div()
+                .w(px(96.))
+                .flex_none()
+                .text_color(rgb(TEXT_MUTED))
+                .child(label),
+        )
+        .child(div().min_w_0().truncate().child(words))
 }

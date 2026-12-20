@@ -4,7 +4,7 @@ use std::sync::Arc;
 use curria::catalog::TrackId;
 use curria::{ListedTrack, SearchOutcome, SearchReport};
 
-use super::search_reasons::{HitFacts, interpretation, reason};
+use super::search_reasons::{HitFacts, Interpretation, interpretation, reason};
 use super::track_list::TrackList;
 use crate::workers::RequestId;
 
@@ -15,8 +15,7 @@ pub struct Search {
     query: String,
     hits: Option<Arc<Vec<ListedTrack>>>,
     no_embeddings: bool,
-    /// What the query looked for and left out, one line each.
-    interpretation: Vec<String>,
+    interpretation: Interpretation,
     /// A few words on why each hit matched.
     reasons: HashMap<TrackId, String>,
 }
@@ -27,7 +26,7 @@ impl Search {
         self.query = query;
         self.hits = None;
         self.no_embeddings = false;
-        self.interpretation.clear();
+        self.interpretation = Interpretation::default();
         self.reasons.clear();
     }
 
@@ -97,7 +96,7 @@ impl Search {
         self.no_embeddings
     }
 
-    pub fn interpretation(&self) -> &[String] {
+    pub fn interpretation(&self) -> &Interpretation {
         &self.interpretation
     }
 
@@ -145,11 +144,8 @@ mod tests {
         search.receive(RequestId(2), report, &tracks);
 
         assert_eq!(
-            search.interpretation(),
-            [
-                "Looked for \"warm tribal drums\"",
-                "songs with vocal rank lower"
-            ]
+            search.interpretation().looking_for.as_deref(),
+            Some("warm tribal drums")
         );
     }
 }

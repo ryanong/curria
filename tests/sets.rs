@@ -232,3 +232,21 @@ fn a_songs_details_list_its_sets_and_when_it_was_added() {
     assert!(!details.added_at.is_empty());
     assert!(details.sounds.is_empty());
 }
+
+#[test]
+fn a_duplicated_set_has_the_same_songs_in_order_under_a_new_name() {
+    let path = temp_db("set-duplicate");
+    let library = Library::open_with(&path, Default::default()).unwrap();
+    let a = add_track(&library, "/music/a.mp3");
+    let b = add_track(&library, "/music/b.mp3");
+    let mut set = library.sets().create("Sunday Wave").unwrap();
+    set.place(a, Place::new(0, 0)).unwrap();
+    set.place(b, Place::new(2, 0)).unwrap();
+    library.save_set(&set).unwrap();
+
+    let copy = library.duplicate_set(&set).unwrap();
+
+    let stored = library.sets().open(copy.id).unwrap();
+    assert_eq!(stored.name, "Sunday Wave copy");
+    assert_eq!(stored.sections(), set.sections());
+}

@@ -334,3 +334,36 @@ fn creating_a_tag_that_exists_uses_the_existing_one() {
     assert_eq!(queue.tags(&known()), known());
     assert_eq!(queue.open().unwrap().answer_for("STILL"), Answer::Yes);
 }
+
+#[test]
+fn progress_counts_the_confirmed_of_all() {
+    let mut queue = queue_of(vec![suggested(1), suggested(2), suggested(3)]);
+
+    confirm_open(&mut queue);
+
+    assert_eq!(queue.progress(), "1 of 3 confirmed");
+}
+
+#[test]
+fn only_songs_neither_confirmed_nor_skipped_are_waiting() {
+    let mut queue = queue_of(vec![suggested(1), suggested(2), suggested(3)]);
+    confirm_open(&mut queue);
+    queue.skip();
+
+    let waiting: Vec<i64> = queue.waiting_ids().iter().map(|id| id.0).collect();
+
+    assert_eq!(waiting, [1]);
+}
+
+#[test]
+fn confirming_every_waiting_song_leaves_skipped_ones_unrated() {
+    let mut queue = queue_of(vec![suggested(1), suggested(2), suggested(3)]);
+    queue.skip();
+
+    for id in queue.waiting_ids() {
+        queue.confirm(id, &known(), SAVING);
+    }
+
+    assert_eq!(queue.progress(), "2 of 3 confirmed");
+    assert_eq!(queue.waiting(), 1);
+}

@@ -113,6 +113,16 @@ fn switching_opens_the_chosen_set() {
 }
 
 #[test]
+fn duplicating_a_set_opens_its_copy() {
+    let mut app = App::with_a_set("duplicate");
+
+    app.state.duplicate_set();
+    app.until(|state| state.set_panel().entries().len() == 2);
+
+    assert_eq!(app.open_name(), "My set copy");
+}
+
+#[test]
 fn deleting_a_set_removes_it_and_opens_another() {
     let mut app = App::with_a_set("delete");
     app.state.create_set();

@@ -163,6 +163,11 @@ pub enum QueryCommand {
         request: RequestId,
         set: SetId,
     },
+    /// Copy a set and open the copy.
+    DuplicateSet {
+        request: RequestId,
+        set: Set,
+    },
     /// Store the set as it now is.
     SaveSet {
         request: RequestId,
@@ -507,6 +512,9 @@ impl Answerer {
             }
             QueryCommand::CreateSet { request, name } => {
                 self.sets_with(request, library.create_set(&name))
+            }
+            QueryCommand::DuplicateSet { request, set } => {
+                self.sets_with(request, library.duplicate_set(&set))
             }
             QueryCommand::DeleteSet { request, set } => {
                 let left = library.sets().delete(set).and_then(|()| self.latest_set());
