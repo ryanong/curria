@@ -20,6 +20,13 @@ pub enum HomeChange {
         name: String,
         songs: Vec<TrackId>,
     },
+    /// Give a song in the home the genre its file has.
+    SetGenre {
+        song: TrackId,
+        /// What the song was called when the change was found.
+        title: String,
+        genre: String,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]

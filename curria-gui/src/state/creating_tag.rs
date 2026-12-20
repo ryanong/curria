@@ -147,6 +147,15 @@ impl LibraryState {
         self.queries.send(QueryCommand::DeleteTag { request, tag });
     }
 
+    /// Offer an ignored genre for review again.
+    pub fn unignore_genre(&mut self, token: &str) {
+        let request = self.take_request_id();
+        self.queries.send(QueryCommand::UnignoreGenre {
+            request,
+            token: token.to_string(),
+        });
+    }
+
     pub(super) fn tag_renamed(&mut self, from: &str, to: String) {
         if self
             .navigation

@@ -59,6 +59,9 @@ pub use modeling::update_model::{UpdateModel, UpdateReport};
 pub use search::query::Unwanted;
 pub use search::search_library::{SearchHit, SearchLibrary, SearchOutcome, SearchReport};
 pub use sound_tags::membership::{MembershipChange, SongSound, SoundSong, SoundTags, TermSummary};
+pub use catalog::import_review::{PendingGenre, PendingPlaylist};
+pub use catalog::playlist_reviews::PlaylistChoice;
+pub use catalog::unreadable_song::{UnreadableReason, UnreadableSong};
 pub use updating::library_standing::{LibraryStanding, ReviewStanding};
 pub use updating::listen_to_songs::{ListenReport, Listener};
 pub use updating::update_library::{

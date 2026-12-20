@@ -197,11 +197,11 @@ impl Listener for DrumEar<'_> {
         Ok(unheard.into_iter().map(|source| source.id).collect())
     }
 
-    fn listen(&self, _progress: &dyn Progress) -> Result<()> {
+    fn listen(&self, _progress: &dyn Progress) -> Result<Vec<curria::UnreadableSong>> {
         for track in self.waiting()? {
             hear(self.0, track, [1.0, 0.0, 0.0]);
         }
-        Ok(())
+        Ok(Vec::new())
     }
 }
 

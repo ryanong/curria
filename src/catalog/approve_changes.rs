@@ -157,6 +157,7 @@ impl<'a> ApproveChanges<'a> {
                 check_takes_tracks(snapshot, playlist)?;
                 songs
             }
+            HomeChange::SetGenre { song, .. } => std::slice::from_ref(song),
         };
         let (tracks, left_out) = self.find_in_home(songs, snapshot)?;
         if tracks.is_empty() && !songs.is_empty() {
@@ -249,6 +250,11 @@ fn write_change(
             home.create_playlist_of(None, name, tracks)?;
         }
         HomeChange::AddToPlaylist { playlist, .. } => home.add_all_to_playlist(playlist, tracks)?,
+        HomeChange::SetGenre { genre, .. } => {
+            for track in tracks {
+                home.set_genre(track, genre)?;
+            }
+        }
     }
     Ok(())
 }

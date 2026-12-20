@@ -6,6 +6,7 @@ mod assets;
 mod choose_home;
 mod compare_bar;
 mod controls;
+mod import_review_screen;
 mod job_bar;
 mod library_screen;
 mod main_window;
@@ -36,6 +37,7 @@ mod teach_screen;
 mod teaching_playlists;
 mod toolbar;
 mod waiting_changes;
+mod welcome;
 mod words;
 
 pub use appearance::dress;

@@ -64,10 +64,84 @@ impl Approvals {
             .collect()
     }
 
+    /// Rows the write action will write.
+    pub fn ticked_rows(&self) -> usize {
+        let ticked = self.ticked();
+        self.rows()
+            .iter()
+            .filter(|row| row.changes.iter().all(|id| ticked.contains(id)))
+            .count()
+    }
+
+    /// The waiting changes as the user sees them: one row per playlist
+    /// change, and one row for every genre change together.
+    pub fn rows(&self) -> Vec<ChangeRow> {
+        let (genres, others): (Vec<_>, Vec<_>) = self
+            .changes
+            .iter()
+            .partition(|change| matches!(change.change, HomeChange::SetGenre { .. }));
+        let mut rows: Vec<_> = others.into_iter().map(ChangeRow::single).collect();
+        if !genres.is_empty() {
+            rows.push(ChangeRow::genres(&genres));
+        }
+        rows
+    }
+
     /// The ticks have been acted on, so what is left starts afresh.
     pub fn acted_on(&mut self) {
         self.flipped.clear();
     }
+}
+
+/// One row of waiting changes, skipped or written together.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChangeRow {
+    pub changes: Vec<ChangeId>,
+    pub words: String,
+    pub detail: Option<String>,
+    pub problem: Option<String>,
+    pub partly_written: bool,
+}
+
+/// Songs named in a genre row before the rest are counted.
+const GENRE_SONGS_NAMED: usize = 3;
+
+impl ChangeRow {
+    fn single(change: &WaitingChange) -> Self {
+        Self {
+            changes: vec![change.id],
+            words: describe_change(&change.change),
+            detail: None,
+            problem: change.problem.clone(),
+            partly_written: change.partly_written,
+        }
+    }
+
+    fn genres(changes: &[&WaitingChange]) -> Self {
+        let titles: Vec<&str> = changes
+            .iter()
+            .filter_map(|change| match &change.change {
+                HomeChange::SetGenre { title, .. } => Some(title.as_str()),
+                _ => None,
+            })
+            .collect();
+        Self {
+            changes: changes.iter().map(|change| change.id).collect(),
+            words: format!("Genre field on {}", songs(changes.len())),
+            detail: Some(name_some(&titles)),
+            problem: changes.iter().find_map(|change| change.problem.clone()),
+            partly_written: false,
+        }
+    }
+}
+
+fn name_some(titles: &[&str]) -> String {
+    let named = titles[..titles.len().min(GENRE_SONGS_NAMED)].join(", ");
+    let rest = titles.len().saturating_sub(GENRE_SONGS_NAMED);
+    if rest == 0 {
+        return named;
+    }
+    format!("{named} and {rest} more")
 }
 
 pub fn describe_change(change: &HomeChange) -> String {
@@ -81,6 +155,12 @@ pub fn describe_change(change: &HomeChange) -> String {
         HomeChange::AddToPlaylist {
             name, songs: added, ..
         } => format!("Add {} to {name}", songs(added.len())),
+        HomeChange::SetGenre { title, genre, .. } if genre.is_empty() => {
+            format!("Clear the genre of {title}")
+        }
+        HomeChange::SetGenre { title, genre, .. } => {
+            format!("Set the genre of {title} to {genre}")
+        }
     }
 }
 
@@ -117,6 +197,7 @@ fn describe_written(written: &WrittenChange) -> String {
             "Added {} to {name}",
             super::songs(songs.len() - written.left_out.len())
         ),
+        HomeChange::SetGenre { title, .. } => format!("Set the genre of {title}"),
     };
     if written.left_out.is_empty() {
         return done;
@@ -167,6 +248,37 @@ mod tests {
         approvals.flip(ChangeId(2));
 
         assert_eq!(approvals.ticked(), [ChangeId(2)]);
+    }
+
+    fn genre(id: i64, title: &str) -> WaitingChange {
+        WaitingChange {
+            id: ChangeId(id),
+            change: HomeChange::SetGenre {
+                song: TrackId(id),
+                title: title.into(),
+                genre: "Tribal".into(),
+            },
+            problem: None,
+            partly_written: false,
+        }
+    }
+
+    #[test]
+    fn genre_changes_share_one_row_after_the_playlists() {
+        let approvals = approvals_of(vec![
+            genre(1, "Ke Ahi"),
+            change(2, false),
+            genre(3, "Odo"),
+            genre(4, "Mirage"),
+            genre(5, "Lamma"),
+        ]);
+
+        let rows = approvals.rows();
+
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[1].changes, [ChangeId(1), ChangeId(3), ChangeId(4), ChangeId(5)]);
+        assert_eq!(rows[1].words, "Genre field on 4 songs");
+        assert_eq!(rows[1].detail.as_deref(), Some("Ke Ahi, Odo, Mirage and 1 more"));
     }
 
     #[test]

@@ -1,12 +1,14 @@
 //! Sync the catalog with the home library: read it, record its tracks,
 //! mark the ones it no longer holds absent, and bring every training
-//! playlist's label in step with the playlist.
+//! playlist's label in step with the playlist. Genre differences with the
+//! home wait for approval; the home is never written.
 
 use anyhow::{Result, anyhow};
 use std::collections::{HashMap, HashSet};
 
 use crate::catalog::CatalogRepository;
 use crate::catalog::genre_labels::confirm_genre_labels;
+use crate::catalog::home_genre_changes::queue_home_genre_changes;
 use crate::catalog::home::{HomeRepository, HomeSnapshot, HomeTrackId, SkippedEntry};
 use crate::catalog::repository::SyncOutcome;
 use crate::catalog::rewrite_genres::{GenreWriteReport, RewriteGenres};
@@ -29,6 +31,8 @@ pub struct SyncReport {
     pub training: Vec<TrainingPlaylistChange>,
     /// Labels given or raised because a genre token names the tag.
     pub genre_labels: usize,
+    /// Songs whose genre in the home waits to be set to their file's.
+    pub genre_changes_waiting: usize,
     /// Queued file genres written, or failed again, after the catalog synced.
     pub genre_writes: GenreWriteReport,
 }
@@ -80,6 +84,7 @@ impl<'a> SyncLibrary<'a> {
             Some((catalog_ids[&track.id], genre))
         });
         report.genre_labels = confirm_genre_labels(&tx, genres)?;
+        report.genre_changes_waiting = queue_home_genre_changes(&tx, snapshot, &catalog_ids)?;
         HomeRepository::new(&tx).record_read()?;
 
         tx.commit()?;

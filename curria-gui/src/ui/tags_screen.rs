@@ -12,7 +12,7 @@ use crate::look::{
 use crate::state::{
     IgnoredGenre, LibraryState, NextStep, SongCount, TagStanding, TagStatus, songs,
 };
-use crate::ui::controls::filled_button;
+use crate::ui::controls::{filled_button, plain_button};
 use crate::ui::new_tag_screen::NewTagScreen;
 use crate::ui::words::headline;
 
@@ -177,28 +177,20 @@ fn render_knowledge(standing: &TagStanding) -> impl IntoElement + use<> {
         )
 }
 
-/// Genres left out of the tags, so the user can see what was set aside.
-fn render_ignored_genres(ignored: &[IgnoredGenre]) -> Option<impl IntoElement + use<>> {
+/// Genres left out of the tags, so the user can see what was set aside and
+/// take one back for review.
+fn render_ignored_genres(
+    ignored: &[IgnoredGenre],
+    cx: &mut Context<TagsScreen>,
+) -> Option<impl IntoElement + use<>> {
     if ignored.is_empty() {
         return None;
     }
-    let rows = ignored.iter().map(|genre| {
-        h_flex()
-            .gap(px(16.))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .child(genre.token.clone()),
-            )
-            .child(
-                div()
-                    .flex_none()
-                    .text_color(rgb(TEXT_MUTED))
-                    .child(songs(genre.songs)),
-            )
-    });
+    let rows: Vec<_> = ignored
+        .iter()
+        .enumerate()
+        .map(|(index, genre)| render_ignored_genre(index, genre, cx))
+        .collect();
     Some(
         v_flex()
             .flex_none()
@@ -219,6 +211,40 @@ fn render_ignored_genres(ignored: &[IgnoredGenre]) -> Option<impl IntoElement + 
             )
             .children(rows),
     )
+}
+
+fn render_ignored_genre(
+    index: usize,
+    genre: &IgnoredGenre,
+    cx: &mut Context<TagsScreen>,
+) -> impl IntoElement + use<> {
+    let token = genre.token.clone();
+    h_flex()
+        .gap(px(16.))
+        .items_center()
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .child(genre.token.clone()),
+        )
+        .child(
+            div()
+                .flex_none()
+                .text_color(rgb(TEXT_MUTED))
+                .child(songs(genre.songs)),
+        )
+        .child(
+            plain_button(("unignore-genre", index), "Un-ignore", TEXT_SOFT, cx).on_click(
+                cx.listener(move |this, _, _, cx| {
+                    this.state.update(cx, |state, cx| {
+                        state.unignore_genre(&token);
+                        cx.notify();
+                    })
+                }),
+            ),
+        )
 }
 
 fn render_songs(count: SongCount) -> impl IntoElement {
@@ -253,7 +279,7 @@ impl Render for TagsScreen {
             .gap(px(12.))
             .child(self.render_heading(cx))
             .children(rows)
-            .children(render_ignored_genres(&ignored))
+            .children(render_ignored_genres(&ignored, cx))
             .into_any_element()
     }
 }

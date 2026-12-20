@@ -10,6 +10,7 @@ use crate::catalog::delete_tag::DeleteTag;
 use crate::catalog::find_duplicates::FindDuplicates;
 use crate::catalog::home::HomeRepository;
 use crate::catalog::ignored_genres::IgnoredGenres;
+use crate::catalog::import_review::ImportReview;
 use crate::catalog::label_track::LabelTrack;
 use crate::catalog::list_home_playlists::ListHomePlaylists;
 use crate::catalog::list_tracks::ListTracks;
@@ -167,6 +168,11 @@ impl Library {
     /// Bring songs' file genres in step with their tags.
     pub fn rewrite_genres(&self) -> RewriteGenres<'_> {
         RewriteGenres::new(&self.db)
+    }
+
+    /// The genres and playlists waiting to become tags, journeys or ignored.
+    pub fn import_review(&self) -> ImportReview<'_> {
+        ImportReview::new(&self.db)
     }
 
     pub fn sync(&self) -> SyncLibrary<'_> {

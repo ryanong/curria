@@ -4,7 +4,7 @@ use curria::sets::{Set, SetEntry};
 use curria::{
     ApprovalReport, Check, ChooseHomeReport, HomePlaylistEntry, LabelOutcome, LibraryStanding,
     LibraryUpdateReport, ListedTrack, MarkOutcome, ReadinessAssessment, SearchReport, SoundSong,
-    Suggestions, SyncReport, TermSummary, UpdateReport, UpdateStep, WaitingChange,
+    PendingGenre, PendingPlaylist, Suggestions, SyncReport, TermSummary, UpdateReport, UpdateStep, WaitingChange,
 };
 
 use crate::playback::PlaybackEvent;
@@ -100,6 +100,16 @@ pub enum Event {
     Standing {
         request: RequestId,
         standing: LibraryStanding,
+    },
+    /// What the import review offers.
+    ImportToReview {
+        request: RequestId,
+        playlists: Vec<PendingPlaylist>,
+        genres: Vec<PendingGenre>,
+        examples_needed: usize,
+    },
+    ImportReviewed {
+        request: RequestId,
     },
     /// The changes to the home that wait for approval.
     WaitingChanges {

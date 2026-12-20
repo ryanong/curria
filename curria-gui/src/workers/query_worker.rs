@@ -14,6 +14,7 @@ use curria::{
 use curria::sets::{Set, SetId};
 
 use super::events::{Event, RequestId};
+use crate::state::ImportDecisions;
 use crate::state::SONGS_PER_RUN;
 
 /// What the set made for a user who has none is called.
@@ -107,8 +108,21 @@ pub enum QueryCommand {
         request: RequestId,
         tag: String,
     },
+    UnignoreGenre {
+        request: RequestId,
+        token: String,
+    },
     ReviewStanding {
         request: RequestId,
+    },
+    /// The playlists and genre tokens nobody has reviewed yet.
+    ListImportReview {
+        request: RequestId,
+    },
+    /// Apply what the user decided in the import review.
+    ApplyImportReview {
+        request: RequestId,
+        decisions: ImportDecisions,
     },
     ListWaitingChanges {
         request: RequestId,
@@ -118,9 +132,9 @@ pub enum QueryCommand {
         request: RequestId,
         change: HomeChange,
     },
-    DiscardChange {
+    DiscardChanges {
         request: RequestId,
-        change: ChangeId,
+        changes: Vec<ChangeId>,
     },
     ChooseHome {
         request: RequestId,
@@ -401,6 +415,36 @@ impl Answerer {
                     Event::TagRenamed { request, from, to }
                 })
             }
+            QueryCommand::ListImportReview { request } => {
+                let review = library.import_review();
+                let pending = review.pending_playlists().and_then(|playlists| {
+                    Ok((playlists, review.pending_genres()?))
+                });
+                let examples_needed = library.readiness_bar().min_examples;
+                reply(request, pending, |(playlists, genres)| Event::ImportToReview {
+                    request,
+                    playlists,
+                    genres,
+                    examples_needed,
+                })
+            }
+            QueryCommand::ApplyImportReview { request, decisions } => reply(
+                request,
+                apply_import_review(library, &decisions),
+                |()| Event::ImportReviewed { request },
+            ),
+            QueryCommand::UnignoreGenre { request, token } => reply(
+                request,
+                library
+                    .ignored_genres()
+                    .unignore(&token)
+                    .and_then(|()| tags_and_ignored_genres(library)),
+                |(tags, ignored_genres)| Event::Tags {
+                    request,
+                    tags,
+                    ignored_genres,
+                },
+            ),
             QueryCommand::DeleteTag { request, tag } => {
                 reply(request, library.delete_tag().run(&tag), |songs| {
                     Event::TagDeleted {
@@ -431,8 +475,11 @@ impl Answerer {
                     Err(error) => Event::Error { request, error },
                 }
             }
-            QueryCommand::DiscardChange { request, change } => {
-                match library.waiting_changes().discard(change) {
+            QueryCommand::DiscardChanges { request, changes } => {
+                let waiting = library.waiting_changes();
+                let discarded: anyhow::Result<()> =
+                    changes.into_iter().try_for_each(|change| waiting.discard(change));
+                match discarded {
                     Ok(()) => self.waiting_changes(request),
                     Err(error) => Event::Error { request, error },
                 }
@@ -594,4 +641,19 @@ fn tags_and_ignored_genres(library: &Library) -> anyhow::Result<(Vec<String>, Ve
         library.catalog().labels_in_creation_order()?,
         library.ignored_genres().all()?,
     ))
+}
+
+fn apply_import_review(library: &Library, decisions: &ImportDecisions) -> Result<()> {
+    let review = library.import_review();
+    for (playlist, choice) in &decisions.playlists {
+        review.choose_playlist(playlist, *choice)?;
+    }
+    for (token, makes_a_tag) in &decisions.genres {
+        if *makes_a_tag {
+            review.make_genre_tag(token)?;
+        } else {
+            review.ignore_genre(token)?;
+        }
+    }
+    Ok(())
 }

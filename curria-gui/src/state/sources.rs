@@ -4,14 +4,14 @@ use std::path::PathBuf;
 
 use curria::{
     ChangeId, ChooseHomeReport, ExistingExamples, HomeChange, HomeLocation, HomePlaylistEntry,
-    LibraryStanding, LibraryUpdateReport, MarkOutcome,
+    LibraryStanding, LibraryUpdateReport, MarkOutcome, UnreadableReason, UnreadableSong,
 };
 
 use super::approvals::{Approvals, describe_approval};
 use super::counts::songs;
 use super::teaching_playlists::{NewTeacher, Teacher, TeacherChange};
 use super::update_steps::{Running, StepRow, Unfinished, headline, step_rows};
-use super::{LibraryState, Notice, RunningJob};
+use super::{Area, LibraryState, Notice, RunningJob};
 use crate::workers::{ChosenHome, JobKind, JobReport, QueryCommand, RequestId};
 
 #[derive(Default)]
@@ -22,6 +22,10 @@ pub struct Sources {
     unfinished: Option<Unfinished>,
     /// What went wrong with single songs in the last update.
     warnings: Vec<String>,
+    /// Songs the last update could not read.
+    unreadable: Vec<UnreadableSong>,
+    /// The library was chosen at first launch: review it once it is read.
+    review_after_update: bool,
     approvals: Approvals,
     teacher_change: TeacherChange,
     folders: HomeFolders,
@@ -44,6 +48,15 @@ impl Sources {
         self.standing
             .as_ref()
             .is_some_and(|standing| standing.home.is_none())
+    }
+
+    /// No songs and no music library yet: the user is just starting.
+    pub fn is_first_launch(&self) -> bool {
+        self.needs_home()
+            && self
+                .standing
+                .as_ref()
+                .is_some_and(|standing| standing.songs == 0)
     }
 
     /// What the user calls the app or folder their music library is in.
@@ -74,6 +87,11 @@ impl Sources {
 
     pub fn warnings(&self) -> &[String] {
         &self.warnings
+    }
+
+    /// Each song the last update could not read, with why.
+    pub fn unreadable(&self) -> Vec<String> {
+        self.unreadable.iter().map(describe_unreadable).collect()
     }
 
     pub fn headline(&self, job: Option<&RunningJob>) -> String {
@@ -186,11 +204,12 @@ impl LibraryState {
         self.sources.approvals.flip(change);
     }
 
-    pub fn discard_change(&mut self, change: ChangeId) {
+    /// Skip a row of waiting changes: they leave the list, unwritten.
+    pub fn skip_changes(&mut self, changes: Vec<ChangeId>) {
         let request = self.take_request_id();
         self.sources.approvals.awaiting(request);
         self.queries
-            .send(QueryCommand::DiscardChange { request, change });
+            .send(QueryCommand::DiscardChanges { request, changes });
     }
 
     pub fn can_approve(&self) -> bool {
@@ -320,7 +339,12 @@ impl LibraryState {
     }
 
     pub(super) fn home_chosen(&mut self, report: &ChooseHomeReport) {
+        let first_launch = self.sources.is_first_launch();
         self.sources.folders = HomeFolders::default();
+        if first_launch {
+            self.read_first_home();
+            return;
+        }
         let mut message = "Your music library is chosen. Update now to read it.".to_string();
         if !report.unlinked_labels.is_empty() {
             message.push_str(&format!(
@@ -331,6 +355,20 @@ impl LibraryState {
         self.inform(message);
         self.refresh_playlists();
         self.refresh_sources();
+    }
+
+    /// Read the music library chosen at first launch straight away.
+    fn read_first_home(&mut self) {
+        self.inform("Reading your music library…".to_string());
+        self.sources.review_after_update = true;
+        self.refresh_playlists();
+        self.refresh_sources();
+        self.update_library();
+    }
+
+    /// Bring music in from a folder: the folders are chosen on Sources.
+    pub fn bring_in_a_folder(&mut self) {
+        self.navigation.open(Area::Sources);
     }
 
     pub(super) fn teacher_marked(&mut self, outcome: MarkOutcome) {
@@ -361,7 +399,13 @@ impl LibraryState {
 
     pub(super) fn job_reported(&mut self, report: &JobReport) {
         match report {
-            JobReport::Updated(update) => self.inform(describe_update(update)),
+            JobReport::Updated(update) => {
+                self.sources.unreadable = update.unreadable.clone();
+                self.inform(describe_update(update));
+                if std::mem::take(&mut self.sources.review_after_update) {
+                    self.open_import_review();
+                }
+            }
             JobReport::Synced(_) => self.learn_from_changed_playlists(report),
             JobReport::Approved(approval) => self.notices.extend(describe_approval(approval)),
         }
@@ -391,6 +435,15 @@ impl LibraryState {
             self.sources.warnings = std::mem::take(&mut job.warnings);
         }
     }
+}
+
+fn describe_unreadable(song: &UnreadableSong) -> String {
+    let why = match &song.reason {
+        UnreadableReason::Missing => "file missing".to_string(),
+        UnreadableReason::NotOnThisComputer => "not on this computer".to_string(),
+        UnreadableReason::Damaged(reason) => format!("damaged: {reason}"),
+    };
+    format!("{} ({why})", song.name)
 }
 
 /// What an update did, or that there was nothing to do.
@@ -429,6 +482,21 @@ fn new_songs(count: usize) -> String {
 mod tests {
     use super::*;
     use curria::{ListenReport, SyncReport};
+
+    #[test]
+    fn an_unreadable_song_is_named_with_why() {
+        let missing = UnreadableSong {
+            name: "Kora Dawn.m4a".into(),
+            reason: UnreadableReason::Missing,
+        };
+        let damaged = UnreadableSong {
+            name: "Low Tide.flac".into(),
+            reason: UnreadableReason::Damaged("no audio in it".into()),
+        };
+
+        assert_eq!(describe_unreadable(&missing), "Kora Dawn.m4a (file missing)");
+        assert_eq!(describe_unreadable(&damaged), "Low Tide.flac (damaged: no audio in it)");
+    }
 
     #[test]
     fn an_update_that_did_nothing_says_everything_is_up_to_date() {

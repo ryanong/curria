@@ -8,7 +8,8 @@
 //! `collapsed`, which collapses the sidebar; `select`, which selects the
 //! first song in Library; `tag`, which opens the first personal tag with its
 //! first song selected; `tags`, which opens the Personal tags overview;
-//! `new`, which opens New songs; `set`, which opens the
+//! `new`, which opens New songs; `import`, which opens the import review
+//! (with `genres`, on its second page); `set`, which opens the
 //! open set.
 //!
 //! Opens LIBRARY.db, so run it on a copy: it may create a set.
@@ -111,7 +112,7 @@ fn main() -> Result<()> {
         settle(&mut cx);
     }
     let has = |word: &str| words.iter().any(|given| given == word);
-    let mut act = |cx: &mut HeadlessAppContext, change: &dyn Fn(&mut LibraryState)| {
+    let act = |cx: &mut HeadlessAppContext, change: &dyn Fn(&mut LibraryState)| {
         cx.update(|cx| {
             state.update(cx, |state, cx| {
                 change(state);
@@ -136,6 +137,12 @@ fn main() -> Result<()> {
     }
     if has("tags") {
         act(&mut cx, &|state| state.open_area(Area::Tags));
+    }
+    if has("import") {
+        act(&mut cx, &|state| state.open_import_review());
+        if has("genres") {
+            act(&mut cx, &|state| state.change_import_review(|review| review.next()));
+        }
     }
     if has("new") {
         act(&mut cx, &|state| state.open_area(Area::NewSongs));

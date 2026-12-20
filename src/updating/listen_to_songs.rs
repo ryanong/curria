@@ -4,6 +4,7 @@ use anyhow::Result;
 use std::collections::BTreeSet;
 use std::path::Path;
 
+use crate::catalog::unreadable_song::UnreadableSong;
 use crate::catalog::{AudioSource, TrackId};
 use crate::embedding::encoder::{default_ingest_jobs, detect_device};
 use crate::embedding::ingest_plan::IngestPlan;
@@ -29,8 +30,9 @@ pub trait Listener {
     fn waiting(&self) -> Result<BTreeSet<TrackId>>;
 
     /// Listen to every waiting song. Each is saved as it is finished, so a
-    /// stopped run continues from where it was.
-    fn listen(&self, progress: &dyn Progress) -> Result<()>;
+    /// stopped run continues from where it was. Returns the songs whose file
+    /// could not be read.
+    fn listen(&self, progress: &dyn Progress) -> Result<Vec<UnreadableSong>>;
 }
 
 pub struct ListenToSongs<'a> {
@@ -69,7 +71,7 @@ impl Listener for ListenToSongs<'_> {
 
     /// Measuring is much the faster half, so it goes first: a run stopped
     /// while embedding has finished with every song it embedded.
-    fn listen(&self, progress: &dyn Progress) -> Result<()> {
+    fn listen(&self, progress: &dyn Progress) -> Result<Vec<UnreadableSong>> {
         let analysis = self.analysis()?;
         let embedding = self.embedding()?;
         warn_of_upgrade(&embedding, progress);
@@ -77,19 +79,32 @@ impl Listener for ListenToSongs<'_> {
         let total_secs = analysis.total_secs() + embedding.total_secs();
         progress.start(total_secs.round().max(1.0) as u64);
         let progress = WithinOneBar(progress);
+        let mut unreadable = Vec::new();
         if !analysis.tracks.is_empty() {
-            AnalyzeTracks::new(self.db).run(&analysis, default_analyze_jobs(), &progress)?;
+            let report =
+                AnalyzeTracks::new(self.db).run(&analysis, default_analyze_jobs(), &progress)?;
+            unreadable.extend(report.unreadable);
         }
         if !embedding.tracks.is_empty() && !progress.is_cancelled() {
-            IngestTracks::new(self.db).run(
+            let report = IngestTracks::new(self.db).run(
                 &embedding,
                 &detect_device()?,
                 default_ingest_jobs(),
                 &progress,
             )?;
+            unreadable.extend(report.unreadable);
         }
-        Ok(())
+        Ok(once_each(unreadable))
     }
+}
+
+/// A file both passes fail on is named once, with the first reason.
+fn once_each(songs: Vec<UnreadableSong>) -> Vec<UnreadableSong> {
+    let mut seen = std::collections::HashSet::new();
+    songs
+        .into_iter()
+        .filter(|song| seen.insert(song.name.clone()))
+        .collect()
 }
 
 fn can_be_read(source: &AudioSource) -> bool {

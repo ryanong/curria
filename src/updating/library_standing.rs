@@ -28,6 +28,9 @@ pub struct LibraryStanding {
     pub suggestions: usize,
     pub suggesting_is_due: bool,
     pub suggested_on: Option<String>,
+    /// DJ apps whose library is on this computer, to bring music in from.
+    pub rekordbox_found: bool,
+    pub traktor_found: bool,
 }
 
 impl LibraryStanding {
@@ -71,8 +74,14 @@ impl<'a> ReviewStanding<'a> {
             suggestions: catalog.unanswered_suggestions()?,
             suggesting_is_due: pending.suggesting_is_due(&waiting)?,
             suggested_on: last_date(conn, "SELECT scored_at AS at FROM label_scores")?,
+            rekordbox_found: is_found(HomeLocation::installed_rekordbox()),
+            traktor_found: is_found(HomeLocation::installed_traktor()),
         })
     }
+}
+
+fn is_found(location: Result<HomeLocation>) -> bool {
+    location.is_ok_and(|location| location.check_exists().is_ok())
 }
 
 /// The local date of the latest `at` among `times`.

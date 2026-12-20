@@ -403,6 +403,27 @@ fn the_overview_lists_ignored_genres_with_their_songs() {
 }
 
 #[test]
+fn un_ignoring_a_genre_offers_it_for_review_again() {
+    let path = library_of("unignore-genre", &["one"]);
+    let library = open(&path);
+    let track = library
+        .catalog()
+        .track_id_at(&path_of("one"))
+        .unwrap()
+        .unwrap();
+    library.catalog().set_genre(track, "Tribal").unwrap();
+    library.ignored_genres().ignore("Tribal").unwrap();
+    let mut app = App::with_songs_at(path.clone());
+    app.until(|state| !state.ignored_genres().is_empty());
+
+    app.state.unignore_genre("Tribal");
+
+    app.until(|state| state.ignored_genres().is_empty());
+    let pending = open(&path).import_review().pending_genres().unwrap();
+    assert_eq!(pending[0].token, "Tribal");
+}
+
+#[test]
 fn the_overview_says_how_a_new_tag_stands_and_what_to_do_next() {
     let mut app = App::with_songs("standing", &["one"]);
 

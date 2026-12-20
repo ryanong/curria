@@ -14,6 +14,9 @@ pub struct TrackMetadata {
     pub album_artist: Option<String>,
     pub composer: Option<String>,
     pub genre: Option<String>,
+    /// The genre the home keeps in its own library, apart from the file's.
+    /// `None` for homes whose only genre is the file's.
+    pub home_genre: Option<String>,
     pub year: Option<i32>,
     pub track_number: Option<i32>,
     pub disc_number: Option<i32>,

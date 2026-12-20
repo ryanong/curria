@@ -136,6 +136,53 @@ fn folders_become_the_home_once_both_are_picked() {
 }
 
 #[test]
+fn a_library_chosen_at_first_launch_is_read_straight_away() {
+    let root = folders("first-launch");
+    let mut app = App::on(empty_library("first-launch"));
+    assert!(app.state.sources().is_first_launch());
+
+    app.state.pick_music_folder(root.join("Music"));
+    app.state.pick_playlist_folder(root.join("Playlists"));
+    app.state.choose_folders();
+    app.until(|state| state.running_job().is_some());
+    app.until(|state| state.running_job().is_none());
+    app.state.refresh_sources();
+    app.until(|state| state.sources().standing().is_some_and(|s| s.songs == 1));
+
+    assert!(!app.state.sources().is_first_launch());
+}
+
+#[test]
+fn a_library_chosen_at_first_launch_is_offered_for_review_once_read() {
+    let root = folders("first-review");
+    let mut app = App::on(empty_library("first-review"));
+    app.state.pick_music_folder(root.join("Music"));
+    app.state.pick_playlist_folder(root.join("Playlists"));
+    app.state.choose_folders();
+
+    app.until(|state| state.import_review().is_some());
+
+    let review = app.state.import_review().unwrap();
+    assert_eq!(app.state.navigation().current(), &Area::ImportReview);
+    assert_eq!(review.items()[0].name, "Calm");
+}
+
+#[test]
+fn finishing_the_review_makes_a_set_of_a_small_playlist() {
+    let root = folders("finish-review");
+    let mut app = App::on(library_at_home("finish-review", &root));
+    app.state.open_import_review();
+    app.until(|state| state.import_review().is_some());
+
+    app.state.finish_import_review();
+    app.until(|state| state.navigation().current() == &Area::Library);
+
+    let library = open(&app.path);
+    let sets = library.sets().list().unwrap();
+    assert!(sets.iter().any(|set| set.name == "Calm"));
+}
+
+#[test]
 fn a_new_playlist_is_made_only_after_the_user_approves_it() {
     let root = folders("approve");
     let mut app = App::on(library_at_home("approve", &root));
@@ -160,7 +207,7 @@ fn a_discarded_change_never_reaches_the_home() {
     app.until(|state| !state.sources().approvals().changes().is_empty());
 
     let change = app.state.sources().approvals().changes()[0].id;
-    app.state.discard_change(change);
+    app.state.skip_changes(vec![change]);
     app.until(|state| state.sources().approvals().changes().is_empty());
 
     assert!(!app.state.can_approve());

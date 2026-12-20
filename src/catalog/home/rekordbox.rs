@@ -1,6 +1,6 @@
 //! A Rekordbox 6/7 home, read and written through rbox's `master.db` access.
-//! Writes are limited to playlist membership and creating playlists and
-//! folders; tracks, cues, grids, My Tags and analysis files are never touched.
+//! Writes are limited to playlist membership, creating playlists and
+//! folders, and a track's genre; tracks, cues, grids, My Tags and analysis files are never touched.
 
 use anyhow::{Context, Result, bail};
 use rbox::masterdb::{DjmdContent, DjmdPlaylist, MasterDb, PlaylistType};
@@ -193,6 +193,12 @@ impl HomeLibrary for RekordboxHome {
         Ok(())
     }
 
+    fn set_genre(&mut self, track: &HomeTrackId, genre: &str) -> Result<()> {
+        ensure_writable(self)?;
+        self.db.update_content_genre(&track.0, genre)?;
+        Ok(())
+    }
+
     fn create_playlist(
         &mut self,
         parent: Option<&HomePlaylistId>,
@@ -305,6 +311,7 @@ impl Names {
             artist: lookup(&self.artists, &content.artist_id),
             album: lookup(&self.albums, &content.album_id),
             genre: genre_preferring_file(&path, lookup(&self.genres, &content.genre_id)),
+            home_genre: Some(lookup(&self.genres, &content.genre_id).unwrap_or_default()),
             year: content.release_year.filter(|y| *y > 0),
             track_number: content
                 .track_no

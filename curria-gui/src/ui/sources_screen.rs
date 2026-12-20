@@ -23,6 +23,7 @@ pub struct SourcesScreen {
     waiting_changes: Entity<WaitingChangesPanel>,
     teaching_playlists: Entity<TeachingPlaylists>,
     warnings_open: bool,
+    unreadable_open: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -44,6 +45,7 @@ impl SourcesScreen {
             teaching_playlists: cx.new(|cx| TeachingPlaylists::new(state.clone(), cx)),
             state,
             warnings_open: false,
+            unreadable_open: false,
             _subscriptions: subscriptions,
         }
     }
@@ -62,13 +64,8 @@ impl SourcesScreen {
         let state = self.state.read(cx);
         let job = state.running_job();
         let words = state.sources().headline(job);
-        let steps = state.sources().steps(job);
         let failure = state.sources().failure().map(str::to_string);
-        let action = if job.is_some() {
-            self.job_bar.clone().into_any_element()
-        } else {
-            self.render_update_button(cx)
-        };
+        let action = job.is_none().then(|| self.render_update_button(cx));
         v_flex()
             .flex_grow(3.)
             .flex_shrink(1.)
@@ -88,15 +85,75 @@ impl SourcesScreen {
                     ),
             )
             .children(failure.map(|reason| div().mb(px(16.)).child(reason)))
-            .child(action)
+            .children(action)
             .children(self.render_past_warnings(cx))
+            .children(self.render_unreadable(cx))
+            .children(self.has_home(cx).then(|| self.render_review_button(cx)))
+            .children(self.has_home(cx).then(|| {
+                div()
+                    .mt(px(32.))
+                    .child(self.teaching_playlists.clone())
+            }))
+    }
+
+    /// Songs the last update could not read, named once opened.
+    fn render_unreadable(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+        let songs = self.state.read(cx).sources().unreadable();
+        if songs.is_empty() {
+            return None;
+        }
+        let words = format!("{} could not be read", counted(songs.len(), "song"));
+        let button = plain_button("unreadable-songs", words, TEXT_MUTED, cx)
+            .px_0()
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.unreadable_open = !this.unreadable_open;
+                cx.notify();
+            }));
+        Some(
+            v_flex()
+                .mt(px(12.))
+                .items_start()
+                .child(button)
+                .children(self.unreadable_open.then(|| list_of_warnings(&songs))),
+        )
+    }
+
+    fn render_review_button(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        h_flex().mt(px(12.)).child(
+            plain_button("review-import", "Review playlists and genres", TEXT_MUTED, cx)
+                .px_0()
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.state.update(cx, |state, cx| {
+                        state.open_import_review();
+                        cx.notify();
+                    })
+                })),
+        )
+    }
+
+    fn has_home(&self, cx: &Context<Self>) -> bool {
+        !self.state.read(cx).sources().needs_home()
+    }
+
+    /// The update's steps, with its progress and Cancel while it runs.
+    fn render_steps(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let state = self.state.read(cx);
+        let job = state.running_job();
+        let steps = state.sources().steps(job);
+        let title = match state.sources().home_name() {
+            Some(home) if job.is_some() => format!("Updating {home}"),
+            _ => "The update".to_string(),
+        };
+        v_flex()
+            .child(section_title(title))
             .child(
                 v_flex()
-                    .mt(px(32.))
+                    .mt(px(8.))
                     .border_t_1()
                     .border_color(rgb(RAISED))
                     .children(steps.into_iter().map(render_step)),
             )
+            .children(job.is_some().then(|| div().mt(px(16.)).child(self.job_bar.clone())))
     }
 
     fn render_update_button(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -154,10 +211,18 @@ impl SourcesScreen {
             panel.child(self.choose_home.clone())
         } else {
             panel
+                .child(self.render_steps(cx))
                 .child(self.waiting_changes.clone())
-                .child(self.teaching_playlists.clone())
         }
     }
+}
+
+fn section_title(title: String) -> impl IntoElement {
+    div()
+        .text_size(px(look::size::SMALL))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(rgb(TEXT_MUTED))
+        .child(title.to_uppercase())
 }
 
 fn render_step(step: StepRow) -> impl IntoElement {

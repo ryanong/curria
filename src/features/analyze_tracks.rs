@@ -10,6 +10,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{SyncSender, sync_channel};
 
+use crate::catalog::unreadable_song::UnreadableSong;
 use crate::catalog::TrackId;
 use crate::features;
 use crate::features::analyze_plan::{AnalyzePlan, PlannedAnalysis};
@@ -37,6 +38,8 @@ pub struct AnalyzeReport {
     pub failed: usize,
     /// Whether the run stopped early at the caller's request.
     pub cancelled: bool,
+    /// Songs whose file was there but could not be read.
+    pub unreadable: Vec<UnreadableSong>,
 }
 
 pub struct AnalyzeTracks<'a> {
@@ -141,8 +144,9 @@ impl<'a> AnalyzeTracks<'a> {
                 progress.warn(&format!("File not found, skipping: {path}"));
                 report.failed += 1;
             }
-            TrackOutcome::Failed(message) => {
-                progress.error(&message);
+            TrackOutcome::Failed { path, reason } => {
+                progress.error(&format!("{path}: {reason}"));
+                report.unreadable.push(UnreadableSong::damaged(&path, reason));
                 report.failed += 1;
             }
         }
@@ -162,7 +166,7 @@ enum TrackOutcome {
     /// The file is absent from disk; the track is skipped.
     Missing { path: String },
     /// Analysis failed; the run continues and reports it.
-    Failed(String),
+    Failed { path: String, reason: String },
 }
 
 /// A completed track's outcome plus its progress weight.
@@ -209,6 +213,9 @@ fn process_track(track: &PlannedAnalysis) -> TrackOutcome {
             intensity: track.needs_intensity.then(|| Box::new(analysis.intensity)),
             warnings: analysis.warnings,
         },
-        Err(e) => TrackOutcome::Failed(format!("{}: {e:#}", source.path)),
+        Err(e) => TrackOutcome::Failed {
+            path: source.path.clone(),
+            reason: format!("{e:#}"),
+        },
     }
 }

@@ -15,19 +15,19 @@
 - [x] 3.1 Write only the genre tag with lofty via temp file and rename, and verify round-trip tests on mp3, m4a, flac, aiff and wav fixtures keep other tags and audio intact
 - [x] 3.2 Rewrite genre from a song's tags (add or remove tag names, keep other tokens in order) and verify the add, remove and duplicate-copy scenarios
 - [x] 3.3 Add a background genre-write queue triggered by every label change, including undo, with pending retry on sync, and verify a failed write is retried and undo restores genre
-- [ ] 3.4 On sync, queue differing file genres as changes waiting for approval (see `sources-update-and-approvals`), and write approved ones into a Rekordbox home via `rbox` with backup and readiness, and verify the waiting, Rekordbox-closed and app-open scenarios against a fixture DB
+- [x] 3.4 On sync, queue differing file genres as waiting changes instead of writing them (done in `sources-update-and-approvals`: `home_genre_changes.rs`, `HomeLibrary::set_genre`), write approved ones into a Rekordbox home via `rbox` with backup and readiness, and verify the waiting, Rekordbox-closed and app-open scenarios against a fixture DB
 - [ ] 3.5 On sync, rewrite only the `GENRE` attribute of differing Traktor entries (needs `add-traktor-home`), and verify a byte-for-byte test that nothing else in the fixture collection changes
 - [ ] 3.6 Update the library-sync docs and the Sources screen copy so playlist approval no longer implies it is the only home write
 
 ## 4. Import review
 
-- [ ] 4.1 Add the playlist review table and the pure playlist-guess function, and verify unit tests for smart, dated, Sets folder, >45 and small playlists
-- [ ] 4.2 Add library API calls to list pending genre tokens (with song counts) and pending playlists, and to apply choices (tag, journey, ignore), and verify the make-tag, ignore, same-name-one-tag and playlist-as-journey scenarios in `tests/`
-- [ ] 4.3 Build the GUI review flow after sync in three steps (playlists, genres, sounds from `add-sound-tags`) with number keys, too-few notes, song preview and undecided-as-ignored on finish, and verify state tests for keys and finish, then by running the app against a fixture library
+- [x] 4.1 Add the playlist review table and the pure playlist-guess function, and verify unit tests for smart, dated, Sets folder, >45 and small playlists
+- [x] 4.2 Add library API calls to list pending genre tokens (with song counts) and pending playlists, and to apply choices (tag, journey, ignore), and verify the make-tag, ignore, same-name-one-tag and playlist-as-journey scenarios in `tests/`
+- [x] 4.3 Build the GUI review flow after sync in three steps (playlists, genres, sounds from `add-sound-tags`) with number keys, too-few notes, song preview and undecided-as-ignored on finish, and verify state tests for keys and finish, then by running the app against a fixture library
 
 ## 5. Tags screen
 
-- [ ] 5.1 Show ignored genres with song counts and an Un-ignore action, and verify un-ignoring offers the token for review again
+- [x] 5.1 Show ignored genres with song counts and an Un-ignore action, and verify un-ignoring offers the token for review again
 
 ## 6. Integration
 

@@ -34,7 +34,7 @@ impl JobBar {
             None => format!("{}…", job_name(&job.kind)),
         };
         let stop = (can_stop(&job.kind) && !stopping).then(|| {
-            filled_button("stop-job", "Stop", RAISED, TEXT, cx).on_click(cx.listener(
+            filled_button("stop-job", "Cancel", RAISED, TEXT, cx).on_click(cx.listener(
                 |this, _, _, cx| {
                     this.state.read(cx).cancel_job();
                     cx.notify();

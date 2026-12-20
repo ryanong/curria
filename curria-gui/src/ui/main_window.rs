@@ -9,6 +9,7 @@ use gpui_kit::{
 
 use crate::look::{self, BACKGROUND, PAGE_MARGIN, TEXT};
 use crate::state::{Area, LibraryState, Notice};
+use crate::ui::import_review_screen::ImportReviewScreen;
 use crate::ui::job_bar::JobBar;
 use crate::ui::library_screen::LibraryScreen;
 use crate::ui::new_songs_list::NewSongsList;
@@ -35,6 +36,7 @@ pub struct MainWindow {
     sounds: Entity<SoundsScreen>,
     teach: Entity<TeachScreen>,
     sources: Entity<SourcesScreen>,
+    import_review: Entity<ImportReviewScreen>,
     player: Entity<PlayerBar>,
     _subscriptions: Vec<Subscription>,
 }
@@ -52,6 +54,9 @@ impl MainWindow {
         });
         let job_bar = cx.new(|cx| JobBar::new(state.clone(), cx));
         let new_songs = cx.new(|cx| NewSongsScreen::new(state.clone(), window, cx));
+        let sounds = cx.new(|cx| SoundsScreen::new(state.clone(), window, cx));
+        let import_review =
+            cx.new(|cx| ImportReviewScreen::new(state.clone(), sounds.clone(), cx));
         Self {
             sidebar: cx.new(|cx| Sidebar::new(state.clone(), cx)),
             new_songs_list: cx.new(|cx| NewSongsList::new(state.clone(), cx)),
@@ -63,7 +68,8 @@ impl MainWindow {
             job_bar,
             library: cx.new(|cx| LibraryScreen::new(state.clone(), window, cx)),
             tags: cx.new(|cx| TagsScreen::new(state.clone(), cx)),
-            sounds: cx.new(|cx| SoundsScreen::new(state.clone(), window, cx)),
+            sounds,
+            import_review,
             teach: cx.new(|cx| TeachScreen::new(state.clone(), cx)),
             player: cx.new(|cx| PlayerBar::new(state.clone(), window, cx)),
             state,
@@ -84,6 +90,9 @@ impl MainWindow {
         if state.read(cx).teaching().is_some() {
             self.teach
                 .update(cx, |teach, cx| teach.take_keys(window, cx));
+        } else if state.read(cx).navigation().current() == &Area::ImportReview {
+            self.import_review
+                .update(cx, |review, cx| review.take_keys(window, cx));
         } else if state.read(cx).is_reviewing() {
             self.new_songs
                 .update(cx, |new_songs, cx| new_songs.take_keys(window, cx));
@@ -100,6 +109,7 @@ impl MainWindow {
             Area::PersonalTag(_) | Area::SoundTag(_) => self.tag_songs.clone().into_any_element(),
             Area::Sounds => self.sounds.clone().into_any_element(),
             Area::Sources => self.sources.clone().into_any_element(),
+            Area::ImportReview => self.import_review.clone().into_any_element(),
         }
     }
 

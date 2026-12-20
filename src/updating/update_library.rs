@@ -5,6 +5,7 @@
 use anyhow::Result;
 
 use crate::catalog::home::HomeRepository;
+use crate::catalog::unreadable_song::UnreadableSong;
 use crate::catalog::sync_library::{SyncLibrary, SyncReport};
 use crate::embedding::encoder::detect_device;
 use crate::infra::db::Db;
@@ -48,6 +49,8 @@ pub struct LibraryUpdateReport {
     pub learned: Option<TrainOutcome>,
     pub suggested: Option<ClassifyReport>,
     pub cancelled: bool,
+    /// Songs this update could not read, with why.
+    pub unreadable: Vec<UnreadableSong>,
 }
 
 pub struct UpdateLibrary<'a> {
@@ -106,9 +109,13 @@ impl<'a> UpdateLibrary<'a> {
         progress: &dyn UpdateProgress,
     ) -> Result<()> {
         match step {
-            UpdateStep::ReadHome => report.read = Some(SyncLibrary::new(self.db).run()?),
+            UpdateStep::ReadHome => {
+                let read = SyncLibrary::new(self.db).run()?;
+                report.unreadable.extend(read.skipped.iter().map(UnreadableSong::from));
+                report.read = Some(read);
+            }
             UpdateStep::Listen => {
-                report.listened = Some(self.listen(progress)?);
+                report.listened = Some(self.listen(progress, report)?);
                 report.sound_tag_changes = SoundTags::new(self.db).refresh()?;
             }
             UpdateStep::Learn => report.learned = self.learn(progress)?,
@@ -117,9 +124,14 @@ impl<'a> UpdateLibrary<'a> {
         Ok(())
     }
 
-    fn listen(&self, progress: &dyn UpdateProgress) -> Result<ListenReport> {
+    fn listen(
+        &self,
+        progress: &dyn UpdateProgress,
+        report: &mut LibraryUpdateReport,
+    ) -> Result<ListenReport> {
         let waiting = self.listener.waiting()?;
-        self.listener.listen(progress)?;
+        let unreadable = self.listener.listen(progress)?;
+        report.unreadable.extend(unreadable);
         let remaining = self.listener.waiting()?.len();
         Ok(ListenReport {
             heard: waiting.len().saturating_sub(remaining),

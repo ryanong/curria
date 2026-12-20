@@ -9,6 +9,7 @@ use gpui_kit::{
     Styled as _, Subscription, Window, div, prelude::FluentBuilder as _, px,
 };
 
+use crate::ui::welcome::WelcomePanel;
 use crate::look::PAGE_MARGIN;
 use crate::ui::compare_bar::CompareBar;
 use crate::ui::narrow_song_list::NarrowSongList;
@@ -28,6 +29,7 @@ pub struct LibraryScreen {
     narrow_list: Entity<NarrowSongList>,
     compare_bar: Entity<CompareBar>,
     table: Entity<TableState<SongList>>,
+    welcome: Entity<WelcomePanel>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -45,6 +47,7 @@ impl LibraryScreen {
             set: cx.new(|cx| SetPanel::new(state.clone(), window, cx)),
             narrow_list: cx.new(|cx| NarrowSongList::new(state.clone(), cx)),
             compare_bar: cx.new(|cx| CompareBar::new(state.clone(), cx)),
+            welcome: cx.new(|cx| WelcomePanel::new(state.clone(), cx)),
             state,
             table,
             _subscriptions: subscriptions,
@@ -90,7 +93,10 @@ impl Render for LibraryScreen {
     /// to add songs from.
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let in_set = matches!(self.state.read(cx).navigation().current(), Area::Set(_));
-        let songs = if in_set {
+        let first_launch = self.state.read(cx).sources().is_first_launch();
+        let songs = if first_launch {
+            self.welcome.clone().into_any_element()
+        } else if in_set {
             self.narrow_list.clone().into_any_element()
         } else {
             self.render_table()
@@ -99,8 +105,11 @@ impl Render for LibraryScreen {
             .h_full()
             .px(px(if in_set { 24. } else { PAGE_MARGIN }))
             .pt(px(20.))
-            .child(self.toolbar.clone())
-            .child(self.compare_bar.clone())
+            .when(!first_launch, |library| {
+                library
+                    .child(self.toolbar.clone())
+                    .child(self.compare_bar.clone())
+            })
             .child(div().flex_1().min_h_0().mt(px(14.)).child(songs));
         h_flex()
             .relative()

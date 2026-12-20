@@ -1,7 +1,7 @@
 //! Tests for syncing a home library: the schema it adds, training playlists,
 //! and the playlist-file and Rekordbox homes.
 
-use curria::Library;
+use curria::{HomeChange, Library};
 use curria::catalog::TrackMetadata;
 use curria::catalog::{Fit, Provenance, TrackId};
 
@@ -824,6 +824,124 @@ mod rekordbox_home {
         library.choose_home().run(&location).unwrap();
         library.sync().run().unwrap();
         library
+    }
+
+    /// Give the first `count` tracks a real file whose genre is `genre`.
+    fn give_files_the_genre(master_db: &Path, count: usize, genre: &str) -> Vec<String> {
+        use curria::catalog::home::file_genre::write_file_genre;
+        let db = MasterDb::new(master_db).unwrap();
+        let mut contents = db.get_contents().unwrap();
+        contents.retain(|content| {
+            let path = content.folder_path.clone().unwrap_or_default();
+            content.rb_local_deleted == 0 && path.ends_with(&format!("{}.mp3", content.id))
+        });
+        contents
+            .iter()
+            .take(count)
+            .map(|content| {
+                let file = PathBuf::from(content.folder_path.clone().unwrap());
+                std::fs::copy("tests/fixtures/audio/tone.mp3", &file).unwrap();
+                write_file_genre(&file, genre).unwrap();
+                content.id.clone()
+            })
+            .collect()
+    }
+
+    /// A third song, at a path ending in its content ID like the others.
+    fn add_a_song(master_db: &Path) {
+        let db = MasterDb::new(master_db).unwrap();
+        let music = master_db.parent().unwrap().parent().unwrap().join("Music");
+        let draft = music.join("draft.mp3");
+        std::fs::copy("tests/fixtures/audio/tone.mp3", &draft).unwrap();
+        let mut content = db.create_content(&draft).unwrap();
+        let file = music.join(format!("{}.mp3", content.id));
+        std::fs::rename(&draft, &file).unwrap();
+        content.folder_path = Some(file.to_string_lossy().into_owned());
+        db.update_content(&content).unwrap();
+    }
+
+    fn home_genre(master_db: &Path, id: &str) -> Option<String> {
+        let db = MasterDb::new(master_db).unwrap();
+        let content = db.get_content_by_id(id).unwrap().unwrap();
+        let genre_id = content.genre_id?;
+        Some(db.get_genre_by_id(&genre_id).unwrap()?.name)
+    }
+
+    #[test]
+    fn genre_differences_wait_and_the_home_is_unchanged() {
+        let (master_db, backups) = fixture_library("v6", "genre-waits");
+        add_a_song(&master_db);
+        let library = rekordbox_library(&master_db, &backups);
+        let songs = give_files_the_genre(&master_db, 3, "Tribal");
+        let before: Vec<_> = songs.iter().map(|id| home_genre(&master_db, id)).collect();
+
+        let report = library.sync().run().unwrap();
+
+        let after: Vec<_> = songs.iter().map(|id| home_genre(&master_db, id)).collect();
+        assert_eq!(after, before);
+        assert_eq!(report.genre_changes_waiting, 3);
+        let waiting = library.waiting_changes().list().unwrap();
+        let genres: Vec<_> = waiting
+            .iter()
+            .map(|change| match &change.change {
+                HomeChange::SetGenre { genre, .. } => genre.as_str(),
+                other => panic!("unexpected change {other:?}"),
+            })
+            .collect();
+        assert_eq!(genres, ["Tribal", "Tribal", "Tribal"]);
+    }
+
+    #[test]
+    fn a_second_sync_does_not_queue_the_same_genre_again() {
+        let (master_db, backups) = fixture_library("v6", "genre-once");
+        let library = rekordbox_library(&master_db, &backups);
+        give_files_the_genre(&master_db, 2, "Tribal");
+        library.sync().run().unwrap();
+
+        library.sync().run().unwrap();
+
+        assert_eq!(library.waiting_changes().list().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn an_approved_genre_change_is_written_to_rekordbox() {
+        let (master_db, backups) = fixture_library("v6", "genre-write");
+        let library = rekordbox_library(&master_db, &backups);
+        let songs = give_files_the_genre(&master_db, 1, "Tribal");
+        library.sync().run().unwrap();
+        let waiting = library.waiting_changes().list().unwrap();
+
+        let report = library.approve_changes().run(&[waiting[0].id]).unwrap();
+
+        assert_eq!(home_genre(&master_db, &songs[0]).as_deref(), Some("Tribal"));
+        assert!(report.backup.is_some_and(|backup| backup.exists()));
+        assert_eq!(library.waiting_changes().list().unwrap(), []);
+    }
+
+    #[test]
+    fn a_skipped_playlist_is_dropped_and_the_genre_changes_are_written() {
+        let (master_db, backups) = fixture_library("v6", "skip-one");
+        add_a_song(&master_db);
+        let library = rekordbox_library(&master_db, &backups);
+        let songs = give_files_the_genre(&master_db, 3, "Tribal");
+        library.sync().run().unwrap();
+        let waiting = library.waiting_changes();
+        let playlist = waiting
+            .queue(&HomeChange::CreatePlaylist {
+                name: "Sunday Wave".into(),
+                songs: vec![],
+            })
+            .unwrap();
+        waiting.discard(playlist).unwrap();
+        let rest: Vec<_> = waiting.list().unwrap().iter().map(|c| c.id).collect();
+
+        library.approve_changes().run(&rest).unwrap();
+
+        let genres: Vec<_> = songs.iter().map(|id| home_genre(&master_db, id)).collect();
+        assert_eq!(genres, vec![Some("Tribal".to_string()); 3]);
+        let snapshot = RekordboxHome::open(&master_db, &backups).unwrap().read().unwrap();
+        assert!(snapshot.playlists.iter().all(|p| p.name != "Sunday Wave"));
+        assert_eq!(library.waiting_changes().list().unwrap(), []);
     }
 
     #[test]

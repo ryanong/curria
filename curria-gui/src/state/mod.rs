@@ -7,6 +7,7 @@ mod approvals;
 mod counts;
 mod creating_tag;
 mod ignored_genres;
+mod import_review;
 mod job_status;
 mod learning;
 mod navigation;
@@ -48,9 +49,10 @@ use curria::catalog::{AudioSource, TrackId};
 use curria::{LabelOutcome, ListedTrack, MarkOutcome, TrackOrder};
 
 pub use answers::{Answer, Undoable, tag_to_add};
-pub use approvals::{Approvals, describe_change};
+pub use approvals::{Approvals, ChangeRow, describe_change};
 pub use counts::{counted, songs, with_thousands};
 pub use ignored_genres::IgnoredGenre;
+pub use import_review::{ImportDecisions, ImportReview, ReviewItem, ReviewStep, UseAs};
 pub use job_status::{RunningJob, can_stop, job_name};
 pub use learning::Learning;
 pub use navigation::{Area, Navigation, sidebar_order};
@@ -108,6 +110,8 @@ pub struct LibraryState {
     playlists: Playlists,
     sources: Sources,
     sounds: Sounds,
+    import_review: Option<ImportReview>,
+    import_request: Option<RequestId>,
     running_job: Option<RunningJob>,
     /// A playlist was chosen to teach a tag, and its songs are still to be read.
     sync_is_wanted: bool,
@@ -149,6 +153,8 @@ impl LibraryState {
             playlists: Playlists::default(),
             sources: Sources::default(),
             sounds: Sounds::default(),
+            import_review: None,
+            import_request: None,
             running_job: None,
             sync_is_wanted: false,
             learning: Learning::default(),
@@ -527,6 +533,13 @@ impl LibraryState {
                 self.refresh_sources();
             }
             Event::Standing { request, standing } => self.standing_reviewed(request, standing),
+            Event::ImportToReview {
+                playlists,
+                genres,
+                examples_needed,
+                ..
+            } => self.import_to_review(playlists, genres, examples_needed),
+            Event::ImportReviewed { .. } => self.import_reviewed(),
             Event::WaitingChanges {
                 request,
                 changes,
@@ -646,6 +659,7 @@ impl LibraryState {
             draft.failed(request);
         }
         self.adding_teacher_failed(request);
+        self.import_review_failed(request);
         if self.confirmation_failed(request) {
             self.refresh_tracks();
         }

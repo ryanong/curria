@@ -16,7 +16,8 @@ use curria::embedding::{MUQ_VERSION, VERSION};
 use curria::features::{self, AudioFeatures};
 use curria::{
     ClassifyOptions, HomeLocation, Library, LibraryUpdateReport, ListenReport, Listener,
-    NoProgress, Progress, TrainOptions, UpdateProgress, UpdateStep,
+    NoProgress, Progress, TrainOptions, UnreadableReason, UnreadableSong, UpdateProgress,
+    UpdateStep,
 };
 
 /// Hears every song alike, without opening its file.
@@ -31,7 +32,7 @@ impl Listener for QuickEar<'_> {
         Ok(unheard.into_iter().map(|source| source.id).collect())
     }
 
-    fn listen(&self, progress: &dyn Progress) -> Result<()> {
+    fn listen(&self, progress: &dyn Progress) -> Result<Vec<UnreadableSong>> {
         let waiting = self.waiting()?;
         progress.start(waiting.len() as u64);
         for track in waiting {
@@ -41,7 +42,7 @@ impl Listener for QuickEar<'_> {
             hear(self.0, track);
             progress.advance(1);
         }
-        Ok(())
+        Ok(Vec::new())
     }
 }
 
@@ -328,4 +329,49 @@ fn a_library_with_new_tags_is_not_up_to_date() {
     assert!(standing.learning_is_due);
     assert!(!standing.is_up_to_date());
     assert_eq!(standing.tagged_songs, 20);
+}
+
+/// Measures each waiting song for real, which is enough to find a file that
+/// cannot be read.
+struct MeasuringEar<'a>(&'a Library);
+
+impl Listener for MeasuringEar<'_> {
+    fn waiting(&self) -> Result<BTreeSet<TrackId>> {
+        let plan = self.0.analyze().plan(false)?;
+        Ok(plan.tracks.iter().map(|track| track.source.id).collect())
+    }
+
+    fn listen(&self, progress: &dyn Progress) -> Result<Vec<UnreadableSong>> {
+        let plan = self.0.analyze().plan(false)?;
+        Ok(self.0.analyze().run(&plan, 1, progress)?.unreadable)
+    }
+}
+
+#[test]
+fn songs_that_could_not_be_read_are_listed_with_why() {
+    let home = home_with_a_song("unreadable");
+    let HomeLocation::PlaylistFiles { playlist_dir, .. } = &home else {
+        unreachable!()
+    };
+    std::fs::write(
+        playlist_dir.join("Friday.m3u8"),
+        "#EXTM3U\n../Music/new.mp3\n../Music/gone.mp3\n",
+    )
+    .unwrap();
+    let library = Library::in_memory().unwrap();
+    library.choose_home().run(&home).unwrap();
+
+    let report = library
+        .update()
+        .with_listener(MeasuringEar(&library))
+        .run(&StopAfter::never())
+        .unwrap();
+
+    let reasons: Vec<_> = report
+        .unreadable
+        .iter()
+        .map(|song| (song.name.as_str(), matches!(song.reason, UnreadableReason::Damaged(_))))
+        .collect();
+    assert_eq!(reasons, [("gone.mp3", false), ("new.mp3", true)]);
+    assert_eq!(report.unreadable[0].reason, UnreadableReason::Missing);
 }

@@ -14,6 +14,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{SyncSender, sync_channel};
 
+use crate::catalog::unreadable_song::UnreadableSong;
 use crate::catalog::dedup::compute_file_hash;
 use crate::catalog::{CatalogRepository, TrackId};
 use crate::embedding;
@@ -41,6 +42,8 @@ pub struct IngestReport {
     pub muq_written: usize,
     /// Whether the run stopped early at the caller's request.
     pub cancelled: bool,
+    /// Songs whose file was there but could not be read.
+    pub unreadable: Vec<UnreadableSong>,
 }
 
 pub struct IngestTracks<'a> {
@@ -183,8 +186,9 @@ impl<'a> IngestTracks<'a> {
                 progress.warn(&format!("File not found, skipping: {path}"));
                 report.failed += 1;
             }
-            TrackOutcome::Failed(message) => {
-                progress.error(&message);
+            TrackOutcome::Failed { path, reason } => {
+                progress.error(&format!("{path}: {reason}"));
+                report.unreadable.push(UnreadableSong::damaged(&path, reason));
                 report.failed += 1;
             }
         }
@@ -318,7 +322,7 @@ enum TrackOutcome {
     /// The file is absent from disk; the track is skipped.
     Missing { path: String },
     /// Processing failed; the run continues and reports it.
-    Failed(String),
+    Failed { path: String, reason: String },
 }
 
 /// A completed track's outcome plus its progress weight.
@@ -358,7 +362,10 @@ fn process_track(encoders: &mut Encoders, track: &PlannedTrack) -> TrackOutcome 
             path: track.source.path.clone(),
         };
     }
-    embed_file(encoders, track, path).unwrap_or_else(|e| TrackOutcome::Failed(format!("{e:#}")))
+    embed_file(encoders, track, path).unwrap_or_else(|e| TrackOutcome::Failed {
+        path: track.source.path.clone(),
+        reason: format!("{e:#}"),
+    })
 }
 
 /// Hash the file, decode the windows once, and compute what the track needs

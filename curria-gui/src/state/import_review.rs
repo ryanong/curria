@@ -1,0 +1,432 @@
+//! The review after the first read of a music library: playlists, then
+//! genres, then sounds. Nothing is applied until the user finishes.
+
+use curria::catalog::TrackId;
+use curria::{HomePlaylistId, PendingGenre, PendingPlaylist, PlaylistChoice};
+
+use super::counts::counted;
+use super::{Area, LibraryState};
+use crate::workers::{QueryCommand, RequestId};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReviewStep {
+    Playlists,
+    Genres,
+    Sounds,
+}
+
+/// What the user makes of a playlist or genre.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UseAs {
+    TrainTag,
+    Set,
+    Ignore,
+}
+
+impl UseAs {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::TrainTag => "Train tag",
+            Self::Set => "Set",
+            Self::Ignore => "Ignore",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ItemSource {
+    Playlist(HomePlaylistId),
+    Genre,
+}
+
+/// One playlist or genre token to decide on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReviewItem {
+    pub source: ItemSource,
+    pub name: String,
+    pub songs: Vec<TrackId>,
+    pub choice: Option<UseAs>,
+}
+
+/// Everything the user decided, ready to apply.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ImportDecisions {
+    pub playlists: Vec<(HomePlaylistId, PlaylistChoice)>,
+    /// Genre tokens, and whether each becomes a tag (else it is ignored).
+    pub genres: Vec<(String, bool)>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ImportReview {
+    step: ReviewStep,
+    playlists: Vec<ReviewItem>,
+    genres: Vec<ReviewItem>,
+    selected: usize,
+    examples_needed: usize,
+}
+
+impl ImportReview {
+    /// Playlists start on the guess; genres start undecided. With no
+    /// playlists, the review opens on genres.
+    pub fn new(
+        playlists: Vec<PendingPlaylist>,
+        genres: Vec<PendingGenre>,
+        examples_needed: usize,
+    ) -> Self {
+        let playlists: Vec<ReviewItem> = playlists
+            .into_iter()
+            .map(|playlist| ReviewItem {
+                source: ItemSource::Playlist(playlist.id),
+                name: playlist.name,
+                songs: playlist.songs,
+                choice: Some(use_as(playlist.guess)),
+            })
+            .collect();
+        let genres = genres
+            .into_iter()
+            .map(|genre| ReviewItem {
+                source: ItemSource::Genre,
+                name: genre.token,
+                songs: genre.songs,
+                choice: None,
+            })
+            .collect();
+        let step = if playlists.is_empty() {
+            ReviewStep::Genres
+        } else {
+            ReviewStep::Playlists
+        };
+        Self {
+            step,
+            playlists,
+            genres,
+            selected: 0,
+            examples_needed,
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.playlists.is_empty() && self.genres.is_empty()
+    }
+
+    pub fn step(&self) -> ReviewStep {
+        self.step
+    }
+
+    /// The choices the open step offers, in key order.
+    pub fn choices(&self) -> &'static [UseAs] {
+        match self.step {
+            ReviewStep::Playlists => &[UseAs::TrainTag, UseAs::Set, UseAs::Ignore],
+            ReviewStep::Genres => &[UseAs::TrainTag, UseAs::Ignore],
+            ReviewStep::Sounds => &[],
+        }
+    }
+
+    pub fn items(&self) -> &[ReviewItem] {
+        match self.step {
+            ReviewStep::Playlists => &self.playlists,
+            ReviewStep::Genres => &self.genres,
+            ReviewStep::Sounds => &[],
+        }
+    }
+
+    fn items_mut(&mut self) -> &mut [ReviewItem] {
+        match self.step {
+            ReviewStep::Playlists => &mut self.playlists,
+            ReviewStep::Genres => &mut self.genres,
+            ReviewStep::Sounds => &mut [],
+        }
+    }
+
+    pub fn selected(&self) -> Option<&ReviewItem> {
+        self.items().get(self.selected)
+    }
+
+    pub fn selected_index(&self) -> usize {
+        self.selected
+    }
+
+    pub fn select(&mut self, index: usize) {
+        if index < self.items().len() {
+            self.selected = index;
+        }
+    }
+
+    /// Choose for the item at `index`, then pick the next one.
+    pub fn choose(&mut self, index: usize, choice: UseAs) {
+        if !self.choices().contains(&choice) {
+            return;
+        }
+        let Some(item) = self.items_mut().get_mut(index) else {
+            return;
+        };
+        item.choice = Some(choice);
+        let last = self.items().len().saturating_sub(1);
+        self.selected = (index + 1).min(last);
+    }
+
+    /// Keys 1, 2 and 3 choose for the selected item, in the order offered.
+    pub fn press(&mut self, key: &str) -> bool {
+        let Some(choice) = key
+            .parse::<usize>()
+            .ok()
+            .and_then(|number| number.checked_sub(1))
+            .and_then(|index| self.choices().get(index).copied())
+        else {
+            return false;
+        };
+        self.choose(self.selected, choice);
+        true
+    }
+
+    /// Ignore every genre still undecided.
+    pub fn ignore_all(&mut self) {
+        for genre in self.genres.iter_mut().filter(|genre| genre.choice.is_none()) {
+            genre.choice = Some(UseAs::Ignore);
+        }
+    }
+
+    pub fn next(&mut self) {
+        self.go(match self.step {
+            ReviewStep::Playlists => ReviewStep::Genres,
+            _ => ReviewStep::Sounds,
+        });
+    }
+
+    pub fn back(&mut self) {
+        self.go(match self.step {
+            ReviewStep::Sounds => ReviewStep::Genres,
+            _ => ReviewStep::Playlists,
+        });
+    }
+
+    fn go(&mut self, step: ReviewStep) {
+        self.step = step;
+        self.selected = 0;
+    }
+
+    /// For an item trained as a tag with too few songs: "38 of 50".
+    pub fn too_few(&self, item: &ReviewItem) -> Option<String> {
+        let few = item.choice == Some(UseAs::TrainTag) && item.songs.len() < self.examples_needed;
+        few.then(|| format!("{} of {}", item.songs.len(), self.examples_needed))
+    }
+
+    pub fn chosen(&self, choice: UseAs) -> Vec<&str> {
+        self.playlists
+            .iter()
+            .chain(&self.genres)
+            .filter(|item| item.choice == Some(choice))
+            .map(|item| item.name.as_str())
+            .collect()
+    }
+
+    pub fn undecided(&self) -> usize {
+        self.playlists
+            .iter()
+            .chain(&self.genres)
+            .filter(|item| item.choice.is_none())
+            .count()
+    }
+
+    /// "Finish: 9 train tags, 4 sets", warning of what will be ignored.
+    pub fn finish_words(&self) -> String {
+        let mut words = format!(
+            "Finish: {}, {}",
+            counted(self.chosen(UseAs::TrainTag).len(), "train tag"),
+            counted(self.chosen(UseAs::Set).len(), "set")
+        );
+        let undecided = self.undecided();
+        if undecided > 0 {
+            words.push_str(&format!(" ({undecided} undecided will be ignored)"));
+        }
+        words
+    }
+
+    /// Everything decided, with what is undecided ignored.
+    pub fn decisions(&self) -> ImportDecisions {
+        let decided = |item: &ReviewItem| item.choice.unwrap_or(UseAs::Ignore);
+        ImportDecisions {
+            playlists: self
+                .playlists
+                .iter()
+                .filter_map(|item| match &item.source {
+                    ItemSource::Playlist(id) => Some((id.clone(), playlist_choice(decided(item)))),
+                    ItemSource::Genre => None,
+                })
+                .collect(),
+            genres: self
+                .genres
+                .iter()
+                .map(|item| (item.name.clone(), decided(item) == UseAs::TrainTag))
+                .collect(),
+        }
+    }
+}
+
+impl LibraryState {
+    pub fn import_review(&self) -> Option<&ImportReview> {
+        self.import_review.as_ref()
+    }
+
+    /// Offer what the library holds that nobody has reviewed yet.
+    pub fn open_import_review(&mut self) {
+        self.navigation.open(Area::ImportReview);
+        let request = self.take_request_id();
+        self.import_request = Some(request);
+        self.queries.send(QueryCommand::ListImportReview { request });
+    }
+
+    pub fn change_import_review(&mut self, change: impl FnOnce(&mut ImportReview)) {
+        if let Some(review) = &mut self.import_review {
+            change(review);
+        }
+    }
+
+    /// Apply every decision, ignoring what is undecided.
+    pub fn finish_import_review(&mut self) {
+        let Some(review) = self.import_review.take() else {
+            return;
+        };
+        let undecided = review.undecided();
+        if undecided > 0 {
+            self.inform(format!("{} ignored, as they were undecided", counted(undecided, "item")));
+        }
+        let request = self.take_request_id();
+        self.queries.send(QueryCommand::ApplyImportReview {
+            request,
+            decisions: review.decisions(),
+        });
+    }
+
+    pub(super) fn import_to_review(
+        &mut self,
+        playlists: Vec<PendingPlaylist>,
+        genres: Vec<PendingGenre>,
+        examples_needed: usize,
+    ) {
+        let review = ImportReview::new(playlists, genres, examples_needed);
+        if review.is_empty() {
+            self.inform("Nothing in your music library is waiting to be reviewed.".into());
+            self.navigation.open(Area::Library);
+            return;
+        }
+        self.import_review = Some(review);
+    }
+
+    /// The review could not be listed: the error is shown, so go back.
+    pub(super) fn import_review_failed(&mut self, request: RequestId) {
+        if self.import_request == Some(request) {
+            self.import_request = None;
+            self.navigation.open(Area::Library);
+        }
+    }
+
+    pub(super) fn import_reviewed(&mut self) {
+        self.inform("Your playlists and genres are in curria.".into());
+        self.navigation.open(Area::Library);
+        self.refresh_after_catalog_change();
+        self.refresh_readiness();
+        self.open_latest_set();
+    }
+}
+
+fn use_as(guess: PlaylistChoice) -> UseAs {
+    match guess {
+        PlaylistChoice::Tag => UseAs::TrainTag,
+        PlaylistChoice::Journey => UseAs::Set,
+        PlaylistChoice::Ignored => UseAs::Ignore,
+    }
+}
+
+fn playlist_choice(choice: UseAs) -> PlaylistChoice {
+    match choice {
+        UseAs::TrainTag => PlaylistChoice::Tag,
+        UseAs::Set => PlaylistChoice::Journey,
+        UseAs::Ignore => PlaylistChoice::Ignored,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use curria::catalog::home::PlaylistKind;
+
+    fn playlist(name: &str, songs: i64, guess: PlaylistChoice) -> PendingPlaylist {
+        PendingPlaylist {
+            id: HomePlaylistId(name.into()),
+            name: name.into(),
+            kind: PlaylistKind::Playlist,
+            songs: (0..songs).map(TrackId).collect(),
+            guess,
+        }
+    }
+
+    fn genre(token: &str, songs: i64) -> PendingGenre {
+        PendingGenre {
+            token: token.into(),
+            songs: (0..songs).map(TrackId).collect(),
+        }
+    }
+
+    fn review() -> ImportReview {
+        ImportReview::new(
+            vec![
+                playlist("Peak Tech", 80, PlaylistChoice::Tag),
+                playlist("Sunday Wave", 18, PlaylistChoice::Journey),
+            ],
+            vec![genre("Tribal", 42), genre("Electronic", 300), genre("Deep", 7)],
+            50,
+        )
+    }
+
+    #[test]
+    fn a_number_key_chooses_and_picks_the_next_item() {
+        let mut review = review();
+
+        review.press("2");
+
+        assert_eq!(review.items()[0].choice, Some(UseAs::Set));
+        assert_eq!(review.selected_index(), 1);
+    }
+
+    #[test]
+    fn genres_offer_only_train_tag_and_ignore() {
+        let mut review = review();
+        review.next();
+
+        let chose_a_third = review.press("3");
+
+        assert!(!chose_a_third);
+        assert_eq!(review.items()[0].choice, None);
+    }
+
+    #[test]
+    fn a_tag_with_too_few_songs_says_how_many_it_needs() {
+        let mut review = review();
+        review.next();
+
+        review.press("1");
+
+        assert_eq!(review.too_few(&review.items()[0]).as_deref(), Some("42 of 50"));
+    }
+
+    #[test]
+    fn finishing_says_and_ignores_what_is_undecided() {
+        let mut review = review();
+        review.next();
+        review.press("1");
+
+        let words = review.finish_words();
+        let decisions = review.decisions();
+
+        assert_eq!(words, "Finish: 2 train tags, 1 set (2 undecided will be ignored)");
+        assert_eq!(
+            decisions.genres,
+            [
+                ("Tribal".to_string(), true),
+                ("Electronic".to_string(), false),
+                ("Deep".to_string(), false)
+            ]
+        );
+    }
+}

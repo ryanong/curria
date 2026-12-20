@@ -149,6 +149,12 @@ pub trait HomeLibrary {
         parent: Option<&HomePlaylistId>,
         name: &str,
     ) -> Result<HomePlaylistId>;
+
+    /// Set the genre the home keeps for `track`. Only homes that keep a
+    /// genre apart from the file's can.
+    fn set_genre(&mut self, _track: &HomeTrackId, _genre: &str) -> Result<()> {
+        anyhow::bail!("This music library keeps no genres of its own")
+    }
 }
 
 /// A write that failed before all of a playlist's songs were in it.
