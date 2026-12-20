@@ -18,17 +18,17 @@
 
 ## 4. Genre write-back
 
-- [ ] 4.1 Include sound tags in the genre writer's tag set, and queue rewrites when membership changes or a sound tag is removed, and verify the remove scenario
+- [x] 4.1 Include sound tags in the genre writer's tag set, and queue rewrites when membership changes or a sound tag is removed, and verify the remove scenario
 
 ## 5. Sounds screen
 
 - [x] 5.1 Add library API calls to list or filter terms with counts, preview a term's songs, and save or remove, and verify with library API tests
-- [ ] 5.2 Superseded by `unified-app-shell` (sidebar lists personal and sound tags); verify nothing remains to do here once that change lands
+- [x] 5.2 Superseded by `unified-app-shell` (sidebar lists personal and sound tags); verify nothing remains to do here once that change lands
 - [x] 5.3 Build the Sounds screen (grouped starter terms, filtering without free text, preview with playback, save and remove), and label personal versus sound tags in tag lists, and verify by running the app
 
 ## 6. Integration
 
-- [ ] 6.1 End to end: save a sound tag, check the song files' genre, ingest a new matching song, remove the tag. Verify `openspec validate add-sound-tags --strict` passes
+- [x] 6.1 End to end: save a sound tag, check the song files' genre, ingest a new matching song, remove the tag. Verify `openspec validate add-sound-tags --strict` passes
 
 ## 7. Switched by hand
 

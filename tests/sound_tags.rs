@@ -2,8 +2,10 @@
 //! term. Term embeddings are stood in for, so these run without the models.
 
 use std::collections::BTreeSet;
+use std::path::PathBuf;
 
 use anyhow::Result;
+use curria::catalog::home::file_genre::{read_file_genre, write_file_genre};
 use curria::catalog::{Fit, TrackId, TrackMetadata};
 use curria::embedding::VERSION;
 use curria::embedding::repository::{ChunkEmbedding, TrackEmbedding};
@@ -188,6 +190,61 @@ fn removing_a_sound_tag_says_which_songs_had_it() {
     assert!(sound_tags.saved().unwrap().is_empty());
 }
 
+/// A song whose file is a copy of the tone fixture, with `genre` as its genre.
+fn add_song_with_file(library: &Library, name: &str, genre: &str, embedding: [f32; 3]) -> PathBuf {
+    let (id, file) = add_unheard_song_with_file(library, name, genre);
+    hear(library, id, embedding);
+    file
+}
+
+fn song_file_waiting_to_be_heard(library: &Library, name: &str, genre: &str) -> PathBuf {
+    add_unheard_song_with_file(library, name, genre).1
+}
+
+fn add_unheard_song_with_file(library: &Library, name: &str, genre: &str) -> (TrackId, PathBuf) {
+    let unique = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let dir = std::env::temp_dir().join(format!("curria-sound-tags-{unique}-{name}"));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join(format!("{name}.mp3"));
+    std::fs::copy("tests/fixtures/audio/tone.mp3", &file).unwrap();
+    write_file_genre(&file, genre).unwrap();
+    let metadata = TrackMetadata {
+        path: file.to_string_lossy().into_owned(),
+        title: Some(name.to_string()),
+        ..Default::default()
+    };
+    let id = library.catalog().upsert_track(&metadata).unwrap();
+    (id, file)
+}
+
+#[test]
+fn a_saved_sound_tag_is_written_to_its_songs_genre() {
+    let library = Library::in_memory().unwrap();
+    let file = add_song_with_file(&library, "keys", "Ambient", [0.0, 1.0, 0.0]);
+    sound_tags(&library).save("piano").unwrap();
+
+    library.rewrite_genres().run_queued().unwrap();
+
+    assert_eq!(read_file_genre(&file).as_deref(), Some("Ambient; piano"));
+}
+
+#[test]
+fn removing_a_sound_tag_removes_it_from_the_genre_it_was_written_to() {
+    let library = Library::in_memory().unwrap();
+    let file = add_song_with_file(&library, "keys", "Ambient", [0.0, 1.0, 0.0]);
+    let sound_tags = sound_tags(&library);
+    sound_tags.save("piano").unwrap();
+    library.rewrite_genres().run_queued().unwrap();
+
+    sound_tags.remove("piano").unwrap();
+    library.rewrite_genres().run_queued().unwrap();
+
+    assert_eq!(read_file_genre(&file).as_deref(), Some("Ambient"));
+}
+
 /// Hears each waiting song as pure tribal drums, without opening its file.
 struct DrumEar<'a>(&'a Library);
 
@@ -315,4 +372,36 @@ fn a_sound_switched_off_for_a_song_is_not_on_it() {
     let sounds = sound_tags.of_song(song).unwrap();
 
     assert!(!sounds[0].has_sound);
+}
+
+#[test]
+fn a_sound_tag_follows_its_songs_files_from_save_through_a_new_song_to_removal() {
+    let library = Library::in_memory().unwrap();
+    library.sound_tags().cache_term_embeddings(&encode).unwrap();
+    let old = add_song_with_file(&library, "old", "Tribal", [1.0, 0.0, 0.0]);
+    library.sound_tags().save("tribal drums").unwrap();
+    library.rewrite_genres().run_queued().unwrap();
+    let new = song_file_waiting_to_be_heard(&library, "new", "Tribal");
+
+    library
+        .update()
+        .with_listener(DrumEar(&library))
+        .run(&NoProgress)
+        .unwrap();
+    library.rewrite_genres().run_queued().unwrap();
+    let saved_genres = (read_file_genre(&old), read_file_genre(&new));
+    library.sound_tags().remove("tribal drums").unwrap();
+    library.rewrite_genres().run_queued().unwrap();
+
+    assert_eq!(
+        saved_genres,
+        (
+            Some("Tribal; tribal drums".into()),
+            Some("Tribal; tribal drums".into())
+        )
+    );
+    assert_eq!(
+        (read_file_genre(&old), read_file_genre(&new)),
+        (Some("Tribal".into()), Some("Tribal".into()))
+    );
 }

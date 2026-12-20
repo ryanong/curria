@@ -21,6 +21,10 @@ impl<'a> SoundTagRepository<'a> {
         Self { conn }
     }
 
+    pub fn conn(&self) -> &Connection {
+        self.conn
+    }
+
     /// Saved terms, oldest first.
     pub fn saved(&self) -> Result<Vec<String>> {
         let mut stmt = self
@@ -61,6 +65,15 @@ impl<'a> SoundTagRepository<'a> {
             .conn
             .prepare("SELECT track_id FROM sound_tag_members WHERE term = ?1")?;
         let rows = stmt.query_map([term], |row| row.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The saved terms whose recorded members include `track_id`.
+    pub fn terms_of(&self, track_id: TrackId) -> Result<Vec<String>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT term FROM sound_tag_members WHERE track_id = ?1 ORDER BY term")?;
+        let rows = stmt.query_map([track_id], |row| row.get(0))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 

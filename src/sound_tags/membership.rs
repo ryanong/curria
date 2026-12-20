@@ -4,6 +4,8 @@ use std::collections::{BTreeSet, HashSet};
 
 use anyhow::{Result, anyhow, bail};
 
+use crate::catalog::genre_write_queue::GenreWriteQueue;
+use crate::catalog::tag_names::TagNames;
 use crate::catalog::{CatalogRepository, TrackId};
 use crate::embedding::repository::EmbeddingRepository;
 use crate::infra::db::Db;
@@ -180,17 +182,22 @@ impl<'a> SoundTags<'a> {
         Ok(change)
     }
 
-    /// Remove a saved sound tag. Returns the songs that had it.
+    /// Remove a saved sound tag, and from its songs' file genres. Returns
+    /// the songs that had it.
     pub fn remove(&self, term: &str) -> Result<MembershipChange> {
         let term = self.saved_term(term)?;
-        let repository = self.repository();
-        let left = repository.members(&term)?;
-        repository.remove(&term)?;
-        Ok(MembershipChange {
-            term,
+        let tx = self.db.transaction()?;
+        let repository = SoundTagRepository::new(&tx);
+        let change = MembershipChange {
             joined: BTreeSet::new(),
-            left,
-        })
+            left: repository.members(&term)?,
+            term,
+        };
+        repository.remove(&change.term)?;
+        TagNames::new(&tx).retire(&change.term)?;
+        queue_genre_writes(&tx, &change)?;
+        tx.commit()?;
+        Ok(change)
     }
 
     /// Switch a saved sound tag on or off for one song, for good.
@@ -225,11 +232,13 @@ impl<'a> SoundTags<'a> {
         let before = repository.members(term)?;
         let after = self.members(term)?;
         repository.replace_members(term, &after)?;
-        Ok(MembershipChange {
+        let change = MembershipChange {
             term: term.to_string(),
             joined: after.difference(&before).copied().collect(),
             left: before.difference(&after).copied().collect(),
-        })
+        };
+        queue_genre_writes(repository.conn(), &change)?;
+        Ok(change)
     }
 
     fn songs_from(&self, term: &Term, means: &[(TrackId, Vec<f32>)]) -> Result<Vec<SoundSong>> {
@@ -298,4 +307,13 @@ impl<'a> SoundTags<'a> {
     fn repository(&self) -> SoundTagRepository<'_> {
         SoundTagRepository::new(self.db.conn())
     }
+}
+
+/// Songs that joined or left a sound tag need their file genre rewritten.
+fn queue_genre_writes(conn: &rusqlite::Connection, change: &MembershipChange) -> Result<()> {
+    let queue = GenreWriteQueue::new(conn);
+    for &track_id in change.joined.iter().chain(&change.left) {
+        queue.enqueue(track_id)?;
+    }
+    Ok(())
 }

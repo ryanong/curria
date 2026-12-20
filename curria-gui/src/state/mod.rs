@@ -297,6 +297,7 @@ impl LibraryState {
     }
 
     fn sound_changed(&mut self) {
+        self.genre_writes.write_queued();
         self.refresh_selected_details();
         self.filter_sounds(self.sounds.filter().to_string());
         if let Some(term) = self.sounds.opened().map(str::to_string) {
@@ -587,6 +588,7 @@ impl LibraryState {
             Event::Updating { check } => self.learning = Learning::Updating(check),
             Event::Updated { .. } => {
                 self.learning = Learning::Updated;
+                self.genre_writes.write_queued();
                 self.refresh_tracks();
                 self.refresh_readiness();
                 self.refresh_sources();

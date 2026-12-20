@@ -13,6 +13,7 @@ use crate::catalog::ignored_genres::IgnoredGenres;
 use crate::catalog::labels::Example;
 use crate::catalog::{CatalogRepository, Track, TrackId};
 use crate::infra::db::Db;
+use crate::sound_tags::repository::SoundTagRepository;
 
 /// A file whose genre could not be written.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -86,11 +87,12 @@ impl<'a> RewriteGenres<'a> {
         Ok(report)
     }
 
-    /// Every tag name, past ones included so a tag's last song loses it too,
-    /// except one the user also ignores as a genre.
+    /// Every personal and sound tag name, past ones included so a tag's last
+    /// song loses it too, except one the user also ignores as a genre.
     fn tags_write_back_owns(&self) -> Result<Vec<String>> {
         let ignored = IgnoredGenres::new(self.db.conn());
-        let tags = CatalogRepository::new(self.db.conn()).labels_ever_held()?;
+        let mut tags = CatalogRepository::new(self.db.conn()).labels_ever_held()?;
+        tags.extend(SoundTagRepository::new(self.db.conn()).saved()?);
         let mut owned = Vec::new();
         for tag in tags {
             if !ignored.is_ignored(&tag)? {
@@ -100,18 +102,28 @@ impl<'a> RewriteGenres<'a> {
         Ok(owned)
     }
 
-    /// The tags any copy holds fully, in the order first met.
+    /// The personal tags any copy holds fully, then its sound tags, in the
+    /// order first met.
     fn tags_of(&self, copies: &[&Track]) -> Result<Vec<String>> {
-        let catalog = CatalogRepository::new(self.db.conn());
         let mut tags: Vec<String> = Vec::new();
         for copy in copies {
-            for label in catalog.labels_for(copy.id())? {
-                let positive = label.fit.map(|fit| fit.role()) == Some(Example::Positive);
-                if positive && !tags.contains(&label.name) {
-                    tags.push(label.name);
+            for tag in self.tags_of_copy(copy.id())? {
+                if !tags.contains(&tag) {
+                    tags.push(tag);
                 }
             }
         }
+        Ok(tags)
+    }
+
+    fn tags_of_copy(&self, track_id: TrackId) -> Result<Vec<String>> {
+        let mut tags: Vec<String> = CatalogRepository::new(self.db.conn())
+            .labels_for(track_id)?
+            .into_iter()
+            .filter(|label| label.fit.map(|fit| fit.role()) == Some(Example::Positive))
+            .map(|label| label.name)
+            .collect();
+        tags.extend(SoundTagRepository::new(self.db.conn()).terms_of(track_id)?);
         Ok(tags)
     }
 
