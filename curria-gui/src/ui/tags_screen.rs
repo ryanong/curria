@@ -9,7 +9,9 @@ use crate::look::{
     self, ACCENT, BACKGROUND, ON_ACCENT, OUTLINE, PAGE_MARGIN, SELECTED, SURFACE, TEXT, TEXT_MUTED,
     TEXT_SOFT,
 };
-use crate::state::{LibraryState, NextStep, SongCount, TagStanding, TagStatus, songs};
+use crate::state::{
+    IgnoredGenre, LibraryState, NextStep, SongCount, TagStanding, TagStatus, songs,
+};
 use crate::ui::controls::filled_button;
 use crate::ui::new_tag_screen::NewTagScreen;
 use crate::ui::words::headline;
@@ -175,6 +177,50 @@ fn render_knowledge(standing: &TagStanding) -> impl IntoElement + use<> {
         )
 }
 
+/// Genres left out of the tags, so the user can see what was set aside.
+fn render_ignored_genres(ignored: &[IgnoredGenre]) -> Option<impl IntoElement + use<>> {
+    if ignored.is_empty() {
+        return None;
+    }
+    let rows = ignored.iter().map(|genre| {
+        h_flex()
+            .gap(px(16.))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .child(genre.token.clone()),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .text_color(rgb(TEXT_MUTED))
+                    .child(songs(genre.songs)),
+            )
+    });
+    Some(
+        v_flex()
+            .flex_none()
+            .mt(px(28.))
+            .px(px(ROW_PADDING))
+            .gap(px(8.))
+            .max_w(px(560.))
+            .child(
+                div()
+                    .text_size(px(look::size::TITLE))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child("Ignored genres"),
+            )
+            .child(
+                div()
+                    .text_color(rgb(TEXT_MUTED))
+                    .child("Genres in your files that you chose not to make tags."),
+            )
+            .children(rows),
+    )
+}
+
 fn render_songs(count: SongCount) -> impl IntoElement {
     let partly = (count.partly > 0).then(|| format!("and {} partly", count.partly));
     v_flex()
@@ -192,6 +238,7 @@ impl Render for TagsScreen {
             return new_tag.clone().into_any_element();
         }
         let standings = self.state.read(cx).tag_standings();
+        let ignored = self.state.read(cx).ignored_genres();
         let rows: Vec<_> = standings
             .iter()
             .map(|standing| self.render_tag(standing, cx))
@@ -206,6 +253,7 @@ impl Render for TagsScreen {
             .gap(px(12.))
             .child(self.render_heading(cx))
             .children(rows)
+            .children(render_ignored_genres(&ignored))
             .into_any_element()
     }
 }

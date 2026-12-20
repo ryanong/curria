@@ -7,7 +7,8 @@
 //! Sets menu; `sounds`, which opens the Sounds screen on "tribal drums";
 //! `collapsed`, which collapses the sidebar; `select`, which selects the
 //! first song in Library; `tag`, which opens the first personal tag with its
-//! first song selected; `new`, which opens New songs; `set`, which opens the
+//! first song selected; `tags`, which opens the Personal tags overview;
+//! `new`, which opens New songs; `set`, which opens the
 //! open set.
 //!
 //! Opens LIBRARY.db, so run it on a copy: it may create a set.
@@ -20,7 +21,9 @@ use curria::sets::Direction;
 use curria::{Config, Library};
 use curria_gui::state::{Area, LibraryState};
 use curria_gui::ui::MainWindow;
-use curria_gui::workers::{JobWorker, PlaybackWorker, QueryWorker, UpdateTiming, UpdateWorker};
+use curria_gui::workers::{
+    GenreWriteWorker, JobWorker, PlaybackWorker, QueryWorker, UpdateTiming, UpdateWorker,
+};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{
     AppContext as _, Bounds, HeadlessAppContext, WindowBounds, WindowOptions, px, size,
@@ -49,6 +52,7 @@ fn main() -> Result<()> {
     let queries = QueryWorker::spawn(open()?, events.clone());
     let jobs = JobWorker::spawn(open()?, events.clone());
     let updates = UpdateWorker::spawn(open()?, events.clone(), UpdateTiming::default());
+    let genre_writes = GenreWriteWorker::spawn(open()?, events.clone());
     let playback = PlaybackWorker::spawn(events);
 
     let mut cx = HeadlessAppContext::with_platform(
@@ -60,7 +64,8 @@ fn main() -> Result<()> {
         gpui_kit::init(cx);
         curria_gui::ui::dress(cx).expect("failed to load the fonts");
     });
-    let state = cx.update(|cx| cx.new(|_| LibraryState::new(queries, jobs, updates, playback)));
+    let state = cx
+        .update(|cx| cx.new(|_| LibraryState::new(queries, jobs, updates, genre_writes, playback)));
     let opening = cx.update(|cx| {
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds {
@@ -128,6 +133,9 @@ fn main() -> Result<()> {
                 .expect("no tag");
             state.open_area(Area::PersonalTag(tag));
         });
+    }
+    if has("tags") {
+        act(&mut cx, &|state| state.open_area(Area::Tags));
     }
     if has("new") {
         act(&mut cx, &|state| state.open_area(Area::NewSongs));

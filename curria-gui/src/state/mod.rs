@@ -6,6 +6,7 @@ mod answers;
 mod approvals;
 mod counts;
 mod creating_tag;
+mod ignored_genres;
 mod job_status;
 mod learning;
 mod navigation;
@@ -28,6 +29,7 @@ mod tag_colours;
 mod tag_draft;
 mod tag_outcome;
 mod tag_readiness;
+mod tag_songs;
 mod tag_standing;
 mod teach_key;
 mod teach_run;
@@ -41,12 +43,14 @@ mod update_steps;
 
 use std::sync::Arc;
 
+use curria::catalog::rewrite_genres::GenreWriteReport;
 use curria::catalog::{AudioSource, TrackId};
 use curria::{LabelOutcome, ListedTrack, MarkOutcome, TrackOrder};
 
 pub use answers::{Answer, Undoable, tag_to_add};
 pub use approvals::{Approvals, describe_change};
 pub use counts::{counted, songs, with_thousands};
+pub use ignored_genres::IgnoredGenre;
 pub use job_status::{RunningJob, can_stop, job_name};
 pub use learning::Learning;
 pub use navigation::{Area, Navigation, sidebar_order};
@@ -65,6 +69,7 @@ pub use sounds::{SAVED_GROUP, Sounds, TermGroup};
 pub use sources::{HomeFolders, Sources};
 pub use tag_colours::TagColours;
 pub use tag_draft::{TagDraft, TagStep, TeachWay};
+pub use tag_songs::answer_for;
 pub use tag_standing::{NextStep, SongCount, TagStanding, TagStatus};
 pub use teach_key::TeachAction;
 pub use teach_run::{SONGS_PER_RUN, TeachRun, Verdict};
@@ -77,14 +82,15 @@ use tag_readiness::TagReadiness;
 
 use crate::playback::PlaybackEvent;
 use crate::workers::{
-    Event, JobCommand, JobId, JobKind, JobWorker, PlaybackCommand, PlaybackWorker, QueryCommand,
-    QueryWorker, RequestId, SoundChange, UpdateSignal, UpdateWorker,
+    Event, GenreWriteWorker, JobCommand, JobId, JobKind, JobWorker, PlaybackCommand,
+    PlaybackWorker, QueryCommand, QueryWorker, RequestId, SoundChange, UpdateSignal, UpdateWorker,
 };
 
 pub struct LibraryState {
     queries: QueryWorker,
     jobs: JobWorker,
     updates: UpdateWorker,
+    genre_writes: GenreWriteWorker,
     playback: PlaybackWorker,
     next_id: u64,
     navigation: Navigation,
@@ -92,6 +98,7 @@ pub struct LibraryState {
     search: Search,
     shown: Arc<Vec<ListedTrack>>,
     tag_colours: TagColours,
+    ignored_genres: Vec<String>,
     player: Player,
     last_rating: Option<Undoable>,
     teaching: Option<TeachRun>,
@@ -117,12 +124,14 @@ impl LibraryState {
         queries: QueryWorker,
         jobs: JobWorker,
         updates: UpdateWorker,
+        genre_writes: GenreWriteWorker,
         playback: PlaybackWorker,
     ) -> Self {
         Self {
             queries,
             jobs,
             updates,
+            genre_writes,
             playback,
             next_id: 0,
             navigation: Navigation::default(),
@@ -130,6 +139,7 @@ impl LibraryState {
             search: Search::default(),
             shown: Arc::default(),
             tag_colours: TagColours::default(),
+            ignored_genres: Vec::new(),
             player: Player::default(),
             last_rating: None,
             teaching: None,
@@ -470,7 +480,14 @@ impl LibraryState {
             } => self
                 .tag_readiness
                 .receive(request, assessment, examples_needed),
-            Event::Tags { tags, .. } => self.tag_colours.know(tags),
+            Event::Tags {
+                tags,
+                ignored_genres,
+                ..
+            } => {
+                self.tag_colours.know(tags);
+                self.ignored_genres = ignored_genres;
+            }
             Event::Unrated { request, songs } => {
                 let (reviewing, before) = (self.is_reviewing(), self.open_new_song());
                 self.new_songs
@@ -491,10 +508,14 @@ impl LibraryState {
             } => self.songs_to_teach(request, suggestions),
             Event::Labeled { outcome, .. } => self.labeled(outcome),
             Event::Playlists { request, playlists } => self.playlists.receive(request, playlists),
-            Event::Marked { request, outcome } => self.marked(request, outcome),
+            Event::Marked { request, outcome } => {
+                self.genre_writes.write_queued();
+                self.marked(request, outcome)
+            }
             Event::Unmarked {
                 label, withdrawn, ..
             } => {
+                self.genre_writes.write_queued();
                 self.inform(format!(
                     "No playlist teaches {label} now. {} no longer tagged {label}.",
                     match withdrawn {
@@ -524,6 +545,15 @@ impl LibraryState {
             Event::SoundChanged { .. } => self.sound_changed(),
             Event::SongDetails { request, details } => self.song_details_arrived(request, details),
             Event::Error { request, error } => self.query_failed(request, error),
+            Event::TagRenamed { from, to, .. } => self.tag_renamed(&from, to),
+            Event::TagDeleted { tag, songs, .. } => self.tag_deleted(&tag, songs),
+            Event::WritingGenres { songs } => self.inform(format!(
+                "Writing tags into the genre of {songs} songs' files…"
+            )),
+            Event::GenresWritten { report } => self.genres_written(report),
+            Event::GenreWritesFailed { error } => {
+                self.warn(format!("Could not write tags into genres: {error:#}"))
+            }
             Event::JobProgress { update, .. } => {
                 if let Some(job) = &mut self.running_job {
                     job.record(update);
@@ -564,6 +594,7 @@ impl LibraryState {
     fn rating_changed(&mut self) {
         self.refresh_selected_details();
         self.updates.send(UpdateSignal::Rated);
+        self.genre_writes.write_queued();
         self.refresh_tracks();
     }
 
@@ -649,6 +680,24 @@ impl LibraryState {
         self.notices.push(Notice::Info(message));
     }
 
+    fn warn(&mut self, message: String) {
+        self.notices.push(Notice::Error(message));
+    }
+
+    /// Files that could not be written are tried again on the next sync.
+    fn genres_written(&mut self, report: GenreWriteReport) {
+        let Some(first) = report.failed.first() else {
+            return;
+        };
+        let files = match report.failed.len() {
+            1 => format!("The genre of {} could not be written", first.path.display()),
+            count => format!("The genre of {count} files could not be written"),
+        };
+        self.warn(format!(
+            "{files}. Your tags are kept, and it is tried again on the next sync."
+        ));
+    }
+
     fn take_request_id(&mut self) -> RequestId {
         RequestId(self.take_id())
     }
@@ -686,6 +735,7 @@ mod tests {
                 events.clone(),
                 crate::workers::UpdateTiming::default(),
             ),
+            GenreWriteWorker::spawn(library(), events.clone()),
             PlaybackWorker::spawn(events),
         )
     }

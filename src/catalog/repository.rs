@@ -11,7 +11,9 @@ use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, 
 use std::collections::{BTreeMap, HashMap};
 
 use crate::catalog::dedup::SongKey;
+use crate::catalog::genre_write_queue::GenreWriteQueue;
 use crate::catalog::labels::{EventSource, Example, Fit, Label, LabelExamples, Provenance};
+use crate::catalog::tag_names::TagNames;
 use crate::catalog::track::{AudioSource, Track, TrackId, TrackTags};
 use crate::catalog::track_metadata::TrackMetadata;
 
@@ -267,6 +269,16 @@ impl<'a> CatalogRepository<'a> {
         Ok(())
     }
 
+    /// The genre field as it was last read from, or written to, the file.
+    pub fn set_genre(&self, track_id: TrackId, genre: &str) -> Result<()> {
+        let genre = Some(genre).filter(|genre| !genre.is_empty());
+        self.conn.execute(
+            "UPDATE tracks SET genre = ?2 WHERE id = ?1",
+            params![track_id, genre],
+        )?;
+        Ok(())
+    }
+
     pub fn record_file_hash(&self, track_id: TrackId, hash: &str) -> Result<()> {
         self.conn.execute(
             "UPDATE tracks SET file_hash = ?1, updated_at = datetime('now') WHERE id = ?2",
@@ -395,6 +407,17 @@ impl<'a> CatalogRepository<'a> {
     pub fn labels_in_creation_order(&self) -> Result<Vec<String>> {
         let mut stmt = self.conn.prepare(
             "SELECT label FROM track_labels GROUP BY label ORDER BY MIN(created_at), MIN(rowid)",
+        )?;
+        let rows = stmt.query_map([], |row| row.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Every label any track has held, including ones no track holds now.
+    pub fn labels_ever_held(&self) -> Result<Vec<String>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT label FROM label_events GROUP BY label
+             UNION SELECT label FROM track_labels GROUP BY label
+             UNION SELECT name FROM retired_tags",
         )?;
         let rows = stmt.query_map([], |row| row.get(0))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -529,6 +552,10 @@ impl<'a> CatalogRepository<'a> {
     /// has a row: whatever is there was put there first, and a rated row is
     /// already the answer. Returns whether the suggestion was stored.
     pub fn suggest(&self, track_id: TrackId, label: &str) -> Result<bool> {
+        // A deleted or renamed tag is not brought back by an older model.
+        if TagNames::new(self.conn).is_retired(label)? {
+            return Ok(false);
+        }
         self.insert_label(track_id, label, Provenance::Suggested, None)
     }
 
@@ -708,6 +735,10 @@ impl<'a> CatalogRepository<'a> {
              VALUES (?1, ?2, ?3, ?4)",
             params![track_id, label, provenance.as_str(), fit.map(Fit::value)],
         )?;
+        if provenance != Provenance::Suggested {
+            // A name given up is a tag again once a song is given it.
+            TagNames::new(self.conn).unretire(label)?;
+        }
         Ok(inserted > 0)
     }
 
@@ -788,7 +819,8 @@ impl<'a> CatalogRepository<'a> {
             "INSERT INTO label_events (track_id, label, fit, source) VALUES (?1, ?2, ?3, ?4)",
             params![track_id, label, fit.map(Fit::value), source.as_str()],
         )?;
-        Ok(())
+        // Whatever changed the label, the song's file genre must follow.
+        GenreWriteQueue::new(self.conn).enqueue(track_id)
     }
 
     /// Run `write` atomically, inside a caller's transaction or standing alone.

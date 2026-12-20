@@ -7,7 +7,7 @@ use curria::{HomePlaylistEntry, MarkOutcome, PlaylistKind};
 
 use super::tag_draft::AfterSaving;
 use super::tag_standing::SongCount;
-use super::{Answer, LibraryState, TagDraft, TagStanding, TeachWay};
+use super::{Answer, Area, LibraryState, TagDraft, TagStanding, TeachAction, TeachWay};
 use crate::workers::{JobKind, JobReport, QueryCommand, RequestId, UpdateSignal};
 
 impl LibraryState {
@@ -27,6 +27,11 @@ impl LibraryState {
         standings
     }
 
+    /// Genres the user chose not to make tags, with their songs.
+    pub fn ignored_genres(&self) -> Vec<super::IgnoredGenre> {
+        super::ignored_genres::ignored_genres(&self.ignored_genres, self.tracks.all())
+    }
+
     fn songs_by_tag(&self) -> HashMap<&str, SongCount> {
         let mut songs: HashMap<&str, SongCount> = HashMap::new();
         for label in self.tracks.all().iter().flat_map(|listed| &listed.labels) {
@@ -40,6 +45,11 @@ impl LibraryState {
     /// How many songs curria needs before it can check itself on a tag.
     pub fn examples_needed(&self) -> usize {
         self.tag_readiness.examples_needed()
+    }
+
+    /// The Yes answers `tag` needs to be ready, as far as curria knows.
+    pub fn yes_needed_for(&self, tag: &str) -> usize {
+        self.tag_readiness.yes_needed_for(tag)
     }
 
     pub fn refresh_readiness(&mut self) {
@@ -113,6 +123,69 @@ impl LibraryState {
 
     pub fn answer_for_tag(&mut self, song: TrackId, answer: Answer) {
         self.change_draft(|draft| draft.answer(song, answer));
+    }
+
+    /// Rename the personal tag open in the sidebar.
+    pub fn rename_open_tag(&mut self, to: &str) {
+        let Area::PersonalTag(from) = self.navigation.current().clone() else {
+            return;
+        };
+        let request = self.take_request_id();
+        self.queries.send(QueryCommand::RenameTag {
+            request,
+            from,
+            to: to.to_string(),
+        });
+    }
+
+    /// Delete the personal tag open in the sidebar. The UI asks first.
+    pub fn delete_open_tag(&mut self) {
+        let Area::PersonalTag(tag) = self.navigation.current().clone() else {
+            return;
+        };
+        let request = self.take_request_id();
+        self.queries.send(QueryCommand::DeleteTag { request, tag });
+    }
+
+    pub(super) fn tag_renamed(&mut self, from: &str, to: String) {
+        if self
+            .navigation
+            .is_open(&Area::PersonalTag(from.to_string()))
+        {
+            self.navigation.open(Area::PersonalTag(to.clone()));
+        }
+        self.inform(format!("{from} is now {to}."));
+        self.tag_names_changed();
+    }
+
+    pub(super) fn tag_deleted(&mut self, tag: &str, songs: usize) {
+        if self.navigation.is_open(&Area::PersonalTag(tag.to_string())) {
+            self.navigation.open(Area::Tags);
+        }
+        self.inform(format!("{tag} was taken off {}.", super::songs(songs)));
+        self.tag_names_changed();
+    }
+
+    /// Songs' genres follow, and the model learns the tags as they are now.
+    fn tag_names_changed(&mut self) {
+        self.genre_writes.write_queued();
+        self.updates.send(UpdateSignal::Rated);
+        self.refresh_tracks();
+        self.refresh_readiness();
+    }
+
+    pub fn select_for_tag(&mut self, song: TrackId) {
+        self.change_draft(|draft| draft.select(song));
+    }
+
+    /// Keys 1, 2 and 3 answer the selected song and move to the next one.
+    /// Returns whether the key did anything.
+    pub fn press_key_for_tag(&mut self, key: &str) -> bool {
+        let Some(TeachAction::Answer(answer)) = TeachAction::for_key(key) else {
+            return false;
+        };
+        self.change_draft(|draft| draft.answer_selected(answer));
+        true
     }
 
     pub fn teach_tag_more(&mut self) {

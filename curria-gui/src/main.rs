@@ -6,7 +6,7 @@ use curria_gui::look::SMALLEST_WINDOW;
 use curria_gui::state::LibraryState;
 use curria_gui::ui::MainWindow;
 use curria_gui::workers::{
-    Event, JobWorker, PlaybackWorker, QueryWorker, UpdateTiming, UpdateWorker,
+    Event, GenreWriteWorker, JobWorker, PlaybackWorker, QueryWorker, UpdateTiming, UpdateWorker,
 };
 use gpui_kit::{
     App, AppContext as _, Bounds, Entity, WeakEntity, WindowBounds, WindowOptions, px, size,
@@ -23,6 +23,7 @@ fn main() -> Result<()> {
         events.clone(),
         UpdateTiming::default(),
     );
+    let genre_writes = GenreWriteWorker::spawn(Library::open(&paths)?, events.clone());
     let playback = PlaybackWorker::spawn(events);
 
     gpui_kit::application()
@@ -32,7 +33,7 @@ fn main() -> Result<()> {
             curria_gui::ui::dress(cx).expect("failed to load the fonts");
             let sidebar_file = paths.db.with_extension("sidebar-collapsed");
             let state = cx.new(|_| {
-                let mut state = LibraryState::new(queries, jobs, updates, playback);
+                let mut state = LibraryState::new(queries, jobs, updates, genre_writes, playback);
                 state.remember_sidebar_in(sidebar_file);
                 state
             });

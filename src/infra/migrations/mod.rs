@@ -43,6 +43,8 @@ mod create_core_tables;
 mod create_embedding_tables;
 #[path = "202612190014_create_home_tables.rs"]
 mod create_home_tables;
+#[path = "202612191800_create_ignored_genres_table.rs"]
+mod create_ignored_genres_table;
 #[path = "202612190018_create_intensity_curve_table.rs"]
 mod create_intensity_curve_table;
 #[path = "202612190010_create_label_readiness_table.rs"]
@@ -51,6 +53,10 @@ mod create_label_readiness_table;
 mod create_label_score_table;
 #[path = "202612190017_create_muq_embedding_table.rs"]
 mod create_muq_embedding_table;
+#[path = "202612191801_create_pending_genre_writes_table.rs"]
+mod create_pending_genre_writes_table;
+#[path = "202612191802_create_retired_tags_table.rs"]
+mod create_retired_tags_table;
 #[path = "202612190023_create_set_tables.rs"]
 mod create_set_tables;
 #[path = "202612191700_create_sound_tag_tables.rs"]
@@ -204,6 +210,21 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 202612191700,
         name: "create_sound_tag_tables",
         run: create_sound_tag_tables::run,
+    },
+    Migration {
+        version: 202612191800,
+        name: "create_ignored_genres_table",
+        run: create_ignored_genres_table::run,
+    },
+    Migration {
+        version: 202612191801,
+        name: "create_pending_genre_writes_table",
+        run: create_pending_genre_writes_table::run,
+    },
+    Migration {
+        version: 202612191802,
+        name: "create_retired_tags_table",
+        run: create_retired_tags_table::run,
     },
 ];
 

@@ -6,13 +6,17 @@ use std::path::Path;
 
 use crate::catalog::approve_changes::ApproveChanges;
 use crate::catalog::choose_home::ChooseHome;
+use crate::catalog::delete_tag::DeleteTag;
 use crate::catalog::find_duplicates::FindDuplicates;
 use crate::catalog::home::HomeRepository;
+use crate::catalog::ignored_genres::IgnoredGenres;
 use crate::catalog::label_track::LabelTrack;
 use crate::catalog::list_home_playlists::ListHomePlaylists;
 use crate::catalog::list_tracks::ListTracks;
 use crate::catalog::mark_training_playlist::MarkTrainingPlaylist;
 use crate::catalog::playlists_from_folders::PlaylistsFromFolders;
+use crate::catalog::rename_tag::RenameTag;
+use crate::catalog::rewrite_genres::RewriteGenres;
 use crate::catalog::sync_library::SyncLibrary;
 use crate::catalog::unmark_training_playlist::UnmarkTrainingPlaylist;
 use crate::catalog::waiting_changes::{ChangeId, HomeChange, WaitingChanges};
@@ -111,6 +115,11 @@ impl Library {
         HomeRepository::new(self.db.conn())
     }
 
+    /// Genre tokens the user chose not to make tags.
+    pub fn ignored_genres(&self) -> IgnoredGenres<'_> {
+        IgnoredGenres::new(self.db.conn())
+    }
+
     pub fn embeddings(&self) -> EmbeddingRepository<'_> {
         EmbeddingRepository::new(self.db.conn())
     }
@@ -145,6 +154,19 @@ impl Library {
 
     pub fn choose_home(&self) -> ChooseHome<'_> {
         ChooseHome::new(&self.db)
+    }
+
+    pub fn rename_tag(&self) -> RenameTag<'_> {
+        RenameTag::new(&self.db)
+    }
+
+    pub fn delete_tag(&self) -> DeleteTag<'_> {
+        DeleteTag::new(&self.db)
+    }
+
+    /// Bring songs' file genres in step with their tags.
+    pub fn rewrite_genres(&self) -> RewriteGenres<'_> {
+        RewriteGenres::new(&self.db)
     }
 
     pub fn sync(&self) -> SyncLibrary<'_> {

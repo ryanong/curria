@@ -1,5 +1,6 @@
 //! The gpui views. Everything that depends on the toolkit lives here.
 
+mod answer_buttons;
 mod appearance;
 mod assets;
 mod choose_home;
@@ -25,6 +26,7 @@ mod song_details;
 mod song_list;
 mod sounds_screen;
 mod sources_screen;
+mod tag_actions;
 mod tag_chip;
 mod tag_songs;
 mod tag_tile;

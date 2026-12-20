@@ -67,13 +67,7 @@ impl LibraryState {
     /// for a sound tag.
     pub fn songs_in_open_area(&self) -> Arc<Vec<ListedTrack>> {
         let songs: Vec<ListedTrack> = match self.navigation.current() {
-            Area::PersonalTag(tag) => self
-                .tracks
-                .all()
-                .iter()
-                .filter(|song| has_tag(song, tag))
-                .cloned()
-                .collect(),
+            Area::PersonalTag(tag) => super::tag_songs::tag_songs(tag, self.tracks.all()),
             Area::SoundTag(_) => self
                 .sounds
                 .songs()
@@ -84,6 +78,18 @@ impl LibraryState {
             _ => return self.shown_tracks(),
         };
         Arc::new(songs)
+    }
+
+    /// Answer whether a song of the open personal tag has the tag.
+    pub fn answer_for_open_tag(&mut self, song: TrackId, answer: super::Answer) {
+        let Area::PersonalTag(tag) = self.navigation.current().clone() else {
+            return;
+        };
+        let Some(listed) = self.tracks.find(song) else {
+            return;
+        };
+        let path = listed.track.source.path.clone();
+        self.send_label(path, tag, Some(answer.fit()));
     }
 
     // ── The selected song ───────────────────────────────────────────────
@@ -167,12 +173,6 @@ impl LibraryState {
             self.select_set_song(song);
         }
     }
-}
-
-fn has_tag(song: &ListedTrack, tag: &str) -> bool {
-    song.labels
-        .iter()
-        .any(|label| label.name == tag && (label.is_positive() || label.is_partly()))
 }
 
 /// A sound tag as New songs shows it on a pill.

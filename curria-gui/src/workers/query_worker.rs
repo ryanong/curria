@@ -98,6 +98,15 @@ pub enum QueryCommand {
         request: RequestId,
         label: String,
     },
+    RenameTag {
+        request: RequestId,
+        from: String,
+        to: String,
+    },
+    DeleteTag {
+        request: RequestId,
+        tag: String,
+    },
     ReviewStanding {
         request: RequestId,
     },
@@ -363,8 +372,12 @@ impl Answerer {
             }
             QueryCommand::ListTags { request } => reply(
                 request,
-                library.catalog().labels_in_creation_order(),
-                |tags| Event::Tags { request, tags },
+                tags_and_ignored_genres(library),
+                |(tags, ignored_genres)| Event::Tags {
+                    request,
+                    tags,
+                    ignored_genres,
+                },
             ),
             QueryCommand::ListPlaylists { request } => {
                 reply(request, library.list_home_playlists().run(), |playlists| {
@@ -383,6 +396,20 @@ impl Answerer {
                     .run(&playlist, label.as_deref(), existing),
                 |outcome| Event::Marked { request, outcome },
             ),
+            QueryCommand::RenameTag { request, from, to } => {
+                reply(request, library.rename_tag().run(&from, &to), |to| {
+                    Event::TagRenamed { request, from, to }
+                })
+            }
+            QueryCommand::DeleteTag { request, tag } => {
+                reply(request, library.delete_tag().run(&tag), |songs| {
+                    Event::TagDeleted {
+                        request,
+                        tag,
+                        songs,
+                    }
+                })
+            }
             QueryCommand::UnmarkTrainingPlaylist { request, label } => reply(
                 request,
                 library.unmark_training_playlist().run(&label),
@@ -560,4 +587,11 @@ fn reply<T>(request: RequestId, result: Result<T>, into_event: impl FnOnce(T) ->
         Ok(value) => into_event(value),
         Err(error) => Event::Error { request, error },
     }
+}
+
+fn tags_and_ignored_genres(library: &Library) -> anyhow::Result<(Vec<String>, Vec<String>)> {
+    Ok((
+        library.catalog().labels_in_creation_order()?,
+        library.ignored_genres().all()?,
+    ))
 }

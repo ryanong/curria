@@ -96,6 +96,21 @@ fn star_rating(tag: &Tag) -> Option<i32> {
         .map(|popularimeter| i32::from(u8::from(popularimeter.rating)))
 }
 
+/// The genre tag of an audio file, or `None` when it has none or cannot be
+/// read. The file is the source of truth for genre, whatever the home.
+pub fn read_file_genre(path: &Path) -> Option<String> {
+    let tagged = lofty::read_from_path(path).ok()?;
+    let tag = tagged.primary_tag().or_else(|| tagged.first_tag())?;
+    tag.genre()
+        .map(|genre| genre.trim().to_string())
+        .filter(|genre| !genre.is_empty())
+}
+
+/// The file's genre, falling back to the one the home holds.
+pub(crate) fn genre_preferring_file(path: &Path, home_genre: Option<String>) -> Option<String> {
+    read_file_genre(path).or(home_genre)
+}
+
 /// Parse a year from a tag value, tolerating full dates like `1998-04-21`.
 fn parse_year(raw: &str) -> Option<i32> {
     let digits: String = raw

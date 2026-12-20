@@ -7,6 +7,7 @@ use rbox::masterdb::{DjmdContent, DjmdPlaylist, MasterDb, PlaylistType};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
+use crate::catalog::home::file_tags::genre_preferring_file;
 use crate::catalog::home::lexical_path::normalize;
 use crate::catalog::home::{
     HomeLibrary, HomePlaylistId, HomeSnapshot, HomeTrack, HomeTrackId, PartlyWritten, PlaylistKind,
@@ -303,7 +304,7 @@ impl Names {
             title: content.title.clone(),
             artist: lookup(&self.artists, &content.artist_id),
             album: lookup(&self.albums, &content.album_id),
-            genre: lookup(&self.genres, &content.genre_id),
+            genre: genre_preferring_file(&path, lookup(&self.genres, &content.genre_id)),
             year: content.release_year.filter(|y| *y > 0),
             track_number: content
                 .track_no

@@ -1,4 +1,5 @@
 use curria::catalog::TrackId;
+use curria::catalog::rewrite_genres::GenreWriteReport;
 use curria::sets::{Set, SetEntry};
 use curria::{
     ApprovalReport, Check, ChooseHomeReport, HomePlaylistEntry, LabelOutcome, LibraryStanding,
@@ -79,6 +80,8 @@ pub enum Event {
     Tags {
         request: RequestId,
         tags: Vec<String>,
+        /// Genre tokens the user chose not to make tags.
+        ignored_genres: Vec<String>,
     },
     Playlists {
         request: RequestId,
@@ -140,6 +143,28 @@ pub enum Event {
     /// A sound tag was saved, removed or switched for a song.
     SoundChanged {
         request: RequestId,
+    },
+    TagRenamed {
+        request: RequestId,
+        from: String,
+        to: String,
+    },
+    /// A tag was deleted from the songs that had it.
+    TagDeleted {
+        request: RequestId,
+        tag: String,
+        songs: usize,
+    },
+    /// Many songs' files are having their genre written.
+    WritingGenres {
+        songs: usize,
+    },
+    /// Queued genres were written. Files that failed wait for the next sync.
+    GenresWritten {
+        report: GenreWriteReport,
+    },
+    GenreWritesFailed {
+        error: anyhow::Error,
     },
     /// A query failed. The worker carries on with the next command.
     Error {

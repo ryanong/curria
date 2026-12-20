@@ -6,8 +6,10 @@ use anyhow::{Result, anyhow};
 use std::collections::{HashMap, HashSet};
 
 use crate::catalog::CatalogRepository;
+use crate::catalog::genre_labels::confirm_genre_labels;
 use crate::catalog::home::{HomeRepository, HomeSnapshot, HomeTrackId, SkippedEntry};
 use crate::catalog::repository::SyncOutcome;
+use crate::catalog::rewrite_genres::{GenreWriteReport, RewriteGenres};
 use crate::catalog::training_playlists::{TrainingPlaylistChange, reconcile_all};
 use crate::infra::db::Db;
 
@@ -25,6 +27,10 @@ pub struct SyncReport {
     pub playlists_read: usize,
     /// One entry per training playlist.
     pub training: Vec<TrainingPlaylistChange>,
+    /// Labels given or raised because a genre token names the tag.
+    pub genre_labels: usize,
+    /// Queued file genres written, or failed again, after the catalog synced.
+    pub genre_writes: GenreWriteReport,
 }
 
 pub struct SyncLibrary<'a> {
@@ -41,7 +47,9 @@ impl<'a> SyncLibrary<'a> {
             .home()?
             .ok_or_else(|| anyhow!("No home library chosen. Choose one before syncing."))?;
         let snapshot = location.open()?.read()?;
-        self.apply(&snapshot)
+        let mut report = self.apply(&snapshot)?;
+        report.genre_writes = RewriteGenres::new(self.db).retry_queued()?;
+        Ok(report)
     }
 
     /// Bring the catalog in step with `snapshot`, in one transaction.
@@ -67,6 +75,11 @@ impl<'a> SyncLibrary<'a> {
         let seen: HashSet<_> = catalog_ids.values().copied().collect();
         report.marked_absent = catalog.mark_absent_except(&seen)?;
         report.training = reconcile_all(&tx, snapshot, &catalog_ids)?;
+        let genres = snapshot.tracks.iter().filter_map(|track| {
+            let genre = track.metadata.genre.as_deref()?;
+            Some((catalog_ids[&track.id], genre))
+        });
+        report.genre_labels = confirm_genre_labels(&tx, genres)?;
         HomeRepository::new(&tx).record_read()?;
 
         tx.commit()?;

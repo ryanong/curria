@@ -227,3 +227,49 @@ fn answers_given_before_choosing_a_playlist_are_kept() {
     app.until_step(TagStep::Created);
     assert_eq!(app.fit_of("example", NEW_TAG), Some(5));
 }
+
+// ── Answering with keys ─────────────────────────────────────────────────
+
+impl App {
+    /// Describe the tag and wait for the closest songs.
+    fn described(name: &str, songs: &[&str]) -> Self {
+        let mut app = Self::teaching_new_tag(name, songs);
+        app.state.describe_tag("warm and slow");
+        app.until(|state| {
+            state
+                .tag_draft()
+                .is_some_and(|draft| draft.shown_songs().len() > 2)
+        });
+        app
+    }
+
+    fn shown(&self, nth: usize) -> TrackId {
+        self.state.tag_draft().unwrap().shown_songs()[nth]
+    }
+}
+
+#[test]
+fn key_2_answers_the_selected_song_partly_and_selects_the_next() {
+    let mut app = App::described("keys", &["one", "two", "three", "four"]);
+    let (third, fourth) = (app.shown(2), app.shown(3));
+    app.state.select_for_tag(third);
+
+    app.state.press_key_for_tag("2");
+
+    let draft = app.state.tag_draft().unwrap();
+    assert_eq!(draft.answer_for(third), Some(Answer::Partly));
+    assert_eq!(draft.selected(), Some(fourth));
+}
+
+#[test]
+fn keys_1_and_3_answer_yes_and_no() {
+    let mut app = App::described("keys-yes-no", &["one", "two", "three"]);
+    let (first, second) = (app.shown(0), app.shown(1));
+
+    app.state.press_key_for_tag("1");
+    app.state.press_key_for_tag("3");
+
+    let draft = app.state.tag_draft().unwrap();
+    assert_eq!(draft.answer_for(first), Some(Answer::Yes));
+    assert_eq!(draft.answer_for(second), Some(Answer::No));
+}

@@ -2,19 +2,19 @@
 
 ## 1. Genre tokens
 
-- [ ] 1.1 Add a genre token parser (split on `;` `,` `/`, trim, case-fold key, join with `; `) and verify unit tests for mixed separators, empty tokens and case
-- [ ] 1.2 Add the ignored-genres table and repository methods, and verify with a migration test and repository tests
+- [x] 1.1 Add a genre token parser (split on `;` `,` `/`, trim, case-fold key, join with `; `) and verify unit tests for mixed separators, empty tokens and case
+- [x] 1.2 Add the ignored-genres table and repository methods, and verify with a migration test and repository tests
 
 ## 2. Genre from files on sync
 
-- [ ] 2.1 Read genre from the audio file for every home kind, falling back to the home's value, and verify the Rekordbox stale-genre scenario in `tests/`
-- [ ] 2.2 On sync, give confirmed labels for tokens matching tags and skip ignored tokens, and verify with a sync integration test
+- [x] 2.1 Read genre from the audio file for every home kind, falling back to the home's value, and verify the Rekordbox stale-genre scenario in `tests/`
+- [x] 2.2 On sync, give confirmed labels for tokens matching tags and skip ignored tokens, and verify with a sync integration test
 
 ## 3. Genre write-back
 
-- [ ] 3.1 Write only the genre tag with lofty via temp file and rename, and verify round-trip tests on mp3, m4a, flac, aiff and wav fixtures keep other tags and audio intact
-- [ ] 3.2 Rewrite genre from a song's tags (add or remove tag names, keep other tokens in order) and verify the add, remove and duplicate-copy scenarios
-- [ ] 3.3 Add a background genre-write queue triggered by every label change, including undo, with pending retry on sync, and verify a failed write is retried and undo restores genre
+- [x] 3.1 Write only the genre tag with lofty via temp file and rename, and verify round-trip tests on mp3, m4a, flac, aiff and wav fixtures keep other tags and audio intact
+- [x] 3.2 Rewrite genre from a song's tags (add or remove tag names, keep other tokens in order) and verify the add, remove and duplicate-copy scenarios
+- [x] 3.3 Add a background genre-write queue triggered by every label change, including undo, with pending retry on sync, and verify a failed write is retried and undo restores genre
 - [ ] 3.4 On sync, queue differing file genres as changes waiting for approval (see `sources-update-and-approvals`), and write approved ones into a Rekordbox home via `rbox` with backup and readiness, and verify the waiting, Rekordbox-closed and app-open scenarios against a fixture DB
 - [ ] 3.5 On sync, rewrite only the `GENRE` attribute of differing Traktor entries (needs `add-traktor-home`), and verify a byte-for-byte test that nothing else in the fixture collection changes
 - [ ] 3.6 Update the library-sync docs and the Sources screen copy so playlist approval no longer implies it is the only home write

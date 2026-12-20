@@ -1,7 +1,7 @@
 //! The songs of the personal tag or sound tag open in the sidebar, in the
 //! same table as Library.
 
-use gpui_kit::base::v_flex;
+use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::component::table::{DataTable, TableState};
 use gpui_kit::component::{Sizable as _, Size};
 use gpui_kit::{
@@ -10,13 +10,15 @@ use gpui_kit::{
 };
 
 use crate::look::{self, PAGE_MARGIN, TEXT_MUTED};
-use crate::state::{LibraryState, songs};
+use crate::state::{Area, LibraryState, songs};
 use crate::ui::song_list::{HEADER_HEIGHT, ROW_HEIGHT, SongList};
+use crate::ui::tag_actions::TagActions;
 use crate::ui::words::headline;
 
 pub struct TagSongs {
     state: Entity<LibraryState>,
     table: Entity<TableState<SongList>>,
+    actions: Entity<TagActions>,
     _state_changes: Subscription,
 }
 
@@ -30,6 +32,7 @@ impl TagSongs {
         });
         let state_changes = cx.observe(&state, |this, _, cx| this.show_latest_songs(cx));
         Self {
+            actions: cx.new(|cx| TagActions::new(state.clone(), window, cx)),
             state,
             table,
             _state_changes: state_changes,
@@ -37,14 +40,23 @@ impl TagSongs {
     }
 
     fn show_latest_songs(&mut self, cx: &mut Context<Self>) {
-        let songs = self.state.read(cx).songs_in_open_area();
+        let state = self.state.read(cx);
+        let songs = state.songs_in_open_area();
+        let answering = match state.navigation().current() {
+            Area::PersonalTag(tag) => Some(tag.clone()),
+            _ => None,
+        };
         self.table.update(cx, |table, cx| {
-            if table.delegate().shows_the_same(&songs) {
-                cx.notify();
-                return;
-            }
+            table.delegate_mut().answer(answering);
+            // The same songs may stand at new answers, so they are taken
+            // either way; only a different list is laid out again.
+            let same = table.delegate().shows_the_same(&songs);
             table.delegate_mut().show(songs);
-            table.refresh(cx);
+            if same {
+                cx.notify();
+            } else {
+                table.refresh(cx);
+            }
         });
         cx.notify();
     }
@@ -64,13 +76,20 @@ impl Render for TagSongs {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let state = self.state.read(cx);
         let name = state.navigation().current().name();
-        let count = state.songs_in_open_area().len();
+        let about = about_the_tag(state);
         v_flex()
             .size_full()
             .px(px(PAGE_MARGIN))
             .pt(px(20.))
-            .child(headline(name, look::size::BRAND * 1.5))
-            .child(div().text_color(rgb(TEXT_MUTED)).child(songs(count)))
+            .child(
+                h_flex()
+                    .justify_between()
+                    .items_end()
+                    .gap(px(24.))
+                    .child(headline(name, look::size::BRAND * 1.5))
+                    .child(self.actions.clone()),
+            )
+            .child(div().text_color(rgb(TEXT_MUTED)).child(about))
             .child(
                 div().flex_1().min_h_0().mt(px(14.)).child(
                     DataTable::new(&self.table)
@@ -81,4 +100,22 @@ impl Render for TagSongs {
                 ),
             )
     }
+}
+
+/// How many songs a personal tag has and how well it is known; for a sound
+/// tag, how many songs it has.
+fn about_the_tag(state: &LibraryState) -> String {
+    let Area::PersonalTag(tag) = state.navigation().current() else {
+        return songs(state.songs_in_open_area().len());
+    };
+    let standings = state.tag_standings();
+    let Some(standing) = standings.iter().find(|standing| &standing.tag == tag) else {
+        return songs(0);
+    };
+    format!(
+        "{} · {}. {}",
+        songs(standing.songs.clear),
+        standing.status.words(),
+        standing.explanation
+    )
 }

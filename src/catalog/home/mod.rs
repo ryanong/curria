@@ -2,6 +2,7 @@
 //! owns the user's audio files and playlists. Curria reads it through a
 //! [`HomeLibrary`] adapter and writes back only playlist membership.
 
+pub mod file_genre;
 pub mod file_tags;
 pub(crate) mod lexical_path;
 pub mod location;

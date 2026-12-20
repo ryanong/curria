@@ -5,13 +5,14 @@ use std::rc::Rc;
 use curria::catalog::TrackId;
 use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, App, Entity, FontWeight, IntoElement, ParentElement as _, SharedString,
-    Styled as _, div, px, rgb,
+    AnyElement, App, Entity, FocusHandle, FontWeight, InteractiveElement as _, IntoElement,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, div,
+    prelude::FluentBuilder as _, px, rgb,
 };
 
 use crate::look::{
-    self, ACCENT, BACKGROUND, ON_ACCENT, ON_PARTLY, PARTLY, RAISED, Rgb, TEXT, TEXT_MUTED,
-    TEXT_SOFT,
+    self, ACCENT, BACKGROUND, ON_ACCENT, ON_PARTLY, PARTLY, RAISED, Rgb, SELECTED, TEXT,
+    TEXT_MUTED, TEXT_SOFT,
 };
 use crate::state::{Answer, LibraryState, TagDraft, TrackRow};
 use crate::ui::controls::{PlayButton, filled_button, plain_button};
@@ -23,13 +24,18 @@ const ANSWERS: [(&str, Answer, Rgb, Rgb); 3] = [
     ("No", Answer::No, TEXT, BACKGROUND),
 ];
 
-pub fn closest_songs(state: &Entity<LibraryState>, draft: &TagDraft, cx: &App) -> AnyElement {
+pub fn closest_songs(
+    state: &Entity<LibraryState>,
+    draft: &TagDraft,
+    focus: &FocusHandle,
+    cx: &App,
+) -> AnyElement {
     let library = state.read(cx);
     let rows: Vec<_> = draft
         .shown_songs()
         .iter()
         .filter_map(|id| library.tracks().find(*id))
-        .map(|listed| song_row(state, &TrackRow::of(listed), draft, cx))
+        .map(|listed| song_row(state, &TrackRow::of(listed), draft, focus, cx))
         .collect();
     let more = draft.has_more_songs().then(|| {
         let state = state.clone();
@@ -53,10 +59,22 @@ fn song_row(
     state: &Entity<LibraryState>,
     row: &TrackRow,
     draft: &TagDraft,
+    focus: &FocusHandle,
     cx: &App,
 ) -> AnyElement {
+    let (id, select, focus) = (row.id, state.clone(), focus.clone());
+    let selected = draft.selected() == Some(id);
     h_flex()
+        .id(element_id("closest", id))
         .flex_none()
+        .px(px(8.))
+        .rounded(px(10.))
+        .when(selected, |row| row.bg(rgb(SELECTED)))
+        .cursor_pointer()
+        .on_click(move |_, window, cx| {
+            window.focus(&focus, cx);
+            change(&select, cx, |state| state.select_for_tag(id));
+        })
         .min_h(px(52.))
         .py(px(4.))
         .gap(px(14.))

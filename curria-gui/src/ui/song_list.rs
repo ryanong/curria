@@ -12,8 +12,9 @@ use gpui_kit::{
 use crate::look::{
     self, ACCENT, ON_ACCENT, RAISED, SELECTED, SURFACE, TEXT, TEXT_MUTED, TEXT_SOFT,
 };
-use crate::state::{LibraryState, TrackRow};
+use crate::state::{LibraryState, TrackRow, answer_for};
 use crate::track_column::{Sorting, TrackColumn};
+use crate::ui::answer_buttons::{OnAnswer, answer_buttons};
 use crate::ui::controls::{PlayButton, outlined_button};
 use crate::ui::set_drag::{DragPreview, DraggedSong};
 use crate::ui::shape::{IntensityShape, Pick, Progress};
@@ -99,6 +100,8 @@ pub struct SongList {
     order: Vec<usize>,
     sorting: Option<Sorting>,
     width: f32,
+    /// The personal tag whose songs are answered in place of their tags.
+    answering: Option<String>,
 }
 
 impl SongList {
@@ -110,7 +113,13 @@ impl SongList {
             order: Vec::new(),
             sorting: None,
             width: 0.0,
+            answering: None,
         }
+    }
+
+    /// Answer `tag` for each song where its tags would be, or show tags again.
+    pub fn answer(&mut self, tag: Option<String>) {
+        self.answering = tag;
     }
 
     pub fn is_showing(&self, tracks: &Arc<Vec<ListedTrack>>) -> bool {
@@ -257,6 +266,29 @@ impl SongList {
             .into_any_element()
     }
 
+    fn answers(&self, tag: &str, row_ix: usize, cx: &App) -> AnyElement {
+        let row = self.row(row_ix);
+        let song = &self.tracks[self.order[row_ix]];
+        let state = self.state.clone();
+        let on_answer: OnAnswer = Rc::new(move |song, answer, cx| {
+            state.update(cx, |state, cx| {
+                state.answer_for_open_tag(song, answer);
+                cx.notify();
+            })
+        });
+        div()
+            .flex()
+            .gap_x(px(4.))
+            .children(answer_buttons(
+                row.id,
+                &row.title,
+                answer_for(song, tag),
+                &on_answer,
+                cx,
+            ))
+            .into_any_element()
+    }
+
     /// Two tags at most, as small pills, so every row is the same height.
     fn feel(&self, row: &TrackRow, cx: &App) -> AnyElement {
         let colours = self.state.read(cx).tag_colours();
@@ -317,6 +349,15 @@ impl TableDelegate for SongList {
         _: &mut Window,
         cx: &mut Context<TableState<Self>>,
     ) -> impl IntoElement {
+        if let (Place::Feel, Some(tag)) = (Place::ALL[col_ix], &self.answering) {
+            return div()
+                .size_full()
+                .flex()
+                .items_center()
+                .text_size(px(look::size::SMALL))
+                .text_color(rgb(TEXT_MUTED))
+                .child(format!("Feels {tag}?"));
+        }
         let buttons: Vec<_> = Place::ALL[col_ix]
             .sorts_by()
             .iter()
@@ -387,7 +428,10 @@ impl TableDelegate for SongList {
         match Place::ALL[col_ix] {
             Place::Play => cell.child(self.play_button(row, cx)),
             Place::Song => cell.child(self.song(row)),
-            Place::Feel => cell.child(self.feel(row, cx)),
+            Place::Feel => match &self.answering {
+                Some(tag) => cell.child(self.answers(tag, row_ix, cx)),
+                None => cell.child(self.feel(row, cx)),
+            },
             Place::Shape => cell.child(self.shape(row, cx)),
             Place::Key => cell
                 .text_size(px(look::size::SMALL))

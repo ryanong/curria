@@ -4,6 +4,7 @@
 
 mod channel_progress;
 mod events;
+mod genre_write_worker;
 mod job_worker;
 mod playback_worker;
 mod query_worker;
@@ -12,6 +13,7 @@ mod update_worker;
 
 pub use channel_progress::{CancelFlag, ChannelProgress};
 pub use events::{Event, JobId, JobReport, JobUpdate, RequestId};
+pub use genre_write_worker::GenreWriteWorker;
 pub use job_worker::{JobCommand, JobKind, JobWorker};
 pub use playback_worker::{PlaybackCommand, PlaybackWorker};
 pub use query_worker::{ChosenHome, QueryCommand, QueryWorker, SoundChange};

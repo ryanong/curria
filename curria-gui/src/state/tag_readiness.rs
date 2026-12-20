@@ -56,6 +56,15 @@ impl TagReadiness {
         self.examples_needed
     }
 
+    /// The Yes answers a tag needs: what its learning curve found enough
+    /// once it has been tested, the readiness bar's starting number before.
+    pub fn yes_needed_for(&self, tag: &str) -> usize {
+        self.curve_findings
+            .get(tag)
+            .and_then(|findings| findings.sufficient_count)
+            .unwrap_or(self.examples_needed)
+    }
+
     pub fn evidence_for(&self, tag: &str) -> Evidence<'_> {
         Evidence {
             verdict: self.verdicts.get(tag),
@@ -70,4 +79,35 @@ fn by_label(verdicts: Vec<ReadinessVerdict>) -> HashMap<String, ReadinessVerdict
         .into_iter()
         .map(|verdict| (verdict.label.clone(), verdict))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use curria::modeling::readiness::Trend;
+
+    #[test]
+    fn an_untested_tag_needs_the_bars_starting_number() {
+        let readiness = TagReadiness::default();
+
+        assert_eq!(
+            readiness.yes_needed_for("FLOWING"),
+            ReadinessBar::default().min_examples
+        );
+    }
+
+    #[test]
+    fn a_tested_tag_needs_what_its_learning_curve_found() {
+        let mut readiness = TagReadiness::default();
+        readiness.curve_findings.insert(
+            "FLOWING".into(),
+            CurveFindings {
+                trend: Trend::StillClimbing,
+                sufficient_count: Some(80),
+                measured_at: String::new(),
+            },
+        );
+
+        assert_eq!(readiness.yes_needed_for("FLOWING"), 80);
+    }
 }

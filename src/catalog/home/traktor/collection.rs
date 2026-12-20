@@ -1,5 +1,6 @@
 //! Reading the tracks in an NML file's `COLLECTION`.
 
+use crate::catalog::home::file_tags::genre_preferring_file;
 use crate::catalog::home::traktor::location::TraktorLocation;
 use crate::catalog::home::traktor::nml::Element;
 use crate::catalog::home::{HomeSnapshot, HomeTrack, HomeTrackId, SkipReason, SkippedEntry};
@@ -71,7 +72,7 @@ fn metadata(entry: &Element, path: &std::path::Path) -> TrackMetadata {
         artist: text(Some(entry), "ARTIST"),
         album: text(album, "TITLE"),
         track_number: number(album, "TRACK").map(|n| n as i32).filter(|n| *n > 0),
-        genre: text(info, "GENRE"),
+        genre: genre_preferring_file(path, text(info, "GENRE")),
         key: text(info, "KEY"),
         year: text(info, "RELEASE_DATE")
             .and_then(|date| date.split('/').next()?.parse().ok())

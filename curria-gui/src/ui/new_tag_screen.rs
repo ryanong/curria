@@ -6,9 +6,9 @@ use gpui_kit::component::Disableable as _;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled,
-    Subscription, Task, Window, div, px, rgb,
+    AnyElement, App, AppContext as _, Context, Entity, FocusHandle, FontWeight,
+    InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Render, SharedString,
+    StatefulInteractiveElement as _, Styled, Subscription, Task, Window, div, px, rgb,
 };
 
 use crate::look::{
@@ -31,6 +31,8 @@ pub struct NewTagScreen {
     name: Entity<InputState>,
     description: Entity<InputState>,
     search_after_pause: Option<Task<()>>,
+    /// Held by the song list, so number keys answer the selected song.
+    songs_focus: FocusHandle,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -55,6 +57,7 @@ impl NewTagScreen {
             name,
             description,
             search_after_pause: None,
+            songs_focus: cx.focus_handle(),
             _subscriptions: subscriptions,
         }
     }
@@ -112,6 +115,16 @@ impl NewTagScreen {
                 self.search(cx);
             }
             _ => {}
+        }
+    }
+
+    /// Keys reach the list only while it, not the description, has focus.
+    fn on_songs_key(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        let pressed = event.keystroke.key.clone();
+        let mut answered = false;
+        self.change(cx, |state| answered = state.press_key_for_tag(&pressed));
+        if answered {
+            cx.stop_propagation();
         }
     }
 
@@ -220,7 +233,7 @@ impl NewTagScreen {
     }
 
     fn render_progress(&self, draft: &TagDraft, cx: &App) -> impl IntoElement + use<> {
-        let needed = self.state.read(cx).examples_needed();
+        let needed = self.state.read(cx).yes_needed_for(draft.tag());
         let yes = draft.count(Answer::Yes);
         let (count, hint) = if yes < needed {
             (
@@ -294,7 +307,9 @@ impl NewTagScreen {
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
-                    .child(closest_songs(&self.state, draft, cx)),
+                    .track_focus(&self.songs_focus)
+                    .on_key_down(cx.listener(Self::on_songs_key))
+                    .child(closest_songs(&self.state, draft, &self.songs_focus, cx)),
             )
             .into_any_element()
     }

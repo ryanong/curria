@@ -664,6 +664,44 @@ mod rekordbox_home {
     }
 
     #[test]
+    fn rekordbox_genre_comes_from_the_file_when_the_database_is_older() {
+        use lofty::config::WriteOptions;
+        use lofty::file::AudioFile;
+        use lofty::file::TaggedFileExt;
+        use lofty::tag::Accessor;
+        let (master_db, backups) = fixture_library("v6", "stale-genre");
+        let file = master_db
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .join("Music/253529738.mp3");
+        std::fs::copy("tests/fixtures/audio/tone.mp3", &file).unwrap();
+        let mut tagged = lofty::read_from_path(&file).unwrap();
+        tagged
+            .primary_tag_mut()
+            .unwrap()
+            .set_genre("House; FLOWING".into());
+        tagged.save_to_path(&file, WriteOptions::default()).unwrap();
+        MasterDb::new(&master_db)
+            .unwrap()
+            .update_content_genre("253529738", "House")
+            .unwrap();
+
+        let snapshot = RekordboxHome::open(&master_db, &backups)
+            .unwrap()
+            .read()
+            .unwrap();
+
+        let track = snapshot
+            .tracks
+            .iter()
+            .find(|t| t.id.0 == "253529738")
+            .unwrap();
+        assert_eq!(track.metadata.genre.as_deref(), Some("House; FLOWING"));
+    }
+
+    #[test]
     fn rekordbox_tracks_are_identified_by_content_id() {
         let (master_db, backups) = fixture_library("v6", "content-id");
 
@@ -1640,4 +1678,58 @@ mod traktor_home {
 
         assert_eq!(std::fs::read_dir(&backups).unwrap().count(), 10);
     }
+}
+
+// ── Genre tokens on sync ────────────────────────────────────────────────
+
+/// An audio file at `path` whose genre tag is `genre`.
+fn song_with_genre(path: &Path, genre: &str) {
+    use lofty::config::WriteOptions;
+    use lofty::file::{AudioFile, TaggedFileExt};
+    use lofty::tag::Accessor;
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::copy("tests/fixtures/audio/tone.mp3", path).unwrap();
+    let mut tagged = lofty::read_from_path(path).unwrap();
+    tagged.primary_tag_mut().unwrap().set_genre(genre.into());
+    tagged.save_to_path(path, WriteOptions::default()).unwrap();
+}
+
+#[test]
+fn a_genre_token_naming_a_tag_gives_a_confirmed_label() {
+    let root = home_root("genre-label");
+    song_with_genre(&root.join("Music/tagged.mp3"), "Deep House; flowing");
+    write_file(&root.join("Music/example.mp3"), "");
+    let library = library_at_home(&root);
+    library.sync().run().unwrap();
+    let example = catalog_id(&library, "example.mp3");
+    library
+        .catalog()
+        .assign(example, "FLOWING", fit(5))
+        .unwrap();
+
+    library.sync().run().unwrap();
+
+    assert_eq!(
+        fit_of(&library, "tagged.mp3", "FLOWING"),
+        Some(Fit::SEED.value())
+    );
+}
+
+#[test]
+fn an_ignored_genre_token_gives_no_label() {
+    let root = home_root("genre-ignored");
+    song_with_genre(&root.join("Music/tagged.mp3"), "Electronic");
+    write_file(&root.join("Music/example.mp3"), "");
+    let library = library_at_home(&root);
+    library.sync().run().unwrap();
+    let example = catalog_id(&library, "example.mp3");
+    library
+        .catalog()
+        .assign(example, "Electronic", fit(5))
+        .unwrap();
+    library.ignored_genres().ignore("Electronic").unwrap();
+
+    library.sync().run().unwrap();
+
+    assert_eq!(fit_of(&library, "tagged.mp3", "Electronic"), None);
 }

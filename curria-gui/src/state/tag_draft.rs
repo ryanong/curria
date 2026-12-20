@@ -59,6 +59,8 @@ pub struct TagDraft {
     closest: Vec<TrackId>,
     searchable: bool,
     shown: usize,
+    /// The song the number keys answer.
+    selected: Option<TrackId>,
     answers: Answers,
     saved: Answers,
     saving: Option<(RequestId, AfterSaving)>,
@@ -83,6 +85,7 @@ impl TagDraft {
             closest: Vec::new(),
             searchable: true,
             shown: SONGS_PER_PAGE,
+            selected: None,
             answers: Answers::new(),
             saved: Answers::new(),
             saving: None,
@@ -142,6 +145,10 @@ impl TagDraft {
 
     pub fn has_more_songs(&self) -> bool {
         self.shown < self.closest.len()
+    }
+
+    pub fn selected(&self) -> Option<TrackId> {
+        self.selected
     }
 
     pub fn answer_for(&self, song: TrackId) -> Option<Answer> {
@@ -266,6 +273,7 @@ impl TagDraft {
         self.closest = songs;
         self.searchable = searchable;
         self.shown = SONGS_PER_PAGE;
+        self.selected = self.closest.first().copied();
     }
 
     pub fn show_more_songs(&mut self) {
@@ -281,6 +289,28 @@ impl TagDraft {
             self.answers.remove(&song);
         } else {
             self.answers.insert(song, answer);
+        }
+    }
+
+    pub fn select(&mut self, song: TrackId) {
+        self.selected = Some(song);
+    }
+
+    /// Answer the selected song and select the one after it, showing more
+    /// songs when it was the last shown.
+    pub fn answer_selected(&mut self, answer: Answer) {
+        let Some(song) = self.selected else { return };
+        if self.is_saving() {
+            return;
+        }
+        self.answers.insert(song, answer);
+        let place = self.closest.iter().position(|shown| *shown == song);
+        let Some(next) = place.and_then(|place| self.closest.get(place + 1)).copied() else {
+            return;
+        };
+        self.selected = Some(next);
+        if !self.shown_songs().contains(&next) {
+            self.show_more_songs();
         }
     }
 
@@ -414,6 +444,35 @@ mod tests {
 
         assert!(draft.shown_songs().is_empty());
         assert!(draft.is_searching());
+    }
+
+    #[test]
+    fn the_closest_song_is_selected_first() {
+        let draft = taught(3);
+
+        assert_eq!(draft.selected(), Some(TrackId(1)));
+    }
+
+    #[test]
+    fn answering_the_selected_song_selects_the_next() {
+        let mut draft = taught(4);
+        draft.select(TrackId(3));
+
+        draft.answer_selected(Answer::Partly);
+
+        assert_eq!(draft.answer_for(TrackId(3)), Some(Answer::Partly));
+        assert_eq!(draft.selected(), Some(TrackId(4)));
+    }
+
+    #[test]
+    fn answering_the_last_shown_song_shows_more() {
+        let mut draft = taught(12);
+        draft.select(TrackId(10));
+
+        draft.answer_selected(Answer::Yes);
+
+        assert_eq!(draft.shown_songs().len(), 12);
+        assert_eq!(draft.selected(), Some(TrackId(11)));
     }
 
     #[test]
