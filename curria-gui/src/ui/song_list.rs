@@ -246,7 +246,13 @@ impl SongList {
             .into_any_element()
     }
 
-    fn song(&self, row: &TrackRow) -> AnyElement {
+    fn song(&self, row: &TrackRow, cx: &App) -> AnyElement {
+        let reason = self
+            .state
+            .read(cx)
+            .search()
+            .reason_for(row.id)
+            .map(str::to_string);
         div()
             .w_full()
             .min_w_0()
@@ -263,6 +269,13 @@ impl SongList {
                     .text_color(rgb(TEXT_MUTED))
                     .child(row.artist.clone()),
             )
+            .children(reason.map(|reason| {
+                div()
+                    .truncate()
+                    .text_size(px(look::size::SMALL))
+                    .text_color(rgb(TEXT_SOFT))
+                    .child(reason)
+            }))
             .into_any_element()
     }
 
@@ -427,7 +440,7 @@ impl TableDelegate for SongList {
             .text_color(rgb(TEXT));
         match Place::ALL[col_ix] {
             Place::Play => cell.child(self.play_button(row, cx)),
-            Place::Song => cell.child(self.song(row)),
+            Place::Song => cell.child(self.song(row, cx)),
             Place::Feel => match &self.answering {
                 Some(tag) => cell.child(self.answers(tag, row_ix, cx)),
                 None => cell.child(self.feel(row, cx)),

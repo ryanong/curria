@@ -117,6 +117,23 @@ impl Toolbar {
             .collect()
     }
 
+    /// What the latest search looked for and left out, under the box.
+    fn render_interpretation(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let lines = self.state.read(cx).search().interpretation();
+        if lines.is_empty() {
+            return None;
+        }
+        Some(
+            div()
+                .mt(px(6.))
+                .truncate()
+                .text_size(px(look::size::SMALL))
+                .text_color(rgb(TEXT_MUTED))
+                .child(lines.join(" · "))
+                .into_any_element(),
+        )
+    }
+
     fn render_search_status(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let search = self.state.read(cx).search();
         if !search.is_active() {
@@ -159,6 +176,7 @@ impl Render for Toolbar {
             .flex_none()
             .child(div().truncate().text_color(rgb(TEXT_MUTED)).child(HINT))
             .child(self.render_search_box())
+            .children(self.render_interpretation(cx))
             .child(
                 h_flex()
                     .flex_wrap()

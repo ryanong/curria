@@ -405,3 +405,28 @@ fn a_sound_tag_follows_its_songs_files_from_save_through_a_new_song_to_removal()
         (Some("Tribal".into()), Some("Tribal".into()))
     );
 }
+
+#[test]
+fn a_search_hit_lists_the_saved_sound_tags_it_has() {
+    let library = Library::in_memory().unwrap();
+    add_song(&library, "drummed", [0.9, 0.0, 0.436]);
+    let sound_tags = sound_tags(&library);
+    sound_tags.save("tribal drums").unwrap();
+    sound_tags.save("piano").unwrap();
+
+    let report = library
+        .search()
+        .run_with_encoding(
+            &encode,
+            "drums",
+            10,
+            &curria::search::SearchFilters::default(),
+            curria::search::RankMode::MeanPool,
+        )
+        .unwrap();
+
+    let curria::SearchOutcome::Ranked(hits) = report.outcome else {
+        panic!("expected ranked hits");
+    };
+    assert_eq!(hits[0].sound_tags, ["tribal drums"]);
+}

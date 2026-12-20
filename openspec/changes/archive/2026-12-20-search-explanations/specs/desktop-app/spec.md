@@ -12,5 +12,5 @@ The app MUST let the user enter a free-text query and show ranked semantic searc
 - **THEN** the app shows it looked for "warm tribal drums" and that songs with vocals rank lower
 
 #### Scenario: Reason per hit
-- **WHEN** a hit matched mostly on its drums and has no voice
-- **THEN** its row says so in a few words
+- **WHEN** the user searches "warm drums -vocals", where "tribal drums" and "vocals" are saved sound tags, and a hit has "tribal drums"
+- **THEN** its row says in a few words how alike it is, that it has tribal drums and no vocals, and its tempo and key where they are known

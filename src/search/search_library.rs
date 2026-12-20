@@ -1,7 +1,7 @@
 //! Semantic search: rank the library against a natural-language query.
 
 use anyhow::{Result, bail};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use crate::catalog::{CatalogRepository, Label, Track, TrackId};
 use crate::embedding::encoder::{ClapTextEncoder, describe_device, detect_device};
@@ -28,6 +28,8 @@ pub struct SearchHit {
     /// Mean pairwise similarity between the track's chunks; `None` where
     /// undefined.
     pub homogeneity: Option<f32>,
+    /// The saved sound tags the track has.
+    pub sound_tags: Vec<String>,
 }
 
 /// What a search found.
@@ -233,16 +235,32 @@ impl<'a> SearchLibrary<'a> {
         Ok(UnwantedSounds::from_similarities(&similarities))
     }
 
+    /// Each saved sound tag with its songs.
+    fn sound_tag_members(&self) -> Result<Vec<(String, BTreeSet<TrackId>)>> {
+        let sound_tags = self.sound_tags();
+        sound_tags
+            .saved()?
+            .into_iter()
+            .map(|term| Ok((term.clone(), sound_tags.members(&term)?)))
+            .collect()
+    }
+
     fn hits(
         &self,
         results: Vec<SearchResult>,
         computed: &mut HashMap<TrackId, AudioFeatures>,
     ) -> Result<Vec<SearchHit>> {
+        let sound_tag_members = self.sound_tag_members()?;
         results
             .into_iter()
             .map(|result| {
                 let id = result.track.id();
                 Ok(SearchHit {
+                    sound_tags: sound_tag_members
+                        .iter()
+                        .filter(|(_, members)| members.contains(&id))
+                        .map(|(term, _)| term.clone())
+                        .collect(),
                     labels: belonging_labels(&self.catalog(), id)?,
                     homogeneity: self
                         .embeddings()

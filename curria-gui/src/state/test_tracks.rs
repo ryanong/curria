@@ -90,6 +90,7 @@ pub fn report_ranking(tracks: &TrackList, ids: &[i64]) -> SearchReport {
             computed: None,
             labels: Vec::new(),
             homogeneity: None,
+            sound_tags: Vec::new(),
         })
         .collect();
     SearchReport {

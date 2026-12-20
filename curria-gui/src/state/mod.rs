@@ -20,6 +20,7 @@ mod review_action;
 mod reviewed_song;
 mod reviewing;
 mod search;
+mod search_reasons;
 mod selection;
 mod set_panel;
 mod set_view;
