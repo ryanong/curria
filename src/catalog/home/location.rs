@@ -1,12 +1,10 @@
 //! Where a home library lives, as stored in the `home` table.
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 use crate::catalog::home::HomeLibrary;
-use crate::catalog::home::playlist_files::PlaylistFileHome;
-use crate::catalog::home::traktor::TraktorHome;
 use crate::infra::paths;
 
 /// A home kind and the paths it needs.
@@ -34,10 +32,13 @@ pub enum HomeLocation {
 
 /// Where Traktor keeps one folder per installed version, under the home
 /// directory.
+#[cfg(feature = "traktor")]
 const NATIVE_INSTRUMENTS_DIR: &str = "Documents/Native Instruments";
 
+#[cfg(feature = "traktor")]
 const TRAKTOR_FOLDER_PREFIX: &str = "Traktor ";
 
+#[cfg(feature = "traktor")]
 const TRAKTOR_COLLECTION: &str = "collection.nml";
 
 impl HomeLocation {
@@ -58,10 +59,7 @@ impl HomeLocation {
     /// The collection of the newest Traktor installed on this computer.
     /// Updating Traktor makes a new folder; choose the home again to follow.
     pub fn installed_traktor() -> Result<Self> {
-        let home = std::env::var("HOME").context("HOME environment variable not set")?;
-        Self::traktor_at(newest_traktor_collection(
-            &Path::new(&home).join(NATIVE_INSTRUMENTS_DIR),
-        )?)
+        Self::traktor_at(installed_traktor_collection()?)
     }
 
     /// The Traktor collection at `collection_nml`, backed up where curria
@@ -103,10 +101,7 @@ impl HomeLocation {
             Self::PlaylistFiles {
                 music_dir,
                 playlist_dir,
-            } => Ok(Box::new(PlaylistFileHome::new(
-                music_dir.clone(),
-                playlist_dir.clone(),
-            ))),
+            } => open_playlist_files(music_dir, playlist_dir),
             Self::Rekordbox {
                 master_db,
                 backup_dir,
@@ -114,9 +109,55 @@ impl HomeLocation {
             Self::Traktor {
                 collection_nml,
                 backup_dir,
-            } => Ok(Box::new(TraktorHome::new(collection_nml, backup_dir))),
+            } => open_traktor(collection_nml, backup_dir),
         }
     }
+}
+
+/// Why a home kind left out of this build cannot be used. Unused when every
+/// home kind is built.
+#[allow(dead_code)]
+fn not_built(app: &str, feature: &str) -> anyhow::Error {
+    anyhow::anyhow!(
+        "This build of curria has no {app} support; rebuild with the `{feature}` feature"
+    )
+}
+
+#[cfg(feature = "playlist-files")]
+fn open_playlist_files(music_dir: &Path, playlist_dir: &Path) -> Result<Box<dyn HomeLibrary>> {
+    use crate::catalog::home::playlist_files::PlaylistFileHome;
+    Ok(Box::new(PlaylistFileHome::new(
+        music_dir.to_path_buf(),
+        playlist_dir.to_path_buf(),
+    )))
+}
+
+#[cfg(not(feature = "playlist-files"))]
+fn open_playlist_files(_: &Path, _: &Path) -> Result<Box<dyn HomeLibrary>> {
+    Err(not_built("playlist folder", "playlist-files"))
+}
+
+#[cfg(feature = "traktor")]
+fn open_traktor(collection_nml: &Path, backup_dir: &Path) -> Result<Box<dyn HomeLibrary>> {
+    use crate::catalog::home::traktor::TraktorHome;
+    Ok(Box::new(TraktorHome::new(collection_nml, backup_dir)))
+}
+
+#[cfg(not(feature = "traktor"))]
+fn open_traktor(_: &Path, _: &Path) -> Result<Box<dyn HomeLibrary>> {
+    Err(not_built("Traktor", "traktor"))
+}
+
+#[cfg(feature = "traktor")]
+fn installed_traktor_collection() -> Result<PathBuf> {
+    use anyhow::Context;
+    let home = std::env::var("HOME").context("HOME environment variable not set")?;
+    newest_traktor_collection(&Path::new(&home).join(NATIVE_INSTRUMENTS_DIR))
+}
+
+#[cfg(not(feature = "traktor"))]
+fn installed_traktor_collection() -> Result<PathBuf> {
+    Err(not_built("Traktor", "traktor"))
 }
 
 #[cfg(feature = "rekordbox")]
@@ -130,9 +171,7 @@ fn open_rekordbox(
 
 #[cfg(not(feature = "rekordbox"))]
 fn open_rekordbox(_: &std::path::Path, _: &std::path::Path) -> Result<Box<dyn HomeLibrary>> {
-    anyhow::bail!(
-        "This build of curria has no Rekordbox support; rebuild with the `rekordbox` feature"
-    )
+    Err(not_built("Rekordbox", "rekordbox"))
 }
 
 #[cfg(feature = "rekordbox")]
@@ -142,12 +181,14 @@ fn installed_master_db() -> Result<PathBuf> {
 
 #[cfg(not(feature = "rekordbox"))]
 fn installed_master_db() -> Result<PathBuf> {
-    anyhow::bail!("This build of curria has no Rekordbox support")
+    Err(not_built("Rekordbox", "rekordbox"))
 }
 
+#[cfg(feature = "traktor")]
 /// The `collection.nml` in the highest-versioned `Traktor X.Y.Z` folder of
 /// `native_instruments` that holds one.
 fn newest_traktor_collection(native_instruments: &Path) -> Result<PathBuf> {
+    use anyhow::Context;
     let entries = std::fs::read_dir(native_instruments).into_iter().flatten();
     entries
         .filter_map(|entry| entry.ok())
@@ -167,6 +208,7 @@ fn newest_traktor_collection(native_instruments: &Path) -> Result<PathBuf> {
         })
 }
 
+#[cfg(feature = "traktor")]
 /// `[3, 11, 1]` for `Traktor 3.11.1`.
 fn traktor_version(folder: &str) -> Option<Vec<u32>> {
     folder
@@ -176,7 +218,7 @@ fn traktor_version(folder: &str) -> Option<Vec<u32>> {
         .collect()
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "traktor"))]
 mod tests {
     use super::*;
 

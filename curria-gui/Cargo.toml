@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-curria = { path = ".." }
+curria = { path = "..", default-features = false }
 anyhow = "1"
 # Blocking sends and receives on the worker threads, async receives on the UI
 # thread: one channel type works from both sides.
@@ -17,6 +17,15 @@ gpui-kit = "=1.0.0"
 cpal = "0.18"
 
 # Asks macOS which letters the user's keyboard layout has at each position.
+# The home kinds offered, passed through to the library. Rekordbox and Traktor
+# are off for now.
+[features]
+default = ["playlist-files", "apple-music"]
+rekordbox = ["curria/rekordbox"]
+traktor = ["curria/traktor"]
+playlist-files = ["curria/playlist-files"]
+apple-music = ["curria/apple-music"]
+
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-core-foundation = "0.3"
 

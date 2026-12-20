@@ -18,10 +18,17 @@ version = "0.1.0"
 edition = "2024"
 
 [features]
-default = ["rekordbox"]
+# Each home kind is a feature. Rekordbox and Traktor are off for now.
+default = ["playlist-files", "apple-music"]
 # A Rekordbox 6/7 home, read and written through rbox (GPL-3.0). rbox links
 # SQLCipher, which the bundled SQLite of rusqlite then shares.
 rekordbox = ["dep:rbox"]
+# A Traktor collection.nml home.
+traktor = ["dep:quick-xml", "dep:sysinfo", "dep:uuid"]
+# A music folder plus a folder of .m3u8 playlists as the home.
+playlist-files = []
+# The live Music library as the home (macOS only; a no-op elsewhere).
+apple-music = ["dep:objc2", "dep:objc2-foundation", "dep:objc2-itunes-library"]
 metal = ["candle-core/metal", "candle-nn/metal"]
 cuda = ["candle-core/cuda", "candle-nn/cuda"]
 # Offer the CLAP encoders to Apple's CoreML execution provider, where they
@@ -63,14 +70,18 @@ audioadapter-buffers = "5.2.0"
 rayon = "1.12.0"
 # Traktor's collection.nml: event-level, so the playlist tree can be spliced
 # without touching the bytes around it.
-quick-xml = "0.42.0"
+quick-xml = { version = "0.42.0", optional = true }
 # Only to see whether Traktor is running before writing its collection.
-sysinfo = { version = "0.40.5", default-features = false, features = ["system"] }
-uuid = { version = "1.29.3", features = ["v4"] }
+sysinfo = { version = "0.40.5", optional = true, default-features = false, features = ["system"] }
+uuid = { version = "1.29.3", features = ["v4"], optional = true }
 
 # MuQ runs on CoreML by default on macOS, independently of the `coreml` feature.
 [target.'cfg(target_os = "macos")'.dependencies]
 ort = { version = "=2.0.0-rc.13", features = ["coreml"] }
+# The Apple Music home reads the live Music library through iTunesLibrary.
+objc2 = { version = "0.6", optional = true }
+objc2-foundation = { version = "0.3", optional = true, default-features = false, features = ["std", "NSString", "NSURL", "NSValue", "NSArray", "NSEnumerator", "NSError"] }
+objc2-itunes-library = { version = "0.3", optional = true, default-features = false, features = ["std", "ITLibrary", "ITLibMediaEntity", "ITLibMediaItem", "ITLibPlaylist"] }
 
 [dev-dependencies]
 # Used by the schema-migration test to create a database in the *previous*
@@ -79,6 +90,12 @@ rusqlite = { version = "0.40", features = ["bundled"] }
 # `getrusage`, so `examples/profile_ingest.rs` can report CPU time next to
 # wall time and make each phase's average parallelism visible.
 libc = "0.2"
+# Unique scratch names in tests; the Traktor home also uses it at run time.
+uuid = { version = "1.29.3", features = ["v4"] }
+
+[[example]]
+name = "apple_music_probe"
+required-features = ["apple-music"]
 
 [[example]]
 name = "baseline_confounds"

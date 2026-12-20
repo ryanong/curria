@@ -1,6 +1,9 @@
 //! Turning the genres and playlists a DJ already keeps into tags, journeys
 //! or ignored items after a sync.
 
+// Its homes are folders of playlist files.
+#![cfg(feature = "playlist-files")]
+
 use std::path::{Path, PathBuf};
 
 use curria::Library;

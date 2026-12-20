@@ -1,5 +1,8 @@
 //! Changes to the home that wait for approval, and writing them once approved.
 
+// Its homes are folders of playlist files.
+#![cfg(feature = "playlist-files")]
+
 use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};

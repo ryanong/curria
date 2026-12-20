@@ -35,31 +35,37 @@ impl WelcomePanel {
         }
     }
 
-    fn sources(&self, cx: &Context<Self>) -> [Source; 3] {
+    /// The places this build can bring music in from.
+    fn sources(&self, cx: &Context<Self>) -> Vec<Source> {
         let standing = self.state.read(cx).sources().standing();
         let rekordbox = standing.is_some_and(|standing| standing.rekordbox_found);
         let traktor = standing.is_some_and(|standing| standing.traktor_found);
-        [
-            dj_app(
-                "bring-rekordbox",
-                "Rekordbox",
-                rekordbox,
-                LibraryState::choose_rekordbox,
-            ),
-            dj_app(
-                "bring-traktor",
-                "Traktor",
-                traktor,
-                LibraryState::choose_traktor,
-            ),
-            Source {
-                id: "bring-folder",
-                name: "A folder",
-                status: "Any music folder",
-                available: true,
-                choose: LibraryState::bring_in_a_folder,
-            },
-        ]
+        let dj_apps = [
+            cfg!(feature = "rekordbox").then(|| {
+                dj_app(
+                    "bring-rekordbox",
+                    "Rekordbox",
+                    rekordbox,
+                    LibraryState::choose_rekordbox,
+                )
+            }),
+            cfg!(feature = "traktor").then(|| {
+                dj_app(
+                    "bring-traktor",
+                    "Traktor",
+                    traktor,
+                    LibraryState::choose_traktor,
+                )
+            }),
+        ];
+        let folder = Source {
+            id: "bring-folder",
+            name: "A folder",
+            status: "Any music folder",
+            available: true,
+            choose: LibraryState::bring_in_a_folder,
+        };
+        dj_apps.into_iter().flatten().chain([folder]).collect()
     }
 
     fn render_source(&self, source: Source, cx: &mut Context<Self>) -> impl IntoElement + use<> {

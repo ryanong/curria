@@ -1849,6 +1849,9 @@ dependencies = [
  "indicatif",
  "libc",
  "lofty",
+ "objc2 0.6.5",
+ "objc2-foundation 0.3.2",
+ "objc2-itunes-library",
  "ort",
  "quick-xml 0.42.0",
  "rayon",
@@ -6304,6 +6307,16 @@ dependencies = [
  "bitflags 2.13.2",
  "objc2 0.6.5",
  "objc2-core-foundation",
+]
+
+[[package]]
+name = "objc2-itunes-library"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d099084c1c266bb91cc050ff8bde5a40f4e3840932c6a79428819177e24ebd1e"
+dependencies = [
+ "objc2 0.6.5",
+ "objc2-foundation 0.3.2",
 ]
 
 [[package]]

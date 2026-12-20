@@ -1,5 +1,8 @@
 //! Sets: kept as they are edited, and in a library from before them.
 
+// Its homes are folders of playlist files.
+#![cfg(feature = "playlist-files")]
+
 use curria::catalog::home::HomeLibrary;
 use curria::catalog::home::playlist_files::PlaylistFileHome;
 use curria::catalog::{TrackId, TrackMetadata};

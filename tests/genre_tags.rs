@@ -1,5 +1,8 @@
 //! A song's tags written into the genre tag of its audio files.
 
+// Its homes are folders of playlist files.
+#![cfg(feature = "playlist-files")]
+
 use std::path::{Path, PathBuf};
 
 use curria::Library;

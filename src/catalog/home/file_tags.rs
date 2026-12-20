@@ -107,6 +107,7 @@ pub fn read_file_genre(path: &Path) -> Option<String> {
 }
 
 /// The file's genre, falling back to the one the home holds.
+#[cfg(any(feature = "rekordbox", feature = "traktor"))]
 pub(crate) fn genre_preferring_file(path: &Path, home_genre: Option<String>) -> Option<String> {
     read_file_genre(path).or(home_genre)
 }

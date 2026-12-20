@@ -1,9 +1,12 @@
 //! Tests for syncing a home library: the schema it adds, training playlists,
 //! and the playlist-file and Rekordbox homes.
 
+// Its homes are folders of playlist files.
+#![cfg(feature = "playlist-files")]
+
+use curria::Library;
 use curria::catalog::TrackMetadata;
 use curria::catalog::{Fit, Provenance, TrackId};
-use curria::{HomeChange, Library};
 
 fn test_library() -> Library {
     Library::in_memory().expect("Failed to open in-memory library")
@@ -566,6 +569,7 @@ fn a_blocked_home_refuses_a_batch() {
 #[cfg(feature = "rekordbox")]
 mod rekordbox_home {
     use super::*;
+    use curria::HomeChange;
     use curria::catalog::home::rekordbox::RekordboxHome;
     use rbox::masterdb::MasterDb;
 
@@ -1558,6 +1562,7 @@ fn a_playlist_file_home_drives_the_training_set_from_its_playlists() {
 
 // ── Traktor home ────────────────────────────────────────────────────────
 
+#[cfg(feature = "traktor")]
 mod traktor_home {
     use super::*;
     use curria::catalog::home::traktor::TraktorHome;

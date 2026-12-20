@@ -1,6 +1,9 @@
 //! Bringing the whole library up to date in one go. Listening is stood in for,
 //! so these run without the models.
 
+// Its homes are folders of playlist files.
+#![cfg(feature = "playlist-files")]
+
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::Mutex;

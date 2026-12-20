@@ -4,14 +4,26 @@
 //! where the home keeps its own, a track's genre, each once approved.
 
 pub mod file_genre;
+// Shared by the file-backed homes; unused in a build with none of them.
+#[cfg_attr(
+    not(any(feature = "playlist-files", feature = "rekordbox", feature = "traktor")),
+    allow(dead_code)
+)]
 pub mod file_tags;
+#[cfg_attr(
+    not(any(feature = "playlist-files", feature = "rekordbox", feature = "traktor")),
+    allow(dead_code)
+)]
 pub(crate) mod lexical_path;
 pub mod location;
+#[cfg(feature = "playlist-files")]
 mod m3u;
+#[cfg(feature = "playlist-files")]
 pub mod playlist_files;
 #[cfg(feature = "rekordbox")]
 pub mod rekordbox;
 pub mod repository;
+#[cfg(feature = "traktor")]
 pub mod traktor;
 
 use anyhow::Result;

@@ -82,10 +82,71 @@ impl ChooseHomePanel {
     }
 }
 
-impl Render for ChooseHomePanel {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+impl ChooseHomePanel {
+    fn render_dj_apps(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let rekordbox = cfg!(feature = "rekordbox").then(|| {
+            filled_button("use-rekordbox", "Use Rekordbox", TEXT, BACKGROUND, cx).on_click(
+                cx.listener(|this, _, _, cx| {
+                    this.state.update(cx, |state, _| state.choose_rekordbox())
+                }),
+            )
+        });
+        let traktor = cfg!(feature = "traktor").then(|| {
+            filled_button("use-traktor", "Use Traktor", TEXT, BACKGROUND, cx).on_click(cx.listener(
+                |this, _, _, cx| this.state.update(cx, |state, _| state.choose_traktor()),
+            ))
+        });
+        v_flex()
+            .gap(px(12.))
+            .items_start()
+            .child("A DJ app on this computer")
+            .child(h_flex().gap(px(12.)).children(rekordbox).children(traktor))
+    }
+
+    fn render_playlist_folders(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let folders = self.state.read(cx).sources().folders().clone();
         let both_chosen = folders.music.is_some() && folders.playlists.is_some();
+        v_flex()
+            .gap(px(12.))
+            .child("A folder of playlists (M3U files)")
+            .child(self.render_folder(
+                "pick-music",
+                "Music",
+                folders.music.as_deref(),
+                LibraryState::pick_music_folder,
+                cx,
+            ))
+            .child(self.render_folder(
+                "pick-playlists",
+                "Playlists",
+                folders.playlists.as_deref(),
+                LibraryState::pick_playlist_folder,
+                cx,
+            ))
+            .child(
+                h_flex().child(
+                    filled_button(
+                        "use-folders",
+                        "Use these folders",
+                        if both_chosen { TEXT } else { SELECTED },
+                        if both_chosen { BACKGROUND } else { TEXT_MUTED },
+                        cx,
+                    )
+                    .disabled(!both_chosen)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.state.update(cx, |state, _| state.choose_folders())
+                    })),
+                ),
+            )
+    }
+}
+
+impl Render for ChooseHomePanel {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let dj_apps = (cfg!(feature = "rekordbox") || cfg!(feature = "traktor"))
+            .then(|| self.render_dj_apps(cx));
+        let playlist_folders =
+            cfg!(feature = "playlist-files").then(|| self.render_playlist_folders(cx));
         v_flex()
             .gap(px(32.))
             .child(section(
@@ -94,69 +155,7 @@ impl Render for ChooseHomePanel {
                  genres in it once you approve them. Songs in Curria that are not in it are hidden, and keep their \
                  tags.",
             ))
-            .child(
-                v_flex()
-                    .gap(px(12.))
-                    .items_start()
-                    .child("Rekordbox or Traktor on this computer")
-                    .child(
-                        h_flex()
-                            .gap(px(12.))
-                            .child(
-                                filled_button(
-                                    "use-rekordbox",
-                                    "Use Rekordbox",
-                                    TEXT,
-                                    BACKGROUND,
-                                    cx,
-                                )
-                                .on_click(cx.listener(
-                                    |this, _, _, cx| {
-                                        this.state.update(cx, |state, _| state.choose_rekordbox())
-                                    },
-                                )),
-                            )
-                            .child(
-                                filled_button("use-traktor", "Use Traktor", TEXT, BACKGROUND, cx)
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.state.update(cx, |state, _| state.choose_traktor())
-                                    })),
-                            ),
-                    ),
-            )
-            .child(
-                v_flex()
-                    .gap(px(12.))
-                    .child("Or a folder of playlists (M3U files)")
-                    .child(self.render_folder(
-                        "pick-music",
-                        "Music",
-                        folders.music.as_deref(),
-                        LibraryState::pick_music_folder,
-                        cx,
-                    ))
-                    .child(self.render_folder(
-                        "pick-playlists",
-                        "Playlists",
-                        folders.playlists.as_deref(),
-                        LibraryState::pick_playlist_folder,
-                        cx,
-                    ))
-                    .child(
-                        h_flex().child(
-                            filled_button(
-                                "use-folders",
-                                "Use these folders",
-                                if both_chosen { TEXT } else { SELECTED },
-                                if both_chosen { BACKGROUND } else { TEXT_MUTED },
-                                cx,
-                            )
-                            .disabled(!both_chosen)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.state.update(cx, |state, _| state.choose_folders())
-                            })),
-                        ),
-                    ),
-            )
+            .children(dj_apps)
+            .children(playlist_folders)
     }
 }
