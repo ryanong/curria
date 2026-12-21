@@ -68,7 +68,7 @@ pub use reviewed_song::{ReviewedSong, Standing};
 pub use search::Search;
 pub use selection::SoundSwitch;
 pub use set_panel::{Landing, SetPanel};
-pub use set_view::{SectionView, SetSong, SetView, TagRun};
+pub use set_view::{Moment, SectionView, SetSong, SetView, TagRun};
 pub use song_panel::{Likeness, SongPanel, percent, personal_suggestions, sound_suggestions};
 pub use sounds::{SAVED_GROUP, Sounds, TermGroup};
 pub use sources::{HomeFolders, Sources};
@@ -772,6 +772,76 @@ mod tests {
         state.tracks.awaiting(RequestId(1));
         state.tracks.receive(RequestId(1), tracks);
         state.rebuild_shown();
+    }
+
+    /// A state with songs 1 to 4 and a set of songs 1 and 2, song 1 selected.
+    fn state_with_set() -> LibraryState {
+        let mut state = state();
+        with_tracks(&mut state, (1..=4).map(|id| listed(id, &[])).collect());
+        let mut set = curria::sets::Set::new(curria::sets::SetId(1), "Friday");
+        set.place(TrackId(1), curria::sets::Place::new(0, 0))
+            .unwrap();
+        set.place(TrackId(2), curria::sets::Place::new(0, 1))
+            .unwrap();
+        state.set.awaiting_for_test(RequestId(5));
+        state.apply(Event::SetOpened {
+            request: RequestId(5),
+            entries: Vec::new(),
+            set,
+        });
+        state.select_set_song(TrackId(1));
+        state
+    }
+
+    fn answer_ranking(state: &mut LibraryState, fits: &[(i64, u8)]) {
+        let (request, key) = state.set.ranking_asked.expect("a ranking was asked for");
+        let ranked = fits
+            .iter()
+            .map(|&(id, fit)| curria::sets::RankedSong {
+                id: TrackId(id),
+                fit,
+            })
+            .collect();
+        state.apply(Event::NextSongsRanked {
+            request,
+            key,
+            ranked,
+        });
+    }
+
+    #[test]
+    fn choosing_between_asks_for_songs_to_go_between_the_selected_song_and_the_next() {
+        let mut state = state_with_set();
+        answer_ranking(&mut state, &[(3, 80), (4, 40)]);
+
+        state.choose_between(true);
+
+        let (_, key) = state
+            .set
+            .ranking_asked
+            .expect("a new ranking was asked for");
+        assert_eq!(
+            key,
+            RankingKey {
+                selected: TrackId(1),
+                next: Some(TrackId(2))
+            }
+        );
+    }
+
+    #[test]
+    fn suggestions_beside_the_set_come_best_fit_first_with_their_fit() {
+        let mut state = state_with_set();
+
+        answer_ranking(&mut state, &[(4, 90), (3, 60)]);
+
+        let shown: Vec<_> = state
+            .shown_tracks()
+            .iter()
+            .map(|l| l.track.id().0)
+            .collect();
+        assert_eq!(shown, [4, 3]);
+        assert_eq!(state.suggestion_fit(TrackId(3)), Some(60));
     }
 
     #[test]

@@ -18,6 +18,29 @@ pub struct SectionView {
     pub songs: Vec<SetSong>,
 }
 
+/// A point in the set: the song playing there, and the time either side.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Moment {
+    pub title: String,
+    pub artist: String,
+    pub played_secs: f64,
+    pub left_secs: f64,
+}
+
+impl Moment {
+    /// "Odo · Artist   35 min played, 35 min left".
+    pub fn words(&self) -> String {
+        let minutes = |secs: f64| (secs / 60.0).round() as u64;
+        format!(
+            "{} · {}   {} min played, {} min left",
+            self.title,
+            self.artist,
+            minutes(self.played_secs),
+            minutes(self.left_secs)
+        )
+    }
+}
+
 pub struct SetSong {
     pub id: TrackId,
     /// `None` when the library no longer has the song.
@@ -120,6 +143,22 @@ impl SetView {
         Self { sections }
     }
 
+    /// Where `fraction` of the way through `song` falls in the whole set.
+    pub fn moment(&self, song: TrackId, fraction: f64) -> Option<Moment> {
+        let songs: Vec<&SetSong> = self.sections.iter().flat_map(|s| &s.songs).collect();
+        let place = songs.iter().position(|each| each.id == song)?;
+        let before: f64 = songs[..place].iter().map(|each| each.width()).sum();
+        let whole: f64 = songs.iter().map(|each| each.width()).sum();
+        let played_secs = before + songs[place].width() * fraction.clamp(0.0, 1.0);
+        let row = songs[place].row.as_ref();
+        Some(Moment {
+            title: row.map_or_else(String::new, |row| row.title.clone()),
+            artist: row.map_or_else(String::new, |row| row.artist.clone()),
+            played_secs,
+            left_secs: whole - played_secs,
+        })
+    }
+
     /// "14 songs, 1 h 2 min".
     pub fn totals(&self) -> String {
         let songs: Vec<_> = self.sections.iter().flat_map(|s| &s.songs).collect();
@@ -164,6 +203,16 @@ mod tests {
             set.place(TrackId(song), Place::new(0, index)).unwrap();
         }
         set
+    }
+
+    #[test]
+    fn the_middle_of_a_seventy_minute_set_has_35_minutes_played_and_35_left() {
+        let tracks = tracks_lasting(&[(1, 2100.0), (2, 2100.0)]);
+        let view = SetView::of(&set_of(&[1, 2]), &tracks);
+
+        let moment = view.moment(TrackId(2), 0.0).unwrap();
+
+        assert_eq!((moment.played_secs, moment.left_secs), (2100.0, 2100.0));
     }
 
     #[test]

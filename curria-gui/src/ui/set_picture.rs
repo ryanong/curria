@@ -68,15 +68,19 @@ impl SetPicture<'_> {
             height: self.measures.picture_height,
             on_pick,
         };
+        let state = self.state.clone();
+        let on_point: Pick = Rc::new(move |fraction, _, cx| {
+            state.update(cx, |state, cx| {
+                state.point_at_set(Some((id, fraction)));
+                cx.notify();
+            })
+        });
         v_flex()
             .w(relative(share))
             .min_w_0()
-            .child(
-                div()
-                    .h(px(self.measures.picture_height))
-                    .w_full()
-                    .child(shape.render(SharedString::from(format!("bar-{}", id.0)))),
-            )
+            .child(div().h(px(self.measures.picture_height)).w_full().child(
+                shape.render_pointed(SharedString::from(format!("bar-{}", id.0)), Some(on_point)),
+            ))
             .when(selected, |bar| {
                 bar.child(div().h(px(2.)).w_full().bg(rgb(TEXT)))
             })

@@ -2,9 +2,9 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui_kit::{
-    App, Bounds, ClickEvent, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
-    Pixels, StatefulInteractiveElement as _, Styled as _, Window, canvas, div, fill, point, px,
-    rgb, size, white,
+    App, Bounds, ClickEvent, Hsla, InteractiveElement as _, IntoElement, MouseMoveEvent,
+    ParentElement as _, Pixels, Point, StatefulInteractiveElement as _, Styled as _, Window,
+    canvas, div, fill, point, prelude::FluentBuilder as _, px, rgb, size, white,
 };
 
 use crate::look::{self, RAISED, SoftEdge, TEXT_MUTED};
@@ -35,6 +35,15 @@ pub struct IntensityShape {
 
 impl IntensityShape {
     pub fn render(self, id: impl Into<gpui_kit::ElementId>) -> impl IntoElement {
+        self.render_pointed(id, None)
+    }
+
+    /// As `render`, and `on_point` hears how far along the pointer is.
+    pub fn render_pointed(
+        self,
+        id: impl Into<gpui_kit::ElementId>,
+        on_point: Option<Pick>,
+    ) -> impl IntoElement {
         let Self {
             intensity,
             played,
@@ -70,8 +79,17 @@ impl IntensityShape {
             .cursor_pointer()
             .child(drawing)
             .children(intensity.is_none().then(not_measured))
-            .on_click(move |event: &ClickEvent, window, cx| {
-                on_pick(fraction_along(event, bounds.get()), window, cx)
+            .on_click({
+                let bounds = bounds.clone();
+                move |event: &ClickEvent, window, cx| {
+                    let at = event.mouse_position().unwrap_or_default();
+                    on_pick(fraction_at(at, bounds.get()), window, cx)
+                }
+            })
+            .when_some(on_point, |shape, on_point| {
+                shape.on_mouse_move(move |event: &MouseMoveEvent, window, cx| {
+                    on_point(fraction_at(event.position, bounds.get()), window, cx)
+                })
             })
     }
 }
@@ -88,10 +106,7 @@ fn not_measured() -> impl IntoElement {
         .child("Not measured")
 }
 
-fn fraction_along(event: &ClickEvent, bounds: Bounds<Pixels>) -> f32 {
-    let Some(position) = event.mouse_position() else {
-        return 0.0;
-    };
+fn fraction_at(position: Point<Pixels>, bounds: Bounds<Pixels>) -> f32 {
     let width = f32::from(bounds.size.width);
     if width > 0.0 {
         (f32::from(position.x - bounds.origin.x) / width).clamp(0.0, 1.0)

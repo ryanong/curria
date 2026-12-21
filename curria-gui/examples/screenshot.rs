@@ -9,7 +9,8 @@
 //! first song in Library; `tag`, which opens the first personal tag with its
 //! first song selected; `tags`, which opens the Personal tags overview;
 //! `new`, which opens New songs; `import`, which opens the import review
-//! (with `genres`, on its second page); `set`, which opens the
+//! (with `genres`, on its second page); `point`, which points at the
+//! middle of the set's second section's first song; `set`, which opens the
 //! open set.
 //!
 //! Opens LIBRARY.db, so run it on a copy: it may create a set.
@@ -179,6 +180,17 @@ fn main() -> Result<()> {
                 let song = set.sections()[1].songs[0];
                 state.select_set_song(song);
                 state.choose_direction(Some(direction));
+                cx.notify();
+            })
+        });
+        settle(&mut cx);
+    }
+    if has("point") {
+        cx.update(|cx| {
+            state.update(cx, |state, cx| {
+                let set = state.set_panel().set().expect("no set");
+                let song = set.sections()[1].songs[0];
+                state.point_at_set(Some((song, 0.5)));
                 cx.notify();
             })
         });

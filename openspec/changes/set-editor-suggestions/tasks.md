@@ -9,9 +9,9 @@
 ## 2. Set editor
 
 - [x] 2.1 Keep the set beside the suggestions list and remove the small/expanded toggle (the set is always editable), and verify the sets GUI tests for sections, drag and undo still pass
-- [ ] 2.2 Turn the list beside the set into ranked suggestions with a fit column, keeping the mode toggle, filters, search and add buttons, and verify a state test that switching mode re-ranks and adding inserts after the selected song
-- [ ] 2.3 Show song, artist, time played and time left when pointing at the picture, and verify a unit test of the time at a point and by running the app
+- [x] 2.2 Turn the list beside the set into ranked suggestions with a fit column, keeping the mode toggle, filters, search and add buttons, and verify a state test that switching mode re-ranks and adding inserts after the selected song
+- [x] 2.3 Show song, artist, time played and time left when pointing at the picture, and verify a unit test of the time at a point and by running the app
 
 ## 3. Integration
 
-- [ ] 3.1 Run `cargo test` and `openspec validate set-editor-suggestions --strict`, and verify both pass
+- [x] 3.1 Run `cargo test` and `openspec validate set-editor-suggestions --strict`, and verify both pass

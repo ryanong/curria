@@ -281,7 +281,9 @@ fn songs_after_a_song_are_ranked_alike_first_and_leave_out_the_set() {
     set.place(ke_ahi, Place::new(0, 0)).unwrap();
     set.place(in_set, Place::new(0, 1)).unwrap();
 
-    let ranked = library.rank_next_songs(&set, ke_ahi, NextMode::After).unwrap();
+    let ranked = library
+        .rank_next_songs(&set, ke_ahi, NextMode::After)
+        .unwrap();
 
     let ids: Vec<TrackId> = ranked.iter().map(|song| song.id).collect();
     assert_eq!(ids, [near_copy, different]);
@@ -298,8 +300,12 @@ fn between_after_the_last_song_ranks_as_after() {
     let mut set = library.sets().create("Sunday Wave").unwrap();
     set.place(last, Place::new(2, 0)).unwrap();
 
-    let between = library.rank_next_songs(&set, last, NextMode::Between).unwrap();
+    let between = library
+        .rank_next_songs(&set, last, NextMode::Between)
+        .unwrap();
 
-    let after = library.rank_next_songs(&set, last, NextMode::After).unwrap();
+    let after = library
+        .rank_next_songs(&set, last, NextMode::After)
+        .unwrap();
     assert_eq!(between, after);
 }

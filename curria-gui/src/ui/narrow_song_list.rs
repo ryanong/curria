@@ -53,6 +53,7 @@ impl NarrowSongList {
             .when(loaded, |row| row.bg(rgb(SURFACE)))
             .child(self.play_button(row, cx))
             .child(self.words(row, cx))
+            .children(self.fit(row, cx))
             .child(self.shape(row, cx))
             .child(self.set_button(row, cx))
             .on_drag(dragged, |song, _, _, cx| {
@@ -95,6 +96,20 @@ impl NarrowSongList {
                     ),
             )
             .into_any_element()
+    }
+
+    /// How well the song fits beside the set's selected song, as "72%".
+    fn fit(&self, row: &TrackRow, cx: &App) -> Option<AnyElement> {
+        let fit = self.state.read(cx).suggestion_fit(row.id)?;
+        Some(
+            div()
+                .flex_none()
+                .w(px(40.))
+                .text_right()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(format!("{fit}%"))
+                .into_any_element(),
+        )
     }
 
     fn play_button(&self, row: &TrackRow, cx: &App) -> AnyElement {

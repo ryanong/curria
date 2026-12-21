@@ -6,7 +6,7 @@ use curria::catalog::TrackId;
 use curria::sets::{Direction, EditedSet, KeyFit, Place, RankedSong, Set, SetEntry, SetId};
 
 use super::next_songs::{Comparison, Ranking, RankingKey};
-use super::{LibraryState, Notice, SetView, TrackRow, describe};
+use super::{LibraryState, Moment, Notice, SetView, TrackRow, describe};
 use crate::track_column::{Sorting, TrackColumn};
 use crate::workers::{QueryCommand, RequestId};
 
@@ -39,10 +39,12 @@ pub struct SetPanel {
     hidden: bool,
     /// The song the keyboard acts on. It follows the song wherever it moves.
     selected: Option<TrackId>,
+    /// The song and how far along it the pointer is on the set's picture.
+    pointed: Option<(TrackId, f32)>,
     /// How the library ranked the songs to follow the selected one.
     ranking: Option<Ranking>,
     /// The ranking asked for and not yet answered.
-    ranking_asked: Option<(RequestId, RankingKey)>,
+    pub(super) ranking_asked: Option<(RequestId, RankingKey)>,
 }
 
 impl SetPanel {
@@ -161,6 +163,11 @@ impl SetPanel {
 
     pub fn can_undo(&self) -> bool {
         self.edited.as_ref().is_some_and(EditedSet::can_undo)
+    }
+
+    #[cfg(test)]
+    pub(super) fn awaiting_for_test(&mut self, request: RequestId) {
+        self.awaiting(request);
     }
 
     fn awaiting(&mut self, request: RequestId) {
@@ -458,6 +465,17 @@ impl LibraryState {
         self.set.ranking_asked = None;
         self.set.ranking = Some(Ranking::new(key, &ranked));
         self.rebuild_shown();
+    }
+
+    /// Note where the pointer is on the set's picture, or that it left.
+    pub fn point_at_set(&mut self, pointed: Option<(TrackId, f32)>) {
+        self.set.pointed = pointed;
+    }
+
+    /// The song under the pointer on the set's picture, and the time either side.
+    pub fn pointed_moment(&self) -> Option<Moment> {
+        let (song, fraction) = self.set.pointed?;
+        self.set_view()?.moment(song, f64::from(fraction))
     }
 
     /// The fit of a song beside the set, once the library has ranked it.

@@ -420,6 +420,24 @@ impl SetPanel {
 
     // ── The whole ───────────────────────────────────────────────────────
 
+    /// The song under the pointer on the picture, and the time either side;
+    /// a blank line of the same height otherwise.
+    fn render_moment(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let words = self
+            .state
+            .read(cx)
+            .pointed_moment()
+            .map(|moment| moment.words())
+            .unwrap_or_default();
+        div()
+            .h(px(20.))
+            .mb(px(6.))
+            .truncate()
+            .text_size(px(look::size::SMALL))
+            .text_color(rgb(TEXT_MUTED))
+            .child(words)
+    }
+
     fn render_set(&self, view: &SetView, cx: &mut Context<Self>) -> AnyElement {
         let state = self.state.read(cx);
         let picture = SetPicture {
@@ -440,7 +458,18 @@ impl SetPanel {
         let after_last = view.sections.len();
         v_flex()
             .child(self.header.clone())
-            .child(div().mt(px(8.)).mb(px(10.)).child(picture))
+            .child(
+                div()
+                    .id("set-picture")
+                    .mt(px(8.))
+                    .child(picture)
+                    .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                        if !*hovered {
+                            this.change(cx, |state| state.point_at_set(None));
+                        }
+                    })),
+            )
+            .child(self.render_moment(cx))
             .child(self.render_sort_row(cx))
             .children(sections)
             .children((self.landing(cx) == Some(Landing::Section(after_last))).then(landing_line))
