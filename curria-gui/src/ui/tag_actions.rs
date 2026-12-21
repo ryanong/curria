@@ -25,6 +25,8 @@ pub struct TagActions {
     step: Step,
     /// The tag the step belongs to; another tag starts idle.
     tag: Option<String>,
+    /// Shown for a tag chosen elsewhere, not the one open in the sidebar.
+    fixed: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -40,7 +42,28 @@ impl TagActions {
             name,
             step: Step::Idle,
             tag: None,
+            fixed: false,
             _subscriptions: subscriptions,
+        }
+    }
+
+    /// Act on `tag`, whatever is open in the sidebar.
+    pub fn for_tag(
+        state: Entity<LibraryState>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        Self {
+            fixed: true,
+            ..Self::new(state, window, cx)
+        }
+    }
+
+    pub fn show(&mut self, tag: Option<String>, cx: &mut Context<Self>) {
+        if tag != self.tag {
+            self.tag = tag;
+            self.step = Step::Idle;
+            cx.notify();
         }
     }
 
@@ -52,6 +75,10 @@ impl TagActions {
     }
 
     fn follow_open_tag(&mut self, cx: &mut Context<Self>) {
+        if self.fixed {
+            cx.notify();
+            return;
+        }
         let open = self.open_tag(cx);
         if open != self.tag {
             self.tag = open;
@@ -84,8 +111,9 @@ impl TagActions {
 
     fn rename(&mut self, cx: &mut Context<Self>) {
         let to = self.name.read(cx).value().to_string();
+        let from = self.tag.clone().unwrap_or_default();
         self.state.update(cx, |state, cx| {
-            state.rename_open_tag(&to);
+            state.rename_tag(&from, &to);
             cx.notify();
         });
         self.step = Step::Idle;
@@ -93,8 +121,9 @@ impl TagActions {
     }
 
     fn delete(&mut self, cx: &mut Context<Self>) {
+        let tag = self.tag.clone().unwrap_or_default();
         self.state.update(cx, |state, cx| {
-            state.delete_open_tag();
+            state.delete_tag(&tag);
             cx.notify();
         });
         self.step = Step::Idle;
@@ -116,6 +145,19 @@ impl Render for TagActions {
         match self.step {
             Step::Idle => div().child(
                 row.child(
+                    plain_button("teach-mode", "Teach mode", TEXT_SOFT, cx).on_click(cx.listener(
+                        move |this, _, _, cx| {
+                            let tag = this.tag.clone();
+                            this.state.update(cx, |state, cx| {
+                                if let Some(tag) = tag {
+                                    state.teach_least_sure(tag);
+                                }
+                                cx.notify();
+                            })
+                        },
+                    )),
+                )
+                .child(
                     plain_button("rename-tag", "Rename", TEXT_SOFT, cx).on_click(
                         cx.listener(|this, _, window, cx| this.start_renaming(window, cx)),
                     ),

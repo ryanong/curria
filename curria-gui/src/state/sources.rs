@@ -29,6 +29,8 @@ pub struct Sources {
     approvals: Approvals,
     teacher_change: TeacherChange,
     folders: HomeFolders,
+    /// The user asked to change the home they have.
+    changing_home: bool,
 }
 
 /// The folders the user has picked so far for a home made of playlist files.
@@ -44,6 +46,16 @@ impl Sources {
     }
 
     /// Whether the library is known to have no home.
+    /// Whether the choice of home shows: there is none, or the user asked
+    /// to change it.
+    pub fn is_choosing_home(&self) -> bool {
+        self.needs_home() || self.changing_home
+    }
+
+    pub fn is_changing_home(&self) -> bool {
+        self.changing_home
+    }
+
     pub fn needs_home(&self) -> bool {
         self.standing
             .as_ref()
@@ -190,6 +202,14 @@ impl LibraryState {
                 playlist_dir,
             });
         }
+    }
+
+    pub fn start_changing_home(&mut self) {
+        self.sources.changing_home = true;
+    }
+
+    pub fn stop_changing_home(&mut self) {
+        self.sources.changing_home = false;
     }
 
     fn choose_home(&mut self, home: ChosenHome) {
@@ -361,6 +381,7 @@ impl LibraryState {
     pub(super) fn home_chosen(&mut self, report: &ChooseHomeReport) {
         let first_launch = self.sources.is_first_launch();
         self.sources.folders = HomeFolders::default();
+        self.sources.changing_home = false;
         if first_launch {
             self.read_first_home();
             return;

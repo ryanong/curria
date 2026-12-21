@@ -35,7 +35,7 @@ use std::path::PathBuf;
 use crate::catalog::track_metadata::TrackMetadata;
 
 pub use location::HomeLocation;
-pub use repository::{HomeRepository, TrainingPlaylist};
+pub use repository::{HomeRepository, ReadCounts, TrainingPlaylist};
 
 /// A track's identity in its home: a Rekordbox content ID, or a playlist-file
 /// home's normalized relative path.

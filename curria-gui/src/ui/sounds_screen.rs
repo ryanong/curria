@@ -80,6 +80,12 @@ impl SoundsScreen {
                     .h(px(40.)),
             )
             .children(groups)
+            .child(
+                div()
+                    .text_size(px(look::size::SMALL))
+                    .text_color(rgb(TEXT_MUTED))
+                    .child("Only sounds curria has learned to recognise are listed."),
+            )
             .into_any_element()
     }
 

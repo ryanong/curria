@@ -10,7 +10,7 @@ use gpui_kit::{
 };
 
 use crate::look::{self, PAGE_MARGIN, TEXT_MUTED};
-use crate::state::{Area, LibraryState, songs};
+use crate::state::{Area, LibraryState, counted, songs};
 use crate::ui::song_list::{HEADER_HEIGHT, ROW_HEIGHT, SongList};
 use crate::ui::tag_actions::TagActions;
 use crate::ui::words::headline;
@@ -112,10 +112,12 @@ fn about_the_tag(state: &LibraryState) -> String {
     let Some(standing) = standings.iter().find(|standing| &standing.tag == tag) else {
         return songs(0);
     };
+    let answers = standing.songs.clear + standing.songs.partly;
     format!(
-        "{} · {}. {}",
+        "{} · {}, {} · least sure first. {}",
         songs(standing.songs.clear),
         standing.status.words(),
+        counted(answers, "answer"),
         standing.explanation
     )
 }

@@ -135,20 +135,14 @@ impl NewTagScreen {
 
     // ── Name ────────────────────────────────────────────────────────────
 
+    /// The same screen as teaching, with the name to give first and the rest
+    /// waiting on it.
     fn render_naming(&self, draft: &TagDraft, cx: &mut Context<Self>) -> AnyElement {
-        centred_step()
-            .child(headline("What do you want to call it?".into(), 56.0))
-            .child(
-                div()
-                    .mt(px(8.))
-                    .mb(px(28.))
-                    .text_size(px(look::size::TITLE))
-                    .text_color(rgb(TEXT_SOFT))
-                    .child(
-                        "A feeling, a moment in the night, a kind of crowd. \
-                         Any word that means something to you.",
-                    ),
-            )
+        v_flex()
+            .flex_1()
+            .min_h_0()
+            .max_w(px(900.))
+            .mt(px(8.))
             .child(
                 Styled::h(Input::new(&self.name), px(96.))
                     .aria_label("Tag name")
@@ -167,8 +161,18 @@ impl NewTagScreen {
                     .child(problem.to_string())
             }))
             .child(
+                div()
+                    .mt(px(12.))
+                    .text_size(px(look::size::TITLE))
+                    .text_color(rgb(TEXT_SOFT))
+                    .child(
+                        "A feeling, a moment in the night, a kind of crowd. Name it, then \
+                         describe it in your words: curria finds the closest songs.",
+                    ),
+            )
+            .child(
                 h_flex().mt(px(24.)).child(
-                    main_button("accept-name", "Next: teach it".into(), true, cx)
+                    main_button("accept-name", "Describe it".into(), true, cx)
                         .on_click(cx.listener(|this, _, window, cx| this.accept_name(window, cx))),
                 ),
             )
@@ -237,8 +241,12 @@ impl NewTagScreen {
         let yes = draft.count(Answer::Yes);
         let (count, hint) = if yes < needed {
             (
-                format!("{yes} of about {needed} songs"),
-                "Each Yes counts. You don't need to fill it now.",
+                format!("{yes} Yes of {needed} to be reliable"),
+                if draft.can_create() {
+                    "You can create it now."
+                } else {
+                    "Each Yes counts. You don't need to fill it now."
+                },
             )
         } else {
             (
@@ -400,7 +408,7 @@ impl NewTagScreen {
         } else if draft.exists() {
             "Save answers".into()
         } else {
-            format!("Create {}", draft.tag())
+            "Create tag".into()
         };
         let change_name = (!draft.exists()).then(|| {
             plain_button("change-name", "Change the name", TEXT_SOFT, cx).on_click(
@@ -488,9 +496,8 @@ impl NewTagScreen {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let step = match draft.step() {
-            TagStep::Naming => "New tag, step 1 of 2".to_string(),
             TagStep::Teaching if draft.exists() => format!("Teaching {}", draft.tag()),
-            TagStep::Teaching => "New tag, step 2 of 2".to_string(),
+            TagStep::Naming | TagStep::Teaching => "New personal tag".to_string(),
             TagStep::Created => "Saved".to_string(),
         };
         let leave_words = if draft.step() == TagStep::Naming && !draft.has_unsaved_answers() {

@@ -17,6 +17,8 @@ pub(crate) mod helpers;
 mod add_extended_tag_columns;
 #[path = "202612190015_add_home_identity_columns.rs"]
 mod add_home_identity_columns;
+#[path = "202612201000_add_home_read_counts.rs"]
+mod add_home_read_counts;
 #[path = "202612190020_add_home_read_time.rs"]
 mod add_home_read_time;
 #[path = "202612190004_add_model_decision_columns.rs"]
@@ -232,6 +234,11 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 202612191900,
         name: "create_playlist_reviews_table",
         run: create_playlist_reviews_table::run,
+    },
+    Migration {
+        version: 202612201000,
+        name: "add_home_read_counts",
+        run: add_home_read_counts::run,
     },
 ];
 

@@ -2,7 +2,7 @@ use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::{
     AnyElement, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Subscription, Window, div, px, rgb,
+    Subscription, Window, div, prelude::FluentBuilder as _, px, rgb,
 };
 
 use crate::look::{
@@ -10,10 +10,11 @@ use crate::look::{
     TEXT_SOFT,
 };
 use crate::state::{
-    IgnoredGenre, LibraryState, NextStep, SongCount, TagStanding, TagStatus, songs,
+    Area, IgnoredGenre, LibraryState, NextStep, SongCount, TagStanding, TagStatus, songs,
 };
 use crate::ui::controls::{filled_button, plain_button};
 use crate::ui::new_tag_screen::NewTagScreen;
+use crate::ui::tag_actions::TagActions;
 use crate::ui::words::headline;
 
 const BUTTON_HEIGHT: f32 = 52.0;
@@ -23,11 +24,14 @@ const ROW_PADDING: f32 = 28.0;
 pub struct TagsScreen {
     state: Entity<LibraryState>,
     new_tag: Option<Entity<NewTagScreen>>,
+    /// The tag whose panel shows beside the list; the first when none is.
+    selected: Option<String>,
+    actions: Entity<TagActions>,
     _state_changes: Subscription,
 }
 
 impl TagsScreen {
-    pub fn new(state: Entity<LibraryState>, cx: &mut Context<Self>) -> Self {
+    pub fn new(state: Entity<LibraryState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let state_changes = cx.observe(&state, |this, state, cx| {
             if state.read(cx).tag_draft().is_none() {
                 this.new_tag = None;
@@ -35,8 +39,10 @@ impl TagsScreen {
             cx.notify();
         });
         Self {
+            actions: cx.new(|cx| TagActions::for_tag(state.clone(), window, cx)),
             state,
             new_tag: None,
+            selected: None,
             _state_changes: state_changes,
         }
     }
@@ -133,8 +139,21 @@ impl TagsScreen {
             )
     }
 
-    fn render_tag(&self, standing: &TagStanding, cx: &mut Context<Self>) -> AnyElement {
+    fn render_tag(
+        &self,
+        standing: &TagStanding,
+        chosen: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let tag = standing.tag.clone();
         let row = h_flex()
+            .id(SharedString::from(format!("tag-row-{tag}")))
+            .cursor_pointer()
+            .when(chosen, |row| row.border_2().border_color(rgb(TEXT_SOFT)))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.selected = Some(tag.clone());
+                cx.notify();
+            }))
             .flex_none()
             .gap(px(32.))
             .px(px(ROW_PADDING))
@@ -159,8 +178,110 @@ impl TagsScreen {
         )
         .child(render_knowledge(standing))
         .child(render_songs(standing.songs))
-        .child(self.render_next_step(standing, cx))
         .into_any_element()
+    }
+
+    /// The chosen tag's answers, test, teaching playlist, next step and
+    /// Rename and Delete.
+    fn render_panel(
+        &self,
+        standing: &TagStanding,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let state = self.state.read(cx);
+        let home = state.sources().home_name().unwrap_or("your library");
+        let teacher = state
+            .teachers()
+            .into_iter()
+            .find(|teacher| teacher.tag == standing.tag)
+            .and_then(|teacher| teacher.playlist)
+            .map(|playlist| format!("{} ({home})", playlist.path));
+        let answers = [
+            ("Yes", standing.songs.clear),
+            ("Partly", standing.songs.partly),
+            ("No", standing.songs.no),
+        ];
+        v_flex()
+            .flex_none()
+            .w(px(380.))
+            .gap(px(18.))
+            .p(px(24.))
+            .rounded(px(18.))
+            .bg(rgb(SURFACE))
+            .child(
+                div()
+                    .text_size(px(look::size::CAPTION))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(rgb(TEXT_MUTED))
+                    .child("PERSONAL TAG"),
+            )
+            .child(headline(standing.tag.clone(), look::size::TAG))
+            .child(
+                div()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(standing.status.words()),
+            )
+            .child(h_flex().gap(px(10.)).children(answers.map(|(word, count)| {
+                v_flex()
+                    .flex_1()
+                    .p(px(12.))
+                    .rounded(px(10.))
+                    .bg(rgb(BACKGROUND))
+                    .child(div().text_color(rgb(TEXT_MUTED)).child(word))
+                    .child(
+                        div()
+                            .text_size(px(look::size::SECTION))
+                            .font_weight(FontWeight::BOLD)
+                            .child(count.to_string()),
+                    )
+            })))
+            .child(
+                div()
+                    .text_color(rgb(TEXT_SOFT))
+                    .child(standing.explanation.clone()),
+            )
+            .children(teacher.map(|playlist| self.render_teacher(playlist, cx)))
+            .child(
+                v_flex()
+                    .gap(px(8.))
+                    .items_start()
+                    .child(div().font_weight(FontWeight::BOLD).child("Next step"))
+                    .child(self.render_next_step(standing, cx)),
+            )
+            .child(
+                div()
+                    .pt(px(16.))
+                    .border_t_1()
+                    .border_color(rgb(OUTLINE))
+                    .child(self.actions.clone()),
+            )
+    }
+
+    fn render_teacher(&self, playlist: String, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        v_flex()
+            .gap(px(4.))
+            .items_start()
+            .child(
+                div()
+                    .font_weight(FontWeight::BOLD)
+                    .child("Teaching playlist"),
+            )
+            .child(playlist)
+            .child(
+                div()
+                    .text_color(rgb(TEXT_MUTED))
+                    .child("Its songs count as Yes."),
+            )
+            .child(
+                plain_button("manage-teacher", "Manage", TEXT_SOFT, cx)
+                    .px_0()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.state.update(cx, |state, cx| {
+                            state.open_area(Area::Sources);
+                            cx.notify();
+                        })
+                    })),
+            )
     }
 }
 
@@ -270,21 +391,42 @@ impl Render for TagsScreen {
         }
         let standings = self.state.read(cx).tag_standings();
         let ignored = self.state.read(cx).ignored_genres();
+        let chosen = standings
+            .iter()
+            .find(|standing| Some(&standing.tag) == self.selected.as_ref())
+            .or(standings.first())
+            .cloned();
+        let chosen_tag = chosen.as_ref().map(|standing| standing.tag.clone());
+        self.actions
+            .update(cx, |actions, cx| actions.show(chosen_tag.clone(), cx));
         let rows: Vec<_> = standings
             .iter()
-            .map(|standing| self.render_tag(standing, cx))
+            .map(|standing| {
+                let is_chosen = Some(&standing.tag) == chosen_tag.as_ref();
+                self.render_tag(standing, is_chosen, cx)
+            })
             .collect();
-        v_flex()
-            .id("tags")
+        let panel = chosen.map(|standing| self.render_panel(&standing, cx));
+        h_flex()
             .size_full()
-            .overflow_y_scroll()
+            .items_start()
+            .gap(px(24.))
             .px(px(PAGE_MARGIN))
             .pt(px(28.))
-            .pb(px(40.))
-            .gap(px(12.))
-            .child(self.render_heading(cx))
-            .children(rows)
-            .children(render_ignored_genres(&ignored, cx))
+            .child(
+                v_flex()
+                    .id("tags")
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .overflow_y_scroll()
+                    .pb(px(40.))
+                    .gap(px(12.))
+                    .child(self.render_heading(cx))
+                    .children(rows)
+                    .children(render_ignored_genres(&ignored, cx)),
+            )
+            .children(panel)
             .into_any_element()
     }
 }

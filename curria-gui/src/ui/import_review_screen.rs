@@ -2,10 +2,11 @@
 
 use curria::catalog::TrackId;
 use gpui_kit::base::{h_flex, v_flex};
+use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
-    AnyElement, Context, Entity, FocusHandle, FontWeight, InteractiveElement as _, IntoElement,
-    KeyDownEvent, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
-    Subscription, Window, div, px, rgb,
+    AnyElement, AppContext as _, Context, Entity, FocusHandle, Focusable as _, FontWeight,
+    InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Render, SharedString,
+    StatefulInteractiveElement as _, Subscription, Window, div, px, rgb,
 };
 
 use crate::look::{
@@ -27,21 +28,41 @@ pub struct ImportReviewScreen {
     state: Entity<LibraryState>,
     sounds: Entity<SoundsScreen>,
     focus: FocusHandle,
-    _state_changes: Subscription,
+    filter: Entity<InputState>,
+    _subscriptions: Vec<Subscription>,
 }
 
 impl ImportReviewScreen {
     pub fn new(
         state: Entity<LibraryState>,
         sounds: Entity<SoundsScreen>,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let state_changes = cx.observe(&state, |_, _, cx| cx.notify());
+        let filter = cx.new(|cx| InputState::new(window, cx).placeholder("Filter playlists"));
+        let subscriptions = vec![
+            cx.observe(&state, |_, _, cx| cx.notify()),
+            cx.subscribe_in(&filter, window, Self::on_filter),
+        ];
         Self {
             state,
             sounds,
             focus: cx.focus_handle(),
-            _state_changes: state_changes,
+            filter,
+            _subscriptions: subscriptions,
+        }
+    }
+
+    fn on_filter(
+        &mut self,
+        input: &Entity<InputState>,
+        event: &InputEvent,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let InputEvent::Change = event {
+            let words = input.read(cx).value().to_string();
+            self.review(cx, |review| review.set_filter(&words));
         }
     }
 
@@ -52,7 +73,10 @@ impl ImportReviewScreen {
         }
     }
 
-    fn on_key(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+    fn on_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.filter.read(cx).focus_handle(cx).is_focused(window) {
+            return;
+        }
         let held = event.keystroke.modifiers;
         if held.platform || held.control || held.alt || event.is_held {
             return;
@@ -193,11 +217,18 @@ impl ImportReviewScreen {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let rows: Vec<_> = review
-            .items()
-            .iter()
-            .enumerate()
-            .map(|(index, item)| self.render_row(index, item, review, cx))
+            .shown()
+            .into_iter()
+            .map(|index| self.render_row(index, &review.items()[index], review, cx))
             .collect();
+        let filter = (review.step() == ReviewStep::Playlists).then(|| {
+            h_flex().pb(px(8.)).child(
+                Input::new(&self.filter)
+                    .aria_label("Filter playlists")
+                    .w(px(320.))
+                    .h(px(40.)),
+            )
+        });
         let ignore_all = (review.step() == ReviewStep::Genres).then(|| {
             plain_button("ignore-all-genres", "Ignore all undecided", TEXT_MUTED, cx)
                 .px_0()
@@ -205,6 +236,7 @@ impl ImportReviewScreen {
         });
         v_flex()
             .gap(px(4.))
+            .children(filter)
             .children(ignore_all.map(|button| h_flex().pb(px(8.)).child(button)))
             .children(rows)
     }
@@ -305,7 +337,10 @@ impl ImportReviewScreen {
             }
             ReviewStep::Sounds => filled_button(
                 "review-finish",
-                review.finish_words(),
+                self.state
+                    .read(cx)
+                    .import_finish_words()
+                    .unwrap_or_default(),
                 ACCENT,
                 ON_ACCENT,
                 cx,

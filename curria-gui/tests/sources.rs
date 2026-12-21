@@ -139,6 +139,29 @@ fn folders_become_the_home_once_both_are_picked() {
 }
 
 #[test]
+fn a_home_can_be_changed_for_another() {
+    let first = folders("change-from");
+    let second = folders("change-to");
+    let mut app = App::on(library_at_home("change-home", &first));
+
+    app.state.start_changing_home();
+    assert!(app.state.sources().is_choosing_home());
+    app.state.pick_music_folder(second.join("Music"));
+    app.state.pick_playlist_folder(second.join("Playlists"));
+    app.state.choose_folders();
+    app.until(|state| !state.sources().is_choosing_home());
+
+    let standing = open(&app.path).standing().run().unwrap();
+    assert_eq!(
+        standing.home,
+        Some(HomeLocation::PlaylistFiles {
+            music_dir: second.join("Music"),
+            playlist_dir: second.join("Playlists"),
+        })
+    );
+}
+
+#[test]
 fn a_library_chosen_at_first_launch_is_read_straight_away() {
     let root = folders("first-launch");
     let mut app = App::on(empty_library("first-launch"));

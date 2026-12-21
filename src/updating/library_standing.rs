@@ -5,7 +5,7 @@ use anyhow::Result;
 use rusqlite::Connection;
 
 use crate::catalog::CatalogRepository;
-use crate::catalog::home::{HomeLocation, HomeRepository, TrainingPlaylist};
+use crate::catalog::home::{HomeLocation, HomeRepository, ReadCounts, TrainingPlaylist};
 use crate::infra::db::Db;
 use crate::updating::listen_to_songs::{ListenToSongs, Listener};
 use crate::updating::pending_steps::PendingSteps;
@@ -15,6 +15,8 @@ use crate::updating::pending_steps::PendingSteps;
 pub struct LibraryStanding {
     pub home: Option<HomeLocation>,
     pub home_read_on: Option<String>,
+    /// What the last read of the home found.
+    pub last_read: Option<ReadCounts>,
     /// Playlists that teach a tag, the ones gone from the home included.
     pub training_playlists: Vec<TrainingPlaylist>,
     pub songs: usize,
@@ -61,6 +63,7 @@ impl<'a> ReviewStanding<'a> {
         Ok(LibraryStanding {
             home: homes.home()?,
             home_read_on: last_date(conn, "SELECT read_at AS at FROM home")?,
+            last_read: homes.last_read()?,
             training_playlists: homes.training_playlists()?,
             songs: catalog.audio_sources()?.len(),
             waiting: waiting.len(),

@@ -173,6 +173,11 @@ impl Label {
         self.role() == Some(Example::Positive)
     }
 
+    /// Whether the user judged the track not to belong.
+    pub fn is_negative(&self) -> bool {
+        self.role() == Some(Example::Negative)
+    }
+
     /// Whether the user judged the track to belong only partly.
     pub fn is_partly(&self) -> bool {
         self.role() == Some(Example::Partly)

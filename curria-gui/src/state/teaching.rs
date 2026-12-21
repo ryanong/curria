@@ -26,6 +26,18 @@ impl LibraryState {
         });
     }
 
+    /// Ask about the tag's own songs, least sure first, as its screen lists them.
+    pub fn teach_least_sure(&mut self, tag: String) {
+        let songs: Vec<_> = super::tag_songs::tag_songs(&tag, self.tracks.all())
+            .into_iter()
+            .take(super::SONGS_PER_RUN)
+            .collect();
+        let mut run = TeachRun::awaiting(self.take_request_id(), tag);
+        run.receive(songs);
+        self.teaching = Some(run);
+        self.play_taught_song();
+    }
+
     pub fn finish_teaching(&mut self) {
         self.teaching = None;
     }

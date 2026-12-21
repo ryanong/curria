@@ -1,3 +1,4 @@
+use curria::ReadCounts;
 use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::{
     AnyElement, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
@@ -6,7 +7,7 @@ use gpui_kit::{
 };
 
 use crate::look::{self, ACCENT, ON_ACCENT, PAGE_MARGIN, RAISED, SURFACE, TEXT_MUTED, TEXT_SOFT};
-use crate::state::{Area, LibraryState, StepRow, StepState, counted};
+use crate::state::{Area, LibraryState, StepRow, StepState, counted, with_thousands};
 use crate::ui::choose_home::ChooseHomePanel;
 use crate::ui::controls::{filled_button, plain_button};
 use crate::ui::job_bar::{JobBar, list_of_warnings};
@@ -63,9 +64,9 @@ impl SourcesScreen {
     /// Where the music comes from: the home, the playlists that teach, and
     /// what could not be read.
     fn render_library(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let has_home = self.has_home(cx);
-        let home = has_home.then(|| self.render_home(cx));
-        let choose = (!has_home).then(|| self.choose_home.clone());
+        let choosing = self.state.read(cx).sources().is_choosing_home();
+        let home = (!choosing).then(|| self.render_home(cx));
+        let choose = choosing.then(|| self.render_choosing(cx));
         v_flex()
             .flex_grow(2.)
             .flex_shrink(1.)
@@ -87,10 +88,41 @@ impl SourcesScreen {
             .children(home)
     }
 
+    /// The choice of home; when one is being changed, what changing it does
+    /// and a way back.
+    fn render_choosing(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let changing = self.state.read(cx).sources().is_changing_home();
+        let note = changing.then(|| {
+            div().mb(px(16.)).text_color(rgb(TEXT_SOFT)).child(
+                "Playlists in your current library stop teaching their tags. \
+                 Your tags and answers are kept.",
+            )
+        });
+        let cancel = changing.then(|| {
+            plain_button("keep-home", "Keep the current library", TEXT_MUTED, cx)
+                .px_0()
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.state.update(cx, |state, cx| {
+                        state.stop_changing_home();
+                        cx.notify();
+                    })
+                }))
+        });
+        v_flex()
+            .items_start()
+            .children(note)
+            .child(self.choose_home.clone())
+            .children(cancel)
+    }
+
     fn render_home(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let sources = self.state.read(cx).sources();
         let name = sources.home_name().unwrap_or("Your library");
         let summary = sources.home_summary().unwrap_or_default();
+        let found = sources
+            .standing()
+            .and_then(|standing| standing.last_read)
+            .map(render_found);
         v_flex()
             .child(section_title("Home library".into()))
             .child(
@@ -106,9 +138,26 @@ impl SourcesScreen {
                             .text_size(px(look::size::SMALL))
                             .text_color(rgb(TEXT_SOFT))
                             .child(summary),
+                    )
+                    .children(found),
+            )
+            .child(
+                h_flex()
+                    .gap(px(24.))
+                    .child(self.render_review_button(cx))
+                    .child(
+                        h_flex().mt(px(12.)).child(
+                            plain_button("change-home", "Change home library", TEXT_MUTED, cx)
+                                .px_0()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.state.update(cx, |state, cx| {
+                                        state.start_changing_home();
+                                        cx.notify();
+                                    })
+                                })),
+                        ),
                     ),
             )
-            .child(self.render_review_button(cx))
             .child(div().mt(px(32.)).child(self.teaching_playlists.clone()))
             .children(self.render_unreadable(cx))
     }
@@ -254,6 +303,37 @@ impl SourcesScreen {
                 .children(self.warnings_open.then(|| list_of_warnings(&warnings))),
         )
     }
+}
+
+/// What the last read found: new songs, tags changed and songs removed.
+fn render_found(found: ReadCounts) -> impl IntoElement {
+    let counts = [
+        ("New songs", found.new_songs),
+        ("Tags changed", found.retagged),
+        ("Removed", found.removed),
+    ];
+    h_flex()
+        .mt(px(12.))
+        .gap(px(10.))
+        .children(counts.map(|(words, count)| {
+            v_flex()
+                .flex_1()
+                .p(px(12.))
+                .rounded(px(10.))
+                .bg(rgb(SURFACE))
+                .child(
+                    div()
+                        .text_size(px(look::size::CAPTION))
+                        .text_color(rgb(TEXT_MUTED))
+                        .child(words),
+                )
+                .child(
+                    div()
+                        .text_size(px(look::size::SECTION))
+                        .font_weight(FontWeight::BOLD)
+                        .child(with_thousands(count)),
+                )
+        }))
 }
 
 fn section_title(title: String) -> impl IntoElement {

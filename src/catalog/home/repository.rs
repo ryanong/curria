@@ -20,6 +20,17 @@ pub struct HomeRepository<'a> {
     conn: &'a Connection,
 }
 
+/// What one read of the home found.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ReadCounts {
+    /// Songs new to curria, or back after being gone.
+    pub new_songs: usize,
+    /// Songs whose tags the read changed, through genres or teaching playlists.
+    pub retagged: usize,
+    /// Songs gone from the home.
+    pub removed: usize,
+}
+
 impl<'a> HomeRepository<'a> {
     pub fn new(conn: &'a Connection) -> Self {
         Self { conn }
@@ -41,17 +52,46 @@ impl<'a> HomeRepository<'a> {
         self.conn.execute(
             "INSERT INTO home (id, kind, location, chosen_at) VALUES (1, ?1, ?2, datetime('now'))
              ON CONFLICT(id) DO UPDATE SET kind = ?1, location = ?2, chosen_at = datetime('now'),
-                 read_at = NULL",
+                 read_at = NULL, read_new = NULL, read_retagged = NULL, read_removed = NULL",
             params![location.kind(), serde_json::to_string(location)?],
         )?;
         Ok(())
     }
 
-    /// Note that the home was read just now.
-    pub fn record_read(&self) -> Result<()> {
-        self.conn
-            .execute("UPDATE home SET read_at = datetime('now')", [])?;
+    /// Note that the home was read just now, and what the read found.
+    pub fn record_read(&self, found: &ReadCounts) -> Result<()> {
+        self.conn.execute(
+            "UPDATE home SET read_at = datetime('now'),
+                 read_new = ?1, read_retagged = ?2, read_removed = ?3",
+            params![
+                found.new_songs as i64,
+                found.retagged as i64,
+                found.removed as i64
+            ],
+        )?;
         Ok(())
+    }
+
+    /// What the last read found, if the home has been read.
+    pub fn last_read(&self) -> Result<Option<ReadCounts>> {
+        let counts = self
+            .conn
+            .query_row(
+                "SELECT read_new, read_retagged, read_removed FROM home WHERE read_new IS NOT NULL",
+                [],
+                |row| {
+                    let count = |index: usize| -> rusqlite::Result<usize> {
+                        Ok(row.get::<_, i64>(index)?.max(0) as usize)
+                    };
+                    Ok(ReadCounts {
+                        new_songs: count(0)?,
+                        retagged: count(1)?,
+                        removed: count(2)?,
+                    })
+                },
+            )
+            .optional()?;
+        Ok(counts)
     }
 
     pub fn training_playlists(&self) -> Result<Vec<TrainingPlaylist>> {

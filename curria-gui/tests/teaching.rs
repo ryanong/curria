@@ -497,3 +497,18 @@ fn deleting_the_open_tag_returns_to_the_overview_without_it() {
     app.until(|state| state.navigation().current() == &Area::Tags);
     app.until(|state| state.tag_colours().names().is_empty());
 }
+
+#[test]
+fn teach_mode_starts_on_the_song_the_tag_lists_first() {
+    use curria_gui::state::Area;
+    let mut app = App::with_songs("teach-mode", &["a", "b", "c"]);
+    app.state.open_area(Area::PersonalTag(TAG.into()));
+    let first = app.state.songs_in_open_area()[0]
+        .track
+        .display_title()
+        .to_string();
+
+    app.state.teach_least_sure(TAG.into());
+
+    assert_eq!(app.current(), Some(first));
+}

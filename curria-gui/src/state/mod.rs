@@ -113,6 +113,8 @@ pub struct LibraryState {
     sources: Sources,
     sounds: Sounds,
     import_review: Option<ImportReview>,
+    /// How many sound tags there were when the import review opened.
+    sound_tags_before_import: usize,
     import_request: Option<RequestId>,
     running_job: Option<RunningJob>,
     /// A playlist was chosen to teach a tag, and its songs are still to be read.
@@ -156,6 +158,7 @@ impl LibraryState {
             sources: Sources::default(),
             sounds: Sounds::default(),
             import_review: None,
+            sound_tags_before_import: 0,
             import_request: None,
             running_job: None,
             sync_is_wanted: false,

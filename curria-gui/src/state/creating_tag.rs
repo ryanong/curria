@@ -38,6 +38,7 @@ impl LibraryState {
             let count = songs.entry(&label.name).or_default();
             count.clear += usize::from(label.is_positive());
             count.partly += usize::from(label.is_partly());
+            count.no += usize::from(label.is_negative());
         }
         songs
     }
@@ -130,10 +131,14 @@ impl LibraryState {
         let Area::PersonalTag(from) = self.navigation.current().clone() else {
             return;
         };
+        self.rename_tag(&from, to);
+    }
+
+    pub fn rename_tag(&mut self, from: &str, to: &str) {
         let request = self.take_request_id();
         self.queries.send(QueryCommand::RenameTag {
             request,
-            from,
+            from: from.to_string(),
             to: to.to_string(),
         });
     }
@@ -143,8 +148,16 @@ impl LibraryState {
         let Area::PersonalTag(tag) = self.navigation.current().clone() else {
             return;
         };
+        self.delete_tag(&tag);
+    }
+
+    /// Delete a personal tag from every song. The UI asks first.
+    pub fn delete_tag(&mut self, tag: &str) {
         let request = self.take_request_id();
-        self.queries.send(QueryCommand::DeleteTag { request, tag });
+        self.queries.send(QueryCommand::DeleteTag {
+            request,
+            tag: tag.to_string(),
+        });
     }
 
     /// Offer an ignored genre for review again.

@@ -1915,3 +1915,26 @@ fn an_ignored_genre_token_gives_no_label() {
 
     assert_eq!(fit_of(&library, "tagged.mp3", "Electronic"), None);
 }
+
+#[test]
+fn the_standing_says_what_the_last_read_found() {
+    let root = home_root("read-counts");
+    write_file(&root.join("Music/a.mp3"), "");
+    write_file(&root.join("Music/b.mp3"), "");
+    let library = library_at_home(&root);
+    library.sync().run().unwrap();
+    std::fs::remove_file(root.join("Music/b.mp3")).unwrap();
+    write_file(&root.join("Music/c.mp3"), "");
+
+    library.sync().run().unwrap();
+
+    let standing = library.standing().run().unwrap();
+    assert_eq!(
+        standing.last_read,
+        Some(curria::ReadCounts {
+            new_songs: 1,
+            retagged: 0,
+            removed: 1,
+        })
+    );
+}

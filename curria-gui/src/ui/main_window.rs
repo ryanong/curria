@@ -59,7 +59,8 @@ impl MainWindow {
         let job_bar = cx.new(|cx| JobBar::new(state.clone(), cx));
         let new_songs = cx.new(|cx| NewSongsScreen::new(state.clone(), window, cx));
         let sounds = cx.new(|cx| SoundsScreen::new(state.clone(), window, cx));
-        let import_review = cx.new(|cx| ImportReviewScreen::new(state.clone(), sounds.clone(), cx));
+        let import_review =
+            cx.new(|cx| ImportReviewScreen::new(state.clone(), sounds.clone(), window, cx));
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         Self {
@@ -72,7 +73,7 @@ impl MainWindow {
             sources: cx.new(|cx| SourcesScreen::new(state.clone(), job_bar.clone(), window, cx)),
             job_bar,
             library: cx.new(|cx| LibraryScreen::new(state.clone(), window, cx)),
-            tags: cx.new(|cx| TagsScreen::new(state.clone(), cx)),
+            tags: cx.new(|cx| TagsScreen::new(state.clone(), window, cx)),
             sounds,
             import_review,
             teach: cx.new(|cx| TeachScreen::new(state.clone(), cx)),

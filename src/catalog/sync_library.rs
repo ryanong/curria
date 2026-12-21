@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::catalog::CatalogRepository;
 use crate::catalog::genre_labels::confirm_genre_labels;
-use crate::catalog::home::{HomeRepository, HomeSnapshot, HomeTrackId, SkippedEntry};
+use crate::catalog::home::{HomeRepository, HomeSnapshot, HomeTrackId, ReadCounts, SkippedEntry};
 use crate::catalog::home_genre_changes::queue_home_genre_changes;
 use crate::catalog::repository::SyncOutcome;
 use crate::catalog::rewrite_genres::{GenreWriteReport, RewriteGenres};
@@ -35,6 +35,22 @@ pub struct SyncReport {
     pub genre_changes_waiting: usize,
     /// Queued file genres written, or failed again, after the catalog synced.
     pub genre_writes: GenreWriteReport,
+}
+
+impl SyncReport {
+    /// What the read found, as the home's card shows it.
+    pub fn found(&self) -> ReadCounts {
+        let playlist_changes: usize = self
+            .training
+            .iter()
+            .map(|change| change.joined + change.left)
+            .sum();
+        ReadCounts {
+            new_songs: self.added + self.restored,
+            retagged: self.genre_labels + playlist_changes,
+            removed: self.marked_absent,
+        }
+    }
 }
 
 pub struct SyncLibrary<'a> {
@@ -85,7 +101,7 @@ impl<'a> SyncLibrary<'a> {
         });
         report.genre_labels = confirm_genre_labels(&tx, genres)?;
         report.genre_changes_waiting = queue_home_genre_changes(&tx, snapshot, &catalog_ids)?;
-        HomeRepository::new(&tx).record_read()?;
+        HomeRepository::new(&tx).record_read(&report.found())?;
 
         tx.commit()?;
         Ok(report)

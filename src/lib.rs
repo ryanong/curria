@@ -29,7 +29,8 @@ pub use catalog::approve_changes::{ApprovalReport, ApproveChanges, WrittenChange
 pub use catalog::choose_home::{ChooseHome, ChooseHomeReport};
 pub use catalog::find_duplicates::{DuplicateReport, FindDuplicates};
 pub use catalog::home::{
-    HomeLocation, HomePlaylistId, HomeTrackId, PlaylistKind, TrainingPlaylist, WriteReadiness,
+    HomeLocation, HomePlaylistId, HomeTrackId, PlaylistKind, ReadCounts, TrainingPlaylist,
+    WriteReadiness,
 };
 pub use catalog::import_review::{PendingGenre, PendingPlaylist};
 pub use catalog::label_track::{LabelOutcome, LabelTrack};

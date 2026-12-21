@@ -51,6 +51,8 @@ pub struct Evidence<'a> {
 pub struct SongCount {
     pub clear: usize,
     pub partly: usize,
+    /// Songs the user said do not have the tag.
+    pub no: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -156,7 +158,7 @@ mod tests {
     ) -> TagStanding {
         let songs = SongCount {
             clear: songs,
-            partly: 0,
+            ..SongCount::default()
         };
         let evidence = Evidence {
             verdict,

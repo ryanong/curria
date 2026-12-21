@@ -63,6 +63,8 @@ pub struct ImportReview {
     genres: Vec<ReviewItem>,
     selected: usize,
     examples_needed: usize,
+    /// Words the listed names must hold; folders are part of a name.
+    filter: String,
 }
 
 impl ImportReview {
@@ -101,6 +103,7 @@ impl ImportReview {
             playlists,
             genres,
             selected: 0,
+            filter: String::new(),
             examples_needed,
         }
     }
@@ -146,6 +149,34 @@ impl ImportReview {
         self.selected
     }
 
+    /// The places of the items listed, in order: playlists whose names hold
+    /// the filter, or every genre.
+    pub fn shown(&self) -> Vec<usize> {
+        let filter = match self.step {
+            ReviewStep::Playlists => self.filter.trim().to_lowercase(),
+            _ => String::new(),
+        };
+        self.items()
+            .iter()
+            .enumerate()
+            .filter(|(_, item)| item.name.to_lowercase().contains(&filter))
+            .map(|(index, _)| index)
+            .collect()
+    }
+
+    pub fn filter(&self) -> &str {
+        &self.filter
+    }
+
+    /// List only items whose names hold `words`. Choices made are kept.
+    pub fn set_filter(&mut self, words: &str) {
+        self.filter = words.to_string();
+        let shown = self.shown();
+        if !shown.contains(&self.selected) {
+            self.selected = shown.first().copied().unwrap_or(0);
+        }
+    }
+
     pub fn select(&mut self, index: usize) {
         if index < self.items().len() {
             self.selected = index;
@@ -161,8 +192,10 @@ impl ImportReview {
             return;
         };
         item.choice = Some(choice);
-        let last = self.items().len().saturating_sub(1);
-        self.selected = (index + 1).min(last);
+        let shown = self.shown();
+        if let Some(next) = shown.into_iter().find(|shown| *shown > index) {
+            self.selected = next;
+        }
     }
 
     /// Keys 1, 2 and 3 choose for the selected item, in the order offered.
@@ -233,11 +266,14 @@ impl ImportReview {
     }
 
     /// "Finish: 9 train tags, 4 sets", warning of what will be ignored.
-    pub fn finish_words(&self) -> String {
+    /// `Finish: 9 train tags, 4 sets, 2 sound tags`, with `sound_tags` the
+    /// sound tags picked since the review opened.
+    pub fn finish_words(&self, sound_tags: usize) -> String {
         let mut words = format!(
-            "Finish: {}, {}",
+            "Finish: {}, {}, {}",
             counted(self.chosen(UseAs::TrainTag).len(), "train tag"),
-            counted(self.chosen(UseAs::Set).len(), "set")
+            counted(self.chosen(UseAs::Set).len(), "set"),
+            counted(sound_tags, "sound tag")
         );
         let undecided = self.undecided();
         if undecided > 0 {
@@ -319,6 +355,16 @@ impl LibraryState {
             return;
         }
         self.import_review = Some(review);
+        self.sound_tags_before_import = self.saved_sound_tags().len();
+    }
+
+    /// What finishing the review makes, sound tags picked during it included.
+    pub fn import_finish_words(&self) -> Option<String> {
+        let picked = self
+            .saved_sound_tags()
+            .len()
+            .saturating_sub(self.sound_tags_before_import);
+        Some(self.import_review.as_ref()?.finish_words(picked))
     }
 
     /// The review could not be listed: the error is shown, so go back.
@@ -431,12 +477,12 @@ mod tests {
         review.next();
         review.press("1");
 
-        let words = review.finish_words();
+        let words = review.finish_words(2);
         let decisions = review.decisions();
 
         assert_eq!(
             words,
-            "Finish: 2 train tags, 1 set (2 undecided will be ignored)"
+            "Finish: 2 train tags, 1 set, 2 sound tags (2 undecided will be ignored)"
         );
         assert_eq!(
             decisions.genres,
@@ -446,5 +492,34 @@ mod tests {
                 ("Deep".to_string(), false)
             ]
         );
+    }
+
+    #[test]
+    fn a_filter_lists_only_matching_playlists_and_keeps_choices() {
+        let mut review = review();
+        review.press("2");
+
+        review.set_filter("peak");
+
+        assert_eq!(review.shown(), [0]);
+        assert_eq!(review.items()[0].choice, Some(UseAs::Set));
+    }
+
+    #[test]
+    fn choosing_in_a_filtered_list_picks_the_next_one_shown() {
+        let mut review = ImportReview::new(
+            vec![
+                playlist("Deep/One", 5, PlaylistChoice::Tag),
+                playlist("Peak/Two", 5, PlaylistChoice::Tag),
+                playlist("Deep/Three", 5, PlaylistChoice::Tag),
+            ],
+            vec![],
+            50,
+        );
+        review.set_filter("deep");
+
+        review.press("1");
+
+        assert_eq!(review.selected_index(), 2);
     }
 }
