@@ -337,12 +337,13 @@ impl NewSongsScreen {
         });
         h_flex()
             .flex_none()
+            .flex_wrap()
             .items_start()
             .gap(px(16.))
             .child(
                 v_flex()
                     .flex_1()
-                    .min_w_0()
+                    .min_w(px(200.))
                     .child(
                         div()
                             .text_size(px(look::size::SECTION))
