@@ -20,11 +20,11 @@ use crate::catalog::{CatalogRepository, TrackId};
 use crate::embedding;
 use crate::embedding::encoder::ClapAudioEncoder;
 use crate::embedding::ingest_plan::{IngestPlan, PlannedTrack, track_duration};
+use crate::embedding::model_files;
 use crate::embedding::muq::{Accelerator, MuqEncoder};
 use crate::embedding::muq_repository::{MuqEmbedding, MuqRepository};
 use crate::embedding::repository::{ChunkEmbedding, EmbeddingRepository, TrackEmbedding};
 use crate::infra::db::Db;
-use crate::infra::paths;
 use crate::infra::progress::Progress;
 use crate::signal::{
     AudioChunk, ExtractedChunks, chunk_count_for_duration, extract_chunks_from_file,
@@ -152,7 +152,7 @@ impl<'a> IngestTracks<'a> {
         }
         let path = match &self.muq_model {
             Some(path) => path.clone(),
-            None => paths::muq_model_path()?,
+            None => model_files::muq_model_dir()?,
         };
         let encoder = MuqEncoder::load(&path, Accelerator::platform_default())?;
         report_notes(encoder.notes(), progress);

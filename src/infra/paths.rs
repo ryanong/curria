@@ -8,8 +8,6 @@ const DATA_DIR: &str = ".curria";
 const DB_FILE: &str = "library.db";
 const CONFIG_FILE: &str = "config.toml";
 const COREML_CACHE_DIR: &str = "coreml-cache";
-const MODELS_DIR: &str = "models";
-const MUQ_MODEL_DIR: &str = "muq-large-l4-8-v1";
 
 /// The database and config file a library is opened from.
 #[derive(Debug, Clone)]
@@ -47,15 +45,4 @@ pub fn default_config_path() -> Result<PathBuf> {
 /// `~/.curria/coreml-cache`, where CoreML keeps compiled models between runs.
 pub fn coreml_cache_dir() -> Result<PathBuf> {
     Ok(data_dir()?.join(COREML_CACHE_DIR))
-}
-
-/// `~/.curria/models`, for model files that are produced rather than
-/// downloaded.
-pub fn models_dir() -> Result<PathBuf> {
-    Ok(data_dir()?.join(MODELS_DIR))
-}
-
-/// The folder `scripts/export_muq.py` writes the MuQ model files to.
-pub fn muq_model_path() -> Result<PathBuf> {
-    Ok(models_dir()?.join(MUQ_MODEL_DIR))
 }

@@ -14,11 +14,11 @@ The repository MUST carry the GPL-3.0 licence text, and every workspace package 
 - **THEN** its licence is `GPL-3.0-or-later`
 
 ### Requirement: Dependency licences are checked
-CI MUST fail when any dependency of a shipped build has a licence that is not on the GPL-3.0-compatible allowlist.
+A release MUST fail when any dependency of a shipped build has a licence that is not on the GPL-3.0-compatible allowlist.
 
 #### Scenario: Incompatible licence added
 - **WHEN** a dependency whose licence is not on the allowlist is added
-- **THEN** the licence check fails
+- **THEN** the licence check fails and nothing is published
 
 ### Requirement: Third-party notices ship with the app
 The app bundle and the disk image MUST include a notice listing each bundled dependency together with its licence text.
@@ -28,18 +28,18 @@ The app bundle and the disk image MUST include a notice listing each bundled dep
 - **THEN** the app bundle and the image both contain the third-party licence notice
 
 ### Requirement: Releases are published from version tags
-Pushing a tag `v<version>` MUST build a macOS arm64 disk image named `Curria-<version>-macos-arm64.dmg` and publish it as a GitHub Release. The build MUST fail if `<version>` differs from the workspace version.
+Releasing with a tag `v<version>` MUST build a macOS arm64 disk image named `Curria-<version>-macos-arm64.dmg` and publish it as a GitHub Release. The build MUST fail if `<version>` differs from the workspace version.
 
 #### Scenario: Matching tag
-- **WHEN** tag `v0.2.0` is pushed and the workspace version is `0.2.0`
+- **WHEN** a release is made with tag `v0.2.0` and the workspace version is `0.2.0`
 - **THEN** a release `v0.2.0` is published with `Curria-0.2.0-macos-arm64.dmg` attached
 
 #### Scenario: Mismatched tag
-- **WHEN** tag `v0.3.0` is pushed and the workspace version is `0.2.0`
+- **WHEN** a release is made with tag `v0.3.0` and the workspace version is `0.2.0`
 - **THEN** the release build fails and nothing is published
 
 #### Scenario: Pre-release tag
-- **WHEN** a tag with a pre-release suffix such as `v0.2.0-rc1` is pushed
+- **WHEN** a release is made with a pre-release tag such as `v0.2.0-rc1`
 - **THEN** the release is marked as a pre-release
 
 ### Requirement: The disk image installs by dragging
@@ -56,9 +56,9 @@ The app MUST be ad-hoc code-signed. The release notes MUST explain how to open a
 - **WHEN** a release is published
 - **THEN** its notes include the instructions for opening the app
 
-### Requirement: Pull requests run the tests
-CI MUST run the workspace tests on every pull request, both with the default features and with `rekordbox,traktor`.
+### Requirement: A release runs the tests first
+A release MUST run the workspace tests, both with the default features and with `rekordbox,traktor`, and publish nothing if any fails.
 
 #### Scenario: Failing test
-- **WHEN** a pull request breaks a test
-- **THEN** the CI check fails
+- **WHEN** a release is made while a test fails
+- **THEN** no tag is pushed and nothing is published

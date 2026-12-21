@@ -49,7 +49,7 @@ MODEL_REPO = "OpenMuQ/MuQ-large-msd-iter"
 MODEL_REVISION = "0562a57814f6f8bbd9fdea0a25921a2fce1a841a"
 
 # Changing the layers changes every embedding: bump MUQ_VERSION in
-# src/embedding/mod.rs and the folder name here and in src/infra/paths.rs.
+# src/embedding/mod.rs and the Hugging Face repo in src/embedding/model_files.rs.
 FIRST_LAYER, LAST_LAYER = 4, 8
 DEFAULT_OUTPUT = Path.home() / ".curria" / "models" / "muq-large-l4-8-v1"
 LOG_MEL_FILE, ENCODER_FILE = "log_mel.onnx", "encoder.onnx"

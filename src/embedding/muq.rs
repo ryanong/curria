@@ -33,11 +33,7 @@ const ENCODER_FILE: &str = "encoder.onnx";
 
 /// The model files are not where curria looks for them.
 #[derive(Debug, Error)]
-#[error(
-    "The MuQ model files are missing from {}\n\
-     Create them once with 'uv run scripts/export_muq.py' from the curria repository.",
-    path.display()
-)]
+#[error("The MuQ model files are missing from {}", path.display())]
 pub struct MuqModelMissing {
     pub path: PathBuf,
 }
@@ -245,13 +241,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_missing_model_error_names_the_path_and_the_script() {
+    fn a_missing_model_error_names_the_path() {
         let path = Path::new("/nowhere/muq.onnx");
 
         let message = ensure_model_present(path).unwrap_err().to_string();
 
         assert!(message.contains("/nowhere/muq.onnx"), "{message}");
-        assert!(message.contains("scripts/export_muq.py"), "{message}");
     }
 
     #[test]
@@ -271,7 +266,7 @@ mod tests {
     #[test]
     #[ignore = "requires the MuQ model files"]
     fn a_full_scale_tone_embeds_the_same_on_the_accelerator_as_on_the_cpu() {
-        let path = crate::infra::paths::muq_model_path().unwrap();
+        let path = crate::embedding::model_files::muq_model_dir().unwrap();
         let tone: Vec<f32> = (0..CHUNK_SAMPLES)
             .map(|i| (i as f32 / 48_000.0 * 220.0 * std::f32::consts::TAU).sin())
             .collect();
@@ -290,7 +285,7 @@ mod tests {
     #[test]
     #[ignore = "requires the MuQ model files"]
     fn a_track_embeds_to_one_unit_length_vector() {
-        let path = crate::infra::paths::muq_model_path().unwrap();
+        let path = crate::embedding::model_files::muq_model_dir().unwrap();
         let mut encoder = MuqEncoder::load(&path, Accelerator::platform_default()).unwrap();
         let tone = |frequency: f32| -> Vec<f32> {
             (0..CHUNK_SAMPLES)

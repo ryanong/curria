@@ -20,6 +20,13 @@ const CLAP: ModelRepo = ModelRepo {
     revision: "c28f2883575e590e04d3146ff0713c2448d691ba",
 };
 
+/// MuQ exported to ONNX by `scripts/export_muq.py`: layers 4-8, averaged.
+/// Changing the export changes every embedding: bump `MUQ_VERSION` and the repo.
+const MUQ: ModelRepo = ModelRepo {
+    id: "ryanong7/curria-muq-large-l4-8-v1",
+    revision: "0071201059bd70d50fd5df3e1ad6fece977f13d8",
+};
+
 pub struct ModelFile {
     repo: &'static ModelRepo,
     name: &'static str,
@@ -54,6 +61,36 @@ pub struct DownloadProgress {
 struct Download<R> {
     body: R,
     total_bytes: Option<u64>,
+}
+
+pub const MUQ_LOG_MEL: ModelFile = ModelFile {
+    repo: &MUQ,
+    name: "log_mel.onnx",
+    sha256: "c985471e627a2395cccb9411ec9a24cb31f4a91b7aff802b5ae85349632fdcb6",
+};
+pub const MUQ_ENCODER: ModelFile = ModelFile {
+    repo: &MUQ,
+    name: "encoder.onnx",
+    sha256: "2fe9cd381cdbd8d306062a985280b82e3c2543bcf31498a6c25ab6fa3ec8238e",
+};
+
+/// Every file the app needs before it can analyse music.
+pub const ALL: [&ModelFile; 5] = [
+    &AUDIO_MODEL,
+    &TEXT_MODEL,
+    &TOKENIZER,
+    &MUQ_LOG_MEL,
+    &MUQ_ENCODER,
+];
+
+/// The folder holding both MuQ files, downloading them the first time.
+pub fn muq_model_dir() -> Result<PathBuf> {
+    MUQ_LOG_MEL.locate()?;
+    let encoder = MUQ_ENCODER.locate()?;
+    Ok(encoder
+        .parent()
+        .context("a model file has a directory")?
+        .to_path_buf())
 }
 
 impl ModelFile {
@@ -312,6 +349,16 @@ mod tests {
             HELLO.url(),
             "https://huggingface.co/someone/hello/resolve/0123abc/onnx/hello.onnx"
         );
+    }
+
+    /// CI runs this before the tests, so tests that analyse music find
+    /// every model file in the cache.
+    #[test]
+    #[ignore = "downloads every model file, about 1.5 GB, from Hugging Face"]
+    fn every_model_file_downloads() {
+        for file in ALL {
+            assert!(file.locate().unwrap().is_file(), "{}", file.name);
+        }
     }
 
     #[test]
