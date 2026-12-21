@@ -1,0 +1,29 @@
+# curria
+
+## Layout
+- `src/`: the `curria` library. `curria-gui/`: the GPUI app (gpui_kit).
+- The CLI is deprecated: build features in the library and the GUI only.
+- Changes go through OpenSpec (`openspec/changes/`). Tick a task only when it is fully done.
+
+## Building and testing
+- Each home kind is a Cargo feature: `playlist-files`, `rekordbox`, `traktor`, `apple-music`.
+- Run `cargo test --workspace` with the default features and with `--features=rekordbox,traktor`.
+- Gate tests that need a feature with `#![cfg(feature = "...")]`.
+- Tests that write to Music are `#[ignore]`.
+
+## Seeing the GUI
+- `cargo run -p curria-gui --example screenshot -- LIBRARY.db OUT.png [WIDTH HEIGHT] [WORDS]` draws the window offscreen.
+- Run it on a copy of `~/.curria/library.db`, because it may write to the library.
+- WORDS open screens: `tags`, `tag`, `set`, `new`, `import`, `sounds`, `select`.
+- Check layouts at the smallest window, 960×600, as well as the default size.
+- Shell scripts cannot resize or capture real windows on this Mac.
+
+## Product rules
+- The UI never names 5Rhythms. Playlists are "sets". Tags are personal tags (user-made, trained) or sound tags (fixed, untrained).
+- Duplicate songs are expected. Account for them; don't clean them up.
+- Nothing is written to the user's DJ app or to Music without asking. Apple Music reads use the iTunesLibrary framework; writes use JavaScript for Automation through osascript.
+
+## Gotchas
+- Song length is `track.source.duration_secs`.
+- Migrations: one file per migration in `src/infra/migrations/`, registered in `mod.rs` in version order.
+- In the GUI, `cx.new` and `focus_handle` need `AppContext as _` and `Focusable as _` from gpui_kit.
