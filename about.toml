@@ -1,4 +1,4 @@
-# Third-party notices: cargo about generate about.hbs -o THIRD_PARTY_LICENSES.html
+# Third-party notices: cargo about generate --workspace --features rekordbox,traktor about.hbs -o THIRD_PARTY_LICENSES.html
 # Keep this list the same as the allow list in deny.toml.
 targets = ["aarch64-apple-darwin"]
 ignore-build-dependencies = true
@@ -8,6 +8,7 @@ accepted = [
     "MIT-0",
     "Apache-2.0",
     "Apache-2.0 WITH LLVM-exception",
+    "0BSD",
     "BSD-2-Clause",
     "BSD-3-Clause",
     "ISC",

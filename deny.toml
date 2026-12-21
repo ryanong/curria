@@ -1,6 +1,6 @@
 # Dependency licence policy. Curria ships as GPL-3.0-or-later (rbox is
 # GPL-3.0), so every licence here must be compatible with GPL-3.0.
-# Run: cargo deny --all-features check licenses
+# Run: cargo deny --workspace --all-features check licenses
 
 [graph]
 targets = ["aarch64-apple-darwin"]
@@ -12,6 +12,7 @@ allow = [
     "MIT-0",
     "Apache-2.0",
     "Apache-2.0 WITH LLVM-exception",
+    "0BSD",
     "BSD-2-Clause",
     "BSD-3-Clause",
     "ISC",
