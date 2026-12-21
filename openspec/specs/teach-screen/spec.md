@@ -54,3 +54,10 @@ The user MUST be able to go to any playable song of the run, by keyboard or by c
 #### Scenario: Song left behind
 - **WHEN** the user moves past a song without answering or skipping it, and answers the rest
 - **THEN** that song comes up before the run ends
+
+### Requirement: Teach from a tag's own screen
+A personal tag's screen MUST offer Teach mode, which opens the teach screen for that tag with its least sure songs first.
+
+#### Scenario: Teach mode
+- **WHEN** the user presses Teach mode on FLOWING
+- **THEN** the teach screen opens on FLOWING with the song curria is least sure of

@@ -47,3 +47,10 @@ With the search empty, the user's saved sound tags MUST be listed in their own g
 #### Scenario: Two saved
 - **WHEN** the user has saved "tribal drums" and "female vocal" and opens Find a sound
 - **THEN** both are listed first, marked saved
+
+### Requirement: Say which sounds are listed
+Finding a sound MUST say that only sounds curria has learned to recognise are listed.
+
+#### Scenario: Searching for an unknown sound
+- **WHEN** the user searches for a sound curria cannot recognise
+- **THEN** no sound is listed, and the note says only recognised sounds are listed

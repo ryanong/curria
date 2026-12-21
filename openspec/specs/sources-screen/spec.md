@@ -26,11 +26,15 @@ The screen MUST offer a single update that reads the home library, listens to ne
 - **THEN** the home is unchanged and the three songs are listed as waiting
 
 ### Requirement: Choose the home library
-When no home library is chosen, the screen MUST say so and let the user choose one. Everything that does not need a home MUST still work.
+When no home library is chosen, the screen MUST say so and let the user choose one. When one is chosen, the screen MUST offer to change it, listing the same choices. Everything that does not need a home MUST still work.
 
 #### Scenario: No home yet
 - **WHEN** the user opens Sources with no home chosen
-- **THEN** they can choose a Rekordbox library, a Traktor collection or a folder of playlists, and can still update the songs already in curria
+- **THEN** they can choose a Rekordbox library, a Traktor collection, Apple Music or a folder of playlists, and can still update the songs already in curria
+
+#### Scenario: Change the home
+- **WHEN** the home is a folder of playlists and the user chooses Change home library, then Apple Music
+- **THEN** Apple Music is the home, and the next update reads it
 
 ### Requirement: Playlists that teach
 The screen MUST list the playlists that teach a tag, with the tag, and let the user add and remove them. Where the tag already has songs, the user MUST be told what will happen to them before it is done.
@@ -63,3 +67,10 @@ With no songs and no home library, Library MUST offer to bring in music from Rek
 #### Scenario: Rekordbox found
 - **WHEN** the user opens curria for the first time with Rekordbox installed and chooses it
 - **THEN** curria reads its library and then offers the import review
+
+### Requirement: What the last read found
+The home library's card MUST show how many songs the last read added, changed and removed.
+
+#### Scenario: After a read
+- **WHEN** the last read found 12 new songs, 3 changed and 1 removed
+- **THEN** the card shows New songs 12, Tags changed 3, Removed 1
