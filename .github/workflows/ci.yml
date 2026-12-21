@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  licences:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check licenses
+          arguments: --workspace --all-features
+
+  test:
+    runs-on: macos-14
+    strategy:
+      fail-fast: false
+      matrix:
+        features: ["", "rekordbox,traktor"]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.features }}
+      - name: Test
+        run: cargo test --workspace --locked ${{ matrix.features && format('--features={0}', matrix.features) || '' }}

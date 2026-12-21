@@ -25,7 +25,7 @@
 ## 4. GitHub workflows
 
 - [ ] 4.1 Add `.github/workflows/ci.yml` (licence check, tests in both feature sets) on pull requests and main; verify it passes on the first PR
-- [ ] 4.2 Add `.github/workflows/release.yml` on `v*` tags (version check, build, bundle, `gh release create`, pre-release for `-` tags); verify the version check fails locally for a mismatched tag
+- [x] 4.2 Add `.github/workflows/release.yml` on `v*` tags (version check, build, bundle, `gh release create`, pre-release for `-` tags); verify the version check fails locally for a mismatched tag
 - [ ] 4.3 User creates the public GitHub repo, adds `origin` and pushes `main`; verify CI runs green
 
 ## 5. Release check
