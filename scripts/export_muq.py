@@ -30,7 +30,8 @@ encoder stays far below that and runs there.
 Chained, the files are compared with the PyTorch model and only moved into place
 when the two agree. They do not depend on any of the packages pinned above.
 
-MuQ's weights are CC-BY-NC 4.0: do not commit or redistribute the output.
+MuQ's weights are CC-BY-NC 4.0: do not commit the output. It is shared only
+through curria's Hugging Face model repo, non-commercially, with attribution.
 """
 
 import argparse

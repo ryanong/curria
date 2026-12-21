@@ -26,6 +26,10 @@
 - **Generalise `ModelFile`.** Each file gets `repo` and `revision` fields, so CLAP and MuQ are just two constant sets. MuQ is located through the same `locate()`. `muq_model_path` becomes the folder of the cached snapshot. `MuqModelMissing` and its message about the export script go away. `scripts/export_muq.py` stays as the way to produce the hosted files.
 - **GUI download screen.** Downloads run on the long-running worker. `locate` reports bytes read through a progress callback, and the UI shows a per-file bar with a Retry button. Library browsing stays available while the download runs. Only analysis waits for it.
 
+## Findings
+
+- **MuQ licence (task 1.1).** `OpenMuQ/MuQ-large-msd-iter` weights are CC-BY-NC-4.0 (model card, https://huggingface.co/OpenMuQ/MuQ-large-msd-iter); the code is MIT. CC-BY-NC-4.0 §2(a)(1)(B) allows sharing adapted material for non-commercial purposes, provided it gives attribution, links the licence, says what was changed (exported to ONNX, cut after layer 8, layers 4–8 averaged) and adds no further restrictions. So the hosted repo is licensed `cc-by-nc-4.0` with that model card. Curria stays free, so the non-commercial condition is met. The "do not redistribute" note in `scripts/export_muq.py` was more cautious than the licence requires, and is updated to match.
+
 ## Risks / Trade-offs
 
 - [MuQ licence turns out to forbid sharing a converted copy] → task 1.1 checks this before any upload. If sharing isn't allowed, keep the export script and show the user instructions instead of downloading.

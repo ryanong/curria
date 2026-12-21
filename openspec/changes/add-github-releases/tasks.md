@@ -2,10 +2,10 @@
 
 ## 1. Licensing
 
-- [ ] 1.1 Confirm the MuQ weights licence permits redistributing a converted copy with attribution; record the finding and link in design.md
-- [ ] 1.2 Add `LICENSE` (GPL-3.0 text), `license = "GPL-3.0-or-later"` in both Cargo.toml files, and a README licence section; verify `cargo metadata` shows the licence for both packages
-- [ ] 1.3 Add `deny.toml` with the allowlist and any `clarify` entries; verify `cargo deny check licenses` passes for default and `rekordbox,traktor` features
-- [ ] 1.4 Add `about.toml` and template; verify `cargo about generate` produces `THIRD_PARTY_LICENSES.html` listing rbox and ort
+- [x] 1.1 Confirm the MuQ weights licence permits redistributing a converted copy with attribution; record the finding and link in design.md
+- [x] 1.2 Add `LICENSE` (GPL-3.0 text), `license = "GPL-3.0-or-later"` in both Cargo.toml files, and a README licence section; verify `cargo metadata` shows the licence for both packages
+- [x] 1.3 Add `deny.toml` with the allowlist and any `clarify` entries; verify `cargo deny check licenses` passes for default and `rekordbox,traktor` features
+- [x] 1.4 Add `about.toml` and template; verify `cargo about generate` produces `THIRD_PARTY_LICENSES.html` listing rbox and ort
 
 ## 2. Model hosting and download
 

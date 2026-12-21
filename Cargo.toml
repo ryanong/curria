@@ -16,6 +16,7 @@ debug = false
 name = "curria"
 version = "0.1.0"
 edition = "2024"
+license = "GPL-3.0-or-later"
 
 [features]
 # Each home kind is a feature. Rekordbox and Traktor are off for now.
