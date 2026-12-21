@@ -1,8 +1,7 @@
-//! The set panel's measurements, small beside the library or expanded.
+//! The set panel's measurements.
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Measures {
-    pub expanded: bool,
     pub padding: f32,
     pub text: f32,
     pub name: f32,
@@ -21,8 +20,7 @@ pub struct Measures {
     pub cross: f32,
 }
 
-pub const SMALL: Measures = Measures {
-    expanded: false,
+pub const SET: Measures = Measures {
     padding: 16.0,
     text: 13.0,
     name: 20.0,
@@ -40,29 +38,3 @@ pub const SMALL: Measures = Measures {
     time: 34.0,
     cross: 24.0,
 };
-
-pub const LARGE: Measures = Measures {
-    expanded: true,
-    padding: 28.0,
-    text: 15.0,
-    name: 38.0,
-    section_name: 19.0,
-    section_gap: 12.0,
-    picture_height: 200.0,
-    tag_line: 5.0,
-    row_height: 42.0,
-    shape_height: 26.0,
-    gap: 12.0,
-    tag: 72.0,
-    tag_text: 14.0,
-    shape: 76.0,
-    key: 40.0,
-    time: 38.0,
-    cross: 36.0,
-};
-
-impl Measures {
-    pub fn of(expanded: bool) -> Self {
-        if expanded { LARGE } else { SMALL }
-    }
-}

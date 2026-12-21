@@ -3,9 +3,9 @@
 
 use anyhow::Result;
 use curria::catalog::TrackId;
-use curria::sets::{Direction, EditedSet, KeyFit, Place, Set, SetEntry, SetId};
+use curria::sets::{Direction, EditedSet, KeyFit, Place, RankedSong, Set, SetEntry, SetId};
 
-use super::next_songs::Comparison;
+use super::next_songs::{Comparison, Ranking, RankingKey};
 use super::{LibraryState, Notice, SetView, TrackRow, describe};
 use crate::track_column::{Sorting, TrackColumn};
 use crate::workers::{QueryCommand, RequestId};
@@ -35,12 +35,14 @@ pub struct SetPanel {
     direction: Option<Direction>,
     /// Songs to go between the selected song and the next, not after it.
     between: bool,
-    /// The set takes most of the window, and the library a narrow list.
-    expanded: bool,
     /// The library has the window to itself.
     hidden: bool,
     /// The song the keyboard acts on. It follows the song wherever it moves.
     selected: Option<TrackId>,
+    /// How the library ranked the songs to follow the selected one.
+    ranking: Option<Ranking>,
+    /// The ranking asked for and not yet answered.
+    ranking_asked: Option<(RequestId, RankingKey)>,
 }
 
 impl SetPanel {
@@ -66,10 +68,6 @@ impl SetPanel {
 
     pub fn is_between(&self) -> bool {
         self.between
-    }
-
-    pub fn is_expanded(&self) -> bool {
-        self.expanded && !self.hidden
     }
 
     pub fn is_hidden(&self) -> bool {
@@ -163,11 +161,6 @@ impl SetPanel {
 
     pub fn can_undo(&self) -> bool {
         self.edited.as_ref().is_some_and(EditedSet::can_undo)
-    }
-
-    #[cfg(test)]
-    pub(super) fn awaiting_for_test(&mut self, request: RequestId) {
-        self.awaiting(request);
     }
 
     fn awaiting(&mut self, request: RequestId) {
@@ -390,21 +383,87 @@ impl LibraryState {
         self.rebuild_shown();
     }
 
+    /// The selected song compared with the library, once the library has
+    /// ranked the songs for it or a direction is chosen.
     pub(super) fn comparison(&self) -> Option<Comparison<'_>> {
         let from = self.compared_song()?;
-        let to = self
+        let key = self.wanted_ranking()?;
+        let ranking = self
             .set
-            .between
-            .then(|| self.song_after_compared())
-            .flatten();
-        if to.is_none() && self.set.direction.is_none() {
+            .ranking
+            .as_ref()
+            .filter(|ranking| ranking.key == key);
+        if ranking.is_none() && self.set.direction.is_none() {
             return None;
         }
+        let to = key.next.and_then(|next| self.tracks.find(next));
         Some(Comparison {
             from,
-            direction: self.set.direction.unwrap_or(Direction::Similar),
+            direction: self.set.direction,
             to,
+            ranking,
         })
+    }
+
+    /// The ranking the selected song and the chosen mode call for.
+    fn wanted_ranking(&self) -> Option<RankingKey> {
+        let selected = self.compared_song()?.track.id();
+        let next = self
+            .set
+            .between
+            .then(|| self.set.set()?.song_beside(selected, true))
+            .flatten();
+        Some(RankingKey { selected, next })
+    }
+
+    /// Ask the library to rank, unless it has or is already asked to.
+    pub(super) fn ask_for_ranking(&mut self) {
+        let Some(key) = self.wanted_ranking() else {
+            return;
+        };
+        let has = self
+            .set
+            .ranking
+            .as_ref()
+            .is_some_and(|ranking| ranking.key == key);
+        let asked = self
+            .set
+            .ranking_asked
+            .is_some_and(|(_, asked)| asked == key);
+        if has || asked {
+            return;
+        }
+        let Some(set) = self.set.set().cloned() else {
+            return;
+        };
+        let request = self.take_request_id();
+        self.set.ranking_asked = Some((request, key));
+        self.queries
+            .send(QueryCommand::RankNextSongs { request, set, key });
+    }
+
+    pub(super) fn next_songs_ranked(
+        &mut self,
+        request: RequestId,
+        key: RankingKey,
+        ranked: Vec<RankedSong>,
+    ) {
+        if self
+            .set
+            .ranking_asked
+            .is_none_or(|(asked, _)| asked != request)
+        {
+            return;
+        }
+        self.set.ranking_asked = None;
+        self.set.ranking = Some(Ranking::new(key, &ranked));
+        self.rebuild_shown();
+    }
+
+    /// The fit of a song beside the set, once the library has ranked it.
+    pub fn suggestion_fit(&self, song: TrackId) -> Option<u8> {
+        let ranking = self.set.ranking.as_ref()?;
+        (Some(ranking.key) == self.wanted_ranking()).then(|| ranking.fit(song))?
     }
 
     /// How a library song's key mixes with the selected song's.
@@ -445,10 +504,6 @@ impl LibraryState {
 
     pub fn is_comparing(&self) -> bool {
         self.comparison().is_some()
-    }
-
-    pub fn expand_or_shrink_set(&mut self) {
-        self.set.expanded = !self.set.expanded;
     }
 
     pub fn show_or_hide_set(&mut self) {

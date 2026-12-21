@@ -6,7 +6,8 @@
 use curria::catalog::home::HomeLibrary;
 use curria::catalog::home::playlist_files::PlaylistFileHome;
 use curria::catalog::{TrackId, TrackMetadata};
-use curria::sets::Place;
+use curria::embedding::repository::{ChunkEmbedding, EmbeddingRepository, TrackEmbedding};
+use curria::sets::{NextMode, Place};
 use curria::{HomeLocation, Library};
 
 fn add_track(library: &Library, path: &str) -> TrackId {
@@ -249,4 +250,56 @@ fn a_duplicated_set_has_the_same_songs_in_order_under_a_new_name() {
     let stored = library.sets().open(copy.id).unwrap();
     assert_eq!(stored.name, "Sunday Wave copy");
     assert_eq!(stored.sections(), set.sections());
+}
+
+/// Gives `id` a sound pointing along `direction`, the same at both ends.
+fn sounds_like(library: &Library, id: TrackId, direction: [f32; 2]) {
+    let chunk = |index: usize, offset_secs: f64| ChunkEmbedding {
+        chunk_index: index,
+        offset_secs,
+        embedding: direction.to_vec(),
+    };
+    let embedding = TrackEmbedding::from_chunks(vec![chunk(0, 0.0), chunk(1, 60.0)]);
+    EmbeddingRepository::new(library.db().conn())
+        .write(id, &embedding, 1)
+        .unwrap();
+}
+
+#[test]
+fn songs_after_a_song_are_ranked_alike_first_and_leave_out_the_set() {
+    let path = temp_db("rank-after");
+    let library = Library::open_with(&path, Default::default()).unwrap();
+    let ke_ahi = add_track(&library, "/music/ke-ahi.mp3");
+    let in_set = add_track(&library, "/music/in-set.mp3");
+    let near_copy = add_track(&library, "/music/near-copy.mp3");
+    let different = add_track(&library, "/music/different.mp3");
+    sounds_like(&library, ke_ahi, [1.0, 0.0]);
+    sounds_like(&library, in_set, [1.0, 0.0]);
+    sounds_like(&library, near_copy, [0.99, 0.1]);
+    sounds_like(&library, different, [0.0, 1.0]);
+    let mut set = library.sets().create("Sunday Wave").unwrap();
+    set.place(ke_ahi, Place::new(0, 0)).unwrap();
+    set.place(in_set, Place::new(0, 1)).unwrap();
+
+    let ranked = library.rank_next_songs(&set, ke_ahi, NextMode::After).unwrap();
+
+    let ids: Vec<TrackId> = ranked.iter().map(|song| song.id).collect();
+    assert_eq!(ids, [near_copy, different]);
+}
+
+#[test]
+fn between_after_the_last_song_ranks_as_after() {
+    let path = temp_db("rank-last");
+    let library = Library::open_with(&path, Default::default()).unwrap();
+    let last = add_track(&library, "/music/last.mp3");
+    let candidate = add_track(&library, "/music/candidate.mp3");
+    sounds_like(&library, last, [1.0, 0.0]);
+    sounds_like(&library, candidate, [0.6, 0.8]);
+    let mut set = library.sets().create("Sunday Wave").unwrap();
+    set.place(last, Place::new(2, 0)).unwrap();
+
+    let between = library.rank_next_songs(&set, last, NextMode::Between).unwrap();
+
+    let after = library.rank_next_songs(&set, last, NextMode::After).unwrap();
+    assert_eq!(between, after);
 }

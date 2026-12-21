@@ -10,7 +10,7 @@ use gpui_kit::{
     prelude::FluentBuilder as _, px, relative, rgb,
 };
 
-use crate::look::{self, OUTLINE, TEXT, TEXT_MUTED, TEXT_SOFT};
+use crate::look::{OUTLINE, TEXT};
 use crate::state::{LibraryState, SectionView, SetSong, SetView, TagColours};
 use crate::ui::set_size::Measures;
 use crate::ui::shape::{IntensityShape, Pick, Progress};
@@ -29,28 +29,22 @@ impl SetPicture<'_> {
         if whole == 0.0 {
             return div().into_any_element();
         }
-        let expanded = self.measures.expanded;
         let sections = self.view.sections.iter().filter(|s| !s.songs.is_empty());
         h_flex()
             .w_full()
             .items_end()
-            .gap(px(if expanded { 12. } else { 4. }))
+            .gap(px(4.))
             .children(sections.map(|section| {
                 let share = (section.width() / whole) as f32;
-                let bars = h_flex()
-                    .w_full()
-                    .items_start()
-                    .gap(px(if expanded { 3. } else { 1. }))
-                    .children(
-                        section
-                            .songs
-                            .iter()
-                            .map(|song| self.bar(song, (song.width() / section.width()) as f32)),
-                    );
+                let bars = h_flex().w_full().items_start().gap(px(1.)).children(
+                    section
+                        .songs
+                        .iter()
+                        .map(|song| self.bar(song, (song.width() / section.width()) as f32)),
+                );
                 v_flex()
                     .w(relative(share))
                     .min_w_0()
-                    .when(expanded, |part| part.child(section_title(section)))
                     .child(bars)
                     .child(self.tag_runs(section))
             }))
@@ -89,15 +83,13 @@ impl SetPicture<'_> {
             .into_any_element()
     }
 
-    /// A line in each tag's colour under the songs that carry it, named
-    /// beneath when expanded.
+    /// A line in each tag's colour under the songs that carry it.
     fn tag_runs(&self, section: &SectionView) -> impl IntoElement {
         let whole = section.width();
-        let gap = if self.measures.expanded { 3. } else { 1. };
         h_flex()
             .w_full()
             .mt(px(3.))
-            .gap(px(gap))
+            .gap(px(1.))
             .children(section.tag_runs().into_iter().map(|run| {
                 let colour = run
                     .tag
@@ -107,35 +99,6 @@ impl SetPicture<'_> {
                     .w(relative((run.width / whole) as f32))
                     .min_w_0()
                     .child(div().h(px(self.measures.tag_line)).w_full().bg(rgb(colour)))
-                    .when(self.measures.expanded, |run_view| {
-                        run_view.child(tag_name(run.tag.unwrap_or_default()))
-                    })
             }))
     }
-}
-
-/// The section's name and length, above its songs when expanded.
-fn section_title(section: &SectionView) -> impl IntoElement {
-    v_flex()
-        .mb(px(8.))
-        .child(
-            div()
-                .truncate()
-                .font_family(look::font::DISPLAY)
-                .text_size(px(look::size::SECTION))
-                .font_weight(gpui_kit::FontWeight::BOLD)
-                .child(section.name.clone()),
-        )
-        .child(div().text_color(rgb(TEXT_MUTED)).child(section.minutes()))
-}
-
-/// A run's tag, under its line when expanded.
-fn tag_name(tag: String) -> impl IntoElement {
-    div()
-        .pt(px(4.))
-        .truncate()
-        .text_size(px(look::size::CAPTION))
-        .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-        .text_color(rgb(TEXT_SOFT))
-        .child(tag)
 }

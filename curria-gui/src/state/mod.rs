@@ -13,6 +13,7 @@ mod learning;
 mod navigation;
 mod new_songs;
 mod next_songs;
+pub use next_songs::{Ranking, RankingKey};
 mod notices;
 mod player;
 mod playlists;
@@ -559,6 +560,11 @@ impl LibraryState {
                 set,
             } => self.set_opened(request, entries, set),
             Event::SetSaved { .. } => {}
+            Event::NextSongsRanked {
+                request,
+                key,
+                ranked,
+            } => self.next_songs_ranked(request, key, ranked),
             Event::SoundTerms { request, terms } => self.sounds.receive_terms(request, terms),
             Event::SoundSongs { request, songs } => self.sounds.receive_songs(request, songs),
             Event::SoundChanged { .. } => self.sound_changed(),
@@ -637,6 +643,7 @@ impl LibraryState {
     }
 
     fn rebuild_shown(&mut self) {
+        self.ask_for_ranking();
         self.shown = match self.comparison() {
             Some(comparison) => Arc::new(match self.search.hits() {
                 Some(hits) => comparison.within_search(&self.tracks.within_filter(hits)),
@@ -786,38 +793,6 @@ mod tests {
             .shown_tracks()
             .iter()
             .map(|listed| listed.track.id().0)
-            .collect();
-        assert_eq!(shown, vec![2]);
-        assert_eq!(state.search().query(), "dark");
-    }
-
-    #[test]
-    fn expanding_the_set_keeps_the_selected_song_and_the_search() {
-        let mut state = state();
-        with_tracks(&mut state, vec![listed(1, &[]), listed(2, &[])]);
-        state.set.awaiting_for_test(RequestId(5));
-        state.apply(Event::SetOpened {
-            request: RequestId(5),
-            entries: Vec::new(),
-            set: curria::sets::Set::new(curria::sets::SetId(1), "Friday"),
-        });
-        state.add_or_remove_song(TrackId(1));
-        state.search.awaiting(RequestId(2), "dark".into());
-        state.search.receive(
-            RequestId(2),
-            report_ranking(&state.tracks, &[2]),
-            &state.tracks,
-        );
-        state.rebuild_shown();
-
-        state.expand_or_shrink_set();
-
-        assert!(state.set_panel().is_expanded());
-        assert_eq!(state.set_panel().selected(), Some(TrackId(1)));
-        let shown: Vec<_> = state
-            .shown_tracks()
-            .iter()
-            .map(|l| l.track.id().0)
             .collect();
         assert_eq!(shown, vec![2]);
         assert_eq!(state.search().query(), "dark");

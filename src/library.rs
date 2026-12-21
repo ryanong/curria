@@ -41,7 +41,7 @@ use crate::modeling::suggest_candidates::SuggestCandidates;
 use crate::modeling::train_model::TrainModel;
 use crate::modeling::update_model::UpdateModel;
 use crate::search::search_library::SearchLibrary;
-use crate::sets::{Set, SetRepository, SongPlace};
+use crate::sets::{NextMode, RankNextSongs, RankedSong, Set, SetRepository, SongPlace};
 use crate::sound_tags::membership::{SongSound, SoundTags};
 use crate::updating::library_standing::ReviewStanding;
 use crate::updating::update_library::UpdateLibrary;
@@ -251,6 +251,16 @@ impl Library {
         let set = SetRepository::new(&tx).create(name)?;
         tx.commit()?;
         Ok(set)
+    }
+
+    /// Songs not in `set`, best fit first, to follow `selected`.
+    pub fn rank_next_songs(
+        &self,
+        set: &Set,
+        selected: TrackId,
+        mode: NextMode,
+    ) -> Result<Vec<RankedSong>> {
+        RankNextSongs::new(&self.db).run(set, selected, mode)
     }
 
     /// A new set named after `set`, with its sections and songs in order.

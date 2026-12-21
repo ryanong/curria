@@ -11,6 +11,7 @@ use curria::{
     SearchReport, TermSummary, TrackOrder,
 };
 
+use crate::state::RankingKey;
 use curria::sets::{Set, SetId};
 
 use super::events::{Event, RequestId};
@@ -162,6 +163,12 @@ pub enum QueryCommand {
     DeleteSet {
         request: RequestId,
         set: SetId,
+    },
+    /// Rank the songs not in a set by how well they follow one in it.
+    RankNextSongs {
+        request: RequestId,
+        set: Set,
+        key: RankingKey,
     },
     /// Copy a set and open the copy.
     DuplicateSet {
@@ -512,6 +519,14 @@ impl Answerer {
             }
             QueryCommand::CreateSet { request, name } => {
                 self.sets_with(request, library.create_set(&name))
+            }
+            QueryCommand::RankNextSongs { request, set, key } => {
+                let ranked = library.rank_next_songs(&set, key.selected, key.mode());
+                reply(request, ranked, |ranked| Event::NextSongsRanked {
+                    request,
+                    key,
+                    ranked,
+                })
             }
             QueryCommand::DuplicateSet { request, set } => {
                 self.sets_with(request, library.duplicate_set(&set))

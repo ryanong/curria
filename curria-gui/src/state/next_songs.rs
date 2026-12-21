@@ -1,17 +1,55 @@
 //! The library narrowed to songs that could follow the set's selected
-//! song: similar, more intense or calmer, with keys that mix first.
+//! song, ranked by how well they fit: after it, or between it and the next.
 
 use std::cmp::Ordering;
+use std::collections::HashMap;
 
 use curria::ListedTrack;
-use curria::sets::{Direction, KeyFit, Set};
+use curria::catalog::TrackId;
+use curria::sets::{Direction, KeyFit, NextMode, RankedSong, Set};
 
-/// The song the others are compared with, and the one after it when the
-/// songs must go between the two.
+/// What a ranking was asked for: the song to follow and, between two songs,
+/// the one after it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RankingKey {
+    pub selected: TrackId,
+    pub next: Option<TrackId>,
+}
+
+impl RankingKey {
+    pub fn mode(self) -> NextMode {
+        match self.next {
+            Some(_) => NextMode::Between,
+            None => NextMode::After,
+        }
+    }
+}
+
+/// How well each song not in the set fits, from the library.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Ranking {
+    pub key: RankingKey,
+    fits: HashMap<TrackId, u8>,
+}
+
+impl Ranking {
+    pub fn new(key: RankingKey, ranked: &[RankedSong]) -> Self {
+        let fits = ranked.iter().map(|song| (song.id, song.fit)).collect();
+        Self { key, fits }
+    }
+
+    pub fn fit(&self, song: TrackId) -> Option<u8> {
+        self.fits.get(&song).copied()
+    }
+}
+
+/// The song the others are compared with, the one after it when the songs
+/// must go between the two, and how the library ranked them.
 pub struct Comparison<'a> {
     pub from: &'a ListedTrack,
-    pub direction: Direction,
+    pub direction: Option<Direction>,
     pub to: Option<&'a ListedTrack>,
+    pub ranking: Option<&'a Ranking>,
 }
 
 impl Comparison<'_> {
@@ -23,8 +61,7 @@ impl Comparison<'_> {
             .collect()
     }
 
-    /// Every song not in the set that fits, best key match first and then
-    /// closest in intensity.
+    /// Every song not in the set that fits, best fit first.
     pub fn across_library(&self, library: &[ListedTrack], set: &Set) -> Vec<ListedTrack> {
         let mut songs: Vec<_> = library
             .iter()
@@ -46,44 +83,45 @@ impl Comparison<'_> {
         }
     }
 
+    /// The song's fit, once the library has ranked it.
+    pub fn fit(&self, song: &ListedTrack) -> Option<u8> {
+        self.ranking?.fit(song.track.id())
+    }
+
     fn fits(&self, song: &ListedTrack) -> bool {
-        let (Some(from), Some(next)) = (overall(self.from), overall(song)) else {
-            return false;
-        };
         let is_either = |other: &ListedTrack| song.track.id() == other.track.id();
         if is_either(self.from) || self.to.is_some_and(is_either) {
             return false;
         }
-        match self.to.and_then(overall) {
-            Some(to) => goes_between(from, to, next),
-            None => self.direction.fits(from, next),
+        if self.ranking.is_some() && self.fit(song).is_none() {
+            return false;
+        }
+        let Some(direction) = self.direction else {
+            return true;
+        };
+        match (overall(self.from), overall(song)) {
+            (Some(from), Some(next)) => direction.fits(from, next),
+            _ => false,
         }
     }
 
+    /// Best fit first; until the library has ranked them, best key and then
+    /// closest in intensity.
     fn rank(&self, a: &ListedTrack, b: &ListedTrack) -> Ordering {
+        if self.ranking.is_some() {
+            return self.fit(b).cmp(&self.fit(a));
+        }
         self.key_fit(a)
             .cmp(&self.key_fit(b))
             .then_with(|| self.distance(a).total_cmp(&self.distance(b)))
     }
 
-    /// From the song, or from halfway between the two.
     fn distance(&self, song: &ListedTrack) -> f32 {
-        let aim = match (overall(self.from), self.to.and_then(overall)) {
-            (Some(from), Some(to)) => Some((from + to) / 2.0),
-            (from, _) => from,
-        };
-        match (aim, overall(song)) {
-            (Some(aim), Some(next)) => (next - aim).abs(),
+        match (overall(self.from), overall(song)) {
+            (Some(from), Some(next)) => (next - from).abs(),
             _ => f32::INFINITY,
         }
     }
-}
-
-/// Within the two songs' intensities, or similar to either.
-fn goes_between(from: f32, to: f32, next: f32) -> bool {
-    let within = from.min(to) <= next && next <= from.max(to);
-    let similar = |end: f32| Direction::Similar.fits(end, next);
-    within || similar(from) || similar(to)
 }
 
 fn overall(song: &ListedTrack) -> Option<f32> {
@@ -119,25 +157,82 @@ mod tests {
     }
 
     #[test]
-    fn between_two_songs_lists_songs_of_intensity_between_them_that_mix_with_both() {
+    fn ranked_songs_are_listed_best_fit_first_leaving_out_the_set() {
         let from = song(1, 30.0, "8A");
-        let to = song(2, 70.0, "9A");
         let library = vec![
             from.clone(),
-            to.clone(),
-            song(3, 50.0, "3B"),
-            song(4, 55.0, "8A"),
-            song(5, 95.0, "8A"),
+            song(2, 50.0, ""),
+            song(3, 55.0, ""),
+            song(4, 95.0, ""),
         ];
+        let key = RankingKey {
+            selected: TrackId(1),
+            next: None,
+        };
+        let ranking = Ranking::new(
+            key,
+            &[
+                RankedSong {
+                    id: TrackId(4),
+                    fit: 90,
+                },
+                RankedSong {
+                    id: TrackId(2),
+                    fit: 60,
+                },
+                RankedSong {
+                    id: TrackId(3),
+                    fit: 80,
+                },
+            ],
+        );
         let comparison = Comparison {
             from: &from,
-            direction: Direction::Similar,
-            to: Some(&to),
+            direction: None,
+            to: None,
+            ranking: Some(&ranking),
         };
 
-        let listed = comparison.across_library(&library, &set_with(&[1, 2]));
+        let listed = comparison.across_library(&library, &set_with(&[1, 3]));
 
-        assert_eq!(ids(&listed), [4, 3]);
+        assert_eq!(ids(&listed), [4, 2]);
+    }
+
+    #[test]
+    fn a_direction_narrows_the_ranked_songs_keeping_their_order() {
+        let from = song(1, 50.0, "8A");
+        let library = vec![song(2, 30.0, ""), song(3, 70.0, ""), song(4, 20.0, "")];
+        let key = RankingKey {
+            selected: TrackId(1),
+            next: None,
+        };
+        let ranking = Ranking::new(
+            key,
+            &[
+                RankedSong {
+                    id: TrackId(2),
+                    fit: 40,
+                },
+                RankedSong {
+                    id: TrackId(3),
+                    fit: 90,
+                },
+                RankedSong {
+                    id: TrackId(4),
+                    fit: 70,
+                },
+            ],
+        );
+        let comparison = Comparison {
+            from: &from,
+            direction: Some(Direction::Calmer),
+            to: None,
+            ranking: Some(&ranking),
+        };
+
+        let listed = comparison.across_library(&library, &set_with(&[1]));
+
+        assert_eq!(ids(&listed), [4, 2]);
     }
 
     #[test]
@@ -153,8 +248,9 @@ mod tests {
         ];
         let comparison = Comparison {
             from: &from,
-            direction: Direction::Calmer,
+            direction: Some(Direction::Calmer),
             to: None,
+            ranking: None,
         };
 
         let listed = comparison.across_library(&library, &set_with(&[1, 6]));
@@ -168,8 +264,9 @@ mod tests {
         let hits = vec![song(2, 54.0, ""), song(3, 80.0, "8A"), song(4, 47.0, "8A")];
         let comparison = Comparison {
             from: &from,
-            direction: Direction::Similar,
+            direction: Some(Direction::Similar),
             to: None,
+            ranking: None,
         };
 
         assert_eq!(ids(&comparison.within_search(&hits)), [2, 4]);
@@ -181,8 +278,9 @@ mod tests {
         let hits = vec![song(2, 54.0, ""), song(3, 80.0, "8A")];
         let comparison = Comparison {
             from: &from,
-            direction: Direction::MoreIntense,
+            direction: Some(Direction::MoreIntense),
             to: None,
+            ranking: None,
         };
 
         assert_eq!(ids(&comparison.within_search(&hits)), [3]);
@@ -194,8 +292,9 @@ mod tests {
         let library = vec![song(2, 54.0, ""), song(3, 80.0, ""), song(4, 70.0, "")];
         let comparison = Comparison {
             from: &from,
-            direction: Direction::MoreIntense,
+            direction: Some(Direction::MoreIntense),
             to: None,
+            ranking: None,
         };
 
         assert_eq!(
@@ -210,8 +309,9 @@ mod tests {
         let library = vec![song(2, 55.0, ""), song(3, 49.0, ""), song(4, 70.0, "")];
         let comparison = Comparison {
             from: &from,
-            direction: Direction::Similar,
+            direction: Some(Direction::Similar),
             to: None,
+            ranking: None,
         };
 
         assert_eq!(
@@ -226,8 +326,9 @@ mod tests {
         let unmeasured = listed(2, &[]);
         let comparison = Comparison {
             from: &from,
-            direction: Direction::Similar,
+            direction: Some(Direction::Similar),
             to: None,
+            ranking: None,
         };
 
         assert!(comparison.within_search(&[unmeasured]).is_empty());

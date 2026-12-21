@@ -44,7 +44,7 @@ In "Between this and next", the fit MUST measure how well a song's opening meets
 - **THEN** A ranks above B
 
 ### Requirement: Set editor
-Opening a set MUST show its picture split into its sections, then its songs grouped under their sections, with each section's name, number of songs and length. The set MUST be editable whenever it is open, without an edit mode. Suggestions MUST be shown beside it and added by dragging or by an add button.
+Opening a set MUST show its picture split into its sections and its songs grouped under their sections, with each section's name, number of songs and length, beside the suggestions. The set MUST be editable whenever it is open, without an edit mode or a second size. Suggestions MUST be added by dragging or by an add button.
 
 #### Scenario: Add from suggestions
 - **WHEN** the user selects the fourth song and adds a suggestion with its add button

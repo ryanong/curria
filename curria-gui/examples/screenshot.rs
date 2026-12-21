@@ -2,7 +2,7 @@
 //!
 //! `cargo run -p curria-gui --example screenshot -- LIBRARY.db OUT.png [WIDTH HEIGHT [WORDS…]]`
 //!
-//! WORDS: `expanded`; `similar`, `more` or `calmer`, which also select the
+//! WORDS: `similar`, `more` or `calmer`, which also select the
 //! first song of the set's second section; `menu`, which opens the
 //! Sets menu; `sounds`, which opens the Sounds screen on "tribal drums";
 //! `collapsed`, which collapses the sidebar; `select`, which selects the
@@ -40,7 +40,6 @@ fn main() -> Result<()> {
     let width: f32 = args.get(2).map_or(Ok(1280.0), |w| w.parse())?;
     let height: f32 = args.get(3).map_or(Ok(860.0), |h| h.parse())?;
     let words = args.get(4..).unwrap_or_default();
-    let expanded = words.iter().any(|word| word == "expanded");
     let direction = words.iter().find_map(|word| match word.as_str() {
         "similar" => Some(Direction::Similar),
         "more" => Some(Direction::MoreIntense),
@@ -163,15 +162,6 @@ fn main() -> Result<()> {
                 .map(|song| song.track.id());
             state.select_song(first.expect("no song"));
         });
-    }
-    if expanded {
-        cx.update(|cx| {
-            state.update(cx, |state, cx| {
-                state.expand_or_shrink_set();
-                cx.notify();
-            })
-        });
-        cx.run_until_parked();
     }
     if words.iter().any(|word| word == "menu") {
         cx.update(|cx| {

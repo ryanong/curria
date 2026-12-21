@@ -4,8 +4,8 @@ Building a set is mostly answering "what goes next?". Today the library narrows 
 
 ## What Changes
 
-- Opening a set fills the main area with the set: its picture split into sections, then its songs grouped by section. It is always editable; there is no edit or done mode.
-- The right panel suggests what comes next for the selected song, in two modes:
+- A set keeps its place beside the suggestions list (as on the Set board). It is always editable; there is no edit mode and no expanded size.
+- The list beside the set suggests what comes next for the selected song, in two modes:
   - **After this song**: ranked by how alike songs are to it (sound, intensity, key, tempo).
   - **Between this and next**: ranked by how well a song's start meets the selected song's end and its end meets the next song's start.
 - Each suggestion shows a fit percentage; blending keys are marked; Similar / More intense / Calmer still narrow the list; a search narrows it too.

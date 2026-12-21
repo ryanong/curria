@@ -15,7 +15,7 @@ use crate::ui::narrow_song_list::NarrowSongList;
 use crate::ui::welcome::WelcomePanel;
 use crate::ui::words::headline;
 
-/// How wide the library is beside an expanded set.
+/// The widest the library gets beside a set.
 pub const NARROW_LIBRARY: f32 = 420.0;
 use crate::state::{Area, LibraryState};
 use crate::ui::set_panel::SetPanel;

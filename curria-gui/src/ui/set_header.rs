@@ -13,7 +13,7 @@ use gpui_kit::{
 
 use crate::look::{self, ACCENT, BORDER, OUTLINE, RAISED, TEXT, TEXT_MUTED};
 use crate::state::LibraryState;
-use crate::ui::set_size::Measures;
+use crate::ui::set_size::SET;
 
 pub struct SetHeader {
     state: Entity<LibraryState>,
@@ -134,7 +134,7 @@ impl Render for SetHeader {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.keep_name_in_step(window, cx);
         let panel = self.state.read(cx).set_panel();
-        let m = Measures::of(panel.is_expanded());
+        let m = SET;
         let (can_undo, menu_open) = (panel.can_undo(), panel.is_menu_open());
         let totals = self
             .state
@@ -143,7 +143,6 @@ impl Render for SetHeader {
             .map(|view| view.totals())
             .unwrap_or_default();
         let send_words = self.state.read(cx).send_words();
-        let size_word = if m.expanded { "Shrink" } else { "Expand" };
         v_flex()
             .child(
                 h_flex()
@@ -161,16 +160,9 @@ impl Render for SetHeader {
                                     .aria_label("Set name"),
                             ),
                     )
-                    .child(
-                        text_button("set-size", size_word, true).on_click(cx.listener(
-                            |this, _, _, cx| this.change(cx, LibraryState::expand_or_shrink_set),
-                        )),
-                    )
-                    .when(!m.expanded, |row| {
-                        row.child(text_button("set-hide", "Hide", true).on_click(cx.listener(
-                            |this, _, _, cx| this.change(cx, LibraryState::show_or_hide_set),
-                        )))
-                    }),
+                    .child(text_button("set-hide", "Hide", true).on_click(cx.listener(
+                        |this, _, _, cx| this.change(cx, LibraryState::show_or_hide_set),
+                    ))),
             )
             .child(
                 h_flex()

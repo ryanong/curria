@@ -21,7 +21,7 @@ use crate::track_column::TrackColumn;
 use crate::ui::set_drag::{DragPreview, DraggedSection, DraggedSong};
 use crate::ui::set_header::SetHeader;
 use crate::ui::set_picture::SetPicture;
-use crate::ui::set_size::Measures;
+use crate::ui::set_size::{Measures, SET};
 use crate::ui::shape::{IntensityShape, Pick, Progress};
 
 pub const SET_WIDTH: f32 = 380.0;
@@ -48,10 +48,6 @@ pub struct SetPanel {
     section_name: Entity<InputState>,
     /// The section whose name is being typed over.
     renaming: Option<usize>,
-}
-
-fn measures(state: &Entity<LibraryState>, cx: &App) -> Measures {
-    Measures::of(state.read(cx).set_panel().is_expanded())
 }
 
 impl SetPanel {
@@ -140,7 +136,7 @@ impl SetPanel {
     // ── Header ──────────────────────────────────────────────────────────
 
     fn render_sort_row(&self, cx: &mut Context<Self>) -> AnyElement {
-        let m = measures(&self.state, cx);
+        let m = SET;
         let sorted = self.state.read(cx).set_panel().sorted();
         let buttons = sorts(m).into_iter().map(|(column, name, width)| {
             let arrow = match sorted {
@@ -219,7 +215,7 @@ impl SetPanel {
             div().id(("section-end", index)).h(px(SECTION_END))
         };
         v_flex()
-            .mt(px(measures(&self.state, cx).section_gap))
+            .mt(px(SET.section_gap))
             .children((landing == Some(Landing::Section(index))).then(landing_line))
             .child(self.render_section_header(index, section, only, cx))
             .child(songs)
@@ -234,7 +230,7 @@ impl SetPanel {
         only: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let m = measures(&self.state, cx);
+        let m = SET;
         let name: SharedString = section.name.clone().into();
         let dragged = DraggedSection {
             index,
@@ -272,11 +268,11 @@ impl SetPanel {
                         this.start_renaming(index, window, cx)
                     })),
             )
-            .child(div().text_color(rgb(TEXT_MUTED)).child(if m.expanded {
-                section.count_and_minutes()
-            } else {
-                section.minutes()
-            }))
+            .child(
+                div()
+                    .text_color(rgb(TEXT_MUTED))
+                    .child(section.count_and_minutes()),
+            )
             .child(if only {
                 div().w(px(m.cross)).into_any_element()
             } else {
@@ -313,7 +309,7 @@ impl SetPanel {
     // ── Songs ───────────────────────────────────────────────────────────
 
     fn render_song(&self, place: Place, song: &SetSong, cx: &mut Context<Self>) -> AnyElement {
-        let m = measures(&self.state, cx);
+        let m = SET;
         let id = song.id;
         let title: SharedString = song.title().into();
         let selected = self.state.read(cx).set_panel().selected() == Some(id);
@@ -345,19 +341,7 @@ impl SetPanel {
                     .whitespace_nowrap()
                     .font_weight(gpui_kit::FontWeight::MEDIUM)
                     .text_color(rgb(if song.row.is_some() { TEXT } else { TEXT_MUTED }))
-                    .child(div().min_w_0().truncate().child(title))
-                    .when(m.expanded, |cell| {
-                        cell.child(
-                            gpui_kit::div()
-                                .min_w_0()
-                                .truncate()
-                                .ml(px(6.))
-                                .text_size(px(look::size::SMALL))
-                                .font_weight(gpui_kit::FontWeight::NORMAL)
-                                .text_color(rgb(TEXT_MUTED))
-                                .child(song.artist()),
-                        )
-                    }),
+                    .child(div().min_w_0().truncate().child(title)),
             )
             .child(
                 div()
@@ -443,7 +427,7 @@ impl SetPanel {
             selected: state.set_panel().selected(),
             colours: state.tag_colours(),
             state: self.state.clone(),
-            measures: measures(&self.state, cx),
+            measures: SET,
         }
         .render();
         let only = view.sections.len() == 1;
@@ -559,7 +543,7 @@ fn cross(
 
 impl Render for SetPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let m = measures(&self.state, cx);
+        let m = SET;
         let state = self.state.read(cx);
         let body = match state.set_view() {
             Some(view) => self.render_set(&view, cx),
@@ -573,13 +557,8 @@ impl Render for SetPanel {
             .track_focus(&self.focus)
             .key_context(crate::ui::shortcuts::OWN_KEYS)
             .capture_key_down(cx.listener(Self::on_key))
-            .map(|panel| {
-                if m.expanded {
-                    panel.flex_1().min_w_0()
-                } else {
-                    panel.w(px(SET_WIDTH)).flex_none()
-                }
-            })
+            .w(px(SET_WIDTH))
+            .flex_none()
             .h_full()
             .overflow_y_scroll()
             .px(px(m.padding))

@@ -1,6 +1,7 @@
+use crate::state::RankingKey;
 use curria::catalog::TrackId;
 use curria::catalog::rewrite_genres::GenreWriteReport;
-use curria::sets::{Set, SetEntry};
+use curria::sets::{RankedSong, Set, SetEntry};
 use curria::{
     ApprovalReport, Check, ChooseHomeReport, HomePlaylistEntry, LabelOutcome, LibraryStanding,
     LibraryUpdateReport, ListedTrack, MarkOutcome, PendingGenre, PendingPlaylist,
@@ -127,6 +128,12 @@ pub enum Event {
     SetSent {
         request: RequestId,
         name: String,
+    },
+    /// Songs not in the set, best fit first, to follow a song in it.
+    NextSongsRanked {
+        request: RequestId,
+        key: RankingKey,
+        ranked: Vec<RankedSong>,
     },
     /// The set now open, and every set there is.
     SetOpened {
