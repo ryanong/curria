@@ -42,19 +42,24 @@ The journey MUST be shown as one picture of its songs in order, each as wide as 
 - **WHEN** a journey has a 3-minute and a 6-minute song
 - **THEN** the second is twice as wide in the picture
 
-### Requirement: Small and expanded
-The journey MUST be viewable small beside the library and expanded with the library as a narrow list. Both MUST offer the same songs, sections and arranging. Changing size MUST keep the selected song and the search.
-
-#### Scenario: Expand
-- **WHEN** the user selects a song, searches the library and expands the journey
-- **THEN** the same song is selected and the same results are listed
-
 ### Requirement: Find the next song
-With a song selected in the journey, the library MUST be able to show only songs that are similar in intensity, more intense, or calmer than it, and MUST mark songs whose key is the same or blends. These MUST narrow a search when there is one. Without a search they MUST cover every song not already in the journey.
+With a song selected in the set, the app MUST suggest songs not already in the set, each with a fit from 0 to 100%, best first, in one of two modes. The modes are "After this song" and "Between this and next". Similar, More intense and Calmer MUST narrow the suggestions by overall intensity, songs whose key is the same or blends MUST be marked, and a search MUST narrow them too.
+
+#### Scenario: After this song
+- **WHEN** the user selects Ke Ahi and chooses After this song
+- **THEN** the suggestions are ordered by likeness to Ke Ahi, none is in the set
+
+#### Scenario: Between this and next
+- **WHEN** Ke Ahi is followed by Odo and the user chooses Between this and next
+- **THEN** a song that starts like Ke Ahi ends and ends like Odo starts ranks above one that is only like Ke Ahi
+
+#### Scenario: Last song
+- **WHEN** the selected song is the last in the set
+- **THEN** Between this and next is unavailable and After this song is used
 
 #### Scenario: Calmer, without a search
 - **WHEN** the user selects a song and chooses Calmer with an empty search
-- **THEN** every listed song has a lower overall intensity and none is in the journey, with the best key matches first
+- **THEN** every listed song has a lower overall intensity and none is in the set
 
 #### Scenario: Calmer, within a search
 - **WHEN** the user has searched for "flowing and ethereal" and chooses Calmer
@@ -112,3 +117,31 @@ The suggestions panel MUST ask "What comes next?" and let the user choose betwee
 #### Scenario: Between two songs
 - **WHEN** the user picks a song that has a song after it and chooses "Between this and next"
 - **THEN** both songs are shown, and the suggestions suit both
+
+### Requirement: After this song
+In "After this song", the fit MUST measure how alike a song is to the selected song in sound, intensity, key and tempo.
+
+#### Scenario: Near copy
+- **WHEN** a song sounds like the selected song, at the same key and tempo
+- **THEN** it is among the first suggestions
+
+### Requirement: Between this and next
+In "Between this and next", the fit MUST measure how well a song's opening meets the selected song's ending and its ending meets the next song's opening, in sound, intensity, key and tempo. A song that meets only one side MUST rank below one that meets both.
+
+#### Scenario: One side only
+- **WHEN** song A meets both Ke Ahi's ending and Odo's opening and song B meets only Ke Ahi's ending
+- **THEN** A ranks above B
+
+### Requirement: Set editor
+Opening a set MUST show its picture split into its sections and its songs grouped under their sections, with each section's name, number of songs and length, beside the suggestions. The set MUST be editable whenever it is open, without an edit mode or a second size. Suggestions MUST be added by dragging or by an add button.
+
+#### Scenario: Add from suggestions
+- **WHEN** the user selects the fourth song and adds a suggestion with its add button
+- **THEN** the suggestion becomes the fifth song of the same section
+
+### Requirement: Hover the picture
+Pointing at the set picture MUST name the song there, with its artist, and show how much of the set has played and how much is left at that point.
+
+#### Scenario: Halfway
+- **WHEN** the user points at the middle of a 70-minute set
+- **THEN** the app shows the song there and about 35 minutes played and 35 left
