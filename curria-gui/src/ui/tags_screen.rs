@@ -21,7 +21,12 @@ const BUTTON_HEIGHT: f32 = 52.0;
 const ROW_PADDING: f32 = 28.0;
 
 /// Every tag with how well curria knows it, or the tag being created.
+/// Below this window width the rows leave the explanation to the panel.
+const NARROW_WINDOW: f32 = 1280.0;
+
 pub struct TagsScreen {
+    /// The window is too narrow for the tags' explanations beside the panel.
+    narrow: bool,
     state: Entity<LibraryState>,
     new_tag: Option<Entity<NewTagScreen>>,
     /// The tag whose panel shows beside the list; the first when none is.
@@ -43,6 +48,7 @@ impl TagsScreen {
             state,
             new_tag: None,
             selected: None,
+            narrow: false,
             _state_changes: state_changes,
         }
     }
@@ -89,14 +95,15 @@ impl TagsScreen {
     fn render_heading(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         h_flex()
             .flex_none()
+            .flex_wrap()
             .items_end()
-            .gap(px(40.))
+            .gap(px(24.))
             .px(px(ROW_PADDING))
             .pb(px(12.))
             .child(
                 v_flex()
                     .flex_1()
-                    .min_w_0()
+                    .min_w(px(240.))
                     .child(
                         div()
                             .text_size(px(look::size::BRAND))
@@ -169,14 +176,19 @@ impl TagsScreen {
             TagStatus::StillLearning => (row.py(px(32.)).bg(rgb(SURFACE)), look::size::TAG_LARGE),
             TagStatus::Reliable => (row.py(px(22.)), look::size::TAG),
         };
+        let name_size = if self.narrow {
+            look::size::SECTION * 1.4
+        } else {
+            name_size
+        };
         row.child(
             div()
                 .flex_none()
-                .w(px(280.))
+                .when(!self.narrow, |name| name.w(px(280.)))
                 .overflow_hidden()
                 .child(headline(standing.tag.clone(), name_size)),
         )
-        .child(render_knowledge(standing))
+        .when(!self.narrow, |row| row.child(render_knowledge(standing)))
         .child(render_songs(standing.songs))
         .into_any_element()
     }
@@ -203,7 +215,7 @@ impl TagsScreen {
         ];
         v_flex()
             .flex_none()
-            .w(px(380.))
+            .w(px(if self.narrow { 300. } else { 380. }))
             .gap(px(18.))
             .p(px(24.))
             .rounded(px(18.))
@@ -385,7 +397,8 @@ fn render_songs(count: SongCount) -> impl IntoElement {
 }
 
 impl Render for TagsScreen {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.narrow = f32::from(window.viewport_size().width) < NARROW_WINDOW;
         if let Some(new_tag) = &self.new_tag {
             return new_tag.clone().into_any_element();
         }

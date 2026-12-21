@@ -6,7 +6,7 @@ use gpui_kit::component::notification::Notification;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, FocusHandle, Focusable,
     InteractiveElement as _, IntoElement, ParentElement as _, Render, Styled as _, Subscription,
-    Window, div, prelude::FluentBuilder as _, px, relative, rgb,
+    Window, div, prelude::FluentBuilder as _, px, rgb,
 };
 
 use crate::look::{self, BACKGROUND, PAGE_MARGIN, TEXT};
@@ -25,6 +25,13 @@ use crate::ui::sources_screen::SourcesScreen;
 use crate::ui::tag_songs::TagSongs;
 use crate::ui::tags_screen::TagsScreen;
 use crate::ui::teach_screen::TeachScreen;
+
+/// The narrowest the main column gets with the song details beside it.
+const MAIN_MIN_WIDTH: f32 = 380.0;
+
+/// A set needs room for the library to add from and the set itself; on a
+/// narrower window it leaves out the song details.
+const SET_MAIN_WIDTH: f32 = 300.0 + crate::ui::set_panel::SET_WIDTH;
 
 pub struct MainWindow {
     state: Entity<LibraryState>,
@@ -147,25 +154,32 @@ impl MainWindow {
             return main.size_full().into_any_element();
         }
         let width = self.content_width(window, cx);
-        let side_by_side = width >= 2.0 * song_details::MIN_WIDTH;
-        self.fit_tables(width, side_by_side, cx);
-        let details = div()
-            .flex_1()
-            .min_w(px(song_details::MIN_WIDTH))
-            .min_h_0()
-            .child(self.details.clone());
+        let details_width = (width / 3.0).max(song_details::MIN_WIDTH);
+        let main_width = width - details_width;
+        let in_set = matches!(open, Area::Set(_));
+        let main_needs = if in_set {
+            SET_MAIN_WIDTH
+        } else {
+            MAIN_MIN_WIDTH
+        };
+        let side_by_side = main_width >= main_needs;
+        self.fit_tables(if side_by_side { main_width } else { width }, cx);
+        if in_set && !side_by_side {
+            return main.size_full().into_any_element();
+        }
+        let details = div().min_h_0().child(self.details.clone());
         if side_by_side {
             h_flex()
                 .size_full()
                 .items_stretch()
-                .child(main.w(relative(2.0 / 3.0)).flex_none().h_full())
-                .child(details.h_full())
+                .child(main.w(px(main_width)).flex_none().h_full())
+                .child(details.w(px(details_width)).flex_none().h_full())
                 .into_any_element()
         } else {
             v_flex()
                 .size_full()
                 .child(main.flex_1().w_full())
-                .child(details.flex_1().w_full())
+                .child(details.flex_1().w_full().min_w_0())
                 .into_any_element()
         }
     }
@@ -176,12 +190,7 @@ impl MainWindow {
     }
 
     /// Song tables lay out their columns for the room the main column has.
-    fn fit_tables(&self, width: f32, side_by_side: bool, cx: &mut Context<Self>) {
-        let main = if side_by_side {
-            width * 2.0 / 3.0
-        } else {
-            width
-        };
+    fn fit_tables(&self, main: f32, cx: &mut Context<Self>) {
         let table = main - 2.0 * PAGE_MARGIN;
         self.tag_songs
             .update(cx, |songs, cx| songs.fit_to(table, cx));

@@ -25,7 +25,7 @@ use crate::ui::controls::filled_button;
 use crate::ui::new_songs_screen::NewSongsScreen;
 use crate::ui::shape::{IntensityShape, Pick, Progress};
 
-pub const MIN_WIDTH: f32 = 340.0;
+pub const MIN_WIDTH: f32 = 300.0;
 const SHAPE_HEIGHT: f32 = 56.0;
 
 pub struct SongDetailsView {

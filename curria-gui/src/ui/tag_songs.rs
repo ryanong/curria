@@ -83,9 +83,10 @@ impl Render for TagSongs {
             .pt(px(20.))
             .child(
                 h_flex()
+                    .flex_wrap()
                     .justify_between()
                     .items_end()
-                    .gap(px(24.))
+                    .gap(px(12.))
                     .child(headline(name, look::size::BRAND * 1.5))
                     .child(self.actions.clone()),
             )

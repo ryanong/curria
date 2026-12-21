@@ -150,13 +150,14 @@ impl SoundsScreen {
         };
         h_flex()
             .flex_none()
+            .flex_wrap()
             .items_end()
             .gap(px(12.))
             .pb(px(16.))
             .child(
                 v_flex()
                     .flex_1()
-                    .min_w_0()
+                    .min_w(px(240.))
                     .child(
                         div()
                             .text_size(px(look::size::CAPTION))

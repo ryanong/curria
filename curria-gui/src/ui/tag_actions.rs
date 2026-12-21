@@ -141,7 +141,7 @@ impl Render for TagActions {
         let Some(tag) = self.tag.clone() else {
             return div();
         };
-        let row = h_flex().flex_none().gap(px(10.)).items_center();
+        let row = h_flex().flex_wrap().gap(px(10.)).items_center();
         match self.step {
             Step::Idle => div().child(
                 row.child(

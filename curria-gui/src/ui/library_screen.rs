@@ -16,7 +16,7 @@ use crate::ui::welcome::WelcomePanel;
 use crate::ui::words::headline;
 
 /// How wide the library is beside an expanded set.
-const NARROW_LIBRARY: f32 = 420.0;
+pub const NARROW_LIBRARY: f32 = 420.0;
 use crate::state::{Area, LibraryState};
 use crate::ui::set_panel::SetPanel;
 use crate::ui::song_list::{HEADER_HEIGHT, ROW_HEIGHT, SongList};
@@ -139,7 +139,7 @@ impl Render for LibraryScreen {
             .size_full()
             .items_start()
             .child(if in_set {
-                library.w(px(NARROW_LIBRARY)).flex_none()
+                library.flex_1().min_w_0().max_w(px(NARROW_LIBRARY))
             } else {
                 library.flex_1().min_w_0()
             })
