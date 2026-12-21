@@ -30,7 +30,7 @@
 ## 5. Choosing the home
 
 - [x] 5.1 Add `apple_music_found` to `LibraryStanding`; verify with a test that it is false off macOS
-- [ ] 5.2 Offer Apple Music in the choose-home panel (`curria-gui/src/ui/welcome.rs` and Sources) only when found; verify by running the GUI on this Mac and choosing it, then syncing
+- [x] 5.2 Offer Apple Music in the choose-home panel (`curria-gui/src/ui/welcome.rs` and Sources) only when found; verify by running the GUI on this Mac and choosing it, then syncing
 - [ ] 5.3 Add `NSAppleEventsUsageDescription` to the GUI bundle's Info.plist; verify the system prompt shows that text on first write
 
 ## 6. Integration
