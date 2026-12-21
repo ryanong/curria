@@ -6,6 +6,7 @@ use rusqlite::Connection;
 
 use crate::catalog::CatalogRepository;
 use crate::catalog::home::{HomeLocation, HomeRepository, ReadCounts, TrainingPlaylist};
+use crate::embedding::model_files;
 use crate::infra::db::Db;
 use crate::updating::listen_to_songs::{ListenToSongs, Listener};
 use crate::updating::pending_steps::PendingSteps;
@@ -23,6 +24,8 @@ pub struct LibraryStanding {
     /// Songs still to be listened to.
     pub waiting: usize,
     pub listened_on: Option<String>,
+    /// Whether every model file listening needs is on this computer.
+    pub models_ready: bool,
     pub tagged_songs: usize,
     pub learning_is_due: bool,
     pub learned_on: Option<String>,
@@ -73,6 +76,7 @@ impl<'a> ReviewStanding<'a> {
                  UNION ALL SELECT created_at FROM track_embeddings
                  UNION ALL SELECT created_at FROM intensity_curves",
             )?,
+            models_ready: model_files::all_present()?,
             tagged_songs: catalog.training_set(None)?.len(),
             learning_is_due: pending.learning_is_due()?,
             learned_on: last_date(conn, "SELECT trained_at AS at FROM models")?,

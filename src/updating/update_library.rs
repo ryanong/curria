@@ -1,4 +1,5 @@
-//! Bring the library up to date: read the home, listen to new songs, learn
+//! Bring the library up to date: read the home, get the model files, listen
+//! to new songs, learn
 //! from the user's tags and suggest tags, skipping what has nothing to do.
 //! Each step saves its own work, so a stopped update is continued by the next.
 
@@ -8,6 +9,7 @@ use crate::catalog::home::HomeRepository;
 use crate::catalog::sync_library::{SyncLibrary, SyncReport};
 use crate::catalog::unreadable_song::UnreadableSong;
 use crate::embedding::encoder::detect_device;
+use crate::embedding::model_files;
 use crate::infra::db::Db;
 use crate::infra::progress::{NoProgress, Progress};
 use crate::modeling::classify_tracks::{ClassifyOptions, ClassifyReport, ClassifyTracks};
@@ -21,6 +23,8 @@ use crate::updating::pending_steps::PendingSteps;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum UpdateStep {
     ReadHome,
+    /// Download the model files listening needs, the first time.
+    GetModels,
     Listen,
     Learn,
     Suggest,
@@ -28,7 +32,13 @@ pub enum UpdateStep {
 
 impl UpdateStep {
     /// Every step, in the order an update takes them.
-    pub const ALL: [UpdateStep; 4] = [Self::ReadHome, Self::Listen, Self::Learn, Self::Suggest];
+    pub const ALL: [UpdateStep; 5] = [
+        Self::ReadHome,
+        Self::GetModels,
+        Self::Listen,
+        Self::Learn,
+        Self::Suggest,
+    ];
 }
 
 /// Receives an update's progress, and which step it is for.
@@ -96,6 +106,9 @@ impl<'a> UpdateLibrary<'a> {
         let pending = PendingSteps::new(self.db);
         match step {
             UpdateStep::ReadHome => Ok(HomeRepository::new(self.db.conn()).home()?.is_some()),
+            UpdateStep::GetModels => {
+                Ok(!self.listener.waiting()?.is_empty() && !model_files::all_present()?)
+            }
             UpdateStep::Listen => Ok(!self.listener.waiting()?.is_empty()),
             UpdateStep::Learn => pending.learning_is_due(),
             UpdateStep::Suggest => pending.suggesting_is_due(&self.listener.waiting()?),
@@ -116,6 +129,7 @@ impl<'a> UpdateLibrary<'a> {
                     .extend(read.skipped.iter().map(UnreadableSong::from));
                 report.read = Some(read);
             }
+            UpdateStep::GetModels => model_files::download_missing(progress)?,
             UpdateStep::Listen => {
                 report.listened = Some(self.listen(progress, report)?);
                 report.sound_tag_changes = SoundTags::new(self.db).refresh()?;

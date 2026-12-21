@@ -74,6 +74,7 @@ pub fn step_rows(
 ) -> Vec<StepRow> {
     UpdateStep::ALL
         .into_iter()
+        .filter(|&step| is_shown(step, standing, running, unfinished))
         .map(|step| {
             let state = state_of(step, running, unfinished);
             let detail = match state {
@@ -89,6 +90,18 @@ pub fn step_rows(
             }
         })
         .collect()
+}
+
+/// Getting the models is a one-off, shown only until it is done.
+fn is_shown(
+    step: UpdateStep,
+    standing: &LibraryStanding,
+    running: Option<Running>,
+    unfinished: Option<&Unfinished>,
+) -> bool {
+    step != UpdateStep::GetModels
+        || !standing.models_ready
+        || state_of(step, running, unfinished) != StepState::Resting
 }
 
 fn state_of(
@@ -113,6 +126,7 @@ fn state_of(
 fn name_of(step: UpdateStep) -> &'static str {
     match step {
         UpdateStep::ReadHome => "Read your music library",
+        UpdateStep::GetModels => "Get the listening models",
         UpdateStep::Listen => "Listen to new songs",
         UpdateStep::Learn => "Learn from your tags",
         UpdateStep::Suggest => "Suggest tags",
@@ -133,6 +147,7 @@ fn standing_of(step: UpdateStep, standing: &LibraryStanding) -> String {
             Some(date) => format!("{}, {}", songs(standing.songs), in_words(date)),
             None => "not read yet".into(),
         },
+        UpdateStep::GetModels => "about 1.5 GB to download, once".into(),
         UpdateStep::Listen if standing.waiting > 0 => {
             format!("{} waiting", songs(standing.waiting))
         }
@@ -214,6 +229,7 @@ mod tests {
             learned_on: Some("2026-12-16".into()),
             suggestions: 335,
             suggested_on: Some("2026-12-16".into()),
+            models_ready: true,
             ..LibraryStanding::default()
         }
     }
@@ -307,6 +323,32 @@ mod tests {
         assert_eq!(rows[0].state, StepState::Failed);
         assert_eq!(rows[0].detail, "did not finish");
         assert_eq!(rows[1].detail, "none waiting, 16 December");
+    }
+
+    #[test]
+    fn missing_models_show_as_a_step_until_they_are_downloaded() {
+        let standing = LibraryStanding {
+            models_ready: false,
+            ..up_to_date()
+        };
+
+        let rows = step_rows(&standing, None, None);
+
+        assert_eq!(rows[1].name, "Get the listening models");
+        assert_eq!(rows[1].detail, "about 1.5 GB to download, once");
+    }
+
+    #[test]
+    fn a_failed_model_download_shows_which_step_did_not_finish() {
+        let failed = Unfinished {
+            step: Some(UpdateStep::GetModels),
+            failure: Some("No internet connection".into()),
+        };
+
+        let rows = step_rows(&up_to_date(), None, Some(&failed));
+
+        assert_eq!(rows[1].name, "Get the listening models");
+        assert_eq!(rows[1].state, StepState::Failed);
     }
 
     #[test]

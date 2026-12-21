@@ -1,5 +1,6 @@
 //! Model files: found in the Hugging Face cache, or downloaded to it.
 
+use std::cell::Cell;
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -7,6 +8,8 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, ensure};
 use sha2::{Digest, Sha256};
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
+
+use crate::infra::progress::Progress;
 
 /// A Hugging Face model repository at one commit.
 pub struct ModelRepo {
@@ -83,6 +86,48 @@ pub const ALL: [&ModelFile; 5] = [
     &MUQ_ENCODER,
 ];
 
+/// Whether every model file is on this machine.
+pub fn all_present() -> Result<bool> {
+    for file in ALL {
+        if !file.is_present()? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// Download each missing model file, one after another. Each file starts its
+/// own progress: a note naming it, then its bytes as weights.
+pub fn download_missing(progress: &dyn Progress) -> Result<()> {
+    for file in ALL {
+        if progress.is_cancelled() {
+            break;
+        }
+        if !file.is_present()? {
+            progress.note(&format!("Downloading {}", file.name));
+            file.locate_reporting(byte_weights(progress))?;
+        }
+    }
+    Ok(())
+}
+
+/// Reports a download's bytes through `progress`: its size first, then each
+/// chunk as it arrives.
+fn byte_weights(progress: &dyn Progress) -> impl FnMut(DownloadProgress) {
+    let reported = Cell::new(None::<u64>);
+    move |download: DownloadProgress| {
+        let previous = match reported.get() {
+            Some(previous) => previous,
+            None => {
+                progress.start(download.total_bytes.unwrap_or(0));
+                0
+            }
+        };
+        progress.advance(download.received_bytes - previous);
+        reported.set(Some(download.received_bytes));
+    }
+}
+
 /// The folder holding both MuQ files, downloading them the first time.
 pub fn muq_model_dir() -> Result<PathBuf> {
     MUQ_LOG_MEL.locate()?;
@@ -107,11 +152,6 @@ impl ModelFile {
     /// Whether the file is already on this machine.
     pub fn is_present(&self) -> Result<bool> {
         Ok(self.path_in(&cache_dir()?).is_file())
-    }
-
-    /// The file's path inside its repository, such as `onnx/audio_model.onnx`.
-    pub fn name(&self) -> &'static str {
-        self.name
     }
 
     fn locate_in<R: Read>(
@@ -327,6 +367,38 @@ mod tests {
                 total_bytes: Some(5),
             })
         );
+    }
+
+    #[derive(Default)]
+    struct RecordedProgress {
+        total: Cell<Option<u64>>,
+        completed: Cell<u64>,
+    }
+
+    // Only ever used from the test's own thread.
+    unsafe impl Sync for RecordedProgress {}
+
+    impl Progress for RecordedProgress {
+        fn start(&self, total_weight: u64) {
+            self.total.set(Some(total_weight));
+        }
+
+        fn advance(&self, weight: u64) {
+            self.completed.set(self.completed.get() + weight);
+        }
+    }
+
+    #[test]
+    fn a_download_reports_its_size_and_then_its_bytes() {
+        let cache = empty_cache("weights");
+        let progress = RecordedProgress::default();
+
+        HELLO
+            .locate_in(&cache, serving(b"hello"), byte_weights(&progress))
+            .unwrap();
+
+        assert_eq!(progress.total.get(), Some(5));
+        assert_eq!(progress.completed.get(), 5);
     }
 
     #[test]

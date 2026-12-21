@@ -146,6 +146,9 @@ fn main() -> Result<()> {
             });
         }
     }
+    if has("sources") {
+        act(&mut cx, &|state| state.open_area(Area::Sources));
+    }
     if has("new") {
         act(&mut cx, &|state| state.open_area(Area::NewSongs));
     }
