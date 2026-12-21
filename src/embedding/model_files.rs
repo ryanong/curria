@@ -1,4 +1,4 @@
-//! The CLAP model files: found in the Hugging Face cache, or downloaded to it.
+//! Model files: found in the Hugging Face cache, or downloaded to it.
 
 use std::fs::{self, File};
 use std::io::{Read, Write};
@@ -8,73 +8,122 @@ use anyhow::{Context, Result, ensure};
 use sha2::{Digest, Sha256};
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 
-const REPO: &str = "Xenova/clap-htsat-unfused";
-/// Pinned, so every stored embedding comes from the same weights.
-const REVISION: &str = "c28f2883575e590e04d3146ff0713c2448d691ba";
+/// A Hugging Face model repository at one commit.
+pub struct ModelRepo {
+    id: &'static str,
+    /// Pinned, so every stored embedding comes from the same weights.
+    revision: &'static str,
+}
+
+const CLAP: ModelRepo = ModelRepo {
+    id: "Xenova/clap-htsat-unfused",
+    revision: "c28f2883575e590e04d3146ff0713c2448d691ba",
+};
 
 pub struct ModelFile {
+    repo: &'static ModelRepo,
     name: &'static str,
     sha256: &'static str,
 }
 
 pub const AUDIO_MODEL: ModelFile = ModelFile {
+    repo: &CLAP,
     name: "onnx/audio_model.onnx",
     sha256: "a1c2b43c44f71e0fa841a4b86700886c199bf87699ea45632c4d831bc6c88957",
 };
 pub const TEXT_MODEL: ModelFile = ModelFile {
+    repo: &CLAP,
     name: "onnx/text_model.onnx",
     sha256: "6df7c51f2d78e236a03f2b816e613d538c815639d13644fe7c2124f439da9648",
 };
 pub const TOKENIZER: ModelFile = ModelFile {
+    repo: &CLAP,
     name: "tokenizer.json",
     sha256: "dc239041d98de27ffc3975473a1a23e3db4c937b23c138c38bbc66588bd247e5",
 };
 
+/// How far a download has got.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DownloadProgress {
+    pub received_bytes: u64,
+    /// `None` when the server does not say how big the file is.
+    pub total_bytes: Option<u64>,
+}
+
+/// A response body, with its length when the server gives one.
+struct Download<R> {
+    body: R,
+    total_bytes: Option<u64>,
+}
+
 impl ModelFile {
     /// Where the file is on this machine, downloading it the first time.
     pub fn locate(&self) -> Result<PathBuf> {
-        self.locate_in(&cache_dir()?, fetch)
+        self.locate_reporting(|_| {})
+    }
+
+    /// Like [`ModelFile::locate`], telling `on_progress` how a download goes.
+    pub fn locate_reporting(&self, on_progress: impl FnMut(DownloadProgress)) -> Result<PathBuf> {
+        self.locate_in(&cache_dir()?, fetch, on_progress)
+    }
+
+    /// Whether the file is already on this machine.
+    pub fn is_present(&self) -> Result<bool> {
+        Ok(self.path_in(&cache_dir()?).is_file())
+    }
+
+    /// The file's path inside its repository, such as `onnx/audio_model.onnx`.
+    pub fn name(&self) -> &'static str {
+        self.name
     }
 
     fn locate_in<R: Read>(
         &self,
         cache: &Path,
-        fetch: impl FnOnce(&str) -> Result<R>,
+        fetch: impl FnOnce(&str) -> Result<Download<R>>,
+        on_progress: impl FnMut(DownloadProgress),
     ) -> Result<PathBuf> {
         let path = self.path_in(cache);
         if !path.is_file() {
             fetch(&self.url())
-                .and_then(|body| self.save(body, &path))
-                .with_context(|| format!("Failed to download {} from {REPO}", self.name))?;
+                .and_then(|download| self.save(download, &path, on_progress))
+                .with_context(|| {
+                    format!("Failed to download {} from {}", self.name, self.repo.id)
+                })?;
         }
         Ok(path)
     }
 
     fn url(&self) -> String {
         format!(
-            "https://huggingface.co/{REPO}/resolve/{REVISION}/{}",
-            self.name
+            "https://huggingface.co/{}/resolve/{}/{}",
+            self.repo.id, self.repo.revision, self.name
         )
     }
 
     /// Laid out as Hugging Face's own tools do, so a file either of them
     /// downloaded serves both.
     fn path_in(&self, cache: &Path) -> PathBuf {
-        let repo = format!("models--{}", REPO.replace('/', "--"));
+        let repo = format!("models--{}", self.repo.id.replace('/', "--"));
         cache
             .join(repo)
             .join("snapshots")
-            .join(REVISION)
+            .join(self.repo.revision)
             .join(self.name)
     }
 
     /// The file appears at `path` only once it is complete and verified. The
     /// partial name is this process's own, so two downloads never mix.
-    fn save(&self, body: impl Read, path: &Path) -> Result<()> {
+    fn save(
+        &self,
+        download: Download<impl Read>,
+        path: &Path,
+        on_progress: impl FnMut(DownloadProgress),
+    ) -> Result<()> {
         fs::create_dir_all(path.parent().context("a model file has a directory")?)?;
         let partial = path.with_extension(format!("{}.partial", std::process::id()));
         let saved = self
-            .write_verified(body, &partial)
+            .write_verified(download, &partial, on_progress)
             .and_then(|()| Ok(fs::rename(&partial, path)?));
         if saved.is_err() {
             let _ = fs::remove_file(&partial);
@@ -82,17 +131,28 @@ impl ModelFile {
         saved
     }
 
-    fn write_verified(&self, mut body: impl Read, path: &Path) -> Result<()> {
+    fn write_verified(
+        &self,
+        mut download: Download<impl Read>,
+        path: &Path,
+        mut on_progress: impl FnMut(DownloadProgress),
+    ) -> Result<()> {
         let mut file = File::create(path)?;
         let mut hasher = Sha256::new();
         let mut buffer = vec![0; 64 * 1024];
+        let mut received_bytes = 0;
         loop {
-            let read = body.read(&mut buffer)?;
+            let read = download.body.read(&mut buffer)?;
             if read == 0 {
                 break;
             }
             hasher.update(&buffer[..read]);
             file.write_all(&buffer[..read])?;
+            received_bytes += read as u64;
+            on_progress(DownloadProgress {
+                received_bytes,
+                total_bytes: download.total_bytes,
+            });
         }
         ensure!(
             hex(&hasher.finalize()) == self.sha256,
@@ -106,7 +166,7 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-fn fetch(url: &str) -> Result<impl Read + use<>> {
+fn fetch(url: &str) -> Result<Download<impl Read + use<>>> {
     let tls = TlsConfig::builder()
         .provider(TlsProvider::NativeTls)
         .root_certs(RootCerts::PlatformVerifier)
@@ -115,7 +175,11 @@ fn fetch(url: &str) -> Result<impl Read + use<>> {
         .tls_config(tls)
         .build()
         .new_agent();
-    Ok(agent.get(url).call()?.into_body().into_reader())
+    let body = agent.get(url).call()?.into_body();
+    Ok(Download {
+        total_bytes: body.content_length(),
+        body: body.into_reader(),
+    })
 }
 
 /// Hugging Face's cache directory, by the same rules its own tools follow.
@@ -133,7 +197,13 @@ fn cache_dir() -> Result<PathBuf> {
 mod tests {
     use super::*;
 
+    const TEST_REPO: ModelRepo = ModelRepo {
+        id: "someone/hello",
+        revision: "0123abc",
+    };
+
     const HELLO: ModelFile = ModelFile {
+        repo: &TEST_REPO,
         name: "onnx/hello.onnx",
         sha256: "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
     };
@@ -145,16 +215,31 @@ mod tests {
         cache
     }
 
-    fn no_network(_: &str) -> Result<&'static [u8]> {
+    fn no_network(_: &str) -> Result<Download<&'static [u8]>> {
         panic!("a file that is already here must not be downloaded")
     }
+
+    fn serving(bytes: &'static [u8]) -> impl FnOnce(&str) -> Result<Download<&'static [u8]>> {
+        move |_| {
+            Ok(Download {
+                body: bytes,
+                total_bytes: Some(bytes.len() as u64),
+            })
+        }
+    }
+
+    fn ignore_progress(_: DownloadProgress) {}
 
     #[test]
     fn a_file_is_downloaded_once() {
         let cache = empty_cache("once");
 
-        HELLO.locate_in(&cache, |_| Ok(&b"hello"[..])).unwrap();
-        let path = HELLO.locate_in(&cache, no_network).unwrap();
+        HELLO
+            .locate_in(&cache, serving(b"hello"), ignore_progress)
+            .unwrap();
+        let path = HELLO
+            .locate_in(&cache, no_network, ignore_progress)
+            .unwrap();
 
         assert_eq!(fs::read(path).unwrap(), b"hello");
     }
@@ -163,8 +248,14 @@ mod tests {
     fn a_download_cut_short_is_refused_and_tried_again() {
         let cache = empty_cache("short");
 
-        assert!(HELLO.locate_in(&cache, |_| Ok(&b"hel"[..])).is_err());
-        let path = HELLO.locate_in(&cache, |_| Ok(&b"hello"[..])).unwrap();
+        assert!(
+            HELLO
+                .locate_in(&cache, serving(b"hel"), ignore_progress)
+                .is_err()
+        );
+        let path = HELLO
+            .locate_in(&cache, serving(b"hello"), ignore_progress)
+            .unwrap();
 
         assert_eq!(fs::read(path).unwrap(), b"hello");
     }
@@ -173,10 +264,54 @@ mod tests {
     fn a_failed_download_leaves_nothing_behind() {
         let cache = empty_cache("nothing");
 
-        assert!(HELLO.locate_in(&cache, |_| Ok(&b"wrong"[..])).is_err());
+        assert!(
+            HELLO
+                .locate_in(&cache, serving(b"wrong"), ignore_progress)
+                .is_err()
+        );
 
         let directory = HELLO.path_in(&cache).parent().unwrap().to_path_buf();
         assert_eq!(fs::read_dir(directory).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn progress_counts_up_to_the_whole_file() {
+        let cache = empty_cache("progress");
+        let mut last = None;
+
+        HELLO
+            .locate_in(&cache, serving(b"hello"), |progress| last = Some(progress))
+            .unwrap();
+
+        assert_eq!(
+            last,
+            Some(DownloadProgress {
+                received_bytes: 5,
+                total_bytes: Some(5),
+            })
+        );
+    }
+
+    #[test]
+    fn a_file_is_kept_under_its_own_repo_and_revision() {
+        let cache = empty_cache("layout");
+
+        let path = HELLO
+            .locate_in(&cache, serving(b"hello"), ignore_progress)
+            .unwrap();
+
+        assert_eq!(
+            path,
+            cache.join("models--someone--hello/snapshots/0123abc/onnx/hello.onnx")
+        );
+    }
+
+    #[test]
+    fn a_file_is_fetched_from_its_own_repo_and_revision() {
+        assert_eq!(
+            HELLO.url(),
+            "https://huggingface.co/someone/hello/resolve/0123abc/onnx/hello.onnx"
+        );
     }
 
     #[test]
@@ -184,7 +319,7 @@ mod tests {
     fn the_tokenizer_downloads_from_hugging_face() {
         let cache = empty_cache("network");
 
-        let path = TOKENIZER.locate_in(&cache, fetch).unwrap();
+        let path = TOKENIZER.locate_in(&cache, fetch, ignore_progress).unwrap();
 
         assert!(path.is_file());
         fs::remove_dir_all(&cache).unwrap();

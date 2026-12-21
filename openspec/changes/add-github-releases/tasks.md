@@ -9,8 +9,8 @@
 
 ## 2. Model hosting and download
 
-- [ ] 2.1 Generalise `ModelFile` with `repo` and `revision`; verify existing model_files tests pass and a new test downloads MuQ-style paths from a fake fetcher
-- [ ] 2.2 Add a progress callback to `locate`; verify with a unit test that progress reaches the file size and a sha mismatch leaves no file
+- [x] 2.1 Generalise `ModelFile` with `repo` and `revision`; verify existing model_files tests pass and a new test downloads MuQ-style paths from a fake fetcher
+- [x] 2.2 Add a progress callback to `locate`; verify with a unit test that progress reaches the file size and a sha mismatch leaves no file
 - [ ] 2.3 Prepare the Hugging Face upload folder (ONNX files from the current local export, model card crediting MuQ with its licence) in the scratch area; user creates the repo and uploads; record the revision hash
 - [ ] 2.4 Point MuQ at the hosted files (pinned revision, sha256 of the current local files), remove `MuqModelMissing` and the `~/.curria/models` lookup; verify the ignored MuQ tests pass with `cargo test --release --lib -- --ignored muq` using the downloaded files
 - [ ] 2.5 Add the GUI model download screen with per-file progress and retry; verify by screenshot with an empty cache and with a simulated failure, at 960×600 and default size
