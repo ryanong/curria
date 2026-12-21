@@ -18,9 +18,9 @@
 
 ## 3. Packaging
 
-- [ ] 3.1 Check ONNX Runtime linkage with `otool -L` on a release build and record the result in design.md
-- [ ] 3.2 Write `scripts/bundle_macos.sh` (Info.plist, icon, notices, ad-hoc codesign, DMG with Applications link); verify `codesign -v` passes, the DMG mounts, contains no `.onnx`, and the app launches from /Applications
-- [ ] 3.3 Write `docs/release-notes.md` with install and Gatekeeper instructions (Open Anyway, `xattr -dr com.apple.quarantine`)
+- [x] 3.1 Check ONNX Runtime linkage with `otool -L` on a release build and record the result in design.md
+- [x] 3.2 Write `scripts/bundle_macos.sh` (Info.plist, notices; no icon exists yet, ad-hoc codesign, DMG with Applications link); verify `codesign -v` passes, the DMG mounts, contains no `.onnx`, and the app launches from the mounted image (install from /Applications is checked in 5.1)
+- [x] 3.3 Write `docs/release-notes.md` with install and Gatekeeper instructions (Open Anyway, `xattr -dr com.apple.quarantine`)
 
 ## 4. GitHub workflows
 

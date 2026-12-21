@@ -30,6 +30,8 @@
 
 - **MuQ licence (task 1.1).** `OpenMuQ/MuQ-large-msd-iter` weights are CC-BY-NC-4.0 (model card, https://huggingface.co/OpenMuQ/MuQ-large-msd-iter); the code is MIT. CC-BY-NC-4.0 §2(a)(1)(B) allows sharing adapted material for non-commercial purposes, provided it gives attribution, links the licence, says what was changed (exported to ONNX, cut after layer 8, layers 4–8 averaged) and adds no further restrictions. So the hosted repo is licensed `cc-by-nc-4.0` with that model card. Curria stays free, so the non-commercial condition is met. The "do not redistribute" note in `scripts/export_muq.py` was more cautious than the licence requires, and is updated to match.
 
+- **ONNX Runtime linkage (task 3.1).** `otool -L target/release/curria-gui` lists only `/System` and `/usr/lib` libraries: `ort` links ONNX Runtime statically, so nothing needs copying into `Contents/Frameworks`.
+
 ## Risks / Trade-offs
 
 - [MuQ licence turns out to forbid sharing a converted copy] → task 1.1 checks this before any upload. If sharing isn't allowed, keep the export script and show the user instructions instead of downloading.
