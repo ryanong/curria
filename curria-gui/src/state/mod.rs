@@ -768,9 +768,11 @@ mod tests {
     use super::*;
     use crate::state::test_tracks::{listed, report_ranking};
 
-    /// A state whose workers run on empty in-memory libraries.
+    /// A state whose workers run on empty in-memory libraries. Their events
+    /// go unread, but the inbox stays open: a worker stops once it closes.
     fn state() -> LibraryState {
-        let (events, _inbox) = flume::unbounded();
+        let (events, inbox) = flume::unbounded();
+        std::mem::forget(inbox);
         let library = || curria::Library::in_memory().unwrap();
         LibraryState::new(
             QueryWorker::spawn(library(), events.clone()),
