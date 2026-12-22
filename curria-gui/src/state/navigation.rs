@@ -16,6 +16,8 @@ pub enum Area {
     Sounds,
     SoundTag(String),
     Sources,
+    /// The listening models downloading, until they are all here.
+    Models,
     /// Playlists, genres and sounds to bring in, after a library is first read.
     ImportReview,
 }
@@ -30,6 +32,7 @@ impl Area {
             Self::Sounds => "Sound tags".into(),
             Self::PersonalTag(name) | Self::SoundTag(name) => name.clone(),
             Self::Sources => "Sources".into(),
+            Self::Models => "Listening models".into(),
             Self::ImportReview => "Import".into(),
         }
     }

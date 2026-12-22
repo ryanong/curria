@@ -3,7 +3,7 @@ use curria::catalog::TrackId;
 use curria::catalog::rewrite_genres::GenreWriteReport;
 use curria::sets::{RankedSong, Set, SetEntry};
 use curria::{
-    ApprovalReport, Check, ChooseHomeReport, HomePlaylistEntry, LabelOutcome, LibraryStanding,
+    ApprovalReport, DownloadProgress, Check, ChooseHomeReport, HomePlaylistEntry, LabelOutcome, LibraryStanding,
     LibraryUpdateReport, ListedTrack, MarkOutcome, PendingGenre, PendingPlaylist,
     ReadinessAssessment, SearchReport, SoundSong, Suggestions, SyncReport, TermSummary,
     UpdateReport, UpdateStep, WaitingChange,
@@ -207,6 +207,27 @@ pub enum Event {
     },
 
     Playback(PlaybackEvent),
+
+    /// The model files not on this computer, about to be downloaded in order.
+    ModelFilesMissing {
+        names: Vec<&'static str>,
+    },
+    ModelFileProgress {
+        name: &'static str,
+        progress: DownloadProgress,
+    },
+    ModelFileDownloaded {
+        name: &'static str,
+    },
+    /// The download stopped at this file. The files after it wait too.
+    ModelDownloadFailed {
+        name: &'static str,
+        error: anyhow::Error,
+    },
+    /// Where model files belong could not be found.
+    ModelsUnreachable {
+        error: anyhow::Error,
+    },
 
     /// The model is being brought up to date with the ratings.
     Updating {

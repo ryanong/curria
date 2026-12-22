@@ -13,7 +13,7 @@
 - [x] 2.2 Add a progress callback to `locate`; verify with a unit test that progress reaches the file size and a sha mismatch leaves no file
 - [x] 2.3 Prepare the Hugging Face upload folder (ONNX files from the current local export, model card crediting MuQ with its licence) in the scratch area; uploaded to `ryanong7/curria-muq-large-l4-8-v1` at revision `0071201059bd70d50fd5df3e1ad6fece977f13d8`; the downloaded files pass their sha256 check
 - [x] 2.4 Point MuQ at the hosted files (pinned revision, sha256 of the current local files), drop the `~/.curria/models` lookup (`MuqModelMissing` stays for an explicit path, without the export-script hint); verify the ignored MuQ tests pass with `cargo test --release --lib -- --ignored muq` using the downloaded files
-- [ ] 2.5 Add the GUI model download screen with per-file progress and retry; verify by screenshot with an empty cache and with a simulated failure, at 960×600 and default size
+- [x] 2.5 Add the GUI model download screen with per-file progress and retry; verify by screenshot with an empty cache and with a simulated failure, at 960×600 and default size
 - [x] 2.6 Add a README Models section (CLAP, MuQ: source, revision, licence); verify links resolve
 
 ## 3. Packaging

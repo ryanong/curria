@@ -8,7 +8,7 @@ use curria_gui::look::SMALLEST_WINDOW;
 use curria_gui::state::LibraryState;
 use curria_gui::ui::MainWindow;
 use curria_gui::workers::{
-    Event, GenreWriteWorker, JobWorker, PlaybackWorker, QueryWorker, UpdateTiming, UpdateWorker,
+    Event, GenreWriteWorker, JobWorker, ModelDownloadWorker, PlaybackWorker, QueryWorker, UpdateTiming, UpdateWorker,
 };
 use gpui_kit::{
     App, AppContext as _, Bounds, Entity, WeakEntity, WindowBounds, WindowOptions, px, size,
@@ -26,7 +26,8 @@ fn main() -> Result<()> {
         UpdateTiming::default(),
     );
     let genre_writes = GenreWriteWorker::spawn(Library::open(&paths)?, events.clone());
-    let playback = PlaybackWorker::spawn(events);
+    let playback = PlaybackWorker::spawn(events.clone());
+    let model_files = ModelDownloadWorker::spawn(events);
 
     gpui_kit::application()
         .with_assets(curria_gui::ui::Assets)
@@ -37,8 +38,10 @@ fn main() -> Result<()> {
             curria_gui::ui::shortcuts::install(cx);
             let sidebar_file = paths.db.with_extension("sidebar-collapsed");
             let state = cx.new(|_| {
-                let mut state = LibraryState::new(queries, jobs, updates, genre_writes, playback);
+                let mut state =
+                    LibraryState::new(queries, jobs, updates, genre_writes, playback, model_files);
                 state.remember_sidebar_in(sidebar_file);
+                state.get_models();
                 state
             });
             forward_events(inbox, state.downgrade(), cx);

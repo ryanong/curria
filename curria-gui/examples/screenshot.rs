@@ -20,11 +20,12 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result};
 use curria::sets::Direction;
-use curria::{Config, Library};
+use curria::{Config, DownloadProgress, Library};
 use curria_gui::state::{Area, LibraryState};
 use curria_gui::ui::MainWindow;
 use curria_gui::workers::{
-    GenreWriteWorker, JobWorker, PlaybackWorker, QueryWorker, UpdateTiming, UpdateWorker,
+    Event, GenreWriteWorker, JobWorker, ModelDownloadWorker, PlaybackWorker, QueryWorker,
+    UpdateTiming, UpdateWorker,
 };
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{
@@ -54,7 +55,9 @@ fn main() -> Result<()> {
     let jobs = JobWorker::spawn(open()?, events.clone());
     let updates = UpdateWorker::spawn(open()?, events.clone(), UpdateTiming::default());
     let genre_writes = GenreWriteWorker::spawn(open()?, events.clone());
-    let playback = PlaybackWorker::spawn(events);
+    let playback = PlaybackWorker::spawn(events.clone());
+    // Never asked to download: `models` and `modelfail` show a made-up download.
+    let model_files = ModelDownloadWorker::spawn(events);
 
     let mut cx = HeadlessAppContext::with_platform(
         gpui_kit::platform::current_platform(true).text_system(),
@@ -66,7 +69,11 @@ fn main() -> Result<()> {
         curria_gui::ui::dress(cx).expect("failed to load the fonts");
     });
     let state = cx
-        .update(|cx| cx.new(|_| LibraryState::new(queries, jobs, updates, genre_writes, playback)));
+        .update(|cx| {
+            cx.new(|_| {
+                LibraryState::new(queries, jobs, updates, genre_writes, playback, model_files)
+            })
+        });
     let opening = cx.update(|cx| {
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds {
@@ -146,6 +153,14 @@ fn main() -> Result<()> {
             });
         }
     }
+    if has("models") || has("modelfail") {
+        act(&mut cx, &|state| {
+            for event in made_up_download(has("modelfail")) {
+                state.apply(event);
+            }
+            state.open_area(Area::Models);
+        });
+    }
     if has("sources") {
         act(&mut cx, &|state| state.open_area(Area::Sources));
     }
@@ -216,4 +231,39 @@ fn finished<T: 'static>(task: gpui_kit::Task<T>) -> T {
         std::task::Poll::Ready(output) => output,
         std::task::Poll::Pending => panic!("the window did not open"),
     }
+}
+
+/// Two CLAP files here, the MuQ encoder a third of the way, and the rest
+/// waiting; or, failing, stopped at the encoder.
+fn made_up_download(fails: bool) -> Vec<Event> {
+    let mut events = vec![
+        Event::ModelFilesMissing {
+            names: vec![
+                "onnx/audio_model.onnx",
+                "tokenizer.json",
+                "encoder.onnx",
+                "log_mel.onnx",
+            ],
+        },
+        Event::ModelFileDownloaded {
+            name: "onnx/audio_model.onnx",
+        },
+        Event::ModelFileDownloaded {
+            name: "tokenizer.json",
+        },
+        Event::ModelFileProgress {
+            name: "encoder.onnx",
+            progress: DownloadProgress {
+                received_bytes: 412_000_000,
+                total_bytes: Some(1_240_000_000),
+            },
+        },
+    ];
+    if fails {
+        events.push(Event::ModelDownloadFailed {
+            name: "encoder.onnx",
+            error: anyhow::anyhow!("Failed to download encoder.onnx: no internet connection"),
+        });
+    }
+    events
 }

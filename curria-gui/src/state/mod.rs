@@ -10,6 +10,7 @@ mod ignored_genres;
 mod import_review;
 mod job_status;
 mod learning;
+mod model_download;
 mod navigation;
 mod new_songs;
 mod next_songs;
@@ -58,6 +59,7 @@ pub use ignored_genres::IgnoredGenre;
 pub use import_review::{ImportDecisions, ImportReview, ReviewItem, ReviewStep, UseAs};
 pub use job_status::{RunningJob, can_stop, job_name};
 pub use learning::Learning;
+pub use model_download::{FileState, ModelDownload, ModelFileRow};
 pub use navigation::{Area, Navigation, sidebar_order};
 pub use new_songs::{Confirmation, NewSongs};
 pub use notices::{Notice, describe};
@@ -87,7 +89,8 @@ use tag_readiness::TagReadiness;
 
 use crate::playback::PlaybackEvent;
 use crate::workers::{
-    Event, GenreWriteWorker, JobCommand, JobId, JobKind, JobWorker, PlaybackCommand,
+    Event, GenreWriteWorker, JobCommand, JobId, JobKind, JobWorker, ModelDownloadWorker,
+    PlaybackCommand,
     PlaybackWorker, QueryCommand, QueryWorker, RequestId, SoundChange, UpdateSignal, UpdateWorker,
 };
 
@@ -97,6 +100,7 @@ pub struct LibraryState {
     updates: UpdateWorker,
     genre_writes: GenreWriteWorker,
     playback: PlaybackWorker,
+    model_files: ModelDownloadWorker,
     next_id: u64,
     navigation: Navigation,
     tracks: TrackList,
@@ -113,6 +117,7 @@ pub struct LibraryState {
     playlists: Playlists,
     sources: Sources,
     sounds: Sounds,
+    models: ModelDownload,
     import_review: Option<ImportReview>,
     /// How many sound tags there were when the import review opened.
     sound_tags_before_import: usize,
@@ -135,6 +140,7 @@ impl LibraryState {
         updates: UpdateWorker,
         genre_writes: GenreWriteWorker,
         playback: PlaybackWorker,
+        model_files: ModelDownloadWorker,
     ) -> Self {
         Self {
             queries,
@@ -142,6 +148,7 @@ impl LibraryState {
             updates,
             genre_writes,
             playback,
+            model_files,
             next_id: 0,
             navigation: Navigation::default(),
             tracks: TrackList::default(),
@@ -158,6 +165,7 @@ impl LibraryState {
             playlists: Playlists::default(),
             sources: Sources::default(),
             sounds: Sounds::default(),
+            models: ModelDownload::default(),
             import_review: None,
             sound_tags_before_import: 0,
             import_request: None,
@@ -606,6 +614,15 @@ impl LibraryState {
             }
             Event::UpdateStopped => self.learning = Learning::Waiting,
             Event::UpdateFailed { error } => self.learning = Learning::Failed(describe(&error)),
+            Event::ModelFilesMissing { names } => self.model_files_missing(names),
+            Event::ModelFileProgress { name, progress } => {
+                self.models.progressed(name, progress)
+            }
+            Event::ModelFileDownloaded { name } => self.model_file_downloaded(name),
+            Event::ModelDownloadFailed { name, error } => {
+                self.models.failed(name, describe(&error))
+            }
+            Event::ModelsUnreachable { error } => self.warn(describe(&error)),
         }
         self.rebuild_shown();
     }
@@ -764,7 +781,8 @@ mod tests {
                 crate::workers::UpdateTiming::default(),
             ),
             GenreWriteWorker::spawn(library(), events.clone()),
-            PlaybackWorker::spawn(events),
+            PlaybackWorker::spawn(events.clone()),
+            ModelDownloadWorker::spawn(events),
         )
     }
 

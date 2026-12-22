@@ -10,6 +10,7 @@ mod import_review_screen;
 mod job_bar;
 mod library_screen;
 mod main_window;
+mod models_screen;
 mod narrow_song_list;
 mod new_songs_list;
 mod new_songs_screen;

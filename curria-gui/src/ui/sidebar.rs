@@ -222,6 +222,12 @@ impl Render for Sidebar {
         let personal = rows(self.personal_tags(cx), self, cx);
         let sounds = rows(self.sound_tags(cx), self, cx);
         let sources = self.row(letter(Area::Sources, 'S'), collapsed, cx);
+        let models = self
+            .state
+            .read(cx)
+            .models()
+            .is_needed()
+            .then(|| self.row(letter(Area::Models, '↓'), collapsed, cx));
         let lists = v_flex()
             .id("sidebar-lists")
             .flex_1()
@@ -245,7 +251,14 @@ impl Render for Sidebar {
             .child(self.render_brand(collapsed, cx))
             .children(top)
             .child(lists)
-            .child(div().flex_none().pt(px(8.)).child(sources))
+            .child(
+                v_flex()
+                    .flex_none()
+                    .pt(px(8.))
+                    .gap(px(2.))
+                    .children(models)
+                    .child(sources),
+            )
     }
 }
 

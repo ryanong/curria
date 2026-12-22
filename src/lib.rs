@@ -47,6 +47,7 @@ pub use catalog::waiting_changes::{ChangeId, HomeChange, WaitingChange, WaitingC
 pub use catalog::write_to_home::{PlaylistWrite, WriteReport, WriteToHome};
 pub use embedding::ingest_plan::{IngestPlan, MuqTopUpCost, PlannedTrack, UpgradeCost};
 pub use embedding::ingest_tracks::{IngestReport, IngestTracks};
+pub use embedding::model_files::{DownloadProgress, ModelFile, missing as missing_model_files};
 pub use embedding::muq::MuqModelMissing;
 pub use features::analyze_plan::{AnalyzePlan, PlannedAnalysis};
 pub use features::analyze_tracks::{AnalyzeReport, AnalyzeTracks};

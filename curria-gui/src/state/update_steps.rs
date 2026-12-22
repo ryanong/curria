@@ -56,6 +56,8 @@ pub fn headline(
 fn what_is_new(standing: &LibraryStanding) -> String {
     if standing.songs == 0 && standing.home_read_on.is_none() {
         "No songs yet".into()
+    } else if !standing.models_ready {
+        "The listening models are not here yet".into()
     } else if standing.waiting > 0 {
         format!("{} to listen to", songs(standing.waiting))
     } else if standing.learning_is_due {
@@ -74,7 +76,6 @@ pub fn step_rows(
 ) -> Vec<StepRow> {
     UpdateStep::ALL
         .into_iter()
-        .filter(|&step| is_shown(step, standing, running, unfinished))
         .map(|step| {
             let state = state_of(step, running, unfinished);
             let detail = match state {
@@ -90,18 +91,6 @@ pub fn step_rows(
             }
         })
         .collect()
-}
-
-/// Getting the models is a one-off, shown only until it is done.
-fn is_shown(
-    step: UpdateStep,
-    standing: &LibraryStanding,
-    running: Option<Running>,
-    unfinished: Option<&Unfinished>,
-) -> bool {
-    step != UpdateStep::GetModels
-        || !standing.models_ready
-        || state_of(step, running, unfinished) != StepState::Resting
 }
 
 fn state_of(
@@ -126,7 +115,6 @@ fn state_of(
 fn name_of(step: UpdateStep) -> &'static str {
     match step {
         UpdateStep::ReadHome => "Read your music library",
-        UpdateStep::GetModels => "Get the listening models",
         UpdateStep::Listen => "Listen to new songs",
         UpdateStep::Learn => "Learn from your tags",
         UpdateStep::Suggest => "Suggest tags",
@@ -147,7 +135,9 @@ fn standing_of(step: UpdateStep, standing: &LibraryStanding) -> String {
             Some(date) => format!("{}, {}", songs(standing.songs), in_words(date)),
             None => "not read yet".into(),
         },
-        UpdateStep::GetModels => "about 1.5 GB to download, once".into(),
+        UpdateStep::Listen if standing.waiting > 0 && !standing.models_ready => {
+            format!("{} waiting for the listening models", songs(standing.waiting))
+        }
         UpdateStep::Listen if standing.waiting > 0 => {
             format!("{} waiting", songs(standing.waiting))
         }
@@ -326,29 +316,29 @@ mod tests {
     }
 
     #[test]
-    fn missing_models_show_as_a_step_until_they_are_downloaded() {
+    fn songs_waiting_for_the_models_say_so() {
         let standing = LibraryStanding {
             models_ready: false,
+            waiting: 12,
             ..up_to_date()
         };
 
         let rows = step_rows(&standing, None, None);
 
-        assert_eq!(rows[1].name, "Get the listening models");
-        assert_eq!(rows[1].detail, "about 1.5 GB to download, once");
+        assert_eq!(rows[1].detail, "12 songs waiting for the listening models");
     }
 
     #[test]
-    fn a_failed_model_download_shows_which_step_did_not_finish() {
-        let failed = Unfinished {
-            step: Some(UpdateStep::GetModels),
-            failure: Some("No internet connection".into()),
+    fn missing_models_are_named_in_the_headline() {
+        let standing = LibraryStanding {
+            models_ready: false,
+            ..up_to_date()
         };
 
-        let rows = step_rows(&up_to_date(), None, Some(&failed));
-
-        assert_eq!(rows[1].name, "Get the listening models");
-        assert_eq!(rows[1].state, StepState::Failed);
+        assert_eq!(
+            headline(&standing, None, None),
+            "The listening models are not here yet"
+        );
     }
 
     #[test]

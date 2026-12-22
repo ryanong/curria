@@ -14,7 +14,8 @@ use curria::embedding::repository::{ChunkEmbedding, TrackEmbedding};
 use curria_gui::playback::{Engine, OpenError, Output, Song, SongOpener};
 use curria_gui::state::LibraryState;
 use curria_gui::workers::{
-    Event, GenreWriteWorker, JobWorker, PlaybackWorker, QueryWorker, UpdateTiming, UpdateWorker,
+    Event, GenreWriteWorker, JobWorker, ModelDownloadWorker, PlaybackWorker, QueryWorker,
+    UpdateTiming, UpdateWorker,
 };
 
 pub const TAG: &str = "LYRICAL";
@@ -115,9 +116,10 @@ pub fn state_on(path: &Path) -> (LibraryState, flume::Receiver<Event>) {
         JobWorker::spawn(open(path), sender.clone()),
         UpdateWorker::spawn(open(path), sender.clone(), never),
         GenreWriteWorker::spawn(open(path), sender.clone()),
-        PlaybackWorker::spawn_with(sender, || {
+        PlaybackWorker::spawn_with(sender.clone(), || {
             Engine::new(Box::new(SilentSongs), Box::new(StoppedOutput::default()))
         }),
+        ModelDownloadWorker::spawn(sender),
     );
     (state, events)
 }
