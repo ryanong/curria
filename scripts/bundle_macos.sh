@@ -26,35 +26,13 @@ write_notices() {
     -o "$output_dir/THIRD_PARTY_LICENSES.html"
 }
 
-write_info_plist() {
-  cat > "$1/Contents/Info.plist" <<PLIST
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>CFBundleName</key><string>Curria</string>
-  <key>CFBundleDisplayName</key><string>Curria</string>
-  <key>CFBundleIdentifier</key><string>${bundle_id}</string>
-  <key>CFBundleExecutable</key><string>curria-gui</string>
-  <key>CFBundleIconFile</key><string>Curria</string>
-  <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>${version}</string>
-  <key>CFBundleVersion</key><string>${version}</string>
-  <key>LSMinimumSystemVersion</key><string>13.0</string>
-  <key>NSHighResolutionCapable</key><true/>
-  <key>NSAppleEventsUsageDescription</key><string>Curria writes your sets and tags to Music when you ask it to.</string>
-</dict>
-</plist>
-PLIST
-}
-
 assemble_app() {
   local app="$output_dir/Curria.app"
   rm -rf "$app"
   mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
   cp target/release/curria-gui "$app/Contents/MacOS/"
   cp LICENSE "$output_dir/THIRD_PARTY_LICENSES.html" packaging/Curria.icns "$app/Contents/Resources/"
-  write_info_plist "$app"
+  scripts/write_info_plist.sh "$app" "$bundle_id" "$version"
   codesign --force --deep --sign - "$app"
   codesign --verify --deep --strict "$app"
 }

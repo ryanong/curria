@@ -29,10 +29,6 @@ apple-music = ["curria/apple-music"]
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-core-foundation = "0.3"
-# Sets the Dock icon when run outside Curria.app, as with cargo run.
-objc2 = "0.6"
-objc2-foundation = { version = "0.3", features = ["NSData"] }
-objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSImage", "NSResponder"] }
 
 [[test]]
 name = "keyboard_layouts"

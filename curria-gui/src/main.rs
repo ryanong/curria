@@ -1,5 +1,3 @@
-mod dock_icon;
-
 use std::path::PathBuf;
 
 use anyhow::Result;
@@ -33,7 +31,6 @@ fn main() -> Result<()> {
         .with_assets(curria_gui::ui::Assets)
         .run(move |cx| {
             gpui_kit::init(cx);
-            dock_icon::show_in_dock();
             curria_gui::ui::dress(cx).expect("failed to load the fonts");
             curria_gui::ui::shortcuts::install(cx);
             let sidebar_file = paths.db.with_extension("sidebar-collapsed");
