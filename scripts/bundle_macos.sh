@@ -32,7 +32,7 @@ assemble_app() {
   mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
   cp target/release/curria-gui "$app/Contents/MacOS/"
   cp LICENSE "$output_dir/THIRD_PARTY_LICENSES.html" packaging/Curria.icns "$app/Contents/Resources/"
-  scripts/write_info_plist.sh "$app" "$bundle_id" "$version"
+  scripts/write_info_plist.sh "$app" Curria "$bundle_id" "$version"
   codesign --force --deep --sign - "$app"
   codesign --verify --deep --strict "$app"
 }
