@@ -1,0 +1,125 @@
+//! What the Settings screen shows: the preferences in the config file, the
+//! sound outputs, and facts about the library, its backups and the models.
+
+use std::path::PathBuf;
+
+use curria::backups::Backup;
+use curria::infra::config::{self, Config};
+
+use crate::playback::OutputInUse;
+use crate::workers::RequestId;
+
+/// Read on the query worker each time Settings opens.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SettingsFacts {
+    pub library_path: PathBuf,
+    pub library_bytes: u64,
+    /// Newest first.
+    pub backups: Vec<Backup>,
+    pub model_bytes: u64,
+}
+
+/// An action Settings asks the user to confirm before it runs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Confirming {
+    Restore(Backup),
+    DeleteLibrary,
+    DeleteModels,
+}
+
+#[derive(Debug, Default)]
+pub struct Settings {
+    pub(super) config_file: Option<PathBuf>,
+    pub(super) config: Config,
+    pub(super) facts: Option<SettingsFacts>,
+    pub(super) request: Option<RequestId>,
+    pub(super) outputs: Vec<String>,
+    pub(super) playing_through: Option<OutputInUse>,
+    pub(super) confirming: Option<Confirming>,
+}
+
+impl Settings {
+    /// The facts, once the latest request for them has come back.
+    pub fn facts(&self) -> Option<&SettingsFacts> {
+        self.facts.as_ref()
+    }
+
+    pub fn config(&self) -> &Config {
+        &self.config
+    }
+
+    pub fn chosen_output(&self) -> Option<&str> {
+        self.config.sound.output.as_deref()
+    }
+
+    /// The outputs to choose from, with the chosen one kept even while it is
+    /// missing, so the choice can be seen.
+    pub fn outputs(&self) -> Vec<String> {
+        let mut outputs = self.outputs.clone();
+        if let Some(chosen) = self.chosen_output()
+            && !outputs.iter().any(|output| output == chosen)
+        {
+            outputs.push(chosen.to_string());
+        }
+        outputs
+    }
+
+    /// The output standing in for the chosen one while it is missing.
+    pub fn stand_in(&self) -> Option<&str> {
+        self.playing_through
+            .as_ref()
+            .filter(|in_use| in_use.stands_in)
+            .map(|in_use| in_use.name.as_str())
+    }
+
+    pub fn confirming(&self) -> Option<&Confirming> {
+        self.confirming.as_ref()
+    }
+
+    pub(super) fn reload_config(&mut self) -> anyhow::Result<()> {
+        if let Some(file) = &self.config_file {
+            self.config = config::load(file)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn receive(&mut self, request: RequestId, facts: SettingsFacts) {
+        if self.request == Some(request) {
+            self.facts = Some(facts);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_missing_chosen_output_is_still_listed() {
+        let mut settings = Settings {
+            outputs: vec!["MacBook Speakers".into()],
+            ..Settings::default()
+        };
+        settings.config.sound.output = Some("Scarlett 2i2".into());
+
+        assert_eq!(settings.outputs(), ["MacBook Speakers", "Scarlett 2i2"]);
+    }
+
+    #[test]
+    fn facts_from_an_older_request_are_dropped() {
+        let mut settings = Settings {
+            request: Some(RequestId(2)),
+            ..Settings::default()
+        };
+        let facts = SettingsFacts {
+            library_path: "/library.db".into(),
+            library_bytes: 1,
+            backups: Vec::new(),
+            model_bytes: 0,
+        };
+
+        settings.receive(RequestId(1), facts);
+
+        assert_eq!(settings.facts(), None);
+    }
+}

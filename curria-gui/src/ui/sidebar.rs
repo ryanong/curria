@@ -1,5 +1,5 @@
 //! Every area on the left: Library and New songs, the user's sets and tags,
-//! and Sources at the bottom. Collapses to icons.
+//! and Sources and Settings at the bottom. Collapses to icons.
 
 use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::{
@@ -222,6 +222,7 @@ impl Render for Sidebar {
         let personal = rows(self.personal_tags(cx), self, cx);
         let sounds = rows(self.sound_tags(cx), self, cx);
         let sources = self.row(letter(Area::Sources, 'S'), collapsed, cx);
+        let settings = self.row(letter(Area::Settings, '⚙'), collapsed, cx);
         let models = self
             .state
             .read(cx)
@@ -257,7 +258,8 @@ impl Render for Sidebar {
                     .pt(px(8.))
                     .gap(px(2.))
                     .children(models)
-                    .child(sources),
+                    .child(sources)
+                    .child(settings),
             )
     }
 }

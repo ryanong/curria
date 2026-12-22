@@ -24,7 +24,8 @@ fn main() -> Result<()> {
         UpdateTiming::default(),
     );
     let genre_writes = GenreWriteWorker::spawn(Library::open(&paths)?, events.clone());
-    let playback = PlaybackWorker::spawn(events.clone());
+    let chosen_output = curria::infra::config::load(&paths.config)?.sound.output;
+    let playback = PlaybackWorker::spawn(events.clone(), chosen_output);
     let model_files = ModelDownloadWorker::spawn(events);
 
     gpui_kit::application()
@@ -38,6 +39,7 @@ fn main() -> Result<()> {
                 let mut state =
                     LibraryState::new(queries, jobs, updates, genre_writes, playback, model_files);
                 state.remember_sidebar_in(sidebar_file);
+                state.keep_settings_in(paths.config.clone());
                 state.get_models();
                 state
             });

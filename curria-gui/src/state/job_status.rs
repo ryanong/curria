@@ -57,13 +57,18 @@ pub fn job_name(kind: &JobKind) -> &'static str {
         JobKind::Update => "Updating your library",
         JobKind::Sync => "Reading your music library",
         JobKind::Approve(_) => "Changing your music library",
+        JobKind::BackUp => "Backing up the library",
+        JobKind::Restore(_) => "Restoring the library",
+        JobKind::DeleteLibrary => "Deleting the library",
+        JobKind::DeleteModels => "Deleting the models",
     }
 }
 
-/// Stopping halfway through writing would leave a playlist with some of its
-/// songs, so that job has no Stop.
+/// Only reading and updating stop cleanly between units of work. Stopping
+/// a write halfway would leave a playlist with some of its songs; the
+/// library's upkeep is quick and is not left half done.
 pub fn can_stop(kind: &JobKind) -> bool {
-    !matches!(kind, JobKind::Approve(_))
+    matches!(kind, JobKind::Update | JobKind::Sync)
 }
 
 #[cfg(test)]

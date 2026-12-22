@@ -88,13 +88,17 @@ fn silent_features() -> AudioFeatures {
 /// Twenty calm songs tagged STILL and twenty driving ones tagged FLOWING.
 fn tagged_library() -> Library {
     let library = Library::in_memory().unwrap();
+    tag_songs(&library);
+    library
+}
+
+fn tag_songs(library: &Library) {
     for i in 0..20 {
-        let still = add_song(&library, &format!("calm {i}"), Sound::Calm);
-        let flowing = add_song(&library, &format!("driving {i}"), Sound::Driving);
+        let still = add_song(library, &format!("calm {i}"), Sound::Calm);
+        let flowing = add_song(library, &format!("driving {i}"), Sound::Driving);
         library.catalog().seed(still, "STILL").unwrap();
         library.catalog().seed(flowing, "FLOWING").unwrap();
     }
-    library
 }
 
 fn update(library: &Library) -> i64 {
@@ -348,4 +352,25 @@ fn a_library_from_before_quick_checks_keeps_its_models_and_verdicts() {
     assert_eq!(findings.trend, Trend::Plateaued);
     assert_eq!(findings.sufficient_count, Some(65));
     assert_eq!(findings.measured_at, "2026-12-01 10:01:00");
+}
+
+#[test]
+fn a_readiness_bar_changed_in_the_config_file_applies_to_the_next_update() {
+    let dir = std::env::temp_dir().join(format!("curria-bar-{}", uuid::Uuid::new_v4()));
+    let paths = curria::Paths {
+        db: dir.join("library.db"),
+        config: dir.join("config.toml"),
+    };
+    let library = Library::open(&paths).unwrap();
+    tag_songs(&library);
+
+    std::fs::write(&paths.config, "[readiness]\nmin_examples = 10\n").unwrap();
+    let model = update(&library);
+
+    let verdicts = library.models().readiness(model).unwrap();
+    assert!(
+        verdicts
+            .iter()
+            .all(|v| !v.failed_criteria.iter().any(|c| c.starts_with("examples")))
+    );
 }

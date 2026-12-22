@@ -20,6 +20,7 @@ impl LibraryState {
                 self.refresh_playlists();
                 self.refresh_sources();
             }
+            Area::Settings => self.read_settings(),
             Area::Sounds => self.filter_sounds(self.sounds.filter().to_string()),
             Area::SoundTag(term) => self.open_sound(term),
             Area::Set(set) if self.set.set().map(|open| open.id) != Some(set) => self.open_set(set),

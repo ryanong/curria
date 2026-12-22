@@ -20,6 +20,8 @@ pub enum Area {
     Models,
     /// Playlists, genres and sounds to bring in, after a library is first read.
     ImportReview,
+    /// Preferences, backups and the app's version.
+    Settings,
 }
 
 impl Area {
@@ -34,6 +36,7 @@ impl Area {
             Self::Sources => "Sources".into(),
             Self::Models => "Listening models".into(),
             Self::ImportReview => "Import".into(),
+            Self::Settings => "Settings".into(),
         }
     }
 
@@ -57,7 +60,7 @@ pub fn sidebar_order(
         .chain(sets.into_iter().map(Area::Set))
         .chain(personal_tags.into_iter().map(Area::PersonalTag))
         .chain(sound_tags.into_iter().map(Area::SoundTag))
-        .chain([Area::Sources])
+        .chain([Area::Sources, Area::Settings])
         .collect()
 }
 
@@ -136,7 +139,7 @@ mod tests {
     }
 
     #[test]
-    fn the_sidebar_lists_sets_then_personal_tags_then_sound_tags_between_new_songs_and_sources() {
+    fn the_sidebar_lists_sets_then_personal_tags_then_sound_tags_then_sources_and_settings() {
         let order = sidebar_order([SetId(1)], ["FLOWING".to_string()], ["piano".to_string()]);
 
         assert_eq!(
@@ -148,6 +151,7 @@ mod tests {
                 Area::PersonalTag("FLOWING".into()),
                 Area::SoundTag("piano".into()),
                 Area::Sources,
+                Area::Settings,
             ]
         );
     }

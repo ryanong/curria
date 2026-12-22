@@ -10,6 +10,8 @@ use curria::{
 };
 
 use crate::playback::PlaybackEvent;
+use crate::state::SettingsFacts;
+use curria::backups::Backup;
 
 /// Identifies one query, so the UI can drop a result it no longer wants.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -185,6 +187,11 @@ pub enum Event {
         error: anyhow::Error,
     },
     /// A query failed. The worker carries on with the next command.
+    /// What Settings shows about the library, its backups and the models.
+    SettingsRead {
+        request: RequestId,
+        facts: SettingsFacts,
+    },
     Error {
         request: RequestId,
         error: anyhow::Error,
@@ -266,4 +273,10 @@ pub enum JobReport {
     Updated(Box<LibraryUpdateReport>),
     Synced(SyncReport),
     Approved(ApprovalReport),
+    BackedUp(Backup),
+    /// The backup chosen is the library now; `safety` holds what it was.
+    Restored { safety: Backup },
+    /// The library is empty now; `safety` holds what it was.
+    LibraryDeleted { safety: Backup },
+    ModelsDeleted,
 }

@@ -11,7 +11,7 @@ use curria::Library;
 use curria::catalog::{Fit, TrackId, TrackMetadata};
 use curria::embedding::VERSION;
 use curria::embedding::repository::{ChunkEmbedding, TrackEmbedding};
-use curria_gui::playback::{Engine, OpenError, Output, Song, SongOpener};
+use curria_gui::playback::{Engine, OpenError, Output, OutputInUse, Song, SongOpener};
 use curria_gui::state::LibraryState;
 use curria_gui::workers::{
     Event, GenreWriteWorker, JobWorker, ModelDownloadWorker, PlaybackWorker, QueryWorker,
@@ -78,6 +78,12 @@ impl Output for StoppedOutput {
 
     fn is_lost(&self) -> bool {
         false
+    }
+
+    fn choose(&mut self, _: Option<String>) {}
+
+    fn playing_through(&self) -> Option<OutputInUse> {
+        None
     }
 }
 

@@ -18,7 +18,8 @@ version="$(cargo metadata --no-deps --format-version 1 \
   | python3 -c 'import json,sys; print(next(p["version"] for p in json.load(sys.stdin)["packages"] if p["name"] == "curria-gui"))')"
 
 build_binary() {
-  cargo build --release --locked -p curria-gui
+  # Marks the build a release, so Settings does not call it Dev.
+  CURRIA_RELEASE=1 cargo build --release --locked -p curria-gui
 }
 
 write_notices() {

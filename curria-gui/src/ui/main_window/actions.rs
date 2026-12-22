@@ -23,6 +23,7 @@ impl MainWindow {
             .on_action(cx.listener(|this, _: &OpenPersonalTags, _, cx| this.open(Area::Tags, cx)))
             .on_action(cx.listener(|this, _: &OpenSoundTags, _, cx| this.open(Area::Sounds, cx)))
             .on_action(cx.listener(|this, _: &OpenSources, _, cx| this.open(Area::Sources, cx)))
+            .on_action(cx.listener(|this, _: &OpenSettings, _, cx| this.open(Area::Settings, cx)))
             .on_action(cx.listener(Self::find_songs))
             .on_action(cx.listener(Self::new_tag))
             .on_action(

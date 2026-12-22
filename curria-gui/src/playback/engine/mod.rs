@@ -1,4 +1,4 @@
-use super::song::{Output, PlaybackEvent, Song, SongOpener};
+use super::song::{Output, OutputInUse, PlaybackEvent, Song, SongOpener};
 
 const QUEUE_AHEAD_SECS: f64 = 0.5;
 
@@ -7,6 +7,7 @@ pub struct Engine {
     output: Box<dyn Output>,
     current: Option<Current>,
     events: Vec<PlaybackEvent>,
+    reported_output: Option<OutputInUse>,
 }
 
 struct Current {
@@ -33,17 +34,33 @@ impl Engine {
             output,
             current: None,
             events: Vec::new(),
+            reported_output: None,
         }
     }
 
     /// Open the output ahead of the first song, which would otherwise wait for
     /// it. A failure is left for `play` to report, if it is still there by then.
     pub fn warm_up(&mut self) {
-        let _ = self.output.ensure_ready();
+        let _ = self.ready_output();
+    }
+
+    /// Play through the output named `name`, or the system default for `None`.
+    /// A song that is playing carries on from where it is.
+    pub fn choose_output(&mut self, name: Option<String>) {
+        self.output.choose(name);
+        match self.current.is_some() {
+            true => self.reopen_where_it_is(),
+            false => self.warm_up(),
+        }
+    }
+
+    /// Say which outputs there are, as `names` gives them.
+    pub fn list_outputs(&mut self, names: Vec<String>) {
+        self.events.push(PlaybackEvent::Outputs(names));
     }
 
     pub fn play(&mut self, path: &str, from_secs: f64) {
-        let rate = match self.output.ensure_ready() {
+        let rate = match self.ready_output() {
             Ok(rate) => rate,
             Err(reason) => return self.events.push(PlaybackEvent::OutputLost { reason }),
         };
@@ -95,7 +112,7 @@ impl Engine {
         if self.current.as_ref().is_none_or(|current| current.playing) {
             return;
         }
-        if let Err(reason) = self.output.ensure_ready() {
+        if let Err(reason) = self.ready_output() {
             return self.events.push(PlaybackEvent::OutputLost { reason });
         }
         if let Some(current) = self.current.as_mut() {
@@ -149,6 +166,55 @@ impl Engine {
 
     pub fn take_events(&mut self) -> Vec<PlaybackEvent> {
         std::mem::take(&mut self.events)
+    }
+
+    /// Make the output ready, saying which one it is whenever that changes.
+    fn ready_output(&mut self) -> Result<u32, String> {
+        let rate = self.output.ensure_ready()?;
+        let in_use = self.output.playing_through();
+        if in_use != self.reported_output {
+            self.reported_output = in_use.clone();
+            if let Some(in_use) = in_use {
+                self.events.push(PlaybackEvent::PlayingThrough(in_use));
+            }
+        }
+        Ok(rate)
+    }
+
+    /// Open the song again for the output now chosen, at the point heard.
+    fn reopen_where_it_is(&mut self) {
+        let Some(secs) = self.position_secs() else {
+            return;
+        };
+        let Some(current) = self.current.take() else {
+            return;
+        };
+        self.output.clear();
+        let rate = match self.ready_output() {
+            Ok(rate) => rate,
+            Err(reason) => return self.events.push(PlaybackEvent::OutputLost { reason }),
+        };
+        let mut song = match self.opener.open(&current.path, rate) {
+            Ok(song) => song,
+            Err(reason) => {
+                return self.events.push(PlaybackEvent::CouldNotPlay {
+                    path: current.path,
+                    reason,
+                });
+            }
+        };
+        let _ = song.seek(secs);
+        self.output.set_running(current.playing);
+        self.current = Some(Current {
+            song,
+            rate,
+            origin_frame: (secs * rate as f64) as u64,
+            pushed_frames: 0,
+            song_ended: false,
+            scratch: Vec::new(),
+            ..current
+        });
+        self.events.push(PlaybackEvent::Position { secs });
     }
 
     fn pause_for_lost_output(&mut self) {

@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex};
 
 use super::*;
-use crate::playback::{OpenError, Output, PlaybackEvent, Song, SongOpener};
+use crate::playback::{OpenError, Output, OutputInUse, PlaybackEvent, Song, SongOpener};
 
 const RATE: u32 = 100;
 
@@ -14,6 +14,7 @@ struct Heard {
     lost: bool,
     open: bool,
     running: bool,
+    chosen: Option<String>,
 }
 
 impl FakeOutput {
@@ -59,6 +60,18 @@ impl Output for FakeOutput {
 
     fn is_lost(&self) -> bool {
         self.0.lock().unwrap().lost
+    }
+
+    fn choose(&mut self, name: Option<String>) {
+        self.0.lock().unwrap().chosen = name;
+    }
+
+    fn playing_through(&self) -> Option<OutputInUse> {
+        let heard = self.0.lock().unwrap();
+        heard.open.then(|| OutputInUse {
+            name: heard.chosen.clone().unwrap_or_else(|| "Speakers".into()),
+            stands_in: false,
+        })
     }
 }
 
@@ -323,4 +336,40 @@ fn with_no_output_a_song_is_not_started_and_the_app_carries_on() {
         rig.engine.take_events().as_slice(),
         [PlaybackEvent::OutputLost { .. }]
     ));
+}
+
+#[test]
+fn choosing_another_output_carries_on_from_the_same_point() {
+    let mut rig = rig(360);
+    rig.engine.play("/music/long.mp3", 90.0);
+    rig.engine.tick();
+    rig.engine.take_events();
+
+    rig.engine.choose_output(Some("Scarlett 2i2".into()));
+    rig.engine.tick();
+
+    assert_eq!(rig.engine.position_secs(), Some(90.0));
+    assert!(rig.engine.is_playing());
+    assert_eq!(
+        rig.engine.take_events(),
+        [
+            PlaybackEvent::PlayingThrough(OutputInUse {
+                name: "Scarlett 2i2".into(),
+                stands_in: false,
+            }),
+            PlaybackEvent::Position { secs: 90.0 },
+        ]
+    );
+}
+
+#[test]
+fn choosing_an_output_while_paused_stays_paused() {
+    let mut rig = rig(360);
+    rig.engine.play("/music/long.mp3", 30.0);
+    rig.engine.pause();
+
+    rig.engine.choose_output(Some("Scarlett 2i2".into()));
+
+    assert!(!rig.engine.is_playing());
+    assert_eq!(rig.engine.position_secs(), Some(30.0));
 }

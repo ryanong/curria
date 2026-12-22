@@ -433,3 +433,62 @@ fn tags_are_listed_in_the_order_they_were_created() {
     };
     assert_eq!(tags, vec!["STILL", "FLOWING"]);
 }
+
+/// A library file of two songs, in a folder of its own so its backups are too.
+fn library_file_of_two_songs() -> PathBuf {
+    let unique = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let path = std::env::temp_dir()
+        .join(format!("curria-gui-upkeep-{unique}"))
+        .join("library.db");
+    let library = open(&path);
+    for title in ["first", "second"] {
+        let metadata = TrackMetadata {
+            path: format!("/music/{title}.mp3"),
+            ..TrackMetadata::default()
+        };
+        library.catalog().upsert_track(&metadata).unwrap();
+    }
+    path
+}
+
+fn run_job(worker: &JobWorker, events: &flume::Receiver<Event>, kind: JobKind) -> Event {
+    worker.send(JobCommand {
+        job: JobId(1),
+        kind,
+        cancel: CancelFlag::default(),
+    });
+    job_outcome(events)
+}
+
+fn song_count(library: &Library) -> usize {
+    let count: i64 = library
+        .db()
+        .conn()
+        .query_row("SELECT COUNT(*) FROM tracks", [], |row| row.get(0))
+        .unwrap();
+    count as usize
+}
+
+#[test]
+fn a_restore_job_puts_a_backup_back_while_other_workers_keep_the_library_open() {
+    let path = library_file_of_two_songs();
+    let (sender, events) = flume::unbounded();
+    let worker = JobWorker::spawn(open(&path), sender);
+    let reader = open(&path);
+    let Event::JobFinished {
+        report: curria_gui::workers::JobReport::BackedUp(two_songs),
+        ..
+    } = run_job(&worker, &events, JobKind::BackUp)
+    else {
+        panic!("the backup failed");
+    };
+    run_job(&worker, &events, JobKind::DeleteLibrary);
+    assert_eq!(song_count(&reader), 0);
+
+    run_job(&worker, &events, JobKind::Restore(two_songs));
+
+    assert_eq!(song_count(&reader), 2);
+}

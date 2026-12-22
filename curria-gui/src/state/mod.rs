@@ -24,6 +24,7 @@ mod reviewing;
 mod search;
 mod search_reasons;
 mod selection;
+mod settings;
 mod set_panel;
 mod set_view;
 mod shortcuts;
@@ -45,6 +46,7 @@ pub(crate) mod test_tracks;
 mod track_list;
 mod track_row;
 mod update_steps;
+mod upkeep;
 
 use std::sync::Arc;
 
@@ -59,7 +61,7 @@ pub use ignored_genres::IgnoredGenre;
 pub use import_review::{ImportDecisions, ImportReview, ReviewItem, ReviewStep, UseAs};
 pub use job_status::{RunningJob, can_stop, job_name};
 pub use learning::Learning;
-pub use model_download::{FileState, ModelDownload, ModelFileRow};
+pub use model_download::{FileState, ModelDownload, ModelFileRow, size};
 pub use navigation::{Area, Navigation, sidebar_order};
 pub use new_songs::{Confirmation, NewSongs};
 pub use notices::{Notice, describe};
@@ -70,6 +72,7 @@ pub use reviewed_song::{ReviewedSong, Standing};
 pub use search::Search;
 pub use selection::SoundSwitch;
 pub use set_panel::{Landing, SetPanel};
+pub use settings::{Confirming, Settings, SettingsFacts};
 pub use set_view::{Moment, SectionView, SetSong, SetView, TagRun};
 pub use song_panel::{Likeness, SongPanel, percent, personal_suggestions, sound_suggestions};
 pub use sounds::{SAVED_GROUP, Sounds, TermGroup};
@@ -130,6 +133,7 @@ pub struct LibraryState {
     song_panel: SongPanel,
     /// Where the sidebar's collapsed choice is kept; none in tests.
     sidebar_file: Option<std::path::PathBuf>,
+    settings: Settings,
     notices: Vec<Notice>,
 }
 
@@ -175,6 +179,7 @@ impl LibraryState {
             set: SetPanel::default(),
             song_panel: SongPanel::default(),
             sidebar_file: None,
+            settings: Settings::default(),
             notices: Vec::new(),
         }
     }
@@ -451,6 +456,16 @@ impl LibraryState {
         self.queries.send(QueryCommand::ListPlaylists { request });
     }
 
+    /// Fetch everything the window shows, as when the app starts.
+    pub fn load_library(&mut self) {
+        self.refresh_tracks();
+        self.refresh_playlists();
+        self.refresh_readiness();
+        self.open_latest_set();
+        self.refresh_sources();
+        self.filter_sounds(String::new());
+    }
+
     // ── Jobs ────────────────────────────────────────────────────────────
 
     /// Start a job unless one is already running; jobs run one at a time.
@@ -577,6 +592,7 @@ impl LibraryState {
             Event::SoundSongs { request, songs } => self.sounds.receive_songs(request, songs),
             Event::SoundChanged { .. } => self.sound_changed(),
             Event::SongDetails { request, details } => self.song_details_arrived(request, details),
+            Event::SettingsRead { request, facts } => self.settings_read(request, facts),
             Event::Error { request, error } => self.query_failed(request, error),
             Event::TagRenamed { from, to, .. } => self.tag_renamed(&from, to),
             Event::TagDeleted { tag, songs, .. } => self.tag_deleted(&tag, songs),
@@ -648,6 +664,8 @@ impl LibraryState {
         }
         self.player.apply(&event);
         match event {
+            PlaybackEvent::Outputs(outputs) => self.outputs_listed(outputs),
+            PlaybackEvent::PlayingThrough(in_use) => self.playing_through(in_use),
             PlaybackEvent::CouldNotPlay { reason, .. } => {
                 self.notices.push(Notice::Error(reason.to_string()))
             }
@@ -783,7 +801,7 @@ mod tests {
                 crate::workers::UpdateTiming::default(),
             ),
             GenreWriteWorker::spawn(library(), events.clone()),
-            PlaybackWorker::spawn(events.clone()),
+            PlaybackWorker::spawn(events.clone(), None),
             ModelDownloadWorker::spawn(events),
         )
     }
@@ -931,5 +949,80 @@ mod tests {
             .map(|listed| listed.track.id().0)
             .collect();
         assert_eq!(shown, vec![3, 1]);
+    }
+
+    fn a_backup() -> curria::backups::Backup {
+        curria::backups::Backup {
+            path: "/backups/library-000000000000001.db".into(),
+            made_at: std::time::UNIX_EPOCH,
+            size_bytes: 1,
+        }
+    }
+
+    #[test]
+    fn restoring_is_refused_while_a_job_runs() {
+        let mut state = state();
+        state.back_up_library();
+
+        state.ask_to(Confirming::Restore(a_backup()));
+
+        assert_eq!(state.settings().confirming(), None);
+    }
+
+    #[test]
+    fn deleting_the_library_waits_for_the_user_to_confirm() {
+        let mut state = state();
+
+        state.ask_to(Confirming::DeleteLibrary);
+
+        assert_eq!(state.settings().confirming(), Some(&Confirming::DeleteLibrary));
+        assert!(state.running_job().is_none());
+    }
+
+    #[test]
+    fn confirming_starts_the_deletion() {
+        let mut state = state();
+        state.ask_to(Confirming::DeleteLibrary);
+
+        state.confirm();
+
+        assert_eq!(state.running_job().map(|job| &job.kind), Some(&JobKind::DeleteLibrary));
+    }
+
+    #[test]
+    fn cancelling_changes_nothing() {
+        let mut state = state();
+        state.ask_to(Confirming::DeleteLibrary);
+
+        state.cancel_confirming();
+
+        assert_eq!(state.settings().confirming(), None);
+        assert!(state.running_job().is_none());
+    }
+
+    #[test]
+    fn deleting_models_is_refused_while_they_download() {
+        let mut state = state();
+        state.apply(Event::ModelFilesMissing {
+            names: vec!["encoder.onnx"],
+        });
+
+        state.ask_to(Confirming::DeleteModels);
+
+        assert_eq!(state.settings().confirming(), None);
+    }
+
+    #[test]
+    fn a_refused_readiness_value_says_why() {
+        let mut state = state();
+        let dir = std::env::temp_dir().join(format!("curria-settings-{}", std::process::id()));
+        state.keep_settings_in(dir.join("config.toml"));
+
+        let refusal = state.save_readiness(
+            curria::infra::readiness_setting::ReadinessSetting::SeparabilityFloor,
+            "1.5",
+        );
+
+        assert_eq!(refusal, Err("must be between 0 and 1".to_string()));
     }
 }

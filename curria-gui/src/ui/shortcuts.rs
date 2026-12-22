@@ -28,6 +28,7 @@ actions!(
         OpenPersonalTags,
         OpenSoundTags,
         OpenSources,
+        OpenSettings,
         FindSongs,
         NewSet,
         NewTag,
@@ -70,6 +71,7 @@ fn bindings() -> Vec<KeyBinding> {
         KeyBinding::new("cmd-3", OpenPersonalTags, Some(MAIN_WINDOW)),
         KeyBinding::new("cmd-4", OpenSoundTags, Some(MAIN_WINDOW)),
         KeyBinding::new("cmd-5", OpenSources, Some(MAIN_WINDOW)),
+        KeyBinding::new("cmd-,", OpenSettings, Some(MAIN_WINDOW)),
         KeyBinding::new("cmd-f", FindSongs, Some(MAIN_WINDOW)),
         KeyBinding::new("cmd-n", NewSet, Some(MAIN_WINDOW)),
         KeyBinding::new("shift-cmd-n", NewTag, Some(MAIN_WINDOW)),
@@ -84,6 +86,8 @@ fn bindings() -> Vec<KeyBinding> {
 fn menus() -> Vec<Menu> {
     vec![
         Menu::new("Curria").items([
+            MenuItem::action("Settings…", OpenSettings),
+            MenuItem::separator(),
             MenuItem::action("Hide Curria", Hide),
             MenuItem::action("Hide Others", HideOthers),
             MenuItem::separator(),

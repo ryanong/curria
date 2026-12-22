@@ -1,0 +1,46 @@
+# settings-screen Specification
+
+## Purpose
+
+Gives the user one screen for the app's preferences, the library's upkeep and the app's version, for things that have no other place in the app.
+
+## Requirements
+
+### Requirement: Settings shows its sections
+The Settings screen MUST show, in order, About, Sound, Readiness bar, Library and Models. It MUST fit the smallest window, 960 by 600, by scrolling.
+
+#### Scenario: Opening Settings
+- **WHEN** the user opens Settings
+- **THEN** the About, Sound, Readiness bar, Library and Models sections are shown in that order
+
+### Requirement: About shows the version
+About MUST show the app's version. A build that is not a release MUST be marked Dev.
+
+#### Scenario: Release build
+- **WHEN** the user opens Settings in the released 0.2.0 app
+- **THEN** About shows "Curria 0.2.0"
+
+#### Scenario: Development build
+- **WHEN** the user opens Settings in an app started with cargo run at version 0.2.0
+- **THEN** About shows "Curria 0.2.0 (Dev)"
+
+### Requirement: About credits licences
+About MUST show the app's licence and, for each model, its name, source and licence.
+
+#### Scenario: A model's licence
+- **WHEN** the user opens About
+- **THEN** each listening model is shown with its source and licence
+
+### Requirement: Library section shows the library
+The Library section MUST show where the library file is, its size on disk, and how many songs, tags and sets it holds. It MUST offer to show the file in Finder.
+
+#### Scenario: Library facts
+- **WHEN** the library holds 1,200 songs, 8 tags and 5 sets
+- **THEN** the Library section shows those counts, the library's path and its size
+
+### Requirement: Models section shows model files
+The Models section MUST show how much disk the downloaded model files use, and MUST offer to show them in Finder.
+
+#### Scenario: Models downloaded
+- **WHEN** the listening models are downloaded
+- **THEN** the Models section shows their total size

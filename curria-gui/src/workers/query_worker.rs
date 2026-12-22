@@ -17,6 +17,7 @@ use curria::sets::{Set, SetId};
 use super::events::{Event, RequestId};
 use crate::state::ImportDecisions;
 use crate::state::SONGS_PER_RUN;
+use crate::state::SettingsFacts;
 
 /// What the set made for a user who has none is called.
 const FIRST_SET: &str = "My set";
@@ -88,6 +89,10 @@ pub enum QueryCommand {
         request: RequestId,
     },
     ListPlaylists {
+        request: RequestId,
+    },
+    /// The library's file, its backups, and the models' size, for Settings.
+    ReadSettings {
         request: RequestId,
     },
     MarkTrainingPlaylist {
@@ -407,6 +412,12 @@ impl Answerer {
                     ignored_genres,
                 },
             ),
+            QueryCommand::ReadSettings { request } => {
+                reply(request, settings_facts(library), |facts| Event::SettingsRead {
+                    request,
+                    facts,
+                })
+            }
             QueryCommand::ListPlaylists { request } => {
                 reply(request, library.list_home_playlists().run(), |playlists| {
                     Event::Playlists { request, playlists }
@@ -662,6 +673,16 @@ fn reply<T>(request: RequestId, result: Result<T>, into_event: impl FnOnce(T) ->
         Ok(value) => into_event(value),
         Err(error) => Event::Error { request, error },
     }
+}
+
+fn settings_facts(library: &Library) -> Result<SettingsFacts> {
+    let files = library.files()?;
+    Ok(SettingsFacts {
+        library_path: files.path().to_path_buf(),
+        library_bytes: files.size_bytes(),
+        backups: files.backups().list()?,
+        model_bytes: curria::model_files_size()?,
+    })
 }
 
 fn tags_and_ignored_genres(library: &Library) -> anyhow::Result<(Vec<String>, Vec<String>)> {

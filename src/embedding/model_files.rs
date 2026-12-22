@@ -27,6 +27,33 @@ const MUQ: ModelRepo = ModelRepo {
     revision: "0071201059bd70d50fd5df3e1ad6fece977f13d8",
 };
 
+/// Where a model comes from and the licence it is under, as the README
+/// credits it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ModelCredit {
+    pub name: &'static str,
+    /// What the app uses it for.
+    pub used_for: &'static str,
+    /// The repository Curria downloads it from.
+    pub source: &'static str,
+    pub licence: &'static str,
+}
+
+pub const MODEL_CREDITS: [ModelCredit; 2] = [
+    ModelCredit {
+        name: "CLAP",
+        used_for: "sound tags and search",
+        source: CLAP.id,
+        licence: "Apache-2.0",
+    },
+    ModelCredit {
+        name: "MuQ",
+        used_for: "personal tags",
+        source: MUQ.id,
+        licence: "CC BY-NC 4.0, for non-commercial use only",
+    },
+];
+
 pub struct ModelFile {
     repo: &'static ModelRepo,
     name: &'static str,
@@ -102,6 +129,51 @@ pub fn missing() -> Result<Vec<&'static ModelFile>> {
         }
     }
     Ok(missing)
+}
+
+/// The folder the model files are kept in, shared with Hugging Face's tools.
+pub fn folder() -> Result<PathBuf> {
+    cache_dir()
+}
+
+/// Disk the model files use, counting only the files Curria downloads.
+pub fn size_on_disk() -> Result<u64> {
+    Ok(size_in(&cache_dir()?))
+}
+
+/// Delete the files Curria downloads, never other files in the shared cache.
+/// They are downloaded again the next time they are needed.
+pub fn delete_all() -> Result<()> {
+    delete_in(&cache_dir()?)?;
+    delete_compiled_models()
+}
+
+/// CoreML's compiled copies of the models, which it rebuilds when needed.
+fn delete_compiled_models() -> Result<()> {
+    let compiled = crate::infra::paths::coreml_cache_dir()?;
+    if compiled.exists() {
+        fs::remove_dir_all(&compiled)
+            .with_context(|| format!("Failed to delete {}", compiled.display()))?;
+    }
+    Ok(())
+}
+
+fn size_in(cache: &Path) -> u64 {
+    ALL.iter()
+        .filter_map(|file| fs::metadata(file.path_in(cache)).ok())
+        .map(|metadata| metadata.len())
+        .sum()
+}
+
+fn delete_in(cache: &Path) -> Result<()> {
+    for file in ALL {
+        let path = file.path_in(cache);
+        if fs::symlink_metadata(&path).is_ok() {
+            fs::remove_file(&path)
+                .with_context(|| format!("Failed to delete {}", path.display()))?;
+        }
+    }
+    Ok(())
 }
 
 /// The folder holding both MuQ files, downloading them the first time.
@@ -287,6 +359,64 @@ mod tests {
     }
 
     fn ignore_progress(_: DownloadProgress) {}
+
+    fn place(cache: &Path, file: &ModelFile, bytes: &[u8]) -> PathBuf {
+        let path = file.path_in(cache);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, bytes).unwrap();
+        path
+    }
+
+    #[test]
+    fn the_readme_credits_every_model_with_its_source_and_licence() {
+        let readme = include_str!("../../README.md");
+
+        for credit in MODEL_CREDITS {
+            assert!(readme.contains(credit.source), "{} source", credit.name);
+            assert!(readme.contains(credit.licence), "{} licence", credit.name);
+        }
+    }
+
+    #[test]
+    fn deleting_models_keeps_other_files_in_the_cache() {
+        let cache = empty_cache("delete");
+        let ours = place(&cache, &TOKENIZER, b"ours");
+        let theirs = place(&cache, &HELLO, b"theirs");
+
+        delete_in(&cache).unwrap();
+
+        assert!(!ours.exists());
+        assert!(theirs.exists());
+    }
+
+    #[test]
+    fn the_size_counts_only_curria_files() {
+        let cache = empty_cache("size");
+        place(&cache, &TOKENIZER, b"four");
+        place(&cache, &MUQ_ENCODER, b"six!!!");
+        place(&cache, &HELLO, b"not counted");
+
+        assert_eq!(size_in(&cache), 10);
+    }
+
+    #[test]
+    fn a_deleted_model_is_downloaded_again() {
+        let cache = empty_cache("again");
+        place(&cache, &TOKENIZER, b"ours");
+        delete_in(&cache).unwrap();
+
+        let mut fetched = false;
+        let _ = TOKENIZER.locate_in(
+            &cache,
+            |_| {
+                fetched = true;
+                serving(b"x")("")
+            },
+            ignore_progress,
+        );
+
+        assert!(fetched);
+    }
 
     #[test]
     fn a_file_is_downloaded_once() {

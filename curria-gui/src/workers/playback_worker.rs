@@ -14,6 +14,9 @@ pub enum PlaybackCommand {
     Resume,
     Seek { secs: f64 },
     Stop,
+    /// Play through the output named, or the system default for `None`.
+    ChooseOutput(Option<String>),
+    ListOutputs,
 }
 
 pub struct PlaybackWorker {
@@ -21,9 +24,12 @@ pub struct PlaybackWorker {
 }
 
 impl PlaybackWorker {
-    pub fn spawn(events: flume::Sender<Event>) -> Self {
-        Self::spawn_with(events, || {
-            Engine::new(Box::new(FileSongs), Box::new(DeviceOutput::new()))
+    pub fn spawn(events: flume::Sender<Event>, chosen_output: Option<String>) -> Self {
+        Self::spawn_with(events, move || {
+            Engine::new(
+                Box::new(FileSongs),
+                Box::new(DeviceOutput::choosing(chosen_output)),
+            )
         })
     }
 
@@ -79,6 +85,8 @@ fn obey(engine: &mut Engine, command: PlaybackCommand) {
         PlaybackCommand::Resume => engine.resume(),
         PlaybackCommand::Seek { secs } => engine.seek(secs),
         PlaybackCommand::Stop => engine.stop(),
+        PlaybackCommand::ChooseOutput(name) => engine.choose_output(name),
+        PlaybackCommand::ListOutputs => engine.list_outputs(DeviceOutput::names()),
     }
 }
 

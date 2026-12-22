@@ -54,6 +54,7 @@ impl Player {
             PlaybackEvent::Stopped => self.loaded = None,
             PlaybackEvent::Finished => self.finish(),
             PlaybackEvent::CouldNotPlay { path, .. } => drop(self.take_request_for(path)),
+            PlaybackEvent::PlayingThrough(_) | PlaybackEvent::Outputs(_) => {}
         }
     }
 

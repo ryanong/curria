@@ -55,7 +55,7 @@ fn main() -> Result<()> {
     let jobs = JobWorker::spawn(open()?, events.clone());
     let updates = UpdateWorker::spawn(open()?, events.clone(), UpdateTiming::default());
     let genre_writes = GenreWriteWorker::spawn(open()?, events.clone());
-    let playback = PlaybackWorker::spawn(events.clone());
+    let playback = PlaybackWorker::spawn(events.clone(), None);
     // Never asked to download: `models` and `modelfail` show a made-up download.
     let model_files = ModelDownloadWorker::spawn(events);
 
@@ -160,6 +160,9 @@ fn main() -> Result<()> {
             }
             state.open_area(Area::Models);
         });
+    }
+    if has("settings") {
+        act(&mut cx, &|state| state.open_area(Area::Settings));
     }
     if has("sources") {
         act(&mut cx, &|state| state.open_area(Area::Sources));

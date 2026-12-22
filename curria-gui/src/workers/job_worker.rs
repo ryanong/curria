@@ -1,6 +1,7 @@
 use std::thread;
 
 use anyhow::Result;
+use curria::backups::Backup;
 use curria::{ChangeId, Library};
 
 use super::channel_progress::{CancelFlag, ChannelProgress};
@@ -16,6 +17,12 @@ pub enum JobKind {
     /// Write these waiting changes to the home. Being a job, it never runs at
     /// the same time as anything that reads the home.
     Approve(Vec<ChangeId>),
+    BackUp,
+    /// Copy this backup into the library, after backing the library up.
+    Restore(Backup),
+    /// Empty the library, after backing it up.
+    DeleteLibrary,
+    DeleteModels,
 }
 
 pub struct JobCommand {
@@ -75,5 +82,16 @@ fn run(library: &Library, kind: JobKind, progress: &ChannelProgress) -> Result<J
         JobKind::Update => JobReport::Updated(Box::new(library.update().run(progress)?)),
         JobKind::Sync => JobReport::Synced(library.sync().run()?),
         JobKind::Approve(changes) => JobReport::Approved(library.approve_changes().run(&changes)?),
+        JobKind::BackUp => JobReport::BackedUp(library.files()?.backups().back_up(library.db().conn())?),
+        JobKind::Restore(backup) => JobReport::Restored {
+            safety: library.files()?.restore(&backup)?,
+        },
+        JobKind::DeleteLibrary => JobReport::LibraryDeleted {
+            safety: library.files()?.delete()?,
+        },
+        JobKind::DeleteModels => {
+            curria::delete_model_files()?;
+            JobReport::ModelsDeleted
+        }
     })
 }

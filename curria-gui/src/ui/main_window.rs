@@ -22,6 +22,7 @@ use crate::ui::shortcuts::MAIN_WINDOW;
 use crate::ui::sidebar::{self, Sidebar};
 use crate::ui::song_details::{self, SongDetailsView};
 use crate::ui::sounds_screen::SoundsScreen;
+use crate::ui::settings_screen::SettingsScreen;
 use crate::ui::sources_screen::SourcesScreen;
 use crate::ui::tag_songs::TagSongs;
 use crate::ui::tags_screen::TagsScreen;
@@ -47,6 +48,7 @@ pub struct MainWindow {
     sounds: Entity<SoundsScreen>,
     teach: Entity<TeachScreen>,
     sources: Entity<SourcesScreen>,
+    settings: Entity<SettingsScreen>,
     models: Entity<ModelsScreen>,
     import_review: Entity<ImportReviewScreen>,
     player: Entity<PlayerBar>,
@@ -57,14 +59,7 @@ pub struct MainWindow {
 impl MainWindow {
     pub fn new(state: Entity<LibraryState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let subscriptions = vec![cx.observe_in(&state, window, Self::on_state_change)];
-        state.update(cx, |state, _| {
-            state.refresh_tracks();
-            state.refresh_playlists();
-            state.refresh_readiness();
-            state.open_latest_set();
-            state.refresh_sources();
-            state.filter_sounds(String::new());
-        });
+        state.update(cx, |state, _| state.load_library());
         let job_bar = cx.new(|cx| JobBar::new(state.clone(), cx));
         let new_songs = cx.new(|cx| NewSongsScreen::new(state.clone(), window, cx));
         let sounds = cx.new(|cx| SoundsScreen::new(state.clone(), window, cx));
@@ -80,6 +75,7 @@ impl MainWindow {
                 .new(|cx| SongDetailsView::new(state.clone(), new_songs.clone(), window, cx)),
             new_songs,
             sources: cx.new(|cx| SourcesScreen::new(state.clone(), job_bar.clone(), window, cx)),
+            settings: cx.new(|cx| SettingsScreen::new(state.clone(), window, cx)),
             job_bar,
             models: cx.new(|cx| ModelsScreen::new(state.clone(), cx)),
             library: cx.new(|cx| LibraryScreen::new(state.clone(), window, cx)),
@@ -129,6 +125,7 @@ impl MainWindow {
             Area::PersonalTag(_) | Area::SoundTag(_) => self.tag_songs.clone().into_any_element(),
             Area::Sounds => self.sounds.clone().into_any_element(),
             Area::Sources => self.sources.clone().into_any_element(),
+            Area::Settings => self.settings.clone().into_any_element(),
             Area::Models => self.models.clone().into_any_element(),
             Area::ImportReview => self.import_review.clone().into_any_element(),
         }

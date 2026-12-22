@@ -1,8 +1,8 @@
 //! The entry point a client opens: one library database and its
 //! configuration, with every use case reachable from it.
 
-use anyhow::Result;
-use std::path::Path;
+use anyhow::{Context, Result};
+use std::path::{Path, PathBuf};
 
 use crate::catalog::approve_changes::ApproveChanges;
 use crate::catalog::choose_home::ChooseHome;
@@ -29,6 +29,7 @@ use crate::embedding::repository::EmbeddingRepository;
 use crate::features::analyze_tracks::AnalyzeTracks;
 use crate::features::intensity_repository::IntensityRepository;
 use crate::features::repository::FeatureRepository;
+use crate::backups::LibraryFiles;
 use crate::infra::config::{self, Config};
 use crate::infra::db::Db;
 use crate::infra::paths::Paths;
@@ -64,12 +65,17 @@ pub struct SongDetails {
 pub struct Library {
     db: Db,
     config: Config,
+    /// Read again whenever the readiness bar is needed, so a change made in
+    /// Settings applies without reopening. None for an explicit config.
+    config_file: Option<PathBuf>,
 }
 
 impl Library {
     /// Open the library at `paths`, loading its configuration file if present.
     pub fn open(paths: &Paths) -> Result<Self> {
-        Self::open_with(&paths.db, config::load(&paths.config)?)
+        let mut library = Self::open_with(&paths.db, config::load(&paths.config)?)?;
+        library.config_file = Some(paths.config.clone());
+        Ok(library)
     }
 
     /// Open the database at `db_path` with an explicit configuration.
@@ -78,6 +84,7 @@ impl Library {
         Ok(Self {
             db: Db::open(db_path)?,
             config,
+            config_file: None,
         })
     }
 
@@ -91,13 +98,30 @@ impl Library {
         self.db.migration_notices()
     }
 
+    /// The library's file and its backups. Fails for an in-memory library.
+    pub fn files(&self) -> Result<LibraryFiles> {
+        let path = self
+            .db
+            .conn()
+            .path()
+            .filter(|path| !path.is_empty())
+            .context("This library is not kept in a file")?;
+        Ok(LibraryFiles::beside(Path::new(path)))
+    }
+
     pub fn config(&self) -> &Config {
         &self.config
     }
 
-    /// What a label must reach to count as ready, as configured.
+
+    /// What a label must reach to count as ready, as configured now. A config
+    /// file that no longer parses leaves the bar it had when the library opened.
     pub fn readiness_bar(&self) -> ReadinessBar {
-        ReadinessBar::from(&self.config.readiness)
+        let reread = self
+            .config_file
+            .as_deref()
+            .and_then(|file| config::load(file).ok());
+        ReadinessBar::from(&reread.as_ref().unwrap_or(&self.config).readiness)
     }
 
     /// The underlying connection, for writes that span repositories.

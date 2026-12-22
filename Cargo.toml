@@ -50,7 +50,7 @@ candle-nn = "0.11"
 ureq = { version = "3", default-features = false, features = ["native-tls"] }
 symphonia = { version = "0.6", features = ["mp3", "wav", "aiff", "flac", "isomp4", "aac", "alac"] }
 # Held at 0.40: rbox needs the SQLite it bundles, and only one can be linked.
-rusqlite = { version = "0.40", features = ["bundled"] }
+rusqlite = { version = "0.40", features = ["bundled", "backup"] }
 # Pinned exactly: rbox is pre-1.0 and writes to the user's Rekordbox library.
 rbox = { version = "=0.3.2", default-features = false, features = ["master-db", "bundled-vendored-openssl"], optional = true }
 # Pinned exactly: on rc.15 (ONNX Runtime 1.31), MuQ embeds to NaN on CoreML.
@@ -61,6 +61,8 @@ lofty = "0.26"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = "1.2"
+# Changing one value in config.toml while keeping the user's comments.
+toml_edit = "0.25"
 indicatif = "0.18"
 anyhow = "1"
 thiserror = "2"

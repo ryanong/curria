@@ -449,6 +449,10 @@ impl LibraryState {
             }
             JobReport::Synced(_) => self.learn_from_changed_playlists(report),
             JobReport::Approved(approval) => self.notices.extend(describe_approval(approval)),
+            JobReport::BackedUp(_)
+            | JobReport::Restored { .. }
+            | JobReport::LibraryDeleted { .. }
+            | JobReport::ModelsDeleted => self.upkeep_reported(report),
         }
     }
 

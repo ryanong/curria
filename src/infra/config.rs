@@ -18,6 +18,18 @@ pub struct Config {
     /// The `[readiness]` section. Missing entirely in the file means defaults.
     #[serde(default)]
     pub readiness: ReadinessConfig,
+    /// The `[sound]` section.
+    #[serde(default)]
+    pub sound: SoundConfig,
+}
+
+/// The `[sound]` section: where songs are played.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SoundConfig {
+    /// The name of the output to play through; absent means the system default.
+    #[serde(default)]
+    pub output: Option<String>,
 }
 
 /// The `[readiness]` section: the readiness bar, in human-friendly units.
@@ -80,5 +92,17 @@ mod tests {
         let config: Config = toml::from_str("[readiness]\nmin_examples = 120\n").unwrap();
         assert_eq!(config.readiness.min_examples, Some(120));
         assert_eq!(config.readiness.accuracy_margin_pp, None);
+    }
+
+    #[test]
+    fn parses_the_chosen_sound_output() {
+        let config: Config = toml::from_str("[sound]\noutput = \"Scarlett 2i2\"\n").unwrap();
+        assert_eq!(config.sound.output.as_deref(), Some("Scarlett 2i2"));
+    }
+
+    #[test]
+    fn no_sound_section_means_the_system_default() {
+        let config: Config = toml::from_str("").unwrap();
+        assert_eq!(config.sound.output, None);
     }
 }

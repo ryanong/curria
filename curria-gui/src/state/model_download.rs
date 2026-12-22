@@ -117,7 +117,7 @@ impl ModelDownload {
 }
 
 /// Bytes in megabytes, or gigabytes past a thousand.
-fn size(bytes: u64) -> String {
+pub fn size(bytes: u64) -> String {
     let megabytes = bytes as f64 / 1_000_000.0;
     if megabytes >= 1000.0 {
         format!("{:.1} GB", megabytes / 1000.0)

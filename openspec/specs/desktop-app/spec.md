@@ -39,6 +39,7 @@ The app MUST show the library's tracks in a table that renders only visible rows
 #### Scenario: Two tags shown
 - **WHEN** a song is FLOWING and partly LYRICAL and STILL is suggested
 - **THEN** its row shows FLOWING and LYRICAL
+
 ### Requirement: Search the library
 The app MUST let the user enter a free-text query and show ranked semantic search hits. It MUST show what the query looked for and, for each unwanted term, whether it lowered a sound or excluded a tag. Each hit MUST show a short reason it matched. Selecting a hit MUST select that track.
 
@@ -112,7 +113,7 @@ An error from any use case MUST be shown to the user, and MUST NOT close the win
 - **THEN** the app shows that no labeled tracks are available, and remains usable
 
 ### Requirement: Navigate between areas
-The app MUST show a sidebar on every screen with Library and New songs, then the user's sets, personal tags and sound tags each as a list, then Sources. New songs MUST show how many songs wait to be confirmed. Choosing a set or tag MUST open it. The open area MUST be marked. The app MUST open on Library. Moving MUST NOT interrupt running jobs or playback, and returning MUST show the area as it was left.
+The app MUST show a sidebar on every screen with Library and New songs, then the user's sets, personal tags and sound tags each as a list, then Sources, then Settings. New songs MUST show how many songs wait to be confirmed. Choosing a set or tag MUST open it. The open area MUST be marked. The app MUST open on Library. Moving MUST NOT interrupt running jobs or playback, and returning MUST show the area as it was left.
 
 #### Scenario: Returning to a search
 - **WHEN** the user searches in Library, opens a personal tag, and returns
@@ -121,6 +122,10 @@ The app MUST show a sidebar on every screen with Library and New songs, then the
 #### Scenario: Open a set from the sidebar
 - **WHEN** the user chooses "Sunday Wave" under Sets
 - **THEN** the set opens and "Sunday Wave" is marked in the sidebar
+
+#### Scenario: Open Settings
+- **WHEN** the user chooses Settings at the bottom of the sidebar
+- **THEN** the Settings screen opens and Settings is marked in the sidebar
 
 ### Requirement: Collapsible sidebar
 The sidebar MUST collapse to icons and expand again, and MUST stay in view while the content scrolls. The choice MUST be kept when the app is reopened.

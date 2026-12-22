@@ -15,7 +15,7 @@
 ## Seeing the GUI
 - `cargo run -p curria-gui --example screenshot -- LIBRARY.db OUT.png [WIDTH HEIGHT] [WORDS]` draws the window offscreen.
 - Run it on a copy of `~/.curria/library.db`, because it may write to the library.
-- WORDS open screens: `tags`, `tag`, `set`, `new`, `import`, `sounds`, `sources`, `select`, `models`, `modelfail` (a made-up model download).
+- WORDS open screens: `tags`, `tag`, `set`, `new`, `import`, `sounds`, `sources`, `settings`, `select`, `models`, `modelfail` (a made-up model download).
 - Check layouts at the smallest window, 960×600, as well as the default size.
 - Shell scripts cannot resize or capture real windows on this Mac.
 

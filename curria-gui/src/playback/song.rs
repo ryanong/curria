@@ -41,6 +41,20 @@ pub trait Output: Send {
     fn set_running(&mut self, running: bool);
 
     fn is_lost(&self) -> bool;
+
+    /// Play through the output named `name`, or the system default for
+    /// `None`. Takes effect the next time the output is made ready.
+    fn choose(&mut self, name: Option<String>);
+
+    /// The output open now, if one is.
+    fn playing_through(&self) -> Option<OutputInUse>;
+}
+
+/// The output sound goes to, and whether it stands in for a missing choice.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutputInUse {
+    pub name: String,
+    pub stands_in: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -64,4 +78,7 @@ pub enum PlaybackEvent {
     OutputLost {
         reason: String,
     },
+    PlayingThrough(OutputInUse),
+    /// The outputs there are now, by name.
+    Outputs(Vec<String>),
 }
