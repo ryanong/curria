@@ -26,7 +26,7 @@
 
 - [x] 4.1 Remove the GitHub workflows and add `scripts/release.sh` (clean main, tag check, licence check, both test suites, bundle, tag, push, `gh release create`); verify it refuses to run off `main`
 - [x] 4.2 Add `scripts/check_release_tag.sh`; verify it accepts `v0.1.0` and `v0.1.0-rc1` and rejects `v0.2.0` against version 0.1.0
-- [ ] 4.3 User creates the public GitHub repo `ryanong/curria`, adds `origin` and pushes `main`; verify `git ls-remote origin main` matches HEAD
+- [x] 4.3 User creates the public GitHub repo `ryanong/curria`, adds `origin` and pushes `main`; verify `git ls-remote origin main` matches HEAD
 
 ## 5. Release check
 
