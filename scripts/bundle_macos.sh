@@ -36,6 +36,7 @@ write_info_plist() {
   <key>CFBundleDisplayName</key><string>Curria</string>
   <key>CFBundleIdentifier</key><string>${bundle_id}</string>
   <key>CFBundleExecutable</key><string>curria-gui</string>
+  <key>CFBundleIconFile</key><string>Curria</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>${version}</string>
   <key>CFBundleVersion</key><string>${version}</string>
@@ -52,7 +53,7 @@ assemble_app() {
   rm -rf "$app"
   mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
   cp target/release/curria-gui "$app/Contents/MacOS/"
-  cp LICENSE "$output_dir/THIRD_PARTY_LICENSES.html" "$app/Contents/Resources/"
+  cp LICENSE "$output_dir/THIRD_PARTY_LICENSES.html" packaging/Curria.icns "$app/Contents/Resources/"
   write_info_plist "$app"
   codesign --force --deep --sign - "$app"
   codesign --verify --deep --strict "$app"
