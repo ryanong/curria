@@ -10,6 +10,7 @@
 - Run `cargo test --workspace` with the default features and with `--features=rekordbox,traktor`.
 - Gate tests that need a feature with `#![cfg(feature = "...")]`.
 - Tests that write to Music are `#[ignore]`.
+- Don't copy the codebase to build or test elsewhere: the build cache in `target/` is too big to copy (over 60 GB). Work in this checkout.
 
 ## Seeing the GUI
 - `cargo run -p curria-gui --example screenshot -- LIBRARY.db OUT.png [WIDTH HEIGHT] [WORDS]` draws the window offscreen.
