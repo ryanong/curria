@@ -11,7 +11,9 @@
 //! `new`, which opens New songs; `import`, which opens the import review
 //! (with `genres`, on its second page); `point`, which points at the
 //! middle of the set's second section's first song; `set`, which opens the
-//! open set.
+//! open set; `analyzeagain` or `listenagain`, which open that
+//! confirmation in Settings; `updating`, which shows a made-up update
+//! partway through listening, with its time left.
 //!
 //! Opens LIBRARY.db, so run it on a copy: it may create a set.
 
@@ -21,10 +23,11 @@ use std::time::{Duration, Instant};
 use anyhow::{Context as _, Result};
 use curria::sets::Direction;
 use curria::{Config, DownloadProgress, Library};
-use curria_gui::state::{Area, LibraryState};
+use curria::UpdateStep;
+use curria_gui::state::{Area, Confirming, LibraryState, RunningJob};
 use curria_gui::ui::MainWindow;
 use curria_gui::workers::{
-    Event, GenreWriteWorker, JobWorker, ModelDownloadWorker, PlaybackWorker, QueryWorker,
+    Event, GenreWriteWorker, JobId, JobKind, JobUpdate, JobWorker, ModelDownloadWorker, PlaybackWorker, QueryWorker,
     UpdateTiming, UpdateWorker,
 };
 use gpui_kit::test::TestWindowExt as _;
@@ -161,6 +164,21 @@ fn main() -> Result<()> {
     if has("settings") {
         act(&mut cx, &|state| state.open_area(Area::Settings));
     }
+    if has("analyzeagain") {
+        act(&mut cx, &|state| {
+            let songs = state.tracks().len();
+            state.ask_to(Confirming::AnalyzeAgain { songs })
+        });
+    }
+    if has("listenagain") {
+        act(&mut cx, &|state| {
+            let songs = state.tracks().len();
+            state.ask_to(Confirming::ListenAgain { songs })
+        });
+    }
+    if has("updating") {
+        act(&mut cx, &|state| state.show_made_up_job(made_up_update()));
+    }
     if has("sources") {
         act(&mut cx, &|state| state.open_area(Area::Sources));
     }
@@ -235,6 +253,16 @@ fn finished<T: 'static>(task: gpui_kit::Task<T>) -> T {
 
 /// Two CLAP files here, the MuQ encoder a third of the way, and the rest
 /// waiting; or, failing, stopped at the encoder.
+/// An update a quarter of the way through listening, two minutes in.
+fn made_up_update() -> RunningJob {
+    let started = Instant::now() - Duration::from_secs(120);
+    let mut job = RunningJob::new(JobId(u64::MAX), JobKind::Update);
+    job.record_at(JobUpdate::Step(UpdateStep::Listen), started);
+    job.record_at(JobUpdate::Started { total_weight: 100 }, started);
+    job.record_at(JobUpdate::Advanced { completed_weight: 25 }, started);
+    job
+}
+
 fn made_up_download(fails: bool) -> Vec<Event> {
     let mut events = vec![
         Event::ModelFilesMissing {

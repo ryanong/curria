@@ -1,3 +1,5 @@
+use std::time::Instant;
+
 use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::{
     Context, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, Render,
@@ -5,7 +7,7 @@ use gpui_kit::{
 };
 
 use crate::look::{self, RAISED, TEXT, TEXT_MUTED};
-use crate::state::{LibraryState, RunningJob, can_stop, counted, job_name};
+use crate::state::{LibraryState, RunningJob, can_stop, counted, job_name, time_left_words};
 use crate::ui::controls::{filled_button, plain_button, progress_bar};
 
 /// How far the running job has got, with a way to stop it. Draws nothing while
@@ -30,7 +32,15 @@ impl JobBar {
         let stopping = job.cancel.is_cancelled();
         let status = match job.fraction() {
             _ if stopping => "Stopping after the songs it is on…".to_string(),
-            Some(fraction) => format!("{}: {:.0}%", job_name(&job.kind), fraction * 100.0),
+            Some(fraction) => match job.time_left(Instant::now()) {
+                Some(left) => format!(
+                    "{}: {:.0}%, {}",
+                    job_name(&job.kind),
+                    fraction * 100.0,
+                    time_left_words(left)
+                ),
+                None => format!("{}: {:.0}%", job_name(&job.kind), fraction * 100.0),
+            },
             None => format!("{}…", job_name(&job.kind)),
         };
         let stop = (can_stop(&job.kind) && !stopping).then(|| {

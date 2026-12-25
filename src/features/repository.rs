@@ -6,6 +6,7 @@ use anyhow::{Context, Result};
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::catalog::repository::{AUDIO_SOURCE_COLUMNS, PRESENT_IN_HOME, row_to_audio_source};
+use crate::infra::reanalysis_requests::ANALYSIS_REQUESTED;
 use crate::catalog::{AudioSource, TrackId};
 use crate::features::{AudioFeatures, Mode};
 
@@ -163,7 +164,8 @@ impl<'a> FeatureRepository<'a> {
         Ok(out)
     }
 
-    /// Tracks needing feature work: no feature row, or one at an older version.
+    /// Tracks needing feature work: no feature row, one at an older version, or
+    /// one measured before the user asked to analyze every song again.
     ///
     /// The same shape as the embedding work queue, so the analysis pass is
     /// resumable and version-gated with no flag. Longest tracks first.
@@ -172,7 +174,8 @@ impl<'a> FeatureRepository<'a> {
             "SELECT {AUDIO_SOURCE_COLUMNS}
              FROM tracks t
              LEFT JOIN audio_features f ON t.id = f.track_id
-             WHERE {PRESENT_IN_HOME} AND (f.track_id IS NULL OR f.analyzer_version < ?1)
+             WHERE {PRESENT_IN_HOME} AND (f.track_id IS NULL OR f.analyzer_version < ?1
+                                          OR f.created_at < {ANALYSIS_REQUESTED})
              ORDER BY t.duration_secs DESC NULLS LAST"
         );
         let mut stmt = self.conn.prepare(&sql)?;

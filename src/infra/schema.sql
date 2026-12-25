@@ -132,6 +132,11 @@ CREATE TABLE playlist_reviews (
                 reviewed_at      TEXT NOT NULL DEFAULT (datetime('now'))
             );
 
+CREATE TABLE reanalysis_requests (
+                kind         TEXT PRIMARY KEY CHECK (kind IN ('analysis', 'listening')),
+                requested_at TEXT NOT NULL
+            );
+
 CREATE TABLE retired_tags (
                 name       TEXT PRIMARY KEY COLLATE NOCASE,
                 retired_at TEXT NOT NULL DEFAULT (datetime('now'))

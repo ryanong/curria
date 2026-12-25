@@ -7,6 +7,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use crate::catalog::AudioSource;
 use crate::catalog::TrackId;
 use crate::catalog::repository::{AUDIO_SOURCE_COLUMNS, PRESENT_IN_HOME, row_to_audio_source};
+use crate::infra::reanalysis_requests::LISTENING_REQUESTED;
 use crate::embedding::encoder::{homogeneity, mean_embedding};
 
 /// One chunk embedding belonging to a track.
@@ -121,15 +122,17 @@ impl<'a> EmbeddingRepository<'a> {
         Ok(())
     }
 
-    /// Tracks needing embedding work: no track-level row at all, or one
-    /// computed under an older analyzer version.
+    /// Tracks needing embedding work: no track-level row at all, one computed
+    /// under an older analyzer version, or one made before the user asked to
+    /// listen to every song again.
     pub fn tracks_needing_embeddings(&self, analyzer_version: i64) -> Result<Vec<AudioSource>> {
         self.query_sources(
             &format!(
                 "SELECT {AUDIO_SOURCE_COLUMNS}
                  FROM tracks t
                  LEFT JOIN track_embeddings e ON t.id = e.track_id
-                 WHERE {PRESENT_IN_HOME} AND (e.track_id IS NULL OR e.analyzer_version < ?1)"
+                 WHERE {PRESENT_IN_HOME} AND (e.track_id IS NULL OR e.analyzer_version < ?1
+                                              OR e.created_at < {LISTENING_REQUESTED})"
             ),
             analyzer_version,
         )

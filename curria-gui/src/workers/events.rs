@@ -202,6 +202,10 @@ pub enum Event {
         request: RequestId,
         facts: SettingsFacts,
     },
+    /// A request to measure every song again is recorded.
+    RedoRequested {
+        request: RequestId,
+    },
     Error {
         request: RequestId,
         error: anyhow::Error,

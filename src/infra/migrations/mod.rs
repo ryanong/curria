@@ -21,6 +21,9 @@ use crate::infra::schema::SCHEMA;
 #[cfg(any(test, feature = "lab"))]
 pub(crate) mod helpers;
 
+#[path = "202612251900_create_reanalysis_requests_table.rs"]
+mod create_reanalysis_requests_table;
+
 type Run = fn(&Connection, &mut Vec<String>) -> Result<()>;
 
 pub struct Migration {
@@ -31,7 +34,11 @@ pub struct Migration {
 
 /// Migrations added since the squash, in version order. A new library gets
 /// them from `schema.sql`; an existing one runs those it has not recorded.
-pub const MIGRATIONS: &[Migration] = &[];
+pub const MIGRATIONS: &[Migration] = &[Migration {
+    version: 202612251900,
+    name: "create_reanalysis_requests_table",
+    run: create_reanalysis_requests_table::run,
+}];
 
 /// The migrations folded into `schema.sql` when the history was squashed. A
 /// library that recorded all of them is at the squash point.

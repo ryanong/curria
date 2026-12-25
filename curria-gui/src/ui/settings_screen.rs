@@ -4,6 +4,7 @@ use std::time::SystemTime;
 use curria::MODEL_CREDITS;
 use curria::backups::Backup;
 use gpui_kit::base::{h_flex, v_flex};
+use gpui_kit::component::Disableable as _;
 use gpui_kit::{
     AnyElement, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
@@ -13,7 +14,7 @@ use gpui_kit::{
 use crate::look::{
     self, ACCENT, ON_ACCENT, PAGE_MARGIN, RAISED, SELECTED, SURFACE, TEXT, TEXT_MUTED,
 };
-use crate::state::{Area, Confirming, LibraryState, counted, size};
+use crate::state::{Area, Confirming, LibraryState, counted, roughly, size};
 use crate::ui::controls::{filled_button, outlined_button, plain_button};
 use crate::ui::readiness_fields::ReadinessFields;
 use crate::ui::words::{headline, section};
@@ -118,6 +119,8 @@ impl SettingsScreen {
             counted(state.set_entries().len(), "set"),
         );
         let confirming = state.settings().confirming().cloned();
+        let songs = state.tracks().len();
+        let updating = state.running_job().is_some();
         let Some(facts) = facts else {
             return card()
                 .child(muted("Reading the library…"))
@@ -146,6 +149,24 @@ impl SettingsScreen {
                                 this.change(cx, LibraryState::back_up_library)
                             }),
                         ),
+                    )
+                    .child(
+                        outlined_button("analyze-again", "Analyze all songs again…", cx)
+                            .disabled(updating)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.change(cx, |state| {
+                                    state.ask_to(Confirming::AnalyzeAgain { songs })
+                                })
+                            })),
+                    )
+                    .child(
+                        outlined_button("listen-again", "Listen to all songs again…", cx)
+                            .disabled(updating)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.change(cx, |state| {
+                                    state.ask_to(Confirming::ListenAgain { songs })
+                                })
+                            })),
                     )
                     .child(show_in_finder("library-in-finder", path, cx))
                     .child(
@@ -234,18 +255,21 @@ impl SettingsScreen {
         in_models: bool,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let (question, button) = match action {
+        let estimate = action.estimate().map(roughly).unwrap_or_default();
+        let (question, button, fill) = match action {
             Confirming::DeleteModels if in_models => (
                 "Delete the listening models? They download again, about 1.5 GB, the next time \
                  they are needed."
                     .to_string(),
                 "Delete models",
+                WARNING,
             ),
             Confirming::DeleteLibrary if !in_models => (
                 "Delete the library? Its songs, tags and sets are kept in a backup first. Your \
                  music app and your preferences are not touched."
                     .to_string(),
                 "Delete library",
+                WARNING,
             ),
             Confirming::Restore(backup) if !in_models => (
                 format!(
@@ -254,6 +278,25 @@ impl SettingsScreen {
                     made_at(backup.made_at)
                 ),
                 "Restore",
+                WARNING,
+            ),
+            Confirming::AnalyzeAgain { songs } if !in_models => (
+                format!(
+                    "Measure tempo, key, intensity and the rest again for all {}? It takes \
+                     {estimate}. Songs keep what they have until each is redone.",
+                    counted(*songs, "song")
+                ),
+                "Analyze again",
+                ACCENT,
+            ),
+            Confirming::ListenAgain { songs } if !in_models => (
+                format!(
+                    "Listen to all {} again with both listening models? It takes {estimate}. \
+                     You can stop the update and it carries on next time.",
+                    counted(*songs, "song")
+                ),
+                "Listen again",
+                ACCENT,
             ),
             _ => return None,
         };
@@ -268,7 +311,7 @@ impl SettingsScreen {
                     h_flex()
                         .gap(px(10.))
                         .child(
-                            filled_button("confirm", button, WARNING, ON_ACCENT, cx).on_click(
+                            filled_button("confirm", button, fill, ON_ACCENT, cx).on_click(
                                 cx.listener(|this, _, _, cx| {
                                     this.change(cx, LibraryState::confirm)
                                 }),

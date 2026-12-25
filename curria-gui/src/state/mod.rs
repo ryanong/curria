@@ -59,7 +59,7 @@ pub use approvals::{Approvals, ChangeRow, describe_change};
 pub use counts::{counted, songs, with_thousands};
 pub use ignored_genres::IgnoredGenre;
 pub use import_review::{ImportDecisions, ImportReview, ReviewItem, ReviewStep, UseAs};
-pub use job_status::{RunningJob, can_stop, job_name};
+pub use job_status::{RunningJob, can_stop, job_name, roughly, time_left_words};
 pub use learning::Learning;
 pub use model_download::{FileState, ModelDownload, ModelFileRow, size};
 pub use navigation::{Area, Navigation, sidebar_order};
@@ -73,7 +73,7 @@ pub use search::Search;
 pub use selection::SoundSwitch;
 pub use set_panel::{Landing, SetPanel};
 pub use set_view::{Moment, SectionView, SetSong, SetView, SongName, TagRun};
-pub use settings::{Confirming, Settings, SettingsFacts};
+pub use settings::{Confirming, Redo, Settings, SettingsFacts};
 pub use song_panel::{Likeness, SongPanel, percent, personal_suggestions, sound_suggestions};
 pub use sounds::{SAVED_GROUP, Sounds, TermGroup};
 pub use sources::{HomeFolders, Sources, tilde};
@@ -234,6 +234,13 @@ impl LibraryState {
 
     pub fn running_job(&self) -> Option<&RunningJob> {
         self.running_job.as_ref()
+    }
+
+    /// Show `job` as running without starting any work, for drawing the
+    /// progress in screenshots.
+    #[doc(hidden)]
+    pub fn show_made_up_job(&mut self, job: RunningJob) {
+        self.running_job = Some(job);
     }
 
     pub fn learning(&self) -> &Learning {
@@ -596,6 +603,7 @@ impl LibraryState {
             Event::SoundChanged { .. } => self.sound_changed(),
             Event::SongDetails { request, details } => self.song_details_arrived(request, details),
             Event::SettingsRead { request, facts } => self.settings_read(request, facts),
+            Event::RedoRequested { .. } => self.update_library(),
             Event::Error { request, error } => self.query_failed(request, error),
             Event::TagRenamed { from, to, .. } => self.tag_renamed(&from, to),
             Event::TagDeleted { tag, songs, .. } => self.tag_deleted(&tag, songs),
@@ -1006,6 +1014,67 @@ mod tests {
 
         assert_eq!(state.settings().confirming(), None);
         assert!(state.running_job().is_none());
+    }
+
+    #[test]
+    fn analyzing_again_estimates_a_second_a_song() {
+        let mut state = state();
+
+        state.ask_to(Confirming::AnalyzeAgain { songs: 600 });
+
+        let estimate = state.settings().confirming().and_then(Confirming::estimate);
+        assert_eq!(estimate, Some(std::time::Duration::from_secs(600)));
+    }
+
+    #[test]
+    fn listening_again_estimates_ten_seconds_a_song() {
+        let estimate = Confirming::ListenAgain { songs: 600 }.estimate();
+
+        assert_eq!(estimate, Some(std::time::Duration::from_secs(6000)));
+    }
+
+    #[test]
+    fn confirming_to_analyze_again_starts_the_update_once_recorded() {
+        let mut state = state();
+        state.ask_to(Confirming::AnalyzeAgain { songs: 600 });
+        state.confirm();
+        assert!(state.running_job().is_none());
+
+        state.apply(Event::RedoRequested { request: RequestId(1) });
+
+        assert_eq!(state.running_job().map(|job| &job.kind), Some(&JobKind::Update));
+    }
+
+    #[test]
+    fn confirming_to_listen_again_starts_the_update_once_recorded() {
+        let mut state = state();
+        state.ask_to(Confirming::ListenAgain { songs: 600 });
+        state.confirm();
+
+        state.apply(Event::RedoRequested { request: RequestId(1) });
+
+        assert_eq!(state.running_job().map(|job| &job.kind), Some(&JobKind::Update));
+    }
+
+    #[test]
+    fn cancelling_listening_again_starts_nothing() {
+        let mut state = state();
+        state.ask_to(Confirming::ListenAgain { songs: 600 });
+
+        state.cancel_confirming();
+
+        assert_eq!(state.settings().confirming(), None);
+        assert!(state.running_job().is_none());
+    }
+
+    #[test]
+    fn analyzing_again_is_refused_while_an_update_runs() {
+        let mut state = state();
+        state.update_library();
+
+        state.ask_to(Confirming::AnalyzeAgain { songs: 600 });
+
+        assert_eq!(state.settings().confirming(), None);
     }
 
     #[test]

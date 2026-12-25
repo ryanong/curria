@@ -2,6 +2,7 @@
 //! sound outputs, and facts about the library, its backups and the models.
 
 use std::path::PathBuf;
+use std::time::Duration;
 
 use curria::backups::Backup;
 use curria::infra::config::{self, Config};
@@ -25,6 +26,33 @@ pub enum Confirming {
     Restore(Backup),
     DeleteLibrary,
     DeleteModels,
+    /// Measure every one of the library's songs again.
+    AnalyzeAgain { songs: usize },
+    /// Run both listening models on every one of the library's songs again.
+    ListenAgain { songs: usize },
+}
+
+/// Rough cost of measuring one song again.
+const ANALYSIS_PER_SONG: Duration = Duration::from_secs(1);
+/// Rough cost of listening to one song again with both models.
+const LISTENING_PER_SONG: Duration = Duration::from_secs(10);
+
+impl Confirming {
+    /// Roughly how long the action takes, for those that take a while.
+    pub fn estimate(&self) -> Option<Duration> {
+        match self {
+            Self::AnalyzeAgain { songs } => Some(ANALYSIS_PER_SONG * *songs as u32),
+            Self::ListenAgain { songs } => Some(LISTENING_PER_SONG * *songs as u32),
+            _ => None,
+        }
+    }
+}
+
+/// What to measure again for every song.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Redo {
+    Analysis,
+    Listening,
 }
 
 #[derive(Debug, Default)]

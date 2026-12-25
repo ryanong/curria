@@ -7,7 +7,7 @@ use curria::backups::Backup;
 use curria::infra::config_file::ConfigFile;
 use curria::infra::readiness_setting::ReadinessSetting;
 
-use super::settings::{Confirming, Settings, SettingsFacts};
+use super::settings::{Confirming, Redo, Settings, SettingsFacts};
 use super::{Area, Learning, LibraryState, job_name};
 use crate::playback::OutputInUse;
 use crate::workers::{JobKind, JobReport, PlaybackCommand, QueryCommand, RequestId};
@@ -130,11 +130,20 @@ impl LibraryState {
         if let Some(reason) = self.why_not(&action) {
             return self.warn(reason);
         }
-        self.start_job(match action {
-            Confirming::Restore(backup) => JobKind::Restore(backup),
-            Confirming::DeleteLibrary => JobKind::DeleteLibrary,
-            Confirming::DeleteModels => JobKind::DeleteModels,
-        });
+        match action {
+            Confirming::Restore(backup) => self.start_job(JobKind::Restore(backup)),
+            Confirming::DeleteLibrary => self.start_job(JobKind::DeleteLibrary),
+            Confirming::DeleteModels => self.start_job(JobKind::DeleteModels),
+            Confirming::AnalyzeAgain { .. } => self.request_redo(Redo::Analysis),
+            Confirming::ListenAgain { .. } => self.request_redo(Redo::Listening),
+        }
+    }
+
+    /// Record the request; the update starts once it is recorded, so it
+    /// plans with it.
+    fn request_redo(&mut self, redo: Redo) {
+        let request = self.take_request_id();
+        self.queries.send(QueryCommand::RequestRedo { request, redo });
     }
 
     fn why_not(&self, action: &Confirming) -> Option<String> {

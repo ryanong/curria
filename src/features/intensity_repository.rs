@@ -6,6 +6,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::HashMap;
 
 use crate::catalog::repository::{AUDIO_SOURCE_COLUMNS, PRESENT_IN_HOME, row_to_audio_source};
+use crate::infra::reanalysis_requests::ANALYSIS_REQUESTED;
 use crate::catalog::{AudioSource, TrackId};
 use crate::features::intensity::{INTENSITY_VERSION, IntensityCurve};
 
@@ -57,13 +58,15 @@ impl<'a> IntensityRepository<'a> {
         Ok(curves)
     }
 
-    /// Tracks with no curve, or one older than `version`.
+    /// Tracks with no curve, one older than `version`, or one measured before
+    /// the user asked to analyze every song again.
     pub fn tracks_needing_intensity(&self, version: i64) -> Result<Vec<AudioSource>> {
         let mut stmt = self.conn.prepare(&format!(
             "SELECT {AUDIO_SOURCE_COLUMNS}
              FROM tracks t
              LEFT JOIN intensity_curves i ON t.id = i.track_id
-             WHERE {PRESENT_IN_HOME} AND (i.track_id IS NULL OR i.version < ?1)"
+             WHERE {PRESENT_IN_HOME} AND (i.track_id IS NULL OR i.version < ?1
+                                          OR i.created_at < {ANALYSIS_REQUESTED})"
         ))?;
         let rows = stmt.query_map(params![version], row_to_audio_source)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)

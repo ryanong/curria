@@ -18,7 +18,7 @@ use curria::sets::{Set, SetId};
 use super::events::{Event, RequestId};
 use crate::state::ImportDecisions;
 use crate::state::SONGS_PER_RUN;
-use crate::state::SettingsFacts;
+use crate::state::{Redo, SettingsFacts};
 
 /// What the set made for a user who has none is called.
 const FIRST_SET: &str = "My set";
@@ -95,6 +95,11 @@ pub enum QueryCommand {
     /// The library's file, its backups, and the models' size, for Settings.
     ReadSettings {
         request: RequestId,
+    },
+    /// Ask the updates to measure every song again.
+    RequestRedo {
+        request: RequestId,
+        redo: Redo,
     },
     MarkTrainingPlaylist {
         request: RequestId,
@@ -426,6 +431,13 @@ impl Answerer {
                 reply(request, settings_facts(library), |facts| {
                     Event::SettingsRead { request, facts }
                 })
+            }
+            QueryCommand::RequestRedo { request, redo } => {
+                let recorded = match redo {
+                    Redo::Analysis => library.request_analysis_again(),
+                    Redo::Listening => library.request_listening_again(),
+                };
+                reply(request, recorded, |()| Event::RedoRequested { request })
             }
             QueryCommand::ListPlaylists { request } => {
                 reply(request, library.list_home_playlists().run(), |playlists| {

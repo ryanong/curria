@@ -5,6 +5,7 @@ use anyhow::Result;
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::catalog::repository::{AUDIO_SOURCE_COLUMNS, PRESENT_IN_HOME, row_to_audio_source};
+use crate::infra::reanalysis_requests::LISTENING_REQUESTED;
 use crate::catalog::{AudioSource, TrackId};
 use crate::embedding::repository::{blob_to_embedding, embedding_to_blob};
 
@@ -67,13 +68,15 @@ impl<'a> MuqRepository<'a> {
             .optional()?)
     }
 
-    /// Tracks with no embedding, or one older than `version`.
+    /// Tracks with no embedding, one older than `version`, or one made before
+    /// the user asked to listen to every song again.
     pub fn tracks_needing_embeddings(&self, version: i64) -> Result<Vec<AudioSource>> {
         let mut stmt = self.conn.prepare(&format!(
             "SELECT {AUDIO_SOURCE_COLUMNS}
              FROM tracks t
              LEFT JOIN muq_track_embeddings m ON t.id = m.track_id
-             WHERE {PRESENT_IN_HOME} AND (m.track_id IS NULL OR m.muq_version < ?1)"
+             WHERE {PRESENT_IN_HOME} AND (m.track_id IS NULL OR m.muq_version < ?1
+                                          OR m.created_at < {LISTENING_REQUESTED})"
         ))?;
         let rows = stmt.query_map(params![version], row_to_audio_source)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)

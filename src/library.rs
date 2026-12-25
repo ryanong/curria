@@ -129,6 +129,17 @@ impl Library {
         &self.db
     }
 
+    /// Ask the next updates to measure every song's features and intensity
+    /// again, keeping the old results in use until each is redone.
+    pub fn request_analysis_again(&self) -> Result<()> {
+        crate::infra::reanalysis_requests::request(self.db.conn(), "analysis")
+    }
+
+    /// Ask the next updates to run both listening models on every song again.
+    pub fn request_listening_again(&self) -> Result<()> {
+        crate::infra::reanalysis_requests::request(self.db.conn(), "listening")
+    }
+
     // ── Repositories ────────────────────────────────────────────────────
 
     pub fn catalog(&self) -> CatalogRepository<'_> {

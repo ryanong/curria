@@ -9,6 +9,7 @@ estimator is validated against retained tag-derived reference data before it
 reaches the classifier.
 
 ## Requirements
+
 ### Requirement: Single shared analysis pass
 The system MUST compute all audio features for a track in a single analysis pass over that track's decoded audio, sharing one short-time Fourier transform across all estimators. The pass MUST reuse the decode performed during ingest rather than decoding the file a second time where the two run together. Every track with decodable audio MUST receive a feature record, so that feature coverage is complete by construction.
 
@@ -174,3 +175,14 @@ Intensity MUST be versioned separately from the other audio features. The analys
 #### Scenario: Interrupted run
 - **WHEN** analysis is interrupted and run again
 - **THEN** tracks that already have a current intensity are skipped
+
+### Requirement: Analyze every song again on request
+A client MUST be able to request that every song be analyzed again. From then on the analysis pass MUST treat each song whose features or intensity were measured before the request as needing analysis, until it is measured again. Its old results MUST stay in use until then. The request MUST survive a stopped update and a restart.
+
+#### Scenario: Request then update
+- **WHEN** every song is analyzed, a re-analysis is requested, and the update runs
+- **THEN** every song's features and intensity are measured again
+
+#### Scenario: Stopped partway
+- **WHEN** the update is stopped after half the songs are measured again, and runs again later
+- **THEN** only the other half are measured
