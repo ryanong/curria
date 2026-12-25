@@ -51,7 +51,9 @@ fn download_missing(events: &flume::Sender<Event>) -> Result<(), ()> {
         }
     };
     let names = missing.iter().map(|file| file.name()).collect();
-    events.send(Event::ModelFilesMissing { names }).map_err(drop)?;
+    events
+        .send(Event::ModelFilesMissing { names })
+        .map_err(drop)?;
     for file in missing {
         let outcome = match download(file, events) {
             Ok(_) => Event::ModelFileDownloaded { name: file.name() },

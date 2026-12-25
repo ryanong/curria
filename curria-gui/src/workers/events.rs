@@ -3,8 +3,8 @@ use curria::catalog::TrackId;
 use curria::catalog::rewrite_genres::GenreWriteReport;
 use curria::sets::{RankedSong, Set, SetEntry};
 use curria::{
-    ApprovalReport, DownloadProgress, Check, ChooseHomeReport, HomePlaylistEntry, LabelOutcome, LibraryStanding,
-    LibraryUpdateReport, ListedTrack, MarkOutcome, PendingGenre, PendingPlaylist,
+    ApprovalReport, Check, ChooseHomeReport, DownloadProgress, HomePlaylistEntry, LabelOutcome,
+    LibraryStanding, LibraryUpdateReport, ListedTrack, MarkOutcome, PendingGenre, PendingPlaylist,
     ReadinessAssessment, SearchReport, SoundSong, Suggestions, SyncReport, TermSummary,
     UpdateReport, UpdateStep, WaitingChange,
 };
@@ -275,8 +275,12 @@ pub enum JobReport {
     Approved(ApprovalReport),
     BackedUp(Backup),
     /// The backup chosen is the library now; `safety` holds what it was.
-    Restored { safety: Backup },
+    Restored {
+        safety: Backup,
+    },
     /// The library is empty now; `safety` holds what it was.
-    LibraryDeleted { safety: Backup },
+    LibraryDeleted {
+        safety: Backup,
+    },
     ModelsDeleted,
 }

@@ -92,9 +92,9 @@ impl ReadinessFields {
             .configured(&config)
             .unwrap_or_else(|| default_of(field.setting));
         field.refusal = None;
-        field
-            .input
-            .update(cx, |input, cx| input.set_value(trim_number(value), window, cx));
+        field.input.update(cx, |input, cx| {
+            input.set_value(trim_number(value), window, cx)
+        });
     }
 
     fn render_field(&self, index: usize, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -107,17 +107,22 @@ impl ReadinessFields {
             .child(
                 h_flex()
                     .gap(px(12.))
-                    .child(div().flex_1().min_w_0().text_color(rgb(TEXT_SOFT)).child(label))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_color(rgb(TEXT_SOFT))
+                            .child(label),
+                    )
                     .child(div().w(px(96.)).child(Input::new(&field.input)))
                     .child(div().w(px(56.)).text_color(rgb(TEXT_MUTED)).child(unit))
                     .child(reset),
             )
-            .children(
-                field
-                    .refusal
-                    .clone()
-                    .map(|reason| div().text_color(rgb(PROBLEM)).child(format!("{label} {reason}."))),
-            )
+            .children(field.refusal.clone().map(|reason| {
+                div()
+                    .text_color(rgb(PROBLEM))
+                    .child(format!("{label} {reason}."))
+            }))
     }
 }
 

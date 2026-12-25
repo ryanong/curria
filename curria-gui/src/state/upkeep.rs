@@ -47,9 +47,14 @@ impl LibraryState {
 
     /// Save `text` as the setting's value, or say why it cannot be.
     pub fn save_readiness(&mut self, setting: ReadinessSetting, text: &str) -> Result<(), String> {
-        let value: f64 = text.trim().parse().map_err(|_| "must be a number".to_string())?;
+        let value: f64 = text
+            .trim()
+            .parse()
+            .map_err(|_| "must be a number".to_string())?;
         let file = self.config_file()?;
-        setting.save(&file, value).map_err(|error| error.to_string())?;
+        setting
+            .save(&file, value)
+            .map_err(|error| error.to_string())?;
         self.readiness_changed();
         Ok(())
     }
@@ -158,8 +163,7 @@ impl LibraryState {
                 self.open_area(Area::Library);
             }
             JobReport::ModelsDeleted => self.inform(
-                "The models are deleted. They download again the next time they are needed."
-                    .into(),
+                "The models are deleted. They download again the next time they are needed.".into(),
             ),
             _ => {}
         }

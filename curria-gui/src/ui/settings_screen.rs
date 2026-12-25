@@ -5,12 +5,14 @@ use curria::MODEL_CREDITS;
 use curria::backups::Backup;
 use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Subscription, Window, div, prelude::FluentBuilder as _, px, rgb,
+    AnyElement, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
+    Subscription, Window, div, prelude::FluentBuilder as _, px, rgb,
 };
 
-use crate::look::{self, ACCENT, ON_ACCENT, PAGE_MARGIN, RAISED, SELECTED, SURFACE, TEXT, TEXT_MUTED};
+use crate::look::{
+    self, ACCENT, ON_ACCENT, PAGE_MARGIN, RAISED, SELECTED, SURFACE, TEXT, TEXT_MUTED,
+};
 use crate::state::{Area, Confirming, LibraryState, counted, size};
 use crate::ui::controls::{filled_button, outlined_button, plain_button};
 use crate::ui::readiness_fields::ReadinessFields;
@@ -30,15 +32,17 @@ impl SettingsScreen {
         let readiness = cx.new(|cx| ReadinessFields::new(state.clone(), window, cx));
         let opened = state.read(cx).navigation().is_open(&Area::Settings);
         let mut was_open = opened;
-        let subscriptions = vec![cx.observe_in(&state, window, move |this, state, window, cx| {
-            let open = state.read(cx).navigation().is_open(&Area::Settings);
-            if open && !was_open {
-                this.readiness
-                    .update(cx, |fields, cx| fields.show_saved(window, cx));
-            }
-            was_open = open;
-            cx.notify();
-        })];
+        let subscriptions = vec![
+            cx.observe_in(&state, window, move |this, state, window, cx| {
+                let open = state.read(cx).navigation().is_open(&Area::Settings);
+                if open && !was_open {
+                    this.readiness
+                        .update(cx, |fields, cx| fields.show_saved(window, cx));
+                }
+                was_open = open;
+                cx.notify();
+            }),
+        ];
         Self {
             state,
             readiness,
@@ -67,7 +71,9 @@ impl SettingsScreen {
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(version_words()),
             )
-            .child(muted("Free software under the GNU General Public License, version 3 or later."))
+            .child(muted(
+                "Free software under the GNU General Public License, version 3 or later.",
+            ))
             .children(credits)
     }
 
@@ -105,17 +111,24 @@ impl SettingsScreen {
         let counts = format!(
             "{}, {}, {}",
             counted(state.tracks().len(), "song"),
-            counted(state.tag_colours().names().len() + state.saved_sound_tags().len(), "tag"),
+            counted(
+                state.tag_colours().names().len() + state.saved_sound_tags().len(),
+                "tag"
+            ),
             counted(state.set_entries().len(), "set"),
         );
         let confirming = state.settings().confirming().cloned();
         let Some(facts) = facts else {
-            return card().child(muted("Reading the library…")).into_any_element();
+            return card()
+                .child(muted("Reading the library…"))
+                .into_any_element();
         };
         let path = facts.library_path.clone();
-        let backups = facts.backups.iter().enumerate().map(|(index, backup)| {
-            self.render_backup(index, backup, cx)
-        });
+        let backups = facts
+            .backups
+            .iter()
+            .enumerate()
+            .map(|(index, backup)| self.render_backup(index, backup, cx));
         let backups: Vec<AnyElement> = backups.collect();
         card()
             .child(fact_row(
@@ -128,10 +141,11 @@ impl SettingsScreen {
                     .gap(px(10.))
                     .flex_wrap()
                     .child(
-                        filled_button("back-up", "Back up now", ACCENT, ON_ACCENT, cx)
-                            .on_click(cx.listener(|this, _, _, cx| {
+                        filled_button("back-up", "Back up now", ACCENT, ON_ACCENT, cx).on_click(
+                            cx.listener(|this, _, _, cx| {
                                 this.change(cx, LibraryState::back_up_library)
-                            })),
+                            }),
+                        ),
                     )
                     .child(show_in_finder("library-in-finder", path, cx))
                     .child(
@@ -163,8 +177,19 @@ impl SettingsScreen {
             .py(px(6.))
             .border_t_1()
             .border_color(rgb(RAISED))
-            .child(div().flex_1().min_w_0().truncate().child(made_at(backup.made_at)))
-            .child(div().flex_none().text_color(rgb(TEXT_MUTED)).child(size(backup.size_bytes)))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .child(made_at(backup.made_at)),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .text_color(rgb(TEXT_MUTED))
+                    .child(size(backup.size_bytes)),
+            )
             .child(
                 outlined_button(("restore", index), "Restore…", cx).on_click(cx.listener(
                     move |this, _, _, cx| {
@@ -244,7 +269,9 @@ impl SettingsScreen {
                         .gap(px(10.))
                         .child(
                             filled_button("confirm", button, WARNING, ON_ACCENT, cx).on_click(
-                                cx.listener(|this, _, _, cx| this.change(cx, LibraryState::confirm)),
+                                cx.listener(|this, _, _, cx| {
+                                    this.change(cx, LibraryState::confirm)
+                                }),
                             ),
                         )
                         .child(plain_button("cancel-confirm", "Cancel", TEXT, cx).on_click(
@@ -268,7 +295,10 @@ impl Render for SettingsScreen {
                 .pb(px(40.))
                 .gap(px(28.))
                 .child(headline("Settings".into(), look::size::TAG))
-                .child(group(section("About", "Which Curria this is."), self.render_about()))
+                .child(group(
+                    section("About", "Which Curria this is."),
+                    self.render_about(),
+                ))
                 .child(group(
                     section("Sound", "Where songs play."),
                     self.render_sound(cx),
@@ -329,7 +359,11 @@ fn civil_from_days(days: i64) -> (i64, u32, u32) {
     let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
     let month_index = (5 * day_of_year + 2) / 153;
     let day = (day_of_year - (153 * month_index + 2) / 5 + 1) as u32;
-    let month = if month_index < 10 { month_index + 3 } else { month_index - 9 } as u32;
+    let month = if month_index < 10 {
+        month_index + 3
+    } else {
+        month_index - 9
+    } as u32;
     let year = year_of_era + era * 400 + i64::from(month <= 2);
     (year, month, day)
 }
@@ -359,7 +393,11 @@ fn fact_row(left: String, right: String) -> impl IntoElement {
 }
 
 /// One output to choose, marked when it is the one chosen.
-fn choice(id: impl Into<gpui_kit::ElementId>, words: String, chosen: bool) -> gpui_kit::Stateful<gpui_kit::Div> {
+fn choice(
+    id: impl Into<gpui_kit::ElementId>,
+    words: String,
+    chosen: bool,
+) -> gpui_kit::Stateful<gpui_kit::Div> {
     let mark = if chosen { "●" } else { "○" };
     h_flex()
         .id(id)
@@ -370,7 +408,11 @@ fn choice(id: impl Into<gpui_kit::ElementId>, words: String, chosen: bool) -> gp
         .cursor_pointer()
         .hover(|row| row.bg(rgb(RAISED)))
         .when(chosen, |row| row.bg(rgb(SELECTED)))
-        .child(div().text_color(rgb(if chosen { ACCENT } else { TEXT_MUTED })).child(mark))
+        .child(
+            div()
+                .text_color(rgb(if chosen { ACCENT } else { TEXT_MUTED }))
+                .child(mark),
+        )
         .child(words)
 }
 

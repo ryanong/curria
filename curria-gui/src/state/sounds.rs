@@ -95,6 +95,15 @@ impl Sounds {
             .collect()
     }
 
+    /// The saved sound tags with how many songs have each.
+    pub fn saved_counts(&self) -> Vec<(String, usize)> {
+        self.terms
+            .iter()
+            .filter(|t| t.saved)
+            .map(|t| (t.term.text.clone(), t.songs))
+            .collect()
+    }
+
     pub fn opened(&self) -> Option<&str> {
         self.open.as_deref()
     }

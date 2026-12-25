@@ -58,10 +58,7 @@ impl DeviceOutput {
 
     /// Standing in for the chosen output, which is now there again.
     fn chosen_has_returned(&self) -> bool {
-        self.open
-            .as_ref()
-            .is_some_and(|open| open.in_use.stands_in)
-            && self.find_chosen().is_some()
+        self.open.as_ref().is_some_and(|open| open.in_use.stands_in) && self.find_chosen().is_some()
     }
 
     fn open_device(&self) -> Result<OpenDevice, String> {
@@ -125,7 +122,10 @@ impl DeviceOutput {
 }
 
 fn device_name(device: &cpal::Device) -> Option<String> {
-    device.description().ok().map(|description| description.name().to_string())
+    device
+        .description()
+        .ok()
+        .map(|description| description.name().to_string())
 }
 
 impl Default for DeviceOutput {

@@ -413,9 +413,8 @@ impl Answerer {
                 },
             ),
             QueryCommand::ReadSettings { request } => {
-                reply(request, settings_facts(library), |facts| Event::SettingsRead {
-                    request,
-                    facts,
+                reply(request, settings_facts(library), |facts| {
+                    Event::SettingsRead { request, facts }
                 })
             }
             QueryCommand::ListPlaylists { request } => {

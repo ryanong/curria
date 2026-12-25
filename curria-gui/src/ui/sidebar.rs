@@ -5,11 +5,15 @@ use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Subscription, Window, div, prelude::FluentBuilder as _, px, rgb,
+    Subscription, Window, div, prelude::FluentBuilder as _, px, rgb, svg,
 };
 
 use crate::look::{self, ACCENT, ASIDE, Rgb, SELECTED, TEXT, TEXT_MUTED};
 use crate::state::{Area, LibraryState, with_thousands};
+use crate::ui::assets::{DOWNLOAD, LIBRARY, NEW, PANEL, SET, SETTINGS, SOUND, SOURCES};
+use crate::ui::controls::{plain_button, variant};
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::transparent_black;
 
 const WIDTH: f32 = 232.0;
 const COLLAPSED_WIDTH: f32 = 64.0;
@@ -30,12 +34,44 @@ struct Entry {
     area: Area,
     words: String,
     icon: Icon,
-    count: Option<usize>,
+    count: Option<Count>,
+}
+
+/// A number beside an entry: songs waiting stand out, sizes don't.
+struct Count {
+    number: usize,
+    waiting: bool,
 }
 
 enum Icon {
-    Letter(char),
+    Line(&'static str),
     Dot(Rgb),
+}
+
+/// What a heading's `+` makes.
+#[derive(Clone, Copy)]
+enum Make {
+    Set,
+    PersonalTag,
+    SoundTag,
+}
+
+impl Make {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Set => "New set",
+            Self::PersonalTag => "New tag",
+            Self::SoundTag => "Find a sound",
+        }
+    }
+
+    fn start(self, state: &mut LibraryState) {
+        match self {
+            Self::Set => state.create_set(),
+            Self::PersonalTag => state.open_new_tag(),
+            Self::SoundTag => state.open_area(Area::Sounds),
+        }
+    }
 }
 
 impl Sidebar {
@@ -48,12 +84,23 @@ impl Sidebar {
     }
 
     fn top(&self, cx: &App) -> Vec<Entry> {
-        let waiting = self.state.read(cx).new_songs().waiting();
+        let state = self.state.read(cx);
+        let songs = state.tracks().len();
+        let waiting = state.new_songs().waiting();
         vec![
-            letter(Area::Library, 'L'),
             Entry {
-                count: (waiting > 0).then_some(waiting),
-                ..letter(Area::NewSongs, 'N')
+                count: (songs > 0).then_some(Count {
+                    number: songs,
+                    waiting: false,
+                }),
+                ..line(Area::Library, LIBRARY)
+            },
+            Entry {
+                count: (waiting > 0).then_some(Count {
+                    number: waiting,
+                    waiting: true,
+                }),
+                ..line(Area::NewSongs, NEW)
             },
         ]
     }
@@ -65,13 +112,14 @@ impl Sidebar {
             .iter()
             .map(|entry| Entry {
                 words: entry.name.clone(),
-                ..letter(Area::Set(entry.id), first_letter(&entry.name))
+                ..line(Area::Set(entry.id), SET)
             })
             .collect()
     }
 
     fn personal_tags(&self, cx: &App) -> Vec<Entry> {
-        let colours = self.state.read(cx).tag_colours();
+        let state = self.state.read(cx);
+        let colours = state.tag_colours();
         colours
             .names()
             .iter()
@@ -79,7 +127,10 @@ impl Sidebar {
                 area: Area::PersonalTag(tag.clone()),
                 words: tag.clone(),
                 icon: Icon::Dot(colours.of(tag)),
-                count: None,
+                count: Some(Count {
+                    number: state.tracks().count_carrying(tag),
+                    waiting: false,
+                }),
             })
             .collect()
     }
@@ -87,9 +138,16 @@ impl Sidebar {
     fn sound_tags(&self, cx: &App) -> Vec<Entry> {
         self.state
             .read(cx)
-            .saved_sound_tags()
+            .saved_sound_tag_counts()
             .into_iter()
-            .map(|term| letter(Area::SoundTag(term.clone()), first_letter(&term)))
+            .map(|(term, songs)| Entry {
+                words: term.clone(),
+                count: Some(Count {
+                    number: songs,
+                    waiting: false,
+                }),
+                ..line(Area::SoundTag(term), SOUND)
+            })
             .collect()
     }
 
@@ -120,18 +178,20 @@ impl Sidebar {
                     .children(entry.count.map(|count| {
                         div()
                             .flex_none()
-                            .text_color(rgb(ACCENT))
-                            .child(with_thousands(count))
+                            .text_size(px(look::size::CAPTION))
+                            .text_color(rgb(if count.waiting { ACCENT } else { TEXT_MUTED }))
+                            .child(with_thousands(count.number))
                     }))
             })
             .into_any_element()
     }
 
-    /// A heading that opens the overview of its kind, where new ones are made.
+    /// A heading that opens the overview of its kind, with a `+` that makes one.
     fn heading(
         &self,
         words: &'static str,
         area: Option<Area>,
+        make: Make,
         collapsed: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -146,15 +206,9 @@ impl Sidebar {
         let open = area
             .as_ref()
             .is_some_and(|area| self.state.read(cx).navigation().is_open(area));
-        div()
+        let title = div()
             .id(words)
-            .flex_none()
-            .px(px(8.))
-            .pt(px(16.))
-            .pb(px(4.))
-            .text_size(px(look::size::CAPTION))
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(rgb(if open { TEXT } else { TEXT_MUTED }))
+            .flex_1()
             .when_some(area, |heading, area| {
                 heading
                     .cursor_pointer()
@@ -166,26 +220,52 @@ impl Sidebar {
                         })
                     }))
             })
-            .child(words.to_uppercase())
+            .child(words.to_uppercase());
+        h_flex()
+            .flex_none()
+            .justify_between()
+            .pl(px(8.))
+            .pt(px(16.))
+            .pb(px(4.))
+            .text_size(px(look::size::CAPTION))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(rgb(if open { TEXT } else { TEXT_MUTED }))
+            .child(title)
+            .child(self.render_make(make, cx))
             .into_any_element()
     }
 
+    fn render_make(&self, make: Make, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        plain_button(make.label(), "+", TEXT_MUTED, cx)
+            .accessibility_label(make.label())
+            .size(px(24.))
+            .p_0()
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.state.update(cx, |state, cx| {
+                    make.start(state);
+                    cx.notify();
+                })
+            }))
+    }
+
     fn render_toggle(&self, collapsed: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let sign = if collapsed { "»" } else { "«" };
-        div()
-            .id("sidebar-toggle")
-            .flex_none()
-            .px(px(12.))
-            .cursor_pointer()
-            .text_color(rgb(TEXT_MUTED))
-            .hover(|style| style.text_color(rgb(TEXT)))
+        let words = if collapsed {
+            "Expand sidebar"
+        } else {
+            "Collapse sidebar"
+        };
+        Button::new("sidebar-toggle")
+            .custom(variant(transparent_black(), TEXT_MUTED, cx))
+            .accessibility_label(words)
+            .size(px(32.))
+            .p_0()
             .on_click(cx.listener(|this, _, _, cx| {
                 this.state.update(cx, |state, cx| {
                     state.collapse_or_expand_sidebar();
                     cx.notify();
                 })
             }))
-            .child(sign)
+            .child(svg().path(PANEL).size(px(18.)).text_color(rgb(TEXT_MUTED)))
     }
 
     fn render_brand(&self, collapsed: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -221,25 +301,37 @@ impl Render for Sidebar {
         let sets = rows(self.sets(cx), self, cx);
         let personal = rows(self.personal_tags(cx), self, cx);
         let sounds = rows(self.sound_tags(cx), self, cx);
-        let sources = self.row(letter(Area::Sources, 'S'), collapsed, cx);
-        let settings = self.row(letter(Area::Settings, '⚙'), collapsed, cx);
+        let sources = self.row(line(Area::Sources, SOURCES), collapsed, cx);
+        let settings = self.row(line(Area::Settings, SETTINGS), collapsed, cx);
         let models = self
             .state
             .read(cx)
             .models()
             .is_needed()
-            .then(|| self.row(letter(Area::Models, '↓'), collapsed, cx));
+            .then(|| self.row(line(Area::Models, DOWNLOAD), collapsed, cx));
         let lists = v_flex()
             .id("sidebar-lists")
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
             .gap(px(2.))
-            .child(self.heading("Sets", None, collapsed, cx))
+            .child(self.heading("Sets", None, Make::Set, collapsed, cx))
             .children(sets)
-            .child(self.heading("Personal tags", Some(Area::Tags), collapsed, cx))
+            .child(self.heading(
+                "Personal tags",
+                Some(Area::Tags),
+                Make::PersonalTag,
+                collapsed,
+                cx,
+            ))
             .children(personal)
-            .child(self.heading("Sound tags", Some(Area::Sounds), collapsed, cx))
+            .child(self.heading(
+                "Sound tags",
+                Some(Area::Sounds),
+                Make::SoundTag,
+                collapsed,
+                cx,
+            ))
             .children(sounds);
         v_flex()
             .flex_none()
@@ -264,20 +356,13 @@ impl Render for Sidebar {
     }
 }
 
-fn letter(area: Area, letter: char) -> Entry {
+fn line(area: Area, path: &'static str) -> Entry {
     Entry {
         words: area.name(),
         area,
-        icon: Icon::Letter(letter),
+        icon: Icon::Line(path),
         count: None,
     }
-}
-
-fn first_letter(words: &str) -> char {
-    words
-        .chars()
-        .next()
-        .map_or('·', |letter| letter.to_ascii_uppercase())
 }
 
 fn icon(icon: &Icon) -> impl IntoElement + use<> {
@@ -289,10 +374,9 @@ fn icon(icon: &Icon) -> impl IntoElement + use<> {
         .justify_center()
         .rounded(px(8.));
     match icon {
-        Icon::Letter(letter) => square
-            .bg(rgb(SELECTED))
-            .font_weight(FontWeight::SEMIBOLD)
-            .child(letter.to_string()),
+        Icon::Line(path) => {
+            square.child(svg().path(*path).size(px(18.)).text_color(rgb(TEXT_MUTED)))
+        }
         Icon::Dot(colour) => square.child(div().size(px(12.)).rounded_full().bg(rgb(*colour))),
     }
 }

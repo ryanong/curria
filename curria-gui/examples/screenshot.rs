@@ -68,12 +68,9 @@ fn main() -> Result<()> {
         gpui_kit::init(cx);
         curria_gui::ui::dress(cx).expect("failed to load the fonts");
     });
-    let state = cx
-        .update(|cx| {
-            cx.new(|_| {
-                LibraryState::new(queries, jobs, updates, genre_writes, playback, model_files)
-            })
-        });
+    let state = cx.update(|cx| {
+        cx.new(|_| LibraryState::new(queries, jobs, updates, genre_writes, playback, model_files))
+    });
     let opening = cx.update(|cx| {
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds {

@@ -80,6 +80,14 @@ impl TrackList {
         format!("{} · {}", songs(self.all.len()), counted(hours, "hour"))
     }
 
+    /// How many songs carry `label`, partly or fully.
+    pub fn count_carrying(&self, label: &str) -> usize {
+        self.all
+            .iter()
+            .filter(|listed| carries(listed, label))
+            .count()
+    }
+
     pub fn find(&self, id: TrackId) -> Option<&ListedTrack> {
         self.all.iter().find(|listed| listed.track.id() == id)
     }

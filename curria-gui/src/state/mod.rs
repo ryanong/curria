@@ -24,9 +24,9 @@ mod reviewing;
 mod search;
 mod search_reasons;
 mod selection;
-mod settings;
 mod set_panel;
 mod set_view;
+mod settings;
 mod shortcuts;
 mod song_panel;
 mod sounds;
@@ -72,8 +72,8 @@ pub use reviewed_song::{ReviewedSong, Standing};
 pub use search::Search;
 pub use selection::SoundSwitch;
 pub use set_panel::{Landing, SetPanel};
-pub use settings::{Confirming, Settings, SettingsFacts};
 pub use set_view::{Moment, SectionView, SetSong, SetView, TagRun};
+pub use settings::{Confirming, Settings, SettingsFacts};
 pub use song_panel::{Likeness, SongPanel, percent, personal_suggestions, sound_suggestions};
 pub use sounds::{SAVED_GROUP, Sounds, TermGroup};
 pub use sources::{HomeFolders, Sources};
@@ -93,8 +93,8 @@ use tag_readiness::TagReadiness;
 use crate::playback::PlaybackEvent;
 use crate::workers::{
     Event, GenreWriteWorker, JobCommand, JobId, JobKind, JobWorker, ModelDownloadWorker,
-    PlaybackCommand,
-    PlaybackWorker, QueryCommand, QueryWorker, RequestId, SoundChange, UpdateSignal, UpdateWorker,
+    PlaybackCommand, PlaybackWorker, QueryCommand, QueryWorker, RequestId, SoundChange,
+    UpdateSignal, UpdateWorker,
 };
 
 pub struct LibraryState {
@@ -631,9 +631,7 @@ impl LibraryState {
             Event::UpdateStopped => self.learning = Learning::Waiting,
             Event::UpdateFailed { error } => self.learning = Learning::Failed(describe(&error)),
             Event::ModelFilesMissing { names } => self.model_files_missing(names),
-            Event::ModelFileProgress { name, progress } => {
-                self.models.progressed(name, progress)
-            }
+            Event::ModelFileProgress { name, progress } => self.models.progressed(name, progress),
             Event::ModelFileDownloaded { name } => self.model_file_downloaded(name),
             Event::ModelDownloadFailed { name, error } => {
                 self.models.failed(name, describe(&error))
@@ -975,7 +973,10 @@ mod tests {
 
         state.ask_to(Confirming::DeleteLibrary);
 
-        assert_eq!(state.settings().confirming(), Some(&Confirming::DeleteLibrary));
+        assert_eq!(
+            state.settings().confirming(),
+            Some(&Confirming::DeleteLibrary)
+        );
         assert!(state.running_job().is_none());
     }
 
@@ -986,7 +987,10 @@ mod tests {
 
         state.confirm();
 
-        assert_eq!(state.running_job().map(|job| &job.kind), Some(&JobKind::DeleteLibrary));
+        assert_eq!(
+            state.running_job().map(|job| &job.kind),
+            Some(&JobKind::DeleteLibrary)
+        );
     }
 
     #[test]

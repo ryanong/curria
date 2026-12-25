@@ -9,10 +9,15 @@ const POSITION_EVERY: Duration = Duration::from_millis(100);
 const TICK: Duration = Duration::from_millis(20);
 
 pub enum PlaybackCommand {
-    Play { path: String, from_secs: f64 },
+    Play {
+        path: String,
+        from_secs: f64,
+    },
     Pause,
     Resume,
-    Seek { secs: f64 },
+    Seek {
+        secs: f64,
+    },
     Stop,
     /// Play through the output named, or the system default for `None`.
     ChooseOutput(Option<String>),

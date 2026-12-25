@@ -8,11 +8,8 @@ use gpui_kit::{
     Render, Styled as _, Subscription, Window, div, px, rgb,
 };
 
-use crate::look::{
-    self, ACCENT, BACKGROUND, BORDER, ON_ACCENT, ON_PARTLY, PAGE_MARGIN, PARTLY, SURFACE, TEXT,
-    TEXT_MUTED, TEXT_SOFT,
-};
-use crate::state::{Answer, LibraryState, TrackRow};
+use crate::look::{self, BACKGROUND, PAGE_MARGIN, SURFACE, TEXT, TEXT_MUTED, TEXT_SOFT};
+use crate::state::{LibraryState, TrackRow};
 use crate::ui::controls::{PlayButton, filled_button, outlined_button, plain_button};
 use crate::ui::shape::{IntensityShape, Pick, Progress};
 use crate::ui::tag_chip::tag_chip;
@@ -68,39 +65,6 @@ impl PlayerBar {
             state.add_tag_to_playing(&typed);
             cx.notify();
         });
-    }
-
-    fn answer(&self, answer: Answer, cx: &mut Context<Self>) {
-        self.state.update(cx, |state, cx| {
-            state.answer_suggestion(answer);
-            cx.notify();
-        });
-    }
-
-    fn rate_buttons(&self, cx: &mut Context<Self>) -> Vec<Button> {
-        [
-            ("No", Answer::No, BORDER, TEXT),
-            ("Partly", Answer::Partly, PARTLY, ON_PARTLY),
-            ("Yes", Answer::Yes, ACCENT, ON_ACCENT),
-        ]
-        .into_iter()
-        .map(|(label, answer, fill, ink)| {
-            filled_button(label, label, fill, ink, cx)
-                .on_click(cx.listener(move |this, _, _, cx| this.answer(answer, cx)))
-        })
-        .collect()
-    }
-
-    fn render_question(&self, row: &TrackRow, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let question = row.question()?;
-        Some(
-            h_flex()
-                .flex_none()
-                .gap(px(10.))
-                .child(div().ml_2().whitespace_nowrap().child(question))
-                .children(self.rate_buttons(cx))
-                .into_any_element(),
-        )
     }
 
     fn render_undo(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -234,7 +198,6 @@ impl PlayerBar {
                     .flex_wrap()
                     .gap(px(10.))
                     .children(self.render_tags(&row, cx))
-                    .children(self.render_question(&row, cx))
                     .children(self.render_undo(cx))
                     .child(self.render_add_tag(cx)),
             )

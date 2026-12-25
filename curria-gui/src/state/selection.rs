@@ -62,6 +62,10 @@ impl LibraryState {
         self.sounds.saved_terms()
     }
 
+    pub fn saved_sound_tag_counts(&self) -> Vec<(String, usize)> {
+        self.sounds.saved_counts()
+    }
+
     // ── Songs in an area ────────────────────────────────────────────────
 
     /// The songs a personal tag or sound tag area lists, most alike first

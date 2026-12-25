@@ -136,7 +136,10 @@ fn standing_of(step: UpdateStep, standing: &LibraryStanding) -> String {
             None => "not read yet".into(),
         },
         UpdateStep::Listen if standing.waiting > 0 && !standing.models_ready => {
-            format!("{} waiting for the listening models", songs(standing.waiting))
+            format!(
+                "{} waiting for the listening models",
+                songs(standing.waiting)
+            )
         }
         UpdateStep::Listen if standing.waiting > 0 => {
             format!("{} waiting", songs(standing.waiting))

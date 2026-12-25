@@ -6,7 +6,8 @@ use curria_gui::look::SMALLEST_WINDOW;
 use curria_gui::state::LibraryState;
 use curria_gui::ui::MainWindow;
 use curria_gui::workers::{
-    Event, GenreWriteWorker, JobWorker, ModelDownloadWorker, PlaybackWorker, QueryWorker, UpdateTiming, UpdateWorker,
+    Event, GenreWriteWorker, JobWorker, ModelDownloadWorker, PlaybackWorker, QueryWorker,
+    UpdateTiming, UpdateWorker,
 };
 use gpui_kit::{
     App, AppContext as _, Bounds, Entity, WeakEntity, WindowBounds, WindowOptions, px, size,

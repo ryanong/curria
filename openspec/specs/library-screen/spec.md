@@ -24,21 +24,6 @@ Clicking a point on a song's shape MUST play that song from that point. While a 
 - **WHEN** the user clicks three quarters along a 4-minute song's shape
 - **THEN** the song plays from 3 minutes, and the playhead is there
 
-### Requirement: Answer about the playing song
-When the playing song has an unrated suggestion, the player MUST ask whether it feels like that tag and offer Yes, Partly and No. The answer MUST be saved as a rating and MUST be possible to undo. The player MUST also let the user add any existing tag or a new one to the song.
-
-#### Scenario: Partly
-- **WHEN** the player asks "Does it also feel STILL?" and the user answers Partly
-- **THEN** the song is partly STILL, and the player shows it
-
-#### Scenario: Answer undone
-- **WHEN** the user undoes the answer
-- **THEN** the rating is withdrawn and the question is asked again
-
-#### Scenario: New tag
-- **WHEN** the user adds a tag that does not exist yet
-- **THEN** the tag is created and the song belongs to it
-
 ### Requirement: Tags are the user's own
 The app MUST show only tags the user has created, in the user's spelling, and MUST NOT name or assume any movement or DJ method. Each tag MUST have one colour used everywhere, and the colour MUST NOT be the only way to tell which tag it is.
 
@@ -52,3 +37,14 @@ The library's header MUST give its number of songs and their total length in hou
 #### Scenario: Header
 - **WHEN** the library holds 1,011 songs lasting 86 hours 40 minutes in all
 - **THEN** the header reads "1,011 songs · 86 hours"
+
+### Requirement: Tag the playing song
+The player MUST let the user add any existing tag or a new one to the playing song, and MUST let the user undo the last rating.
+
+#### Scenario: New tag
+- **WHEN** the user adds a tag that does not exist yet
+- **THEN** the tag is created and the song belongs to it
+
+#### Scenario: No question in the player
+- **WHEN** the playing song has an unrated suggestion
+- **THEN** the player bar does not ask about it

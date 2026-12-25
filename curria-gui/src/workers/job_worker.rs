@@ -82,7 +82,9 @@ fn run(library: &Library, kind: JobKind, progress: &ChannelProgress) -> Result<J
         JobKind::Update => JobReport::Updated(Box::new(library.update().run(progress)?)),
         JobKind::Sync => JobReport::Synced(library.sync().run()?),
         JobKind::Approve(changes) => JobReport::Approved(library.approve_changes().run(&changes)?),
-        JobKind::BackUp => JobReport::BackedUp(library.files()?.backups().back_up(library.db().conn())?),
+        JobKind::BackUp => {
+            JobReport::BackedUp(library.files()?.backups().back_up(library.db().conn())?)
+        }
         JobKind::Restore(backup) => JobReport::Restored {
             safety: library.files()?.restore(&backup)?,
         },
