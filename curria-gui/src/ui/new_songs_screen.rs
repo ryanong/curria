@@ -232,11 +232,8 @@ impl NewSongsScreen {
     /// and Confirm.
     fn render_song(&self, song: &ReviewedSong, cx: &mut Context<Self>) -> AnyElement {
         let tags = self.state.read(cx).review_tags();
-        let count = self.render_count(cx);
         v_flex()
             .flex_none()
-            .child(count)
-            .child(player_keys())
             .child(tags_heading(hint(song)))
             .child(self.render_tags(song, &tags, cx))
             .child(self.render_sounds(cx))
@@ -301,63 +298,8 @@ impl NewSongsScreen {
             .into_any_element()
     }
 
-    /// `9 to confirm`, how far along, where they came from, and Confirm all.
-    fn render_count(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let state = self.state.read(cx);
-        let queue = state.new_songs();
-        let waiting = queue.waiting();
-        let title = match waiting {
-            0 => "No new songs left".to_string(),
-            count => format!("{count} to confirm"),
-        };
-        let from = state
-            .sources()
-            .home_name()
-            .map(|home| format!(" · added from {home}"))
-            .unwrap_or_default();
-        let read = state
-            .sources()
-            .standing()
-            .and_then(|standing| standing.home_read_on.clone())
-            .map(|day| format!(", read {day}"))
-            .unwrap_or_default();
-        let detail = format!(
-            "{}{from}{read}. Nothing counts until you confirm it.",
-            queue.progress()
-        );
-        let confirm_all = (waiting > 0).then(|| {
-            plain_button("confirm-all-guesses", "Confirm all guesses", TEXT, cx).on_click(
-                cx.listener(|this, _, _, cx| {
-                    this.state.update(cx, |state, cx| {
-                        state.confirm_all_guesses();
-                        cx.notify();
-                    })
-                }),
-            )
-        });
-        h_flex()
-            .flex_none()
-            .flex_wrap()
-            .items_start()
-            .gap(px(16.))
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w(px(200.))
-                    .child(
-                        div()
-                            .text_size(px(look::size::SECTION))
-                            .font_weight(FontWeight::BOLD)
-                            .child(title),
-                    )
-                    .child(div().text_color(rgb(TEXT_MUTED)).child(detail)),
-            )
-            .children(confirm_all)
-    }
-
     fn render_end(&self, cx: &mut Context<Self>) -> AnyElement {
         let skipped = self.state.read(cx).new_songs().waiting();
-        let count = self.render_count(cx);
         let title = if skipped == 0 {
             "All checked"
         } else {
@@ -366,10 +308,8 @@ impl NewSongsScreen {
         let note = (skipped > 0).then_some("The ones you skipped are still in the list.");
         v_flex()
             .flex_none()
-            .child(count)
             .child(
                 v_flex()
-                    .pt(px(24.))
                     .gap(px(12.))
                     .child(headline(title.into(), 40.0))
                     .children(note),
@@ -390,16 +330,6 @@ impl NewSongsScreen {
             None => self.render_end(cx),
         }
     }
-}
-
-fn player_keys() -> impl IntoElement {
-    div()
-        .flex_none()
-        .mt(px(4.))
-        .mb(px(16.))
-        .text_size(px(look::size::SMALL))
-        .text_color(rgb(TEXT_MUTED))
-        .child("Space plays. ← → jump 10 seconds. ↑ ↓ change song. Numbers answer tags.")
 }
 
 fn tags_heading(hint: &'static str) -> impl IntoElement {

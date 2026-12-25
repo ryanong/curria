@@ -22,6 +22,8 @@ pub const TEXT: Rgb = 0xeef4f1;
 pub const TEXT_SOFT: Rgb = 0xd3dfda;
 pub const TEXT_MUTED: Rgb = 0xa3b6b0;
 pub const ACCENT: Rgb = 0xf3c650;
+/// The mark of a confirmed song.
+pub const CONFIRMED: Rgb = 0x3fb5a8;
 pub const ON_ACCENT: Rgb = 0x1c1603;
 pub const PARTLY: Rgb = 0x5a4d1c;
 pub const ON_PARTLY: Rgb = 0xffeeb8;

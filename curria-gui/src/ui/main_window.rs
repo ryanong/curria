@@ -201,6 +201,8 @@ impl MainWindow {
             .update(cx, |songs, cx| songs.fit_to(table, cx));
         self.library
             .update(cx, |library, cx| library.fit_to(table, cx));
+        self.new_songs_list
+            .update(cx, |list, cx| list.fit_to(table, cx));
     }
 
     fn render_areas(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
