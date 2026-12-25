@@ -35,6 +35,7 @@ use crate::features::tempo::Tempo;
 use crate::features::{
     AudioFeatures, IntensityCurve, articulation, intensity, key, spectral, tempo,
 };
+use crate::features::harmonic_percussive::HarmonicPercussive;
 use crate::signal::{StreamResampler, WindowedDecoder};
 
 /// Everything one pass over a file measures.
@@ -58,9 +59,10 @@ pub fn analyze_file(path: &Path) -> Result<Analysis> {
         bail!("{} decoded to less than one analysis frame", path.display());
     }
     let tempo = tempo::estimate(&series);
+    let split = HarmonicPercussive::of(&series);
     Ok(Analysis {
-        intensity: intensity::estimate(&series, &tempo.onsets),
-        features: assemble(&series, tempo, stereo.width(), dynamics),
+        intensity: intensity::estimate(&series, &split, &tempo.onsets),
+        features: assemble(&series, &split, tempo, stereo.width(), dynamics),
         warnings,
     })
 }
@@ -131,6 +133,7 @@ pub(crate) fn collect_for_probe(path: &Path) -> Result<FrameSeries> {
 /// Gather the feature record from one track's reduced series and its tempo.
 fn assemble(
     series: &FrameSeries,
+    split: &HarmonicPercussive,
     tempo: Tempo,
     stereo_width: f32,
     dynamics: crate::features::dynamics::Dynamics,
@@ -138,7 +141,7 @@ fn assemble(
     // The articulation stage reads the tempo stage's onsets rather than
     // picking its own, so `onset_rate` and `attack_sharpness` cannot end up
     // describing different sets of events.
-    let articulation = articulation::estimate(series, &tempo.onsets);
+    let articulation = articulation::estimate(series, split, &tempo.onsets);
     let key = key::estimate(series);
     let spectral = spectral::estimate(series);
 
@@ -209,7 +212,7 @@ mod tests {
 
     #[test]
     fn measuring_intensity_leaves_the_feature_record_unchanged() {
-        // Recorded by the pass as it was before it measured intensity.
+        // Recorded by the pass at analyzer version 3.
         let recorded: AudioFeatures =
             serde_json::from_str(include_str!("../../tests/fixtures/tone.mp3.features.json"))
                 .unwrap();

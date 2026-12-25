@@ -7,6 +7,7 @@
 //! the library's other features.
 
 use crate::features::frames::FrameSeries;
+use crate::features::harmonic_percussive::HarmonicPercussive;
 use crate::features::intensity_ingredients::{PartIngredients, ingredients};
 
 /// Version of the intensity formula. Bump it whenever the curve of unchanged
@@ -16,7 +17,8 @@ use crate::features::intensity_ingredients::{PartIngredients, ingredients};
 /// - `1`: half loudness, half onset rate, in 60 parts
 /// - `2`: percussive share, brightness, fluctuation and onset rate, swung by
 ///   loudness against the rest of the track; a track's volume no longer counts
-pub const INTENSITY_VERSION: i64 = 2;
+/// - `3`: onsets picked from flux taken with a faster, approximate logarithm
+pub const INTENSITY_VERSION: i64 = 3;
 
 /// Parts every track is divided into, whatever its length.
 pub const INTENSITY_PARTS: usize = 60;
@@ -56,8 +58,12 @@ impl IntensityCurve {
 
 /// Measure a track's curve from its frames and the tempo stage's onsets,
 /// given as ascending frame indices. The series must hold at least one frame.
-pub(crate) fn estimate(series: &FrameSeries, onsets: &[usize]) -> IntensityCurve {
-    let parts = ingredients(series, onsets);
+pub(crate) fn estimate(
+    series: &FrameSeries,
+    split: &HarmonicPercussive,
+    onsets: &[usize],
+) -> IntensityCurve {
+    let parts = ingredients(series, &split.percussive_shares, onsets);
     let average_level = average_relative_level(&parts);
     IntensityCurve::new(std::array::from_fn(|part| {
         score(&parts[part], average_level)
@@ -111,7 +117,7 @@ mod tests {
         let mut collector = FrameCollector::new();
         collector.push(samples);
         let series = collector.finish();
-        estimate(&series, &tempo::estimate(&series).onsets)
+        estimate(&series, &HarmonicPercussive::of(&series), &tempo::estimate(&series).onsets)
     }
 
     #[test]

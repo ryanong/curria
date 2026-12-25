@@ -3,7 +3,7 @@
 ## Layout
 - `src/`: the `curria` library. `curria-gui/`: the GPUI app (gpui_kit).
 - The CLI is deprecated: build features in the library and the GUI only.
-- Changes go through OpenSpec (`openspec/changes/`). Tick a task only when it is fully done.
+- Feature changes (anything the user can see or do) go through OpenSpec (`openspec/changes/`). Backend-only work such as performance, refactors and build settings does not need one. Tick a task only when it is fully done.
 
 ## Building and testing
 - Each home kind is a Cargo feature: `playlist-files`, `rekordbox`, `traktor`, `apple-music`.

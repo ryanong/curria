@@ -5,7 +5,7 @@
 //! `laion/clap-htsat-unfused`:
 //! 48 kHz, n_fft = 1024, hop = 480, 64 mel bins, 50 Hz – 14 kHz, log_mel = dB.
 
-use rustfft::{FftPlanner, num_complex::Complex32};
+use realfft::{RealFftPlanner, RealToComplex, num_complex::Complex32};
 use std::borrow::Cow;
 
 /// FFT window size in samples.
@@ -187,7 +187,7 @@ pub struct Stft {
     n_fft: usize,
     hop: usize,
     window: Vec<f64>,
-    fft: std::sync::Arc<dyn rustfft::Fft<f32>>,
+    fft: std::sync::Arc<dyn RealToComplex<f32>>,
 }
 
 /// Scratch buffers for one in-flight transform.
@@ -197,7 +197,9 @@ pub struct Stft {
 /// does not recur.
 pub struct StftScratch {
     padded: Vec<f32>,
+    windowed: Vec<f32>,
     spectrum: Vec<Complex32>,
+    fft_scratch: Vec<Complex32>,
     power: Vec<f64>,
 }
 
@@ -205,7 +207,11 @@ impl StftScratch {
     pub fn new(n_fft: usize) -> Self {
         Self {
             padded: Vec::new(),
-            spectrum: vec![Complex32::new(0.0, 0.0); n_fft],
+            windowed: vec![0.0f32; n_fft],
+            spectrum: vec![Complex32::new(0.0, 0.0); n_fft / 2 + 1],
+            // Large enough for any real FFT of this size; the planner's own
+            // figure needs the plan, which the scratch is built without.
+            fft_scratch: vec![Complex32::new(0.0, 0.0); n_fft],
             power: vec![0.0f64; n_fft / 2 + 1],
         }
     }
@@ -213,7 +219,7 @@ impl StftScratch {
 
 impl Stft {
     pub fn new(n_fft: usize, hop: usize) -> Self {
-        let mut planner = FftPlanner::<f32>::new();
+        let mut planner = RealFftPlanner::<f32>::new();
         Self {
             n_fft,
             hop,
@@ -265,7 +271,9 @@ impl Stft {
             &self.window,
             self.fft.as_ref(),
             &scratch.padded[start..start + self.n_fft],
+            &mut scratch.windowed,
             &mut scratch.spectrum,
+            &mut scratch.fft_scratch,
             &mut scratch.power,
             bins,
         );
@@ -290,7 +298,9 @@ impl Stft {
             &self.window,
             self.fft.as_ref(),
             window,
+            &mut scratch.windowed,
             &mut scratch.spectrum,
+            &mut scratch.fft_scratch,
             &mut scratch.power,
             bins,
         );
@@ -302,18 +312,23 @@ impl Stft {
 ///
 /// A free function over borrowed pieces rather than a method, so both entry
 /// points above can call it while holding disjoint parts of the same scratch.
+#[allow(clippy::too_many_arguments)]
 fn transform(
     window_fn: &[f64],
-    fft: &dyn rustfft::Fft<f32>,
+    fft: &dyn RealToComplex<f32>,
     samples: &[f32],
+    windowed: &mut [f32],
     spectrum: &mut [Complex32],
+    fft_scratch: &mut [Complex32],
     power: &mut [f64],
     bins: usize,
 ) {
-    for ((slot, &sample), &w) in spectrum.iter_mut().zip(samples).zip(window_fn) {
-        *slot = Complex32::new((sample as f64 * w) as f32, 0.0);
+    for ((slot, &sample), &w) in windowed.iter_mut().zip(samples).zip(window_fn) {
+        *slot = (sample as f64 * w) as f32;
     }
-    fft.process(spectrum);
+    let scratch = &mut fft_scratch[..fft.get_scratch_len()];
+    fft.process_with_scratch(windowed, spectrum, scratch)
+        .expect("buffers are sized for this FFT");
     for (p, c) in power.iter_mut().zip(spectrum.iter()).take(bins) {
         *p = (c.re as f64 * c.re as f64) + (c.im as f64 * c.im as f64);
     }

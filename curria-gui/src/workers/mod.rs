@@ -6,6 +6,7 @@ mod channel_progress;
 mod events;
 mod genre_write_worker;
 mod job_worker;
+mod keep_awake;
 mod model_download_worker;
 mod playback_worker;
 mod query_worker;

@@ -21,33 +21,8 @@
 //! resolution, and the ratio only needs the two to be distinguishable, not
 //! reconstructable.
 
-use crate::features::frames::{FRAME_RATE, FRAME_SECS, FrameSeries, N_BANDS};
-use crate::features::stats::median;
-
-/// Span of the median filter that estimates the harmonic part, in seconds.
-///
-/// A harmonic component is one that persists: the filter keeps what survives
-/// taking a median along time. Half a second is several beats' worth of a held
-/// note at any tempo and is longer than any drum hit's decay, so it separates
-/// the two without needing to know the tempo.
-const HARMONIC_SPAN_SECS: f64 = 0.5;
-
-/// Span of the median filter that estimates the percussive part, in bands.
-///
-/// A percussive component is one that is broadband: the filter keeps what
-/// survives taking a median across frequency. Bands are spaced by a factor of
-/// 1.09, so nine of them span about an octave — wide enough that a tone and
-/// its partials cannot fill the window, narrow enough that a drum's spectral
-/// tilt is not flattened.
-const PERCUSSIVE_SPAN_BANDS: usize = 9;
-
-/// Exponent of the soft mask.
-///
-/// A Wiener-style mask with power 2 shares a cell's energy between the two
-/// parts in proportion to the square of each estimate, which leaves ambiguous
-/// cells split rather than assigned outright to whichever estimate won by a
-/// hair.
-const MASK_POWER: i32 = 2;
+use crate::features::frames::{FRAME_RATE, FRAME_SECS, FrameSeries};
+use crate::features::harmonic_percussive::HarmonicPercussive;
 
 /// How far back from an onset the pre-attack level is taken, in frames.
 ///
@@ -109,87 +84,16 @@ pub struct Articulation {
 /// `onsets` are frame indices from the tempo stage, which already picked them
 /// from the same series — they are passed in rather than re-derived so the two
 /// features cannot disagree about where the onsets are.
-pub fn estimate(series: &FrameSeries, onsets: &[usize]) -> Articulation {
+pub(crate) fn estimate(
+    series: &FrameSeries,
+    split: &HarmonicPercussive,
+    onsets: &[usize],
+) -> Articulation {
     Articulation {
-        hpss_ratio: hpss_ratio(series),
+        hpss_ratio: split.harmonic_share,
         attack_sharpness: attack_sharpness(series, onsets),
         decay_time: decay_time(series, onsets),
     }
-}
-
-/// Harmonic share of total energy.
-///
-/// Zero when the track carries no energy at all: a silent track has no
-/// harmonic energy, and reporting a half-and-half balance would be inventing a
-/// measurement that was never made.
-fn hpss_ratio(series: &FrameSeries) -> f32 {
-    if series.frames == 0 {
-        return 0.0;
-    }
-    let harmonic = median_over_time(series);
-    let percussive = median_over_bands(series);
-
-    let mut harmonic_energy = 0.0f64;
-    let mut total = 0.0f64;
-    for (cell, (&h, &p)) in harmonic.iter().zip(&percussive).enumerate() {
-        let magnitude = series.bands[cell] as f64;
-        let energy = magnitude * magnitude;
-        if energy <= 0.0 {
-            continue;
-        }
-        let hp = (h as f64).powi(MASK_POWER);
-        let pp = (p as f64).powi(MASK_POWER);
-        if hp + pp <= 0.0 {
-            continue;
-        }
-        harmonic_energy += energy * hp / (hp + pp);
-        total += energy;
-    }
-
-    if total > 0.0 {
-        (harmonic_energy / total) as f32
-    } else {
-        0.0
-    }
-}
-
-/// Median of each band along time: the harmonic estimate.
-fn median_over_time(series: &FrameSeries) -> Vec<f32> {
-    let span = odd_span((HARMONIC_SPAN_SECS * FRAME_RATE).round() as usize);
-    let half = span / 2;
-    let mut out = vec![0.0f32; series.frames * N_BANDS];
-    let mut window = Vec::with_capacity(span);
-
-    for band in 0..N_BANDS {
-        for frame in 0..series.frames {
-            let from = frame.saturating_sub(half);
-            let to = (frame + half + 1).min(series.frames);
-            window.clear();
-            window.extend((from..to).map(|f| series.bands[f * N_BANDS + band]));
-            out[frame * N_BANDS + band] = median(&mut window);
-        }
-    }
-    out
-}
-
-/// Median of each frame across bands: the percussive estimate.
-fn median_over_bands(series: &FrameSeries) -> Vec<f32> {
-    let span = odd_span(PERCUSSIVE_SPAN_BANDS);
-    let half = span / 2;
-    let mut out = vec![0.0f32; series.frames * N_BANDS];
-    let mut window = Vec::with_capacity(span);
-
-    for frame in 0..series.frames {
-        let base = frame * N_BANDS;
-        for band in 0..N_BANDS {
-            let from = band.saturating_sub(half);
-            let to = (band + half + 1).min(N_BANDS);
-            window.clear();
-            window.extend_from_slice(&series.bands[base + from..base + to]);
-            out[base + band] = median(&mut window);
-        }
-    }
-    out
 }
 
 /// Mean rate of energy rise at onsets, in decibels per second.
@@ -291,11 +195,6 @@ fn decay_time(series: &FrameSeries, onsets: &[usize]) -> Option<f32> {
     Some(decays[decays.len() / 2] as f32)
 }
 
-/// Force a filter span to be odd and at least 1, so it can be centred.
-fn odd_span(span: usize) -> usize {
-    if span < 1 { 1 } else { span | 1 }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -307,7 +206,7 @@ mod tests {
         c.push(samples);
         let series = c.finish();
         let onsets = tempo::estimate(&series).onsets;
-        estimate(&series, &onsets)
+        estimate(&series, &HarmonicPercussive::of(&series), &onsets)
     }
 
     /// A sustained chord: three sine tones with a couple of partials each.
@@ -488,16 +387,10 @@ mod tests {
 
     #[test]
     fn an_empty_series_does_not_panic() {
-        let a = estimate(&FrameSeries::default(), &[]);
+        let silence = FrameSeries::default();
+        let a = estimate(&silence, &HarmonicPercussive::of(&silence), &[]);
         assert_eq!(a.hpss_ratio, 0.0);
         assert_eq!(a.attack_sharpness, 0.0);
         assert_eq!(a.decay_time, None);
-    }
-
-    #[test]
-    fn filter_spans_are_odd_so_they_can_be_centred() {
-        assert_eq!(odd_span(0), 1);
-        assert_eq!(odd_span(8), 9);
-        assert_eq!(odd_span(9), 9);
     }
 }

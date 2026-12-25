@@ -318,12 +318,12 @@ impl FrameCollector {
             centroid_num += map.hz[bin] * m;
             // `+ f64::MIN_POSITIVE` keeps a silent bin from sending the
             // geometric mean to zero and the flatness with it.
-            log_sum += (p + f64::MIN_POSITIVE).ln();
+            log_sum += fast_ln(p + f64::MIN_POSITIVE);
             if bin < map.low_bins {
                 low += p;
             }
 
-            let compressed = (1.0 + FLUX_COMPRESSION * m).ln();
+            let compressed = fast_ln(1.0 + FLUX_COMPRESSION * m);
             let rise = compressed - prev_mag[bin];
             if rise > 0.0 {
                 flux += rise;
@@ -419,9 +419,37 @@ impl FrameCollector {
     }
 }
 
+/// Natural log of a positive normal `x`, to about 1e-5.
+///
+/// `emit` takes two logs per bin per frame, and the precise `ln` was a tenth
+/// of all analysis time. Flatness and flux need nowhere near its precision.
+/// Splits `x` into `m * 2^e` with `m` in [1, 2), then sums the series
+/// `ln m = 2 (t + t³/3 + t⁵/5 + t⁷/7)`, `t = (m - 1) / (m + 1)`.
+fn fast_ln(x: f64) -> f64 {
+    const MANTISSA_BITS: u64 = (1 << 52) - 1;
+    const ONE_EXPONENT: u64 = 1023 << 52;
+    let bits = x.to_bits();
+    let exponent = (bits >> 52) as i64 - 1023;
+    let m = f64::from_bits((bits & MANTISSA_BITS) | ONE_EXPONENT);
+    let t = (m - 1.0) / (m + 1.0);
+    let t2 = t * t;
+    let ln_m = 2.0 * t * (1.0 + t2 * (1.0 / 3.0 + t2 * (1.0 / 5.0 + t2 * (1.0 / 7.0))));
+    exponent as f64 * std::f64::consts::LN_2 + ln_m
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fast_ln_is_close_to_ln_across_the_range_a_spectrum_spans() {
+        let worst = [f64::MIN_POSITIVE, 1e-30, 0.001, 0.7, 1.0, 1.5, 2.0, 3.0, 1e6, 1e30]
+            .map(|x| (fast_ln(x) - x.ln()).abs())
+            .into_iter()
+            .fold(0.0, f64::max);
+
+        assert!(worst < 2e-5, "worst error {worst}");
+    }
 
     /// A sine at `hz`, `secs` long, at the analysis rate.
     pub fn tone(hz: f64, secs: f64) -> Vec<f32> {

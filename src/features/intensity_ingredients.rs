@@ -5,14 +5,8 @@
 
 use std::ops::Range;
 
-use crate::features::frames::{FRAME_RATE, FrameSeries, N_BANDS};
+use crate::features::frames::{FRAME_RATE, FrameSeries};
 use crate::features::intensity::INTENSITY_PARTS;
-
-/// Frames either side a band's sustained level is the median over.
-const SUSTAIN_FRAMES: usize = 8;
-
-/// Bands either side a frame's hit level is the median over.
-const HIT_BANDS: usize = 4;
 
 /// Percussive shares from no hits to all that counts.
 const PERCUSSIVE_SPAN: (f64, f64) = (0.05, 0.45);
@@ -47,19 +41,22 @@ pub(crate) struct PartIngredients {
 }
 
 /// Every part's ingredients, in order. `onsets` are ascending frame indices.
-pub(crate) fn ingredients(series: &FrameSeries, onsets: &[usize]) -> Vec<PartIngredients> {
+pub(crate) fn ingredients(
+    series: &FrameSeries,
+    percussive: &[f64],
+    onsets: &[usize],
+) -> Vec<PartIngredients> {
     let parts: Vec<Range<usize>> = (0..INTENSITY_PARTS)
         .map(|part| frames_of_part(part, series.frames))
         .collect();
     let levels: Vec<Option<f64>> = parts.iter().map(|frames| part_level_db(series, frames)).collect();
     let loud = loud_level_db(&levels);
-    let percussive = percussive_shares(series);
     parts
         .iter()
         .zip(&levels)
         .map(|(frames, level)| match (level, loud) {
             (Some(level), Some(loud)) => PartIngredients {
-                percussive: share_of(PERCUSSIVE_SPAN, weighted(series, frames, &percussive)),
+                percussive: share_of(PERCUSSIVE_SPAN, weighted(series, frames, percussive)),
                 brightness: brightness(series, frames),
                 fluctuation: fluctuation(series, frames, loud - FLOOR_BELOW_LOUD_DB),
                 onsets: busyness(onsets, frames),
@@ -165,65 +162,16 @@ fn busyness(onsets: &[usize], frames: &Range<usize>) -> f64 {
     ((past_last - first) as f64 / secs / BUSIEST_ONSET_RATE).clamp(0.0, 1.0)
 }
 
-/// Each frame's share of band energy that is hits rather than sustained
-/// sound. Sustained sound holds steady along time in a band; a hit spreads
-/// across bands in one frame. Median filters along each axis estimate the
-/// two, and each band's energy is split by their soft mask.
-fn percussive_shares(series: &FrameSeries) -> Vec<f64> {
-    let frames = series.frames;
-    let band = |frame: usize, nth: usize| series.bands[frame * N_BANDS + nth];
-    let sustained = sustained_levels(series);
-    let mut window = Vec::with_capacity(2 * HIT_BANDS + 1);
-    (0..frames)
-        .map(|frame| {
-            let (mut hits, mut all) = (0.0, 0.0);
-            for nth in 0..N_BANDS {
-                let across = nth.saturating_sub(HIT_BANDS)..(nth + HIT_BANDS + 1).min(N_BANDS);
-                let hit = median(&mut window, across.map(|b| band(frame, b)));
-                let held = sustained[nth * frames + frame];
-                let (hit, held) = (hit * hit, held * held);
-                let energy = (band(frame, nth) as f64).powi(2);
-                if hit + held > 0.0 {
-                    hits += energy * hit / (hit + held);
-                }
-                all += energy;
-            }
-            if all > 0.0 { hits / all } else { 0.0 }
-        })
-        .collect()
-}
-
-/// Each band's median level over the frames around each frame, band by band
-/// so the window reads memory in order.
-fn sustained_levels(series: &FrameSeries) -> Vec<f64> {
-    let frames = series.frames;
-    let mut column = vec![0.0f32; frames];
-    let mut window = Vec::with_capacity(2 * SUSTAIN_FRAMES + 1);
-    let mut levels = Vec::with_capacity(frames * N_BANDS);
-    for nth in 0..N_BANDS {
-        for (frame, level) in column.iter_mut().enumerate() {
-            *level = series.bands[frame * N_BANDS + nth];
-        }
-        for frame in 0..frames {
-            let around = frame.saturating_sub(SUSTAIN_FRAMES)..(frame + SUSTAIN_FRAMES + 1).min(frames);
-            levels.push(median(&mut window, column[around].iter().copied()));
-        }
-    }
-    levels
-}
-
-fn median(window: &mut Vec<f32>, values: impl Iterator<Item = f32>) -> f64 {
-    window.clear();
-    window.extend(values);
-    let middle = window.len() / 2;
-    *window.select_nth_unstable_by(middle, f32::total_cmp).1 as f64
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::features::frames::FrameCollector;
+    use crate::features::harmonic_percussive::HarmonicPercussive;
     use crate::features::test_audio::{drums, noise, tone};
+
+    fn ingredients_of(series: &FrameSeries) -> Vec<PartIngredients> {
+        ingredients(series, &HarmonicPercussive::of(series).percussive_shares, &[])
+    }
 
     fn series_of(samples: &[f32]) -> FrameSeries {
         let mut collector = FrameCollector::new();
@@ -232,7 +180,7 @@ mod tests {
     }
 
     fn middle(samples: &[f32]) -> PartIngredients {
-        ingredients(&series_of(samples), &[])[INTENSITY_PARTS / 2]
+        ingredients_of(&series_of(samples))[INTENSITY_PARTS / 2]
     }
 
     #[test]
@@ -274,7 +222,7 @@ mod tests {
         let mut samples: Vec<f32> = noise(30.0).iter().map(|s| s * 0.1).collect();
         samples.extend(noise(30.0));
 
-        let parts = ingredients(&series_of(&samples), &[]);
+        let parts = ingredients_of(&series_of(&samples));
 
         assert!(parts[45].relative_level > parts[15].relative_level + 0.5);
     }
@@ -284,7 +232,7 @@ mod tests {
         let mut samples = noise(30.0);
         samples.extend(vec![0.0; 30 * crate::features::frames::ANALYSIS_SAMPLE_RATE as usize]);
 
-        let parts = ingredients(&series_of(&samples), &[]);
+        let parts = ingredients_of(&series_of(&samples));
 
         assert!(!parts[10].silent && parts[50].silent);
     }

@@ -12,6 +12,7 @@ pub(crate) mod articulation;
 pub mod audio_features;
 pub(crate) mod dynamics;
 pub mod frames;
+mod harmonic_percussive;
 pub mod intensity;
 mod intensity_ingredients;
 pub mod intensity_repository;
@@ -62,4 +63,5 @@ pub use pass::analyze_file;
 ///   dynamics and spectral shape over a whole-track shared STFT
 /// - `2` — added `decay_time` and `timbre_jitter`, the two stillness measures
 ///   that survived the probe in D16
-pub const VERSION: i64 = 2;
+/// - `3` — flatness and onset flux take a faster, approximate logarithm
+pub const VERSION: i64 = 3;

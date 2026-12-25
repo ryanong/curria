@@ -7,12 +7,13 @@
 use std::path::Path;
 
 use crate::features::frames::FrameSeries;
+use crate::features::harmonic_percussive::HarmonicPercussive;
 use crate::features::intensity::{IntensityCurve, estimate};
 use crate::features::pass::collect_for_probe;
 use crate::features::tempo;
 
 fn curve_of(series: &FrameSeries) -> IntensityCurve {
-    estimate(series, &tempo::estimate(series).onsets)
+    estimate(series, &HarmonicPercussive::of(series), &tempo::estimate(series).onsets)
 }
 
 /// The same frames as if the track were played `gain` times as loud.
@@ -113,7 +114,7 @@ fn intensity_timing() {
         let series = collect_for_probe(path).unwrap();
         let onsets = tempo::estimate(&series).onsets;
         let started = Instant::now();
-        estimate(&series, &onsets);
+        estimate(&series, &HarmonicPercussive::of(&series), &onsets);
         intensity += started.elapsed();
         files += 1;
     }

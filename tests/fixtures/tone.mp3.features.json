@@ -4,8 +4,8 @@
   "beat_confidence": 0.0,
   "tempo_stability": null,
   "onset_rate": 0.16888787,
-  "hpss_ratio": 0.99962693,
-  "attack_sharpness": 0.3077655,
+  "hpss_ratio": 0.9996256,
+  "attack_sharpness": 0.30775473,
   "decay_time": null,
   "lufs": -14.101248,
   "crest_factor": 7.9663553,
@@ -14,11 +14,11 @@
   "key_confidence": 0.53973675,
   "mode": "minor",
   "modulation_count": 0,
-  "spectral_centroid": 629.01263,
+  "spectral_centroid": 629.0128,
   "spectral_rolloff": 1313.5254,
-  "spectral_flatness": 7.9216e-12,
-  "spectral_bandwidth": 380.92108,
+  "spectral_flatness": 9.681991e-12,
+  "spectral_bandwidth": 380.92264,
   "stereo_width": 0.49999955,
   "low_end_energy": 0.06519826,
-  "timbre_jitter": 0.0055754636
+  "timbre_jitter": 0.0055754627
 }

@@ -6,6 +6,7 @@ use curria::{ChangeId, Library};
 
 use super::channel_progress::{CancelFlag, ChannelProgress};
 use super::events::{Event, JobId, JobReport};
+use super::keep_awake::KeepAwake;
 
 /// A long-running operation for the job worker.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -58,7 +59,9 @@ impl JobWorker {
 fn serve(library: &Library, inbox: &flume::Receiver<JobCommand>, events: &flume::Sender<Event>) {
     for JobCommand { job, kind, cancel } in inbox.iter() {
         let progress = ChannelProgress::new(job, events.clone(), cancel.clone());
+        let awake = KeepAwake::start();
         let result = run(library, kind, &progress);
+        drop(awake);
         if events.send(conclude(job, &cancel, result)).is_err() {
             return;
         }

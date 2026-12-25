@@ -1856,6 +1856,7 @@ dependencies = [
  "quick-xml 0.42.0",
  "rayon",
  "rbox",
+ "realfft",
  "rubato",
  "rusqlite",
  "rustfft",

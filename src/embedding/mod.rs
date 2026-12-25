@@ -49,7 +49,8 @@ pub mod repository;
 ///   are decoded, and linear interpolation is replaced by a pinned
 ///   band-limited resampler that no longer folds ultrasonic content into the
 ///   mel band.
-pub const VERSION: i64 = 3;
+/// - `4` — the mel front-end takes a real-input FFT, which rounds differently
+pub const VERSION: i64 = 4;
 
 /// The version recorded on every stored MuQ embedding, separate from
 /// [`VERSION`] so that changing one encoder never recomputes the other's
