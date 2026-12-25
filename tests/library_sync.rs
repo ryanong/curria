@@ -12,14 +12,6 @@ fn test_library() -> Library {
     Library::in_memory().expect("Failed to open in-memory library")
 }
 
-fn temp_db_path(name: &str) -> std::path::PathBuf {
-    let unique = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    std::env::temp_dir().join(format!("curria-sync-test-{name}-{unique}.db"))
-}
-
 fn track(library: &Library, path: &str) -> TrackId {
     let metadata = TrackMetadata {
         path: path.to_string(),
@@ -41,77 +33,6 @@ fn set_event_times(library: &Library, at: &str) {
 }
 
 // ── Schema ──────────────────────────────────────────────────────────────
-
-/// A database whose label log predates sync events: only `seed`, `user` and
-/// `migration` sources, and every event carries a fit.
-fn database_before_sync_events(name: &str) -> std::path::PathBuf {
-    let path = temp_db_path(name);
-    drop(Library::open_with(&path, Default::default()).unwrap());
-    let conn = rusqlite::Connection::open(&path).unwrap();
-    conn.execute_batch(
-        "
-        DROP TABLE schema_migrations;
-        DROP TABLE label_events;
-        CREATE TABLE label_events (
-            id       INTEGER PRIMARY KEY AUTOINCREMENT,
-            track_id INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
-            label    TEXT NOT NULL,
-            fit      INTEGER NOT NULL CHECK(fit BETWEEN 1 AND 5),
-            source   TEXT NOT NULL CHECK(source IN ('seed', 'user', 'migration')),
-            at       TEXT NOT NULL DEFAULT (datetime('now'))
-        );
-        INSERT INTO tracks (path) VALUES ('/music/a.mp3');
-        INSERT INTO track_labels (track_id, label, provenance, fit) VALUES (1, 'flow', 'original', 2);
-        INSERT INTO label_events (track_id, label, fit, source, at) VALUES
-            (1, 'flow', 4, 'migration', '2026-01-01 00:00:00'),
-            (1, 'flow', 4, 'seed',      '2026-01-02 00:00:00'),
-            (1, 'flow', 2, 'user',      '2026-01-03 00:00:00');
-        ",
-    )
-    .unwrap();
-    path
-}
-
-#[test]
-fn opening_an_older_database_keeps_every_label_event() {
-    let path = database_before_sync_events("keep-events");
-
-    let library = Library::open_with(&path, Default::default()).unwrap();
-
-    let events: Vec<(i64, String)> = library
-        .db()
-        .conn()
-        .prepare("SELECT fit, source FROM label_events ORDER BY id")
-        .unwrap()
-        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
-        .unwrap()
-        .collect::<Result<_, _>>()
-        .unwrap();
-    assert_eq!(
-        events,
-        vec![
-            (4, "migration".to_string()),
-            (4, "seed".to_string()),
-            (2, "user".to_string())
-        ]
-    );
-    let _ = std::fs::remove_file(&path);
-}
-
-#[test]
-fn an_older_database_accepts_withdrawals_after_opening() {
-    let path = database_before_sync_events("accept-sync");
-    let library = Library::open_with(&path, Default::default()).unwrap();
-    library.catalog().rate(TrackId(1), "flow", fit(5)).unwrap();
-
-    let withdrawn = library
-        .catalog()
-        .withdraw_positive(TrackId(1), "flow")
-        .unwrap();
-
-    assert!(withdrawn);
-    let _ = std::fs::remove_file(&path);
-}
 
 // ── Withdrawal ──────────────────────────────────────────────────────────
 

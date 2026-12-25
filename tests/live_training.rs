@@ -1,7 +1,6 @@
 //! Updating the model from the user's ratings: quick checks, the models they
 //! replace, and the suggestions that follow.
 
-use std::path::PathBuf;
 use std::sync::Mutex;
 
 use candle_core::Device;
@@ -11,7 +10,6 @@ use curria::embedding::muq_repository::MuqEmbedding;
 use curria::embedding::repository::{ChunkEmbedding, TrackEmbedding};
 use curria::embedding::{MUQ_VERSION, VERSION};
 use curria::features::{self, AudioFeatures};
-use curria::modeling::readiness::Trend;
 use curria::{
     Check, ClassifyOptions, Library, NoProgress, Progress, ReadinessAssessment, TrainOptions,
     TrainingError,
@@ -294,64 +292,6 @@ fn a_full_check_is_stale_once_a_rating_is_newer() {
 
     assert!(!fresh);
     assert!(library.assess_readiness().full_check_is_stale().unwrap());
-}
-
-// ── Migration ───────────────────────────────────────────────────────────
-
-/// A database as the previous version left it, holding one measured model.
-fn database_before_quick_checks() -> PathBuf {
-    let unique = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    let path = std::env::temp_dir().join(format!("curria-before-quick-checks-{unique}.db"));
-    let conn = rusqlite::Connection::open(&path).unwrap();
-    conn.execute_batch(
-        r#"
-        CREATE TABLE models (
-            id INTEGER PRIMARY KEY AUTOINCREMENT, label_map TEXT NOT NULL, weights BLOB NOT NULL,
-            trained_at TEXT NOT NULL DEFAULT (datetime('now')), analyzer_version INTEGER,
-            feature_stats TEXT, thresholds TEXT, feature_layout TEXT, trained_as_of TEXT
-        );
-        CREATE TABLE label_readiness (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            model_id INTEGER NOT NULL REFERENCES models(id) ON DELETE CASCADE,
-            label TEXT NOT NULL, ready INTEGER NOT NULL, verdict TEXT NOT NULL, curve TEXT NOT NULL,
-            measured_at TEXT NOT NULL DEFAULT (datetime('now')), UNIQUE(model_id, label)
-        );
-        INSERT INTO models (id, label_map, weights, trained_as_of)
-        VALUES (7, '["STILL"]', x'00', '2026-12-01 10:00:00');
-        INSERT INTO label_readiness (model_id, label, ready, verdict, curve, measured_at)
-        VALUES (7, 'STILL', 1,
-            '{"label":"STILL","ready":true,"failed_criteria":[],"n_examples":153,"n_labeled":917,
-              "prevalence_baseline":0.167,"recall":0.65,"precision":0.83,
-              "separability":{"loo_agreement":0.7,"centroid_margin":0.6},
-              "threshold":0.3,"trend":"Plateaued","sufficient_count":65}',
-            '{"label_index":0,"label":"STILL","prevalence_baseline":0.167,"test_n_positive":23,"points":[]}',
-            '2026-12-01 10:01:00');
-        "#,
-    )
-    .unwrap();
-    path
-}
-
-#[test]
-fn a_library_from_before_quick_checks_keeps_its_models_and_verdicts() {
-    let path = database_before_quick_checks();
-
-    let library = Library::open_with(&path, Default::default()).unwrap();
-
-    assert_eq!(library.models().latest_id().unwrap(), Some(7));
-    assert_eq!(
-        library.models().last_full_check_as_of().unwrap().as_deref(),
-        Some("2026-12-01 10:00:00")
-    );
-    let verdicts = library.models().readiness(7).unwrap();
-    assert!(verdicts[0].ready);
-    let findings = &library.models().latest_curve_findings().unwrap()["STILL"];
-    assert_eq!(findings.trend, Trend::Plateaued);
-    assert_eq!(findings.sufficient_count, Some(65));
-    assert_eq!(findings.measured_at, "2026-12-01 10:01:00");
 }
 
 #[test]

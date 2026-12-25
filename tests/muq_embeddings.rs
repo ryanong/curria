@@ -118,30 +118,6 @@ fn tracks_with_a_missing_or_stale_embedding_need_one() {
 }
 
 #[test]
-fn opening_a_database_from_before_muq_adds_the_table_and_keeps_clap_rows() {
-    let path = temp_path("before-muq.db");
-    let library = Library::open_with(&path, Default::default()).unwrap();
-    let track = add_track(&library, "/music/a.mp3");
-    store_clap(&library, track);
-    let before = clap_rows(&library);
-    library
-        .db()
-        .conn()
-        .execute_batch("DROP TABLE muq_track_embeddings; DROP TABLE schema_migrations")
-        .unwrap();
-    drop(library);
-
-    let upgraded = Library::open_with(&path, Default::default()).unwrap();
-
-    assert_eq!(clap_rows(&upgraded), before);
-    assert_eq!(
-        upgraded.muq_embeddings().get(track, MUQ_VERSION).unwrap(),
-        None
-    );
-    let _ = std::fs::remove_file(&path);
-}
-
-#[test]
 fn reopening_a_database_keeps_its_muq_embeddings() {
     let path = temp_path("reopen-muq.db");
     let library = Library::open_with(&path, Default::default()).unwrap();

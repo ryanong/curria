@@ -108,23 +108,6 @@ fn a_deleted_set_is_gone_and_its_songs_stay_in_the_library() {
     assert_eq!(tracks, 1);
 }
 
-#[test]
-fn a_library_from_before_sets_opens_with_none() {
-    let path = temp_db("before-sets");
-    let library = Library::open_with(&path, Default::default()).unwrap();
-    library
-        .db()
-        .conn()
-        .execute_batch("DROP TABLE set_songs; DROP TABLE set_sections; DROP TABLE sets; DROP TABLE schema_migrations;")
-        .unwrap();
-    drop(library);
-
-    let upgraded = Library::open_with(&path, Default::default()).unwrap();
-
-    assert!(upgraded.sets().list().unwrap().is_empty());
-    let _ = std::fs::remove_file(&path);
-}
-
 /// A library whose home is a folder of songs `a`..`d` and playlist files.
 fn library_at_home(name: &str) -> (std::path::PathBuf, Library) {
     let root = temp_db(name).with_extension("home");
@@ -189,34 +172,6 @@ fn a_set_song_gone_from_the_home_is_left_out_and_named() {
 
     assert_eq!(members(&root, "Friday"), ["a.mp3"]);
     assert!(report.written[0].left_out[0].contains('b'));
-}
-
-#[test]
-fn a_library_from_when_sets_were_journeys_keeps_its_sets() {
-    let path = temp_db("journey-tables");
-    let library = Library::open_with(&path, Default::default()).unwrap();
-    let song = add_track(&library, "/music/a.mp3");
-    let mut set = library.create_set("Sunday Wave").unwrap();
-    set.place(song, Place::new(1, 0)).unwrap();
-    library.save_set(&set).unwrap();
-    library
-        .db()
-        .conn()
-        .execute_batch(
-            "ALTER TABLE set_sections RENAME COLUMN set_id TO journey_id;
-             ALTER TABLE set_songs RENAME COLUMN set_id TO journey_id;
-             ALTER TABLE set_sections RENAME TO journey_sections;
-             ALTER TABLE set_songs RENAME TO journey_songs;
-             ALTER TABLE sets RENAME TO journeys;
-             DROP TABLE schema_migrations;",
-        )
-        .unwrap();
-    drop(library);
-
-    let upgraded = Library::open_with(&path, Default::default()).unwrap();
-
-    assert_eq!(upgraded.sets().open(set.id).unwrap(), set);
-    let _ = std::fs::remove_file(&path);
 }
 
 #[test]

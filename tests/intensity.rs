@@ -50,32 +50,6 @@ fn feature_row(library: &Library) -> (String, i64, String) {
 }
 
 #[test]
-fn a_library_from_before_intensity_opens_and_reports_no_curves() {
-    let path =
-        std::env::temp_dir().join(format!("curria-before-intensity-{}.db", std::process::id()));
-    let _ = std::fs::remove_file(&path);
-    let library = Library::open_with(&path, Default::default()).unwrap();
-    let track = add_track(&library, "/music/a.mp3");
-    library
-        .db()
-        .conn()
-        .execute_batch("DROP TABLE intensity_curves; DROP TABLE schema_migrations")
-        .unwrap();
-    drop(library);
-
-    let upgraded = Library::open_with(&path, Default::default()).unwrap();
-
-    assert!(
-        upgraded
-            .intensity()
-            .for_tracks(&[track])
-            .unwrap()
-            .is_empty()
-    );
-    let _ = std::fs::remove_file(&path);
-}
-
-#[test]
 fn a_batch_returns_each_tracks_curve_and_leaves_out_tracks_without_one() {
     let library = Library::in_memory().unwrap();
     let calm = add_track(&library, "/music/calm.mp3");

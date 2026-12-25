@@ -1,270 +1,64 @@
-//! The schema, as an ordered list of migrations, each run once.
+//! The schema: `schema.sql` for new libraries, migrations for existing ones.
 //!
-//! A library records every migration it has applied in `schema_migrations`.
-//! Opening it runs the ones it has not recorded, in version order, each in
-//! its own transaction with its record. Migrations live one per file, named
-//! `<version>_<name>.rs`, with a `YYYYMMDDHHMM` version so changes made in
-//! parallel do not collide. A migration is never edited once shipped: add a
-//! new one instead.
+//! A new library is built from `schema.sql` and records every migration it
+//! includes. An existing library records each migration it has applied in
+//! `schema_migrations`; opening it runs the ones it has not recorded, in
+//! version order, each in its own transaction with its record. Migrations
+//! live one per file, named `<version>_<name>.rs`, with a `YYYYMMDDHHMM`
+//! version so changes made in parallel do not collide. A migration is never
+//! edited once shipped: add a new one, then regenerate `schema.sql` with
+//! `UPDATE_SCHEMA=1 cargo test --lib schema_file`.
+//!
+//! The history before 202612250001 was squashed into `schema.sql`; libraries
+//! from before that point that had not applied all of it can't be opened.
 
 use anyhow::{Context, Result, bail};
 use rusqlite::{Connection, params};
 use std::collections::BTreeSet;
 
-pub(crate) mod helpers;
+use crate::infra::schema::SCHEMA;
 
-#[path = "202612190001_add_extended_tag_columns.rs"]
-mod add_extended_tag_columns;
-#[path = "202612190015_add_home_identity_columns.rs"]
-mod add_home_identity_columns;
-#[path = "202612201000_add_home_read_counts.rs"]
-mod add_home_read_counts;
-#[path = "202612190020_add_home_read_time.rs"]
-mod add_home_read_time;
-#[path = "202612190004_add_model_decision_columns.rs"]
-mod add_model_decision_columns;
-#[path = "202612190002_add_model_provenance_columns.rs"]
-mod add_model_provenance_columns;
-#[path = "202612190003_add_provisional_label_column.rs"]
-mod add_provisional_label_column;
-#[path = "202612190009_add_stillness_columns.rs"]
-mod add_stillness_columns;
-#[path = "202612250001_add_training_playlist_joined.rs"]
-mod add_training_playlist_joined;
-#[path = "202612190019_allow_quick_checks.rs"]
-mod allow_quick_checks;
-#[path = "202612190016_allow_sync_label_events.rs"]
-mod allow_sync_label_events;
-#[path = "202612190013_convert_legacy_labels.rs"]
-mod convert_legacy_labels;
-#[path = "202612190007_create_audio_features_table.rs"]
-mod create_audio_features_table;
-#[path = "202612190011_create_audit_subset_table.rs"]
-mod create_audit_subset_table;
-#[path = "202612190000_create_core_tables.rs"]
-mod create_core_tables;
-#[path = "202612190006_create_embedding_tables.rs"]
-mod create_embedding_tables;
-#[path = "202612190014_create_home_tables.rs"]
-mod create_home_tables;
-#[path = "202612191800_create_ignored_genres_table.rs"]
-mod create_ignored_genres_table;
-#[path = "202612190018_create_intensity_curve_table.rs"]
-mod create_intensity_curve_table;
-#[path = "202612190010_create_label_readiness_table.rs"]
-mod create_label_readiness_table;
-#[path = "202612190012_create_label_score_table.rs"]
-mod create_label_score_table;
-#[path = "202612190017_create_muq_embedding_table.rs"]
-mod create_muq_embedding_table;
-#[path = "202612191801_create_pending_genre_writes_table.rs"]
-mod create_pending_genre_writes_table;
-#[path = "202612191900_create_playlist_reviews_table.rs"]
-mod create_playlist_reviews_table;
-#[path = "202612191802_create_retired_tags_table.rs"]
-mod create_retired_tags_table;
-#[path = "202612190023_create_set_tables.rs"]
-mod create_set_tables;
-#[path = "202612191700_create_sound_tag_tables.rs"]
-mod create_sound_tag_tables;
-#[path = "202612190008_create_tempo_reference_table.rs"]
-mod create_tempo_reference_table;
-#[path = "202612190021_create_waiting_changes_table.rs"]
-mod create_waiting_changes_table;
-#[path = "202612250000_create_watched_folders_table.rs"]
-mod create_watched_folders_table;
-#[path = "202612190005_drop_legacy_embeddings.rs"]
-mod drop_legacy_embeddings;
-#[path = "202612190022_rename_journey_tables.rs"]
-mod rename_journey_tables;
+#[cfg(any(test, feature = "lab"))]
+pub(crate) mod helpers;
 
 type Run = fn(&Connection, &mut Vec<String>) -> Result<()>;
 
-/// One schema change. `run` returns notices for the user through its list.
 pub struct Migration {
     pub version: i64,
     pub name: &'static str,
     run: Run,
 }
 
-/// Every migration, in version order.
-///
-/// The baseline, up to and including `create_set_tables`, ran on every open
-/// before versions were recorded, so it must stay safe to re-run: a library
-/// from before then runs it once more. Migrations after it need not be.
-pub const MIGRATIONS: &[Migration] = &[
-    Migration {
-        version: 202612190000,
-        name: "create_core_tables",
-        run: create_core_tables::run,
-    },
-    Migration {
-        version: 202612190001,
-        name: "add_extended_tag_columns",
-        run: add_extended_tag_columns::run,
-    },
-    Migration {
-        version: 202612190002,
-        name: "add_model_provenance_columns",
-        run: add_model_provenance_columns::run,
-    },
-    Migration {
-        version: 202612190003,
-        name: "add_provisional_label_column",
-        run: add_provisional_label_column::run,
-    },
-    Migration {
-        version: 202612190004,
-        name: "add_model_decision_columns",
-        run: add_model_decision_columns::run,
-    },
-    Migration {
-        version: 202612190005,
-        name: "drop_legacy_embeddings",
-        run: drop_legacy_embeddings::run,
-    },
-    Migration {
-        version: 202612190006,
-        name: "create_embedding_tables",
-        run: create_embedding_tables::run,
-    },
-    Migration {
-        version: 202612190007,
-        name: "create_audio_features_table",
-        run: create_audio_features_table::run,
-    },
-    Migration {
-        version: 202612190008,
-        name: "create_tempo_reference_table",
-        run: create_tempo_reference_table::run,
-    },
-    Migration {
-        version: 202612190009,
-        name: "add_stillness_columns",
-        run: add_stillness_columns::run,
-    },
-    Migration {
-        version: 202612190010,
-        name: "create_label_readiness_table",
-        run: create_label_readiness_table::run,
-    },
-    Migration {
-        version: 202612190011,
-        name: "create_audit_subset_table",
-        run: create_audit_subset_table::run,
-    },
-    Migration {
-        version: 202612190012,
-        name: "create_label_score_table",
-        run: create_label_score_table::run,
-    },
-    Migration {
-        version: 202612190013,
-        name: "convert_legacy_labels",
-        run: convert_legacy_labels::run,
-    },
-    Migration {
-        version: 202612190014,
-        name: "create_home_tables",
-        run: create_home_tables::run,
-    },
-    Migration {
-        version: 202612190015,
-        name: "add_home_identity_columns",
-        run: add_home_identity_columns::run,
-    },
-    Migration {
-        version: 202612190016,
-        name: "allow_sync_label_events",
-        run: allow_sync_label_events::run,
-    },
-    Migration {
-        version: 202612190017,
-        name: "create_muq_embedding_table",
-        run: create_muq_embedding_table::run,
-    },
-    Migration {
-        version: 202612190018,
-        name: "create_intensity_curve_table",
-        run: create_intensity_curve_table::run,
-    },
-    Migration {
-        version: 202612190019,
-        name: "allow_quick_checks",
-        run: allow_quick_checks::run,
-    },
-    Migration {
-        version: 202612190020,
-        name: "add_home_read_time",
-        run: add_home_read_time::run,
-    },
-    Migration {
-        version: 202612190021,
-        name: "create_waiting_changes_table",
-        run: create_waiting_changes_table::run,
-    },
-    Migration {
-        version: 202612190022,
-        name: "rename_journey_tables",
-        run: rename_journey_tables::run,
-    },
-    Migration {
-        version: 202612190023,
-        name: "create_set_tables",
-        run: create_set_tables::run,
-    },
-    // End of the idempotent baseline. New migrations go below.
-    Migration {
-        version: 202612191700,
-        name: "create_sound_tag_tables",
-        run: create_sound_tag_tables::run,
-    },
-    Migration {
-        version: 202612191800,
-        name: "create_ignored_genres_table",
-        run: create_ignored_genres_table::run,
-    },
-    Migration {
-        version: 202612191801,
-        name: "create_pending_genre_writes_table",
-        run: create_pending_genre_writes_table::run,
-    },
-    Migration {
-        version: 202612191802,
-        name: "create_retired_tags_table",
-        run: create_retired_tags_table::run,
-    },
-    Migration {
-        version: 202612191900,
-        name: "create_playlist_reviews_table",
-        run: create_playlist_reviews_table::run,
-    },
-    Migration {
-        version: 202612201000,
-        name: "add_home_read_counts",
-        run: add_home_read_counts::run,
-    },
-    Migration {
-        version: 202612250000,
-        name: "create_watched_folders_table",
-        run: create_watched_folders_table::run,
-    },
-    Migration {
-        version: 202612250001,
-        name: "add_training_playlist_joined",
-        run: add_training_playlist_joined::run,
-    },
+/// Migrations added since the squash, in version order. A new library gets
+/// them from `schema.sql`; an existing one runs those it has not recorded.
+pub const MIGRATIONS: &[Migration] = &[];
+
+/// The migrations folded into `schema.sql` when the history was squashed. A
+/// library that recorded all of them is at the squash point.
+const SQUASHED: &[i64] = &[
+    202612190000, 202612190001, 202612190002, 202612190003, 202612190004,
+    202612190005, 202612190006, 202612190007, 202612190008, 202612190009,
+    202612190010, 202612190011, 202612190012, 202612190013, 202612190014,
+    202612190015, 202612190016, 202612190017, 202612190018, 202612190019,
+    202612190020, 202612190021, 202612190022, 202612190023, 202612191700,
+    202612191800, 202612191801, 202612191802, 202612191900, 202612201000,
+    202612250000, 202612250001,
 ];
 
-/// Bring the schema up to date. Returns any notices a migration produced.
+/// Bring a library's schema up to date, returning messages the migrations
+/// produced for the caller to show.
 pub fn run(conn: &Connection) -> Result<Vec<String>> {
-    run_migrations(conn, MIGRATIONS)
+    run_migrations(conn, SCHEMA, MIGRATIONS)
 }
 
-fn run_migrations(conn: &Connection, migrations: &[Migration]) -> Result<Vec<String>> {
+fn run_migrations(conn: &Connection, schema: &str, migrations: &[Migration]) -> Result<Vec<String>> {
     check_order(migrations)?;
+    if is_empty(conn)? {
+        load_schema(conn, schema, migrations)?;
+    }
     create_schema_migrations(conn)?;
     let applied = applied_versions(conn)?;
+    refuse_from_before_the_squash(&applied)?;
     refuse_unknown_versions(&applied, migrations)?;
 
     let mut notices = Vec::new();
@@ -291,6 +85,34 @@ fn check_order(migrations: &[Migration]) -> Result<()> {
     Ok(())
 }
 
+/// Whether the database holds no tables at all: a library not made yet.
+fn is_empty(conn: &Connection) -> Result<bool> {
+    let objects: i64 = conn.query_row(
+        "SELECT count(*) FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'",
+        [],
+        |row| row.get(0),
+    )?;
+    Ok(objects == 0)
+}
+
+/// Build a new library from the schema file, recording every migration it
+/// already includes. All or nothing.
+fn load_schema(conn: &Connection, schema: &str, migrations: &[Migration]) -> Result<()> {
+    let transaction = conn.unchecked_transaction()?;
+    transaction
+        .execute_batch(schema)
+        .context("Failed to create the library from schema.sql")?;
+    create_schema_migrations(&transaction)?;
+    let included = SQUASHED.iter().copied().chain(migrations.iter().map(|m| m.version));
+    for version in included {
+        transaction.execute(
+            "INSERT INTO schema_migrations (version) VALUES (?1)",
+            params![version],
+        )?;
+    }
+    Ok(transaction.commit()?)
+}
+
 fn create_schema_migrations(conn: &Connection) -> Result<()> {
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -309,8 +131,22 @@ fn applied_versions(conn: &Connection) -> Result<BTreeSet<i64>> {
     Ok(versions)
 }
 
+fn refuse_from_before_the_squash(applied: &BTreeSet<i64>) -> Result<()> {
+    if SQUASHED.iter().all(|version| applied.contains(version)) {
+        return Ok(());
+    }
+    bail!(
+        "This library is from before curria's schema was squashed, and this version \
+         can't open it."
+    )
+}
+
 fn refuse_unknown_versions(applied: &BTreeSet<i64>, migrations: &[Migration]) -> Result<()> {
-    let known: BTreeSet<i64> = migrations.iter().map(|m| m.version).collect();
+    let known: BTreeSet<i64> = SQUASHED
+        .iter()
+        .copied()
+        .chain(migrations.iter().map(|m| m.version))
+        .collect();
     if let Some(unknown) = applied.difference(&known).next() {
         bail!(
             "This library was written by a newer curria (it has schema migration {unknown}, \
@@ -342,6 +178,8 @@ fn apply(conn: &Connection, migration: &Migration, notices: &mut Vec<String>) ->
 mod tests {
     use super::*;
     use helpers::table_exists;
+
+    const BASE: &str = "CREATE TABLE base (id INTEGER);";
 
     fn create_a(conn: &Connection, _: &mut Vec<String>) -> Result<()> {
         conn.execute_batch("CREATE TABLE a (id INTEGER);")?;
@@ -375,52 +213,128 @@ mod tests {
         run: create_c_then_fail,
     };
 
-    fn recorded(conn: &Connection) -> Vec<i64> {
-        applied_versions(conn).unwrap().into_iter().collect()
+    fn recorded_since_the_squash(conn: &Connection) -> Vec<i64> {
+        applied_versions(conn)
+            .unwrap()
+            .into_iter()
+            .filter(|version| !SQUASHED.contains(version))
+            .collect()
+    }
+
+    fn library_at_the_squash() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        run_migrations(&conn, BASE, &[]).unwrap();
+        conn
+    }
+
+    #[test]
+    fn a_new_library_is_built_from_the_schema_without_running_migrations() {
+        let conn = Connection::open_in_memory().unwrap();
+
+        let notices = run_migrations(&conn, BASE, &[A, B]).unwrap();
+
+        assert!(notices.is_empty());
+        assert!(table_exists(&conn, "base").unwrap());
+        assert!(!table_exists(&conn, "b").unwrap());
+        assert_eq!(recorded_since_the_squash(&conn), vec![1, 2]);
+        assert_eq!(applied_versions(&conn).unwrap().len(), SQUASHED.len() + 2);
+    }
+
+    #[test]
+    fn a_failed_load_leaves_no_tables() {
+        let conn = Connection::open_in_memory().unwrap();
+
+        let error = run_migrations(&conn, "CREATE TABLE ok (id); NOT SQL;", &[]).unwrap_err();
+
+        assert!(format!("{error:#}").contains("schema.sql"));
+        assert!(is_empty(&conn).unwrap());
     }
 
     #[test]
     fn runs_only_pending_migrations() {
-        let conn = Connection::open_in_memory().unwrap();
-        run_migrations(&conn, &[A]).unwrap();
+        let conn = library_at_the_squash();
+        run_migrations(&conn, BASE, &[A]).unwrap();
 
-        let notices = run_migrations(&conn, &[A, B]).unwrap();
+        let notices = run_migrations(&conn, BASE, &[A, B]).unwrap();
 
         assert_eq!(notices, vec!["made b".to_string()]);
-        assert_eq!(recorded(&conn), vec![1, 2]);
+        assert_eq!(recorded_since_the_squash(&conn), vec![1, 2]);
     }
 
     #[test]
     fn skips_recorded_migrations() {
-        let conn = Connection::open_in_memory().unwrap();
-        run_migrations(&conn, &[A, B]).unwrap();
+        let conn = library_at_the_squash();
+        run_migrations(&conn, BASE, &[A, B]).unwrap();
 
-        let notices = run_migrations(&conn, &[A, B]).unwrap();
+        let notices = run_migrations(&conn, BASE, &[A, B]).unwrap();
 
         assert!(notices.is_empty());
     }
 
     #[test]
     fn failed_migration_leaves_nothing_and_names_itself() {
-        let conn = Connection::open_in_memory().unwrap();
+        let conn = library_at_the_squash();
 
-        let error = run_migrations(&conn, &[A, C]).unwrap_err();
+        let error = run_migrations(&conn, BASE, &[A, C]).unwrap_err();
 
         assert!(format!("{error:#}").contains("create_c_then_fail"));
         assert!(!table_exists(&conn, "c").unwrap());
-        assert_eq!(recorded(&conn), vec![1]);
+        assert_eq!(recorded_since_the_squash(&conn), vec![1]);
     }
 
     #[test]
     fn refuses_a_library_from_a_newer_curria_without_changing_it() {
-        let conn = Connection::open_in_memory().unwrap();
-        run_migrations(&conn, &[A, B]).unwrap();
+        let conn = library_at_the_squash();
+        run_migrations(&conn, BASE, &[A, B]).unwrap();
 
-        let error = run_migrations(&conn, &[A, C]).unwrap_err();
+        let error = run_migrations(&conn, BASE, &[A, C]).unwrap_err();
 
         assert!(error.to_string().contains("newer curria"));
         assert!(!table_exists(&conn, "c").unwrap());
-        assert_eq!(recorded(&conn), vec![1, 2]);
+        assert_eq!(recorded_since_the_squash(&conn), vec![1, 2]);
+    }
+
+    #[test]
+    fn a_library_at_the_squash_opens_with_its_data() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(SQUASH_POINT).unwrap();
+        conn.execute_batch("INSERT INTO tracks (path) VALUES ('/song.m4a');").unwrap();
+        create_schema_migrations(&conn).unwrap();
+        for version in SQUASHED {
+            conn.execute("INSERT INTO schema_migrations (version) VALUES (?1)", [version])
+                .unwrap();
+        }
+
+        run_migrations(&conn, SCHEMA, MIGRATIONS).unwrap();
+
+        let path: String = conn.query_row("SELECT path FROM tracks", [], |row| row.get(0)).unwrap();
+        assert_eq!(path, "/song.m4a");
+    }
+
+    #[test]
+    fn refuses_a_library_from_before_versioned_migrations_without_changing_it() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("CREATE TABLE tracks (id INTEGER);").unwrap();
+
+        let error = run_migrations(&conn, SCHEMA, MIGRATIONS).unwrap_err();
+
+        assert!(error.to_string().contains("before curria's schema was squashed"));
+        assert!(!table_exists(&conn, "labels").unwrap());
+    }
+
+    #[test]
+    fn refuses_a_library_that_applied_only_part_of_the_squashed_history() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("CREATE TABLE tracks (id INTEGER);").unwrap();
+        create_schema_migrations(&conn).unwrap();
+        for version in &SQUASHED[..SQUASHED.len() / 2] {
+            conn.execute("INSERT INTO schema_migrations (version) VALUES (?1)", [version])
+                .unwrap();
+        }
+
+        let error = run_migrations(&conn, SCHEMA, MIGRATIONS).unwrap_err();
+
+        assert!(error.to_string().contains("before curria's schema was squashed"));
     }
 
     #[test]
@@ -433,5 +347,54 @@ mod tests {
     #[test]
     fn migration_versions_are_unique_and_ascending() {
         check_order(MIGRATIONS).unwrap();
+    }
+
+    /// The library's structure at the squash, frozen.
+    const SQUASH_POINT: &str = include_str!("squash_point.sql");
+
+    /// `schema.sql` must be the squash point with every later migration
+    /// applied. `UPDATE_SCHEMA=1` rewrites it.
+    #[test]
+    fn schema_file_matches_the_migrations() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(SQUASH_POINT).unwrap();
+        create_schema_migrations(&conn).unwrap();
+        for version in SQUASHED {
+            conn.execute("INSERT INTO schema_migrations (version) VALUES (?1)", [version])
+                .unwrap();
+        }
+        run_migrations(&conn, SCHEMA, MIGRATIONS).unwrap();
+        let migrated = crate::infra::schema::dump(&conn).unwrap();
+
+        if std::env::var("UPDATE_SCHEMA").is_ok() {
+            std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/src/infra/schema.sql"), &migrated)
+                .unwrap();
+            return;
+        }
+        assert!(
+            migrated == SCHEMA,
+            "schema.sql is out of date: run UPDATE_SCHEMA=1 cargo test --lib schema_file"
+        );
+    }
+
+    #[test]
+    fn new_and_upgraded_libraries_agree() {
+        let new = Connection::open_in_memory().unwrap();
+        run(&new).unwrap();
+        let upgraded = Connection::open_in_memory().unwrap();
+        upgraded.execute_batch(SQUASH_POINT).unwrap();
+        create_schema_migrations(&upgraded).unwrap();
+        for version in SQUASHED {
+            upgraded
+                .execute("INSERT INTO schema_migrations (version) VALUES (?1)", [version])
+                .unwrap();
+        }
+        run(&upgraded).unwrap();
+
+        assert_eq!(
+            crate::infra::schema::dump(&new).unwrap(),
+            crate::infra::schema::dump(&upgraded).unwrap()
+        );
+        assert_eq!(applied_versions(&new).unwrap(), applied_versions(&upgraded).unwrap());
     }
 }

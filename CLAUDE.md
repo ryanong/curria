@@ -26,5 +26,5 @@
 
 ## Gotchas
 - Song length is `track.source.duration_secs`.
-- Migrations: one file per migration in `src/infra/migrations/`, registered in `mod.rs` in version order.
+- Schema: `src/infra/schema.sql` is the current schema; new libraries are built from it. A migration is one file in `src/infra/migrations/`, registered in `mod.rs` in version order; then run `UPDATE_SCHEMA=1 cargo test --lib schema_file` and commit `schema.sql` with it.
 - In the GUI, `cx.new` and `focus_handle` need `AppContext as _` and `Focusable as _` from gpui_kit.

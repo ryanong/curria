@@ -87,8 +87,7 @@ objc2-foundation = { version = "0.3", optional = true, default-features = false,
 objc2-itunes-library = { version = "0.3", optional = true, default-features = false, features = ["std", "ITLibrary", "ITLibAlbum", "ITLibArtist", "ITLibMediaEntity", "ITLibMediaItem", "ITLibPlaylist"] }
 
 [dev-dependencies]
-# Used by the schema-migration test to create a database in the *previous*
-# schema shape before opening it through `Store`.
+# Lets tests read and shape library rows directly.
 rusqlite = { version = "0.40", features = ["bundled"] }
 # `getrusage`, so `examples/profile_ingest.rs` can report CPU time next to
 # wall time and make each phase's average parallelism visible.

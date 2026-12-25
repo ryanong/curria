@@ -8,3 +8,4 @@ pub(crate) mod migrations;
 pub mod paths;
 pub mod progress;
 pub mod readiness_setting;
+pub(crate) mod schema;
