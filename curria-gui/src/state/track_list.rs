@@ -1,5 +1,5 @@
 use super::counts::{counted, songs};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
 
 use curria::ListedTrack;
@@ -7,12 +7,37 @@ use curria::catalog::TrackId;
 
 use crate::workers::RequestId;
 
-/// Every track in the library, and the subset the label filter shows.
+/// Which songs the Filters menu keeps, beside the tag filter.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum SongFilter {
+    #[default]
+    Every,
+    /// No personal tag the song belongs to, fully or partly, or is suggested for.
+    Untagged,
+    NotInASet,
+}
+
+impl SongFilter {
+    pub const ALL: [SongFilter; 3] = [Self::Every, Self::Untagged, Self::NotInASet];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Every => "Every song",
+            Self::Untagged => "Untagged",
+            Self::NotInASet => "Not in a set",
+        }
+    }
+}
+
+/// Every track in the library, and the subset the filters show.
 #[derive(Default)]
 pub struct TrackList {
     request: Option<RequestId>,
     all: Arc<Vec<ListedTrack>>,
     label_filter: Option<String>,
+    song_filter: SongFilter,
+    /// The songs in any set, for the Not in a set filter.
+    in_sets: HashSet<TrackId>,
     shown: Arc<Vec<ListedTrack>>,
 }
 
@@ -39,22 +64,57 @@ impl TrackList {
         self.label_filter.as_deref()
     }
 
+    pub fn filter_songs(&mut self, filter: SongFilter) {
+        self.song_filter = filter;
+        self.refilter();
+    }
+
+    pub fn song_filter(&self) -> SongFilter {
+        self.song_filter
+    }
+
+    /// Keep the songs in sets current; refilters only when they changed.
+    pub fn songs_in_sets(&mut self, songs: HashSet<TrackId>) {
+        if self.in_sets == songs {
+            return;
+        }
+        self.in_sets = songs;
+        self.refilter();
+    }
+
     pub fn shown(&self) -> &Arc<Vec<ListedTrack>> {
         &self.shown
     }
 
-    /// `tracks` without those the tag filter hides, in the same order.
+    /// `tracks` without those the filters hide, in the same order.
     pub fn within_filter(&self, tracks: &Arc<Vec<ListedTrack>>) -> Arc<Vec<ListedTrack>> {
-        let Some(label) = &self.label_filter else {
+        if self.label_filter.is_none() && self.song_filter == SongFilter::Every {
             return tracks.clone();
-        };
+        }
         Arc::new(
             tracks
                 .iter()
-                .filter(|listed| carries(listed, label))
+                .filter(|listed| self.keeps(listed))
                 .cloned()
                 .collect(),
         )
+    }
+
+    /// Whether the filters show this song.
+    pub fn keeps(&self, listed: &ListedTrack) -> bool {
+        let tagged = self
+            .label_filter
+            .as_ref()
+            .is_none_or(|label| carries(listed, label));
+        tagged && self.keeps_by_song_filter(listed)
+    }
+
+    fn keeps_by_song_filter(&self, listed: &ListedTrack) -> bool {
+        match self.song_filter {
+            SongFilter::Every => true,
+            SongFilter::Untagged => !listed.labels.iter().any(|label| label.belongs()),
+            SongFilter::NotInASet => !self.in_sets.contains(&listed.track.id()),
+        }
     }
 
     pub fn all(&self) -> &[ListedTrack] {
@@ -103,16 +163,7 @@ impl TrackList {
     }
 
     fn refilter(&mut self) {
-        self.shown = match &self.label_filter {
-            None => self.all.clone(),
-            Some(label) => Arc::new(
-                self.all
-                    .iter()
-                    .filter(|listed| carries(listed, label))
-                    .cloned()
-                    .collect(),
-            ),
-        };
+        self.shown = self.within_filter(&self.all.clone());
     }
 }
 
@@ -179,6 +230,40 @@ mod tests {
             .collect();
 
         assert_eq!(shown, vec![TrackId(3), TrackId(1)]);
+    }
+
+    #[test]
+    fn untagged_keeps_songs_that_belong_to_no_personal_tag() {
+        use crate::state::test_tracks::{with_fit, with_suggestion};
+        let mut list = TrackList::default();
+        list.awaiting(RequestId(1));
+        list.receive(
+            RequestId(1),
+            vec![
+                with_fit(listed(1, &[]), "STILL", 4),
+                with_fit(listed(2, &[]), "STILL", 1),
+                with_suggestion(listed(3, &[]), "STILL"),
+                listed(4, &[]),
+            ],
+        );
+
+        list.filter_songs(SongFilter::Untagged);
+
+        let shown: Vec<_> = list.shown().iter().map(|l| l.track.id()).collect();
+        assert_eq!(shown, vec![TrackId(2), TrackId(4)]);
+    }
+
+    #[test]
+    fn not_in_a_set_leaves_out_songs_in_any_set() {
+        let mut list = TrackList::default();
+        list.awaiting(RequestId(1));
+        list.receive(RequestId(1), vec![listed(1, &[]), listed(2, &[])]);
+        list.songs_in_sets(HashSet::from([TrackId(1)]));
+
+        list.filter_songs(SongFilter::NotInASet);
+
+        let shown: Vec<_> = list.shown().iter().map(|l| l.track.id()).collect();
+        assert_eq!(shown, vec![TrackId(2)]);
     }
 
     #[test]

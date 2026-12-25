@@ -11,6 +11,7 @@ mod import_review;
 mod job_status;
 mod learning;
 mod model_download;
+mod names;
 mod navigation;
 mod new_songs;
 mod next_songs;
@@ -69,7 +70,9 @@ pub use player::{Loaded, Player, position_of_click};
 pub use playlists::Playlists;
 pub use review_action::{KeyPress, ReviewAction};
 pub use reviewed_song::{ReviewedSong, Standing};
-pub use search::Search;
+pub use names::{NameRow, NamedSong, fit_words, set_size_words};
+pub use search::{Scope, Search};
+pub use search_reasons::{LeftOut, without_unwanted};
 pub use selection::SoundSwitch;
 pub use set_panel::{Landing, SetPanel};
 pub use set_view::{Moment, SectionView, SetSong, SetView, SongName, TagRun};
@@ -84,7 +87,7 @@ pub use tag_standing::{NextStep, SongCount, TagStanding, TagStatus};
 pub use teach_key::TeachAction;
 pub use teach_run::{SONGS_PER_RUN, TeachRun, Verdict};
 pub use teaching_playlists::{NewTeacher, Teacher, TeacherChange};
-pub use track_list::TrackList;
+pub use track_list::{SongFilter, TrackList};
 pub use track_row::{RowTag, SHAPE_PARTS, Suggestion, TrackRow};
 pub use update_steps::{StepRow, StepState};
 
@@ -109,6 +112,10 @@ pub struct LibraryState {
     tracks: TrackList,
     search: Search,
     shown: Arc<Vec<ListedTrack>>,
+    /// Every song's and set's name, folded for name search.
+    names: names::NameIndex,
+    /// The name matches the list shows, within the filters.
+    name_rows: Vec<NameRow>,
     tag_colours: TagColours,
     ignored_genres: Vec<String>,
     player: Player,
@@ -158,6 +165,8 @@ impl LibraryState {
             tracks: TrackList::default(),
             search: Search::default(),
             shown: Arc::default(),
+            names: names::NameIndex::default(),
+            name_rows: Vec::new(),
             tag_colours: TagColours::default(),
             ignored_genres: Vec::new(),
             player: Player::default(),
@@ -198,6 +207,11 @@ impl LibraryState {
     /// otherwise the library, in both cases within the tag filter.
     pub fn shown_tracks(&self) -> Arc<Vec<ListedTrack>> {
         self.shown.clone()
+    }
+
+    /// The search's name matches, best first, within the filters.
+    pub fn name_rows(&self) -> &[NameRow] {
+        &self.name_rows
     }
 
     pub fn navigation(&self) -> &Navigation {
@@ -275,6 +289,16 @@ impl LibraryState {
         self.rebuild_shown();
     }
 
+    pub fn filter_songs(&mut self, filter: SongFilter) {
+        self.tracks.filter_songs(filter);
+        self.rebuild_shown();
+    }
+
+    /// Show names, sounds or both; nothing is searched again.
+    pub fn choose_scope(&mut self, scope: Scope) {
+        self.search.choose_scope(scope);
+    }
+
     // ── Sounds ──────────────────────────────────────────────────────────
 
     pub fn sounds(&self) -> &Sounds {
@@ -331,6 +355,21 @@ impl LibraryState {
         }
     }
 
+    /// Match names as the query is typed; sounds wait for Enter. An empty
+    /// query clears the search.
+    pub fn type_query(&mut self, query: String) {
+        let query = query.trim().to_string();
+        if query.is_empty() {
+            return self.clear_search();
+        }
+        if query == self.search.query() {
+            return;
+        }
+        self.search.typed(query);
+        self.match_names();
+        self.rebuild_shown();
+    }
+
     /// Search within the label filter; an empty query clears the search.
     pub fn search_for(&mut self, query: String) {
         let query = query.trim().to_string();
@@ -341,6 +380,7 @@ impl LibraryState {
         let request = self.take_request_id();
         let label = self.tracks.label_filter().map(str::to_string);
         self.search.awaiting(request, query.clone());
+        self.match_names();
         self.rebuild_shown();
         self.queries.send(QueryCommand::Search {
             request,
@@ -506,9 +546,14 @@ impl LibraryState {
 
     pub fn apply(&mut self, event: Event) {
         match event {
-            Event::Tracks { request, tracks } => self.tracks.receive(request, tracks),
+            Event::Tracks { request, tracks } => {
+                self.tracks.receive(request, tracks);
+                self.names.fold_songs(self.tracks.all());
+                self.match_names();
+            }
             Event::SearchResults { request, report } => {
-                self.search.receive(request, report, &self.tracks)
+                self.search.receive(request, report, &self.tracks);
+                self.match_names();
             }
             Event::ClosestSongs {
                 request,
@@ -686,7 +731,45 @@ impl LibraryState {
         }
     }
 
+    fn match_names(&mut self) {
+        let sound_tags = self.sounds.saved_terms();
+        self.search
+            .match_names(&self.names, &self.tracks, &sound_tags);
+    }
+
+    /// Every song in a set: the open set as it is now, others as last read.
+    fn songs_in_sets(&self) -> std::collections::HashSet<TrackId> {
+        let open = self.set.set();
+        let others = self
+            .set
+            .entries()
+            .iter()
+            .filter(|entry| Some(entry.id) != open.map(|set| set.id))
+            .flat_map(|entry| entry.songs.iter().copied());
+        others
+            .chain(open.into_iter().flat_map(|set| set.songs()))
+            .collect()
+    }
+
+    fn rebuild_name_rows(&mut self) {
+        let beside = self.set.set().filter(|_| matches!(self.navigation.current(), Area::Set(_)));
+        let fit = |song| self.suggestion_fit(song);
+        let beside = beside.map(|set| names::BesideSet {
+            set,
+            compared: self.compared_song(),
+            fit: &fit,
+        });
+        self.name_rows = names::name_rows(
+            self.search.names(),
+            &self.tracks,
+            self.set.entries(),
+            beside.as_ref(),
+        );
+    }
+
     fn rebuild_shown(&mut self) {
+        self.tracks.songs_in_sets(self.songs_in_sets());
+        self.rebuild_name_rows();
         self.ask_for_ranking();
         self.shown = match self.comparison() {
             Some(comparison) => Arc::new(match self.search.hits() {
@@ -817,8 +900,10 @@ mod tests {
 
     fn with_tracks(state: &mut LibraryState, tracks: Vec<ListedTrack>) {
         state.tracks.awaiting(RequestId(1));
-        state.tracks.receive(RequestId(1), tracks);
-        state.rebuild_shown();
+        state.apply(Event::Tracks {
+            request: RequestId(1),
+            tracks,
+        });
     }
 
     /// A state with songs 1 to 4 and a set of songs 1 and 2, song 1 selected.
@@ -1101,5 +1186,83 @@ mod tests {
         );
 
         assert_eq!(refusal, Err("must be between 0 and 1".to_string()));
+    }
+
+    fn titled(id: i64, title: &str, intensity: f32) -> ListedTrack {
+        let mut song = listed(id, &[]);
+        song.track.tags.title = Some(title.to_string());
+        song.intensity = Some(curria::IntensityCurve::new(
+            [intensity; curria::features::INTENSITY_PARTS],
+        ));
+        song
+    }
+
+    fn named_songs(state: &LibraryState) -> Vec<&NamedSong> {
+        state
+            .name_rows()
+            .iter()
+            .filter_map(|row| match row {
+                NameRow::Song(song) => Some(song.as_ref()),
+                NameRow::Set(_) => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn songs_are_found_by_name_before_any_sound_search() {
+        let mut state = state();
+        with_tracks(&mut state, vec![titled(1, "Orion II", 0.5), titled(2, "Dusk", 0.5)]);
+
+        state.type_query("orion".into());
+
+        let found: Vec<_> = named_songs(&state)
+            .iter()
+            .map(|song| song.listed.track.id())
+            .collect();
+        assert_eq!(found, [TrackId(1)]);
+    }
+
+    #[test]
+    fn choosing_name_changes_what_is_shown_without_searching_again() {
+        let mut state = state();
+        with_tracks(&mut state, vec![titled(1, "Sunday Drums", 0.5)]);
+        state.search_for("sunday drums".into());
+
+        state.choose_scope(Scope::Name);
+
+        assert_eq!(state.search().scope(), Scope::Name);
+        assert!(state.search().is_pending());
+    }
+
+    #[test]
+    fn a_name_match_beside_a_set_is_listed_though_it_does_not_fit() {
+        let mut state = state_with_set();
+        with_tracks(
+            &mut state,
+            vec![titled(1, "Opening", 60.0), titled(2, "Next", 60.0), titled(3, "Orion II", 20.0)],
+        );
+        state.open_area(Area::Set(curria::sets::SetId(1)));
+        state.select_set_song(TrackId(1));
+        state.choose_direction(Some(curria::sets::Direction::MoreIntense));
+
+        state.type_query("orion".into());
+
+        let songs = named_songs(&state);
+        assert_eq!(songs.len(), 1);
+        assert_eq!(songs[0].direction, Some(curria::sets::Direction::Calmer));
+    }
+
+    #[test]
+    fn a_name_match_already_in_the_set_is_marked_with_its_place() {
+        let mut state = state_with_set();
+        with_tracks(
+            &mut state,
+            vec![titled(1, "Opening", 0.5), titled(2, "Orion", 0.5), titled(3, "Dusk", 0.5)],
+        );
+        state.open_area(Area::Set(curria::sets::SetId(1)));
+
+        state.type_query("orion".into());
+
+        assert_eq!(named_songs(&state)[0].song_in_set, Some(2));
     }
 }

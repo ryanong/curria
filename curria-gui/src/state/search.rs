@@ -1,14 +1,45 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use curria::catalog::TrackId;
-use curria::{ListedTrack, SearchOutcome, SearchReport};
+use curria::{ListedTrack, NameHit, NameSearch, ParsedQuery, SearchOutcome, SearchReport, Unwanted};
 
+use super::names::NameIndex;
 use super::search_reasons::{HitFacts, Interpretation, interpretation, reason};
 use super::track_list::TrackList;
 use crate::workers::RequestId;
 
-/// The latest search: what was asked, and the hits once they arrive.
+/// What the search box lists: name matches, sound results, or both.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Scope {
+    #[default]
+    All,
+    Name,
+    Feel,
+}
+
+impl Scope {
+    pub const ALL: [Scope; 3] = [Self::All, Self::Name, Self::Feel];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::All => "All",
+            Self::Name => "Name",
+            Self::Feel => "Feel",
+        }
+    }
+
+    pub fn shows_names(self) -> bool {
+        self != Self::Feel
+    }
+
+    pub fn shows_sounds(self) -> bool {
+        self != Self::Name
+    }
+}
+
+/// The latest search: what was typed, the names it matches, and the sound
+/// hits once they arrive.
 #[derive(Default)]
 pub struct Search {
     request: Option<RequestId>,
@@ -18,20 +49,65 @@ pub struct Search {
     interpretation: Interpretation,
     /// A few words on why each hit matched.
     reasons: HashMap<TrackId, String>,
+    names: Vec<NameHit>,
+    /// How the library read the unwanted terms, and the songs they leave out.
+    read_unwanted: Option<(Vec<Unwanted>, HashSet<TrackId>)>,
+    /// Not saved: each launch starts on All.
+    scope: Scope,
 }
 
 impl Search {
+    /// A query typed but not yet searched by sound.
+    pub fn typed(&mut self, query: String) {
+        let scope = self.scope;
+        *self = Self {
+            query,
+            scope,
+            ..Self::default()
+        };
+    }
+
     pub fn awaiting(&mut self, request: RequestId, query: String) {
+        if query != self.query {
+            self.typed(query);
+        }
         self.request = Some(request);
-        self.query = query;
         self.hits = None;
         self.no_embeddings = false;
         self.interpretation = Interpretation::default();
         self.reasons.clear();
     }
 
+    /// No search; the scope chosen stays.
     pub fn clear(&mut self) {
-        *self = Self::default();
+        self.typed(String::new());
+    }
+
+    pub fn choose_scope(&mut self, scope: Scope) {
+        self.scope = scope;
+    }
+
+    pub fn scope(&self) -> Scope {
+        self.scope
+    }
+
+    pub fn names(&self) -> &[NameHit] {
+        &self.names
+    }
+
+    /// Match the query against every name, leaving out what its unwanted
+    /// terms leave out. Until the library has read those terms, they are
+    /// read here from the tags the window knows.
+    pub fn match_names(&mut self, index: &NameIndex, tracks: &TrackList, sound_tags: &[String]) {
+        let query = ParsedQuery::parse(&self.query);
+        let (unwanted, unwanted_tracks) = match &self.read_unwanted {
+            Some(read) => read.clone(),
+            None => read_here(&query, tracks, sound_tags),
+        };
+        if self.read_unwanted.is_none() {
+            self.interpretation = interpretation(&self.query, &unwanted);
+        }
+        self.names = NameSearch::new(&query, &unwanted, unwanted_tracks).run(index.all());
     }
 
     /// Take the hits for the latest query, in rank order, dropping results
@@ -41,6 +117,7 @@ impl Search {
             return;
         }
         self.interpretation = interpretation(&self.query, &report.unwanted);
+        self.read_unwanted = Some((report.unwanted.clone(), report.unwanted_tracks.clone()));
         let hits = match report.outcome {
             SearchOutcome::NoEmbeddings => {
                 self.no_embeddings = true;
@@ -77,7 +154,12 @@ impl Search {
     }
 
     pub fn is_active(&self) -> bool {
-        self.request.is_some()
+        !self.query.is_empty()
+    }
+
+    /// Typed, but not yet searched by sound.
+    pub fn awaits_enter(&self) -> bool {
+        self.is_active() && self.request.is_none()
     }
 
     pub fn is_pending(&self) -> bool {
@@ -103,6 +185,35 @@ impl Search {
     pub fn reason_for(&self, track: TrackId) -> Option<&str> {
         self.reasons.get(&track).map(String::as_str)
     }
+}
+
+/// Personal tags read from the songs' labels; only a positive fit leaves a
+/// song out, as in the library. Sound tags' songs are not known here.
+fn read_here(
+    query: &ParsedQuery,
+    tracks: &TrackList,
+    sound_tags: &[String],
+) -> (Vec<Unwanted>, HashSet<TrackId>) {
+    let unwanted = query.interpret_unwanted(&tracks.label_names(), sound_tags);
+    let unwanted_tags: Vec<&str> = unwanted
+        .iter()
+        .filter_map(|term| match term {
+            Unwanted::Tag(tag) => Some(tag.as_str()),
+            Unwanted::SoundTag(_) | Unwanted::Sound(_) => None,
+        })
+        .collect();
+    let left_out = tracks
+        .all()
+        .iter()
+        .filter(|listed| {
+            listed
+                .labels
+                .iter()
+                .any(|label| label.is_positive() && unwanted_tags.contains(&label.name.as_str()))
+        })
+        .map(|listed| listed.track.id())
+        .collect();
+    (unwanted, left_out)
 }
 
 #[cfg(test)]
@@ -147,5 +258,21 @@ mod tests {
             search.interpretation().looking_for.as_deref(),
             Some("warm tribal drums")
         );
+    }
+
+    #[test]
+    fn the_chosen_scope_stays_for_the_next_search() {
+        let mut search = Search::default();
+        search.typed("sunday drums".into());
+
+        search.choose_scope(Scope::Name);
+        search.typed("orion".into());
+
+        assert_eq!(search.scope(), Scope::Name);
+    }
+
+    #[test]
+    fn a_new_search_starts_on_all() {
+        assert_eq!(Search::default().scope(), Scope::All);
     }
 }

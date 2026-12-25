@@ -100,7 +100,7 @@ impl SongDetailsView {
                     .text_color(rgb(OUTLINE))
                     .child(place)
             }))
-            .child(headline(row.title.clone().into(), 30.0))
+            .child(headline(row.title.clone(), 30.0))
             .child(div().text_color(rgb(TEXT_SOFT)).child(row.artist.clone()))
             .child(self.render_shape(&row, cx))
             .child(

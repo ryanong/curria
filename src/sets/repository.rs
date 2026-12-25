@@ -7,11 +7,16 @@ use rusqlite::{Connection, OptionalExtension, params};
 use crate::catalog::TrackId;
 use crate::sets::set::{Section, Set, SetId};
 
-/// A set's name, for choosing one to open.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// A set's name and size, for choosing one to open.
+#[derive(Debug, Clone, PartialEq)]
 pub struct SetEntry {
     pub id: SetId,
     pub name: String,
+    pub song_count: usize,
+    /// Songs of unknown length count as none.
+    pub length_secs: f64,
+    /// Its songs, in no order.
+    pub songs: Vec<TrackId>,
 }
 
 /// Where a song sits in one set.
@@ -65,13 +70,35 @@ impl<'a> SetRepository<'a> {
 
     /// Every set, oldest first.
     pub fn list(&self) -> Result<Vec<SetEntry>> {
-        let mut stmt = self.conn.prepare("SELECT id, name FROM sets ORDER BY id")?;
+        let mut stmt = self.conn.prepare(
+            "SELECT sets.id, sets.name, COUNT(tracks.id), COALESCE(SUM(tracks.duration_secs), 0)
+             FROM sets
+             LEFT JOIN set_songs ON set_songs.set_id = sets.id
+             LEFT JOIN tracks ON tracks.id = set_songs.track_id
+             GROUP BY sets.id
+             ORDER BY sets.id",
+        )?;
         let rows = stmt.query_map([], |row| {
             Ok(SetEntry {
                 id: SetId(row.get(0)?),
                 name: row.get(1)?,
+                song_count: usize::try_from(row.get::<_, i64>(2)?).unwrap_or(0),
+                length_secs: row.get(3)?,
+                songs: Vec::new(),
             })
         })?;
+        let mut entries: Vec<SetEntry> = rows.collect::<rusqlite::Result<_>>()?;
+        for entry in &mut entries {
+            entry.songs = self.song_ids(entry.id)?;
+        }
+        Ok(entries)
+    }
+
+    fn song_ids(&self, id: SetId) -> Result<Vec<TrackId>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT track_id FROM set_songs WHERE set_id = ?1")?;
+        let rows = stmt.query_map(params![id.0], |row| row.get(0))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 

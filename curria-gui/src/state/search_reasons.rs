@@ -8,12 +8,24 @@ use curria::search::query::ParsedQuery;
 const MOSTLY_DRUMS: f32 = 0.4;
 const MOSTLY_MELODY: f32 = 0.7;
 
-/// What a search looked for, and each word it left out with what that did.
+/// What a search looked for, and each term it left out with what that did.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Interpretation {
     pub looking_for: Option<String>,
-    /// `vocal · songs with vocal rank lower`.
-    pub leaving_out: Vec<String>,
+    pub leaving_out: Vec<LeftOut>,
+}
+
+/// One unwanted term, and what leaving it out did to names and to sounds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LeftOut {
+    /// The term as the library read it: a tag's own name, or the word.
+    pub term: String,
+    /// `no vocal`.
+    pub chip: String,
+    /// `names with "vocal" left out`.
+    pub names: String,
+    /// `songs with vocal rank lower`.
+    pub sounds: String,
 }
 
 impl Interpretation {
@@ -26,17 +38,43 @@ pub fn interpretation(query: &str, unwanted: &[Unwanted]) -> Interpretation {
     let wanted = ParsedQuery::parse(query).wanted;
     Interpretation {
         looking_for: Some(wanted).filter(|wanted| !wanted.is_empty()),
-        leaving_out: unwanted.iter().map(unwanted_words).collect(),
+        leaving_out: unwanted.iter().map(left_out).collect(),
     }
 }
 
-fn unwanted_words(term: &Unwanted) -> String {
+fn left_out(term: &Unwanted) -> LeftOut {
     match term {
-        Unwanted::Sound(sound) => format!("{sound} · songs with {sound} rank lower"),
-        Unwanted::Tag(tag) | Unwanted::SoundTag(tag) => {
-            format!("{tag} · songs tagged {tag} left out")
-        }
+        Unwanted::Sound(sound) => LeftOut {
+            term: sound.clone(),
+            chip: format!("no {sound}"),
+            names: format!("names with \"{sound}\" left out"),
+            sounds: format!("songs with {sound} rank lower"),
+        },
+        Unwanted::Tag(tag) | Unwanted::SoundTag(tag) => LeftOut {
+            term: tag.clone(),
+            chip: format!("no {tag}"),
+            names: format!("songs tagged {tag} left out"),
+            sounds: format!("songs tagged {tag} left out"),
+        },
     }
+}
+
+/// `query` without the unwanted term `term`, matched ignoring case.
+pub fn without_unwanted(query: &str, term: &str) -> String {
+    let parsed = ParsedQuery::parse(query);
+    let kept = parsed
+        .unwanted
+        .iter()
+        .filter(|typed| typed.to_lowercase() != term.to_lowercase())
+        .map(|typed| match typed.contains(char::is_whitespace) {
+            true => format!("-\"{typed}\""),
+            false => format!("-{typed}"),
+        });
+    std::iter::once(parsed.wanted)
+        .chain(kept)
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// What one hit brings to its reason.
@@ -157,11 +195,21 @@ mod tests {
         let understood = interpretation("warm tribal drums -vocal", &unwanted);
 
         assert_eq!(
-            understood,
-            Interpretation {
-                looking_for: Some("warm tribal drums".into()),
-                leaving_out: vec!["vocal · songs with vocal rank lower".into()],
-            }
+            understood.leaving_out,
+            [LeftOut {
+                term: "vocal".into(),
+                chip: "no vocal".into(),
+                names: "names with \"vocal\" left out".into(),
+                sounds: "songs with vocal rank lower".into(),
+            }]
+        );
+    }
+
+    #[test]
+    fn stopping_leaving_out_takes_the_term_from_the_query() {
+        assert_eq!(
+            without_unwanted("warm drums -vocal -\"hand claps\"", "VOCAL"),
+            "warm drums -\"hand claps\""
         );
     }
 
@@ -171,10 +219,7 @@ mod tests {
 
         let understood = interpretation("dark -still", &unwanted);
 
-        assert_eq!(
-            understood.leaving_out,
-            ["STILL · songs tagged STILL left out"]
-        );
+        assert_eq!(understood.leaving_out[0].chip, "no STILL");
     }
 
     #[test]

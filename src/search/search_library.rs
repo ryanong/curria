@@ -48,6 +48,8 @@ pub struct SearchReport {
     pub notes: Vec<String>,
     /// How each unwanted term in the query was read.
     pub unwanted: Vec<Unwanted>,
+    /// The songs an unwanted tag or sound tag leaves out, for name matches.
+    pub unwanted_tracks: HashSet<TrackId>,
     pub outcome: SearchOutcome,
 }
 
@@ -117,7 +119,8 @@ impl<'a> SearchLibrary<'a> {
         }
 
         let mut computed = self.computed_features()?;
-        let candidates = self.candidates(filters, &unwanted, &computed)?;
+        let unwanted_tracks = self.tracks_with_unwanted_tags(&unwanted)?;
+        let candidates = self.candidates(filters, &unwanted_tracks, &computed)?;
         let unwanted_sounds = self.unwanted_similarities(encode, &sounds)?;
         let results = if only_unwanted {
             rank_by_least_unwanted(&unwanted_sounds, &candidates, limit)
@@ -134,6 +137,7 @@ impl<'a> SearchLibrary<'a> {
         Ok(SearchReport {
             notes: Vec::new(),
             unwanted,
+            unwanted_tracks,
             outcome,
         })
     }
@@ -162,10 +166,9 @@ impl<'a> SearchLibrary<'a> {
     fn candidates(
         &self,
         filters: &SearchFilters,
-        unwanted: &[Unwanted],
+        excluded: &HashSet<TrackId>,
         computed: &HashMap<TrackId, AudioFeatures>,
     ) -> Result<Vec<Track>> {
-        let excluded = self.tracks_with_unwanted_tags(unwanted)?;
         let tracks = match &filters.label {
             Some(label) => self.tracks_with_tag(label)?,
             None => self.catalog().tracks()?,
@@ -494,6 +497,25 @@ mod tests {
         library.catalog().suggest(suggested, "STILL").unwrap();
 
         assert_eq!(ids(search(&library, "piano -still")), [partly, suggested]);
+    }
+
+    #[test]
+    fn the_report_names_the_songs_an_unwanted_tag_leaves_out() {
+        let library = Library::in_memory().unwrap();
+        let [belongs, partly] =
+            ["belongs", "partly"].map(|name| add_track(&library, name, &[[0.0, 0.0, 1.0, 0.0]]));
+        library
+            .catalog()
+            .assign(belongs, "STILL", Fit::new(4).unwrap())
+            .unwrap();
+        library
+            .catalog()
+            .assign(partly, "STILL", Fit::new(3).unwrap())
+            .unwrap();
+
+        let report = search(&library, "drums -STILL");
+
+        assert_eq!(report.unwanted_tracks, HashSet::from([belongs]));
     }
 
     #[test]

@@ -6,14 +6,18 @@ use gpui_kit::component::table::{DataTable, TableState};
 use gpui_kit::component::{Sizable as _, Size};
 use gpui_kit::{
     AnyElement, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
-    Styled as _, Subscription, Window, div, prelude::FluentBuilder as _, px, relative, rgb,
+    Styled as _, Subscription, Window, div, px, relative, rgb,
 };
 
 use crate::look::{self, ASIDE, PAGE_MARGIN, TEXT_MUTED};
 use crate::ui::compare_bar::CompareBar;
+use crate::ui::name_matches::{NameMatches, section_heading};
 use crate::ui::narrow_song_list::NarrowSongList;
 use crate::ui::welcome::WelcomePanel;
 use crate::ui::words::headline;
+
+/// The narrowest list whose search box still holds the All | Name | Feel switch.
+const SWITCH_INSIDE_BOX: f32 = 600.0;
 
 /// The widest the library gets beside a set.
 pub const NARROW_LIBRARY: f32 = 420.0;
@@ -28,6 +32,7 @@ pub struct LibraryScreen {
     toolbar: Entity<Toolbar>,
     set: Entity<SetPanel>,
     narrow_list: Entity<NarrowSongList>,
+    names: Entity<NameMatches>,
     compare_bar: Entity<CompareBar>,
     table: Entity<TableState<SongList>>,
     welcome: Entity<WelcomePanel>,
@@ -47,6 +52,7 @@ impl LibraryScreen {
             toolbar: cx.new(|cx| Toolbar::new(state.clone(), window, cx)),
             set: cx.new(|cx| SetPanel::new(state.clone(), window, cx)),
             narrow_list: cx.new(|cx| NarrowSongList::new(state.clone(), cx)),
+            names: cx.new(|cx| NameMatches::new(state.clone(), cx)),
             compare_bar: cx.new(|cx| CompareBar::new(state.clone(), cx)),
             welcome: cx.new(|cx| WelcomePanel::new(state.clone(), cx)),
             state,
@@ -77,6 +83,8 @@ impl LibraryScreen {
     pub fn fit_to(&self, width: f32, cx: &mut Context<Self>) {
         self.set.update(cx, |set, cx| set.fit_to(width, cx));
         let narrow = width < crate::ui::set_panel::WIDE_ENOUGH;
+        self.toolbar
+            .update(cx, |toolbar, cx| toolbar.fit_to(width < SWITCH_INSIDE_BOX, cx));
         self.narrow_list
             .update(cx, |list, cx| list.fit_to(narrow, cx));
         self.table.update(cx, |table, cx| {
@@ -84,6 +92,20 @@ impl LibraryScreen {
                 table.refresh(cx);
             }
         });
+    }
+}
+
+/// `SOUNDS LIKE SUNDAY DRUMS · 48`, with no count until the sounds arrive.
+fn sounds_heading(state: &LibraryState) -> String {
+    let search = state.search();
+    let wanted = curria::ParsedQuery::parse(search.query()).wanted.to_uppercase();
+    let heading = match wanted.is_empty() {
+        true => "SOUNDS".to_string(),
+        false => format!("SOUNDS LIKE {wanted}"),
+    };
+    match search.hits() {
+        Some(_) => format!("{heading} · {}", state.shown_tracks().len()),
+        None => heading,
     }
 }
 
@@ -104,6 +126,32 @@ impl LibraryScreen {
             )
     }
 
+    /// While searching: NAMES, then SOUNDS LIKE and the sound results, as
+    /// the scope chooses. Otherwise the library's heading.
+    fn render_sections(&self, songs: AnyElement, cx: &Context<Self>) -> Vec<AnyElement> {
+        let state = self.state.read(cx);
+        let search = state.search();
+        if !search.is_active() {
+            return vec![
+                self.render_heading(cx).into_any_element(),
+                self.compare_bar.clone().into_any_element(),
+                div().flex_1().min_h_0().mt(px(14.)).child(songs).into_any_element(),
+            ];
+        }
+        let scope = search.scope();
+        let names = (scope.shows_names() && !state.name_rows().is_empty())
+            .then(|| self.names.clone().into_any_element());
+        let sounds = scope.shows_sounds().then(|| {
+            v_flex()
+                .flex_1()
+                .min_h_0()
+                .child(section_heading(sounds_heading(state)))
+                .child(div().flex_1().min_h_0().child(songs))
+                .into_any_element()
+        });
+        names.into_iter().chain(sounds).collect()
+    }
+
     fn render_table(&self) -> AnyElement {
         DataTable::new(&self.table)
             .with_size(Size::Size(px(ROW_HEIGHT)))
@@ -120,32 +168,30 @@ impl Render for LibraryScreen {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let in_set = matches!(self.state.read(cx).navigation().current(), Area::Set(_));
         if in_set {
-            return self.render_set_screen().into_any_element();
+            return self.render_set_screen(cx).into_any_element();
         }
         let first_launch = self.state.read(cx).sources().is_first_launch();
-        let songs = if first_launch {
-            self.welcome.clone().into_any_element()
-        } else {
-            self.render_table()
-        };
-        v_flex()
-            .size_full()
-            .px(px(PAGE_MARGIN))
-            .pt(px(20.))
-            .when(!first_launch, |library| {
-                library
-                    .child(self.toolbar.clone())
-                    .child(self.render_heading(cx))
-                    .child(self.compare_bar.clone())
-            })
-            .child(div().flex_1().min_h_0().mt(px(14.)).child(songs))
+        let page = v_flex().size_full().px(px(PAGE_MARGIN)).pt(px(20.));
+        if first_launch {
+            let welcome = self.welcome.clone();
+            return page
+                .child(div().flex_1().min_h_0().mt(px(14.)).child(welcome))
+                .into_any_element();
+        }
+        page.child(self.toolbar.clone())
+            .children(self.render_sections(self.render_table(), cx))
             .into_any_element()
     }
 }
 
 impl LibraryScreen {
     /// The set, and beside it what could come next.
-    fn render_set_screen(&self) -> impl IntoElement + use<> {
+    fn render_set_screen(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let narrow_list = self.narrow_list.clone().into_any_element();
+        let found: Vec<AnyElement> = match self.state.read(cx).search().is_active() {
+            true => self.render_sections(narrow_list, cx),
+            false => vec![div().flex_1().min_h_0().mt(px(14.)).child(narrow_list).into_any_element()],
+        };
         let suggestions = v_flex()
             .flex_shrink(1.)
             .w(relative(0.4))
@@ -157,7 +203,7 @@ impl LibraryScreen {
             .bg(rgb(ASIDE))
             .child(self.compare_bar.clone())
             .child(div().mt(px(14.)).child(self.toolbar.clone()))
-            .child(div().flex_1().min_h_0().mt(px(14.)).child(self.narrow_list.clone()));
+            .children(found);
         h_flex()
             .size_full()
             .items_start()

@@ -89,6 +89,38 @@ fn sets_are_listed_by_name_oldest_first() {
 }
 
 #[test]
+fn each_listed_set_counts_its_songs_and_their_length() {
+    let library = Library::in_memory().unwrap();
+    let add = |path: &str, secs: f64| {
+        library
+            .catalog()
+            .upsert_track(&TrackMetadata {
+                path: path.to_string(),
+                duration_secs: Some(secs),
+                ..Default::default()
+            })
+            .unwrap()
+    };
+    let a = add("/music/a.mp3", 200.0);
+    let b = add("/music/b.mp3", 100.0);
+    let mut friday = library.sets().create("Friday").unwrap();
+    friday.place(a, Place::new(0, 0)).unwrap();
+    friday.place(b, Place::new(0, 1)).unwrap();
+    library.save_set(&friday).unwrap();
+    library.sets().create("Sunday").unwrap();
+
+    let sizes: Vec<_> = library
+        .sets()
+        .list()
+        .unwrap()
+        .into_iter()
+        .map(|entry| (entry.song_count, entry.length_secs, entry.songs.len()))
+        .collect();
+
+    assert_eq!(sizes, [(2, 300.0, 2), (0, 0.0, 0)]);
+}
+
+#[test]
 fn a_deleted_set_is_gone_and_its_songs_stay_in_the_library() {
     let library = Library::in_memory().unwrap();
     let a = add_track(&library, "/music/a.mp3");

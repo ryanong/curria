@@ -94,6 +94,7 @@ pub fn report_ranking(tracks: &TrackList, ids: &[i64]) -> SearchReport {
         })
         .collect();
     SearchReport {
+        unwanted_tracks: Default::default(),
         notes: Vec::new(),
         unwanted: Vec::new(),
         outcome: SearchOutcome::Ranked(hits),

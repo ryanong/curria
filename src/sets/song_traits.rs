@@ -77,7 +77,7 @@ impl<'a> LoadSongTraits<'a> {
         for (id, song_chunks) in by_track(chunks) {
             let song = traits.entry(id).or_default();
             song.sound = Some(mean_of(&song_chunks, |_| true));
-            let skip = song.bpm.map_or(0.0, |bpm| seconds_of_bars(bpm));
+            let skip = song.bpm.map_or(0.0, seconds_of_bars);
             let length = song_chunks.last().map_or(0.0, |chunk| chunk.0);
             song.opening = window(&song_chunks, skip, skip + END_WINDOW_SECS);
             song.ending = window(&song_chunks, length - skip - END_WINDOW_SECS, length - skip);

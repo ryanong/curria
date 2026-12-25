@@ -255,7 +255,9 @@ impl LibraryState {
         set: Set,
         names: Vec<SongName>,
     ) {
+        self.names.fold_sets(&entries);
         self.set.receive(request, entries, set, names);
+        self.match_names();
         self.rebuild_shown();
     }
 

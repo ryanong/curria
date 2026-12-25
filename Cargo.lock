@@ -1846,6 +1846,7 @@ dependencies = [
  "candle-core",
  "candle-nn",
  "clap",
+ "deunicode",
  "indicatif",
  "libc",
  "lofty",
@@ -1863,6 +1864,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.11.3",
+ "strsim",
  "symphonia",
  "sysinfo 0.40.5",
  "thiserror 2.0.21",
@@ -2055,6 +2057,12 @@ dependencies = [
  "rustc_version",
  "syn 2.0.119",
 ]
+
+[[package]]
+name = "deunicode"
+version = "1.6.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "abd57806937c9cc163efc8ea3910e00a62e2aeb0b8119f1793a978088f8f6b04"
 
 [[package]]
 name = "diesel"

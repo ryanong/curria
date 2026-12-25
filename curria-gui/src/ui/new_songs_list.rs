@@ -256,7 +256,7 @@ impl NewSongsList {
                             .text_color(rgb(TEXT_MUTED))
                             .child("NEW SONGS"),
                     )
-                    .child(headline(title.into(), 32.0))
+                    .child(headline(title, 32.0))
                     .child(div().text_color(rgb(TEXT_MUTED)).child(detail)),
             )
             .children(confirm_all)

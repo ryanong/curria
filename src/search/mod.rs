@@ -1,3 +1,4 @@
+pub mod names;
 pub mod query;
 pub mod ranking;
 pub mod search_library;

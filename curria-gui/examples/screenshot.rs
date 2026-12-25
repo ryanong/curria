@@ -24,7 +24,7 @@ use anyhow::{Context as _, Result};
 use curria::sets::Direction;
 use curria::{Config, DownloadProgress, Library};
 use curria::UpdateStep;
-use curria_gui::state::{Area, Confirming, LibraryState, RunningJob};
+use curria_gui::state::{Area, Confirming, LibraryState, RunningJob, Scope};
 use curria_gui::ui::MainWindow;
 use curria_gui::workers::{
     Event, GenreWriteWorker, JobId, JobKind, JobUpdate, JobWorker, ModelDownloadWorker, PlaybackWorker, QueryWorker,
@@ -220,6 +220,25 @@ fn main() -> Result<()> {
             })
         });
         settle(&mut cx);
+    }
+    // `search=sunday drums` searches; `scope=name` or `scope=feel` chooses
+    // what it shows. The box itself stays empty.
+    let given = |key: &str| {
+        words
+            .iter()
+            .find_map(|word| word.strip_prefix(key).map(str::to_string))
+    };
+    if let Some(query) = given("search=") {
+        act(&mut cx, &|state| state.search_for(query.clone()));
+    }
+    if let Some(scope) = given("scope=") {
+        act(&mut cx, &|state| {
+            state.choose_scope(match scope.as_str() {
+                "name" => Scope::Name,
+                "feel" => Scope::Feel,
+                _ => Scope::All,
+            })
+        });
     }
     if has("point") {
         cx.update(|cx| {
