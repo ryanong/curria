@@ -56,7 +56,7 @@ impl TeachingPlaylists {
         let tag = teacher.tag.clone();
         let remove = plain_button(
             SharedString::from(format!("remove-teacher-{tag}")),
-            "Remove",
+            "−",
             TEXT_MUTED,
             cx,
         )
@@ -78,14 +78,24 @@ impl TeachingPlaylists {
                     .gap(px(12.))
                     .min_h(px(44.))
                     .child(
-                        div()
+                        v_flex()
                             .flex_1()
                             .min_w_0()
-                            .truncate()
-                            .child(teacher.name().to_string()),
+                            .child(div().truncate().child(teacher.name().to_string()))
+                            .child(
+                                div()
+                                    .text_size(px(look::size::SMALL))
+                                    .text_color(rgb(TEXT_MUTED))
+                                    .child(songs(teacher.songs)),
+                            ),
                     )
-                    .child(div().text_color(rgb(TEXT_MUTED)).child("teaches"))
                     .child(tag_badge(tag))
+                    .children((teacher.joined > 0).then(|| {
+                        div()
+                            .text_size(px(look::size::SMALL))
+                            .text_color(rgb(TEXT_SOFT))
+                            .child(format!("{} added since the last update", teacher.joined))
+                    }))
                     .children((!is_being_removed).then_some(remove)),
             )
             .children(is_being_removed.then(|| self.render_removing(teacher, cx)))
@@ -310,15 +320,13 @@ impl Render for TeachingPlaylists {
         let below = match &change {
             TeacherChange::Adding(teacher) => self.render_adding(teacher, cx),
             _ => {
-                let add = filled_button(
+                let add = plain_button(
                     "add-teaching-playlist",
-                    "Add a teaching playlist",
-                    SELECTED,
-                    TEXT,
+                    "+ Teach a tag from a playlist",
+                    TEXT_SOFT,
                     cx,
                 )
-                .h(px(48.))
-                .px(px(20.));
+                .px_0();
                 h_flex()
                     .child(self.button(add, LibraryState::start_adding_teacher, cx))
                     .into_any_element()
@@ -326,9 +334,9 @@ impl Render for TeachingPlaylists {
         };
         v_flex()
             .child(section(
-                "Playlists that teach",
-                "A playlist can teach a tag. Add a song there and Curria learns from it at the \
-                 next update.",
+                "Playlists that teach a tag",
+                "Songs in these playlists count as Yes for the tag. Add songs in your DJ app \
+                 and Curria learns them at the next update.",
             ))
             .child(v_flex().mt(px(14.)).children(teachers))
             .child(div().mt(px(20.)).child(below))

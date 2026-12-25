@@ -29,6 +29,8 @@ mod add_model_provenance_columns;
 mod add_provisional_label_column;
 #[path = "202612190009_add_stillness_columns.rs"]
 mod add_stillness_columns;
+#[path = "202612250001_add_training_playlist_joined.rs"]
+mod add_training_playlist_joined;
 #[path = "202612190019_allow_quick_checks.rs"]
 mod allow_quick_checks;
 #[path = "202612190016_allow_sync_label_events.rs"]
@@ -69,6 +71,8 @@ mod create_sound_tag_tables;
 mod create_tempo_reference_table;
 #[path = "202612190021_create_waiting_changes_table.rs"]
 mod create_waiting_changes_table;
+#[path = "202612250000_create_watched_folders_table.rs"]
+mod create_watched_folders_table;
 #[path = "202612190005_drop_legacy_embeddings.rs"]
 mod drop_legacy_embeddings;
 #[path = "202612190022_rename_journey_tables.rs"]
@@ -239,6 +243,16 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 202612201000,
         name: "add_home_read_counts",
         run: add_home_read_counts::run,
+    },
+    Migration {
+        version: 202612250000,
+        name: "create_watched_folders_table",
+        run: create_watched_folders_table::run,
+    },
+    Migration {
+        version: 202612250001,
+        name: "add_training_playlist_joined",
+        run: add_training_playlist_joined::run,
     },
 ];
 

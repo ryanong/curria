@@ -6,6 +6,7 @@ use rusqlite::Connection;
 
 use crate::catalog::CatalogRepository;
 use crate::catalog::home::{HomeLocation, HomeRepository, ReadCounts, TrainingPlaylist};
+use crate::catalog::watched_folders::{WatchedFolder, WatchedFolders};
 use crate::embedding::model_files;
 use crate::infra::db::Db;
 use crate::updating::listen_to_songs::{ListenToSongs, Listener};
@@ -20,6 +21,8 @@ pub struct LibraryStanding {
     pub last_read: Option<ReadCounts>,
     /// Playlists that teach a tag, the ones gone from the home included.
     pub training_playlists: Vec<TrainingPlaylist>,
+    /// Folders read alongside the home.
+    pub watched_folders: Vec<WatchedFolder>,
     pub songs: usize,
     /// Songs still to be listened to.
     pub waiting: usize,
@@ -68,6 +71,7 @@ impl<'a> ReviewStanding<'a> {
             home_read_on: last_date(conn, "SELECT read_at AS at FROM home")?,
             last_read: homes.last_read()?,
             training_playlists: homes.training_playlists()?,
+            watched_folders: WatchedFolders::new(conn).list()?,
             songs: catalog.audio_sources()?.len(),
             waiting: waiting.len(),
             listened_on: last_date(

@@ -3,8 +3,8 @@
 use std::path::PathBuf;
 
 use curria::{
-    ChangeId, ChooseHomeReport, ExistingExamples, HomeChange, HomeLocation, HomePlaylistEntry,
-    LibraryStanding, LibraryUpdateReport, MarkOutcome, UnreadableReason, UnreadableSong,
+    ChangeId, ChooseHomeReport, ExistingExamples, HomeLocation, HomePlaylistEntry, LibraryStanding,
+    LibraryUpdateReport, MarkOutcome, UnreadableReason, UnreadableSong, WatchedFolder,
 };
 
 use super::approvals::{Approvals, describe_approval};
@@ -92,6 +92,29 @@ impl Sources {
         })
     }
 
+    /// Where the home is on this computer, with `~` for the home folder.
+    pub fn home_location(&self) -> Option<String> {
+        let path = match self.standing.as_ref()?.home.as_ref()? {
+            HomeLocation::Rekordbox { master_db, .. } => master_db.parent()?.to_path_buf(),
+            HomeLocation::Traktor { collection_nml, .. } => collection_nml.clone(),
+            HomeLocation::PlaylistFiles { music_dir, .. } => music_dir.clone(),
+            HomeLocation::AppleMusic { .. } => return Some("Music on this Mac".into()),
+        };
+        Some(tilde(&path.to_string_lossy()))
+    }
+
+    pub fn watched_folders(&self) -> &[WatchedFolder] {
+        self.standing
+            .as_ref()
+            .map_or(&[], |standing| standing.watched_folders.as_slice())
+    }
+
+    /// The side panel shows the update while it runs or changes wait for
+    /// an OK, and the home library's details otherwise.
+    pub fn shows_update(&self, job: Option<&RunningJob>) -> bool {
+        running(job).is_some() || !self.approvals.rows().is_empty() || self.unfinished.is_some()
+    }
+
     pub fn approvals(&self) -> &Approvals {
         &self.approvals
     }
@@ -134,6 +157,16 @@ impl Sources {
             .as_ref()
             .map(|standing| step_rows(standing, running(job), self.unfinished.as_ref()))
             .unwrap_or_default()
+    }
+}
+
+/// `path` with the user's home folder written `~`.
+pub fn tilde(path: &str) -> String {
+    match std::env::var("HOME") {
+        Ok(home) if !home.is_empty() && path.starts_with(&home) => {
+            format!("~{}", &path[home.len()..])
+        }
+        _ => path.to_string(),
     }
 }
 
@@ -212,6 +245,26 @@ impl LibraryState {
         self.sources.changing_home = false;
     }
 
+    // ── Watched folders ─────────────────────────────────────────────────
+
+    pub fn watch_folder(&mut self, path: PathBuf) {
+        let request = self.take_request_id();
+        self.queries
+            .send(QueryCommand::WatchFolder { request, path });
+    }
+
+    pub fn unwatch_folder(&mut self, path: String) {
+        let request = self.take_request_id();
+        self.queries
+            .send(QueryCommand::UnwatchFolder { request, path });
+    }
+
+    /// Read a folder as soon as it is watched.
+    pub(super) fn folder_watched(&mut self) {
+        self.refresh_sources();
+        self.update_library();
+    }
+
     fn choose_home(&mut self, home: ChosenHome) {
         let request = self.take_request_id();
         self.queries
@@ -219,26 +272,6 @@ impl LibraryState {
     }
 
     // ── Waiting changes ─────────────────────────────────────────────────
-
-    /// Ask for an empty playlist in the home, ignoring a blank name. It is
-    /// made once the user approves it.
-    pub fn create_playlist(&mut self, name: &str) {
-        let name = name.trim();
-        if name.is_empty() {
-            return;
-        }
-        self.queue_change(HomeChange::CreatePlaylist {
-            name: name.to_string(),
-            songs: Vec::new(),
-        });
-    }
-
-    fn queue_change(&mut self, change: HomeChange) {
-        let request = self.take_request_id();
-        self.sources.approvals.awaiting(request);
-        self.queries
-            .send(QueryCommand::QueueChange { request, change });
-    }
 
     pub fn flip_change(&mut self, change: ChangeId) {
         self.sources.approvals.flip(change);

@@ -49,6 +49,7 @@ pub fn reconcile_all(
             Some(members) => reconcile(conn, &training, members, catalog_ids)?,
             None => orphan(conn, &training)?,
         };
+        HomeRepository::new(conn).record_joined(&change.label, change.joined)?;
         changes.push(change);
     }
     Ok(changes)

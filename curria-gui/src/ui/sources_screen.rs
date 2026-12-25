@@ -13,6 +13,7 @@ use crate::ui::controls::{filled_button, plain_button};
 use crate::ui::job_bar::{JobBar, list_of_warnings};
 use crate::ui::teaching_playlists::TeachingPlaylists;
 use crate::ui::waiting_changes::WaitingChangesPanel;
+use crate::ui::watched_folders_list::WatchedFoldersList;
 use crate::ui::words::headline;
 
 /// One update for everything, and what curria reads from and writes to the
@@ -23,6 +24,7 @@ pub struct SourcesScreen {
     choose_home: Entity<ChooseHomePanel>,
     waiting_changes: Entity<WaitingChangesPanel>,
     teaching_playlists: Entity<TeachingPlaylists>,
+    watched_folders: Entity<WatchedFoldersList>,
     warnings_open: bool,
     unreadable_open: bool,
     _subscriptions: Vec<Subscription>,
@@ -42,8 +44,9 @@ impl SourcesScreen {
         Self {
             job_bar,
             choose_home: cx.new(|cx| ChooseHomePanel::new(state.clone(), cx)),
-            waiting_changes: cx.new(|cx| WaitingChangesPanel::new(state.clone(), window, cx)),
+            waiting_changes: cx.new(|cx| WaitingChangesPanel::new(state.clone(), cx)),
             teaching_playlists: cx.new(|cx| TeachingPlaylists::new(state.clone(), cx)),
+            watched_folders: cx.new(|cx| WatchedFoldersList::new(state.clone(), cx)),
             state,
             warnings_open: false,
             unreadable_open: false,
@@ -108,58 +111,170 @@ impl SourcesScreen {
                     })
                 }))
         });
+        let folders = (!changing).then(|| div().mt(px(32.)).child(self.watched_folders.clone()));
         v_flex()
             .items_start()
             .children(note)
             .child(self.choose_home.clone())
             .children(cancel)
+            .children(folders)
     }
 
+    /// The home library's card, the folders watched beside it, the
+    /// playlists that teach and what could not be read.
     fn render_home(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let sources = self.state.read(cx).sources();
-        let name = sources.home_name().unwrap_or("Your library");
-        let summary = sources.home_summary().unwrap_or_default();
-        let found = sources
-            .standing()
-            .and_then(|standing| standing.last_read)
-            .map(render_found);
+        let has_home = self.has_home(cx);
         v_flex()
-            .child(section_title("Home library".into()))
+            .gap(px(12.))
+            .children(has_home.then(|| section_title("Home library".into())))
+            .children(has_home.then(|| self.render_home_card(cx)))
+            .child(div().mt(px(12.)).child(self.watched_folders.clone()))
+            .children(has_home.then(|| div().mt(px(32.)).child(self.teaching_playlists.clone())))
+            .children(self.render_unreadable(cx))
+    }
+
+    /// `R  Rekordbox  1,011 songs · read 2026-12-20   12 new`.
+    fn render_home_card(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let state = self.state.read(cx);
+        let sources = state.sources();
+        let name = sources.home_name().unwrap_or("Your library");
+        let letter = name.chars().next().unwrap_or('·').to_string();
+        let summary = sources.home_summary().unwrap_or_default();
+        let waiting = state.new_songs().waiting();
+        let badge = (waiting > 0).then(|| {
+            div()
+                .flex_none()
+                .px(px(10.))
+                .py(px(4.))
+                .rounded(px(12.))
+                .bg(rgb(ACCENT))
+                .text_color(rgb(ON_ACCENT))
+                .text_size(px(look::size::SMALL))
+                .font_weight(FontWeight::BOLD)
+                .child(format!("{} new", with_thousands(waiting)))
+        });
+        h_flex()
+            .gap(px(14.))
+            .px(px(16.))
+            .py(px(14.))
+            .rounded(px(12.))
+            .bg(rgb(RAISED))
+            .child(
+                div()
+                    .flex_none()
+                    .size(px(40.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(10.))
+                    .bg(rgb(SURFACE))
+                    .font_weight(FontWeight::BOLD)
+                    .child(letter),
+            )
             .child(
                 v_flex()
-                    .mt(px(8.))
-                    .px(px(16.))
-                    .py(px(14.))
-                    .rounded(px(12.))
-                    .bg(rgb(RAISED))
+                    .flex_1()
+                    .min_w_0()
                     .child(div().font_weight(FontWeight::BOLD).child(name))
                     .child(
                         div()
                             .text_size(px(look::size::SMALL))
                             .text_color(rgb(TEXT_SOFT))
                             .child(summary),
-                    )
-                    .children(found),
-            )
-            .child(
-                h_flex()
-                    .gap(px(24.))
-                    .child(self.render_review_button(cx))
-                    .child(
-                        h_flex().mt(px(12.)).child(
-                            plain_button("change-home", "Change home library", TEXT_MUTED, cx)
-                                .px_0()
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.state.update(cx, |state, cx| {
-                                        state.start_changing_home();
-                                        cx.notify();
-                                    })
-                                })),
-                        ),
                     ),
             )
-            .child(div().mt(px(32.)).child(self.teaching_playlists.clone()))
-            .children(self.render_unreadable(cx))
+            .children(badge)
+    }
+
+    /// The side panel: the update while it runs or changes wait, the home
+    /// library's details otherwise.
+    fn render_side(&self, cx: &mut Context<Self>) -> AnyElement {
+        let state = self.state.read(cx);
+        let shows_update = state.sources().shows_update(state.running_job());
+        if shows_update || !self.has_home(cx) {
+            return self.render_update(cx).into_any_element();
+        }
+        self.render_home_details(cx).into_any_element()
+    }
+
+    fn render_home_details(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let state = self.state.read(cx);
+        let sources = state.sources();
+        let name = sources.home_name().unwrap_or("Your library");
+        let location = sources.home_location().unwrap_or_default();
+        let read = match sources.standing().and_then(|s| s.home_read_on.clone()) {
+            Some(day) => format!("{location} · last read {day}"),
+            None => format!("{location} · not read yet"),
+        };
+        let found = sources
+            .standing()
+            .and_then(|standing| standing.last_read)
+            .map(render_found);
+        let blocked = sources.approvals().blocked_by().map(str::to_string);
+        let waiting = state.new_songs().waiting();
+        let review_new = (waiting > 0).then(|| {
+            plain_button(
+                "review-new-songs",
+                format!("Review the {} →", counted(waiting, "new song")),
+                TEXT_SOFT,
+                cx,
+            )
+            .px_0()
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.state.update(cx, |state, cx| {
+                    state.open_area(Area::NewSongs);
+                    cx.notify();
+                })
+            }))
+        });
+        v_flex()
+            .flex_grow(1.)
+            .flex_shrink(1.)
+            .flex_basis(px(380.))
+            .min_w_0()
+            .gap(px(20.))
+            .p(px(24.))
+            .rounded(px(18.))
+            .bg(rgb(SURFACE))
+            .child(
+                v_flex()
+                    .child(section_title("Home library".into()))
+                    .child(
+                        div()
+                            .mt(px(4.))
+                            .text_size(px(look::size::SECTION))
+                            .font_weight(FontWeight::BOLD)
+                            .child(name),
+                    )
+                    .child(
+                        div()
+                            .mt(px(4.))
+                            .text_size(px(look::size::SMALL))
+                            .text_color(rgb(TEXT_MUTED))
+                            .child(read),
+                    ),
+            )
+            .children(found)
+            .children(blocked.map(|reason| div().text_color(rgb(ACCENT)).child(reason)))
+            .child(self.render_update_button(cx))
+            .children(review_new.map(|button| h_flex().child(button)))
+            .child(
+                h_flex()
+                    .flex_wrap()
+                    .gap(px(24.))
+                    .child(
+                        plain_button("change-home", "Change home library", TEXT_MUTED, cx)
+                            .px_0()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.state.update(cx, |state, cx| {
+                                    state.start_changing_home();
+                                    cx.notify();
+                                })
+                            })),
+                    )
+                    .child(self.render_review_button(cx)),
+            )
+            .children(self.render_past_warnings(cx))
     }
 
     /// The one update for everything, and the changes waiting for an OK.
@@ -169,7 +284,8 @@ impl SourcesScreen {
         let words = state.sources().headline(job);
         let failure = state.sources().failure().map(str::to_string);
         let has_home = self.has_home(cx);
-        let action = (job.is_none() && has_home).then(|| self.render_update_button(cx));
+        let has_sources = has_home || !state.sources().watched_folders().is_empty();
+        let action = (job.is_none() && has_sources).then(|| self.render_update_button(cx));
         v_flex()
             .flex_grow(1.)
             .flex_shrink(1.)
@@ -191,7 +307,7 @@ impl SourcesScreen {
                     )
                     .children(failure.map(|reason| div().mt(px(8.)).child(reason))),
             )
-            .children(has_home.then(|| self.render_steps(cx)))
+            .children(has_sources.then(|| self.render_steps(cx)))
             .children(action)
             .children(self.render_past_warnings(cx))
             .children(has_home.then(|| self.waiting_changes.clone()))
@@ -220,21 +336,14 @@ impl SourcesScreen {
     }
 
     fn render_review_button(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        h_flex().mt(px(12.)).child(
-            plain_button(
-                "review-import",
-                "Import playlists and genres again",
-                TEXT_MUTED,
-                cx,
-            )
+        plain_button("review-import", "Import again", TEXT_MUTED, cx)
             .px_0()
             .on_click(cx.listener(|this, _, _, cx| {
                 this.state.update(cx, |state, cx| {
                     state.open_import_review();
                     cx.notify();
                 })
-            })),
-        )
+            }))
     }
 
     fn has_home(&self, cx: &Context<Self>) -> bool {
@@ -384,7 +493,7 @@ impl Render for SourcesScreen {
                 .pt(px(28.))
                 .pb(px(40.))
                 .child(self.render_library(cx))
-                .child(self.render_update(cx)),
+                .child(self.render_side(cx)),
         )
     }
 }

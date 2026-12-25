@@ -76,7 +76,7 @@ pub use set_view::{Moment, SectionView, SetSong, SetView, TagRun};
 pub use settings::{Confirming, Settings, SettingsFacts};
 pub use song_panel::{Likeness, SongPanel, percent, personal_suggestions, sound_suggestions};
 pub use sounds::{SAVED_GROUP, Sounds, TermGroup};
-pub use sources::{HomeFolders, Sources};
+pub use sources::{HomeFolders, Sources, tilde};
 pub use tag_colours::TagColours;
 pub use tag_draft::{TagDraft, TagStep, TeachWay};
 pub use tag_songs::answer_for;
@@ -576,6 +576,8 @@ impl LibraryState {
                 blocked_by,
             } => self.changes_listed(request, changes, blocked_by),
             Event::HomeChosen { report, .. } => self.home_chosen(&report),
+            Event::FolderWatched { .. } => self.folder_watched(),
+            Event::FolderUnwatched { .. } => self.refresh_sources(),
             Event::SetSent { name, .. } => self.set_sent(&name),
             Event::SetOpened {
                 request,

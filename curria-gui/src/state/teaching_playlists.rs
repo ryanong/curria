@@ -63,6 +63,10 @@ pub struct Teacher {
     /// `None` when the playlist is gone from the home, or cannot be read.
     pub playlist: Option<HomePlaylistEntry>,
     pub is_gone: bool,
+    /// Songs in the playlist at the last read.
+    pub songs: usize,
+    /// Songs that joined it at the last read.
+    pub joined: usize,
 }
 
 impl Teacher {
@@ -71,6 +75,8 @@ impl Teacher {
             tag: training.label.clone(),
             playlist: playlist.cloned(),
             is_gone: training.orphaned,
+            songs: training.songs,
+            joined: training.joined,
         }
     }
 

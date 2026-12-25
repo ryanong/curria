@@ -146,6 +146,15 @@ pub enum QueryCommand {
         request: RequestId,
         home: ChosenHome,
     },
+    /// Read this folder alongside the home from now on.
+    WatchFolder {
+        request: RequestId,
+        path: std::path::PathBuf,
+    },
+    UnwatchFolder {
+        request: RequestId,
+        path: String,
+    },
     /// The set the user built last, or a new one when there is none.
     OpenLatestSet {
         request: RequestId,
@@ -517,6 +526,16 @@ impl Answerer {
                     .and_then(|location| library.choose_home().run(&location)),
                 |report| Event::HomeChosen { request, report },
             ),
+            QueryCommand::WatchFolder { request, path } => {
+                reply(request, library.watched_folders().add(&path), |_| {
+                    Event::FolderWatched { request }
+                })
+            }
+            QueryCommand::UnwatchFolder { request, path } => {
+                reply(request, library.watched_folders().remove(&path), |_| {
+                    Event::FolderUnwatched { request }
+                })
+            }
             QueryCommand::OpenLatestSet { request } => self.sets_with(request, self.latest_set()),
             QueryCommand::SendSet { request, set } => {
                 reply(request, library.send_set(&set), |_| Event::SetSent {

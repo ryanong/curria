@@ -4,6 +4,7 @@
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 
+use crate::backups::LibraryFiles;
 use crate::catalog::approve_changes::ApproveChanges;
 use crate::catalog::choose_home::ChooseHome;
 use crate::catalog::delete_tag::DeleteTag;
@@ -21,6 +22,7 @@ use crate::catalog::rewrite_genres::RewriteGenres;
 use crate::catalog::sync_library::SyncLibrary;
 use crate::catalog::unmark_training_playlist::UnmarkTrainingPlaylist;
 use crate::catalog::waiting_changes::{ChangeId, HomeChange, WaitingChanges};
+use crate::catalog::watched_folders::WatchedFolders;
 use crate::catalog::write_to_home::WriteToHome;
 use crate::catalog::{CatalogRepository, Fit, TrackId};
 use crate::embedding::ingest_tracks::IngestTracks;
@@ -29,7 +31,6 @@ use crate::embedding::repository::EmbeddingRepository;
 use crate::features::analyze_tracks::AnalyzeTracks;
 use crate::features::intensity_repository::IntensityRepository;
 use crate::features::repository::FeatureRepository;
-use crate::backups::LibraryFiles;
 use crate::infra::config::{self, Config};
 use crate::infra::db::Db;
 use crate::infra::paths::Paths;
@@ -112,7 +113,6 @@ impl Library {
     pub fn config(&self) -> &Config {
         &self.config
     }
-
 
     /// What a label must reach to count as ready, as configured now. A config
     /// file that no longer parses leaves the bar it had when the library opened.
@@ -197,6 +197,11 @@ impl Library {
     /// The genres and playlists waiting to become tags, journeys or ignored.
     pub fn import_review(&self) -> ImportReview<'_> {
         ImportReview::new(&self.db)
+    }
+
+    /// Folders read alongside the home library.
+    pub fn watched_folders(&self) -> WatchedFolders<'_> {
+        WatchedFolders::new(self.db.conn())
     }
 
     pub fn sync(&self) -> SyncLibrary<'_> {

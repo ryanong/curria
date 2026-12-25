@@ -214,7 +214,7 @@ fn a_new_playlist_is_made_only_after_the_user_approves_it() {
     let mut app = App::on(library_at_home("approve", &root));
     let playlist = root.join("Playlists/Warm-up.m3u8");
 
-    app.state.create_playlist("  Warm-up ");
+    queue_playlist(&mut app, "Warm-up");
     app.until(|state| !state.sources().approvals().changes().is_empty());
     assert!(!playlist.exists());
 
@@ -229,7 +229,7 @@ fn a_new_playlist_is_made_only_after_the_user_approves_it() {
 fn a_discarded_change_never_reaches_the_home() {
     let root = folders("discard");
     let mut app = App::on(library_at_home("discard", &root));
-    app.state.create_playlist("Warm-up");
+    queue_playlist(&mut app, "Warm-up");
     app.until(|state| !state.sources().approvals().changes().is_empty());
 
     let change = app.state.sources().approvals().changes()[0].id;
@@ -326,4 +326,14 @@ fn a_playlist_stops_teaching_once_the_user_confirms() {
             .training_playlists
             .is_empty()
     );
+}
+
+/// Ask for an empty playlist in the home, as sending a set does.
+fn queue_playlist(app: &mut App, name: &str) {
+    let change = curria::HomeChange::CreatePlaylist {
+        name: name.into(),
+        songs: Vec::new(),
+    };
+    open(&app.path).waiting_changes().queue(&change).unwrap();
+    app.state.refresh_sources();
 }

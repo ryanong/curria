@@ -33,6 +33,7 @@ pub mod training_playlists;
 pub mod unmark_training_playlist;
 pub mod unreadable_song;
 pub mod waiting_changes;
+pub mod watched_folders;
 pub mod write_to_home;
 
 pub use labels::{Example, Fit, Label, LabelExamples, Provenance};

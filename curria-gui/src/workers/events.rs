@@ -126,6 +126,12 @@ pub enum Event {
         request: RequestId,
         report: ChooseHomeReport,
     },
+    FolderWatched {
+        request: RequestId,
+    },
+    FolderUnwatched {
+        request: RequestId,
+    },
     /// The set waits in Sources to be approved.
     SetSent {
         request: RequestId,

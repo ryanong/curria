@@ -149,3 +149,28 @@ mod tests {
         assert_eq!(star_rating(&tag), Some(4));
     }
 }
+
+/// Every audio file under `dir`, at any depth, in path order. Hidden files
+/// and folders are left out.
+pub(crate) fn audio_files_under(dir: &Path) -> anyhow::Result<Vec<std::path::PathBuf>> {
+    use anyhow::Context as _;
+    let mut paths = std::fs::read_dir(dir)
+        .with_context(|| format!("Failed to read directory: {}", dir.display()))?
+        .map(|entry| entry.map(|e| e.path()))
+        .collect::<std::io::Result<Vec<_>>>()?;
+    paths.retain(|path| {
+        !path
+            .file_name()
+            .is_some_and(|name| name.to_string_lossy().starts_with('.'))
+    });
+    paths.sort();
+    let mut files = Vec::new();
+    for path in paths {
+        if path.is_dir() {
+            files.extend(audio_files_under(&path)?);
+        } else if is_audio_file(&path) {
+            files.push(path);
+        }
+    }
+    Ok(files)
+}

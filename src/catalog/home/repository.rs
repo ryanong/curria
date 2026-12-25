@@ -14,6 +14,10 @@ pub struct TrainingPlaylist {
     pub playlist: HomePlaylistId,
     /// The playlist was gone from the home at the last sync.
     pub orphaned: bool,
+    /// Songs in the playlist at the last sync.
+    pub songs: usize,
+    /// Songs that joined it at the last sync.
+    pub joined: usize,
 }
 
 pub struct HomeRepository<'a> {
@@ -96,16 +100,29 @@ impl<'a> HomeRepository<'a> {
 
     pub fn training_playlists(&self) -> Result<Vec<TrainingPlaylist>> {
         let mut stmt = self.conn.prepare(
-            "SELECT label, home_playlist_id, orphaned FROM training_playlists ORDER BY label",
+            "SELECT label, t.home_playlist_id, orphaned, joined_at_last_read,
+                    (SELECT COUNT(*) FROM playlist_members m
+                     WHERE m.home_playlist_id = t.home_playlist_id)
+             FROM training_playlists t ORDER BY label",
         )?;
         let rows = stmt.query_map([], |row| {
             Ok(TrainingPlaylist {
                 label: row.get(0)?,
                 playlist: HomePlaylistId(row.get(1)?),
                 orphaned: row.get(2)?,
+                joined: row.get::<_, i64>(3)? as usize,
+                songs: row.get::<_, i64>(4)? as usize,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn record_joined(&self, label: &str, joined: usize) -> Result<()> {
+        self.conn.execute(
+            "UPDATE training_playlists SET joined_at_last_read = ?2 WHERE label = ?1",
+            params![label, joined as i64],
+        )?;
+        Ok(())
     }
 
     pub fn link(&self, label: &str, playlist: &HomePlaylistId) -> Result<()> {

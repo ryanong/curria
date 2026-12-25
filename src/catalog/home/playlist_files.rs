@@ -5,7 +5,7 @@
 use anyhow::{Context, Result, bail};
 use std::path::{Path, PathBuf};
 
-use crate::catalog::home::file_tags::{is_audio_file, read_file_tags};
+use crate::catalog::home::file_tags::{audio_files_under, is_audio_file, read_file_tags};
 use crate::catalog::home::lexical_path::{normalize, relative_entry, relative_id};
 use crate::catalog::home::m3u::{M3u, entry_path};
 use crate::catalog::home::{
@@ -275,18 +275,6 @@ impl HomeLibrary for PlaylistFileHome {
             .with_context(|| format!("Failed to create {}", path.display()))?;
         self.playlist_id(&path)
     }
-}
-
-fn audio_files_under(dir: &Path) -> Result<Vec<PathBuf>> {
-    let mut files = Vec::new();
-    for path in sorted_entries(dir)? {
-        if path.is_dir() {
-            files.extend(audio_files_under(&path)?);
-        } else if is_audio_file(&path) {
-            files.push(path);
-        }
-    }
-    Ok(files)
 }
 
 fn sorted_entries(dir: &Path) -> Result<Vec<PathBuf>> {

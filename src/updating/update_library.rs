@@ -8,6 +8,7 @@ use anyhow::Result;
 use crate::catalog::home::HomeRepository;
 use crate::catalog::sync_library::{SyncLibrary, SyncReport};
 use crate::catalog::unreadable_song::UnreadableSong;
+use crate::catalog::watched_folders::WatchedFolders;
 use crate::embedding::encoder::detect_device;
 use crate::embedding::model_files;
 use crate::infra::db::Db;
@@ -97,13 +98,21 @@ impl<'a> UpdateLibrary<'a> {
     fn is_due(&self, step: UpdateStep) -> Result<bool> {
         let pending = PendingSteps::new(self.db);
         match step {
-            UpdateStep::ReadHome => Ok(HomeRepository::new(self.db.conn()).home()?.is_some()),
+            UpdateStep::ReadHome => self.has_sources(),
             UpdateStep::Listen => {
                 Ok(!self.listener.waiting()?.is_empty() && model_files::all_present()?)
             }
             UpdateStep::Learn => pending.learning_is_due(),
             UpdateStep::Suggest => pending.suggesting_is_due(&self.listener.waiting()?),
         }
+    }
+
+    /// A home, a watched folder, or songs from a folder now unwatched.
+    fn has_sources(&self) -> Result<bool> {
+        let folders = WatchedFolders::new(self.db.conn());
+        Ok(HomeRepository::new(self.db.conn()).home()?.is_some()
+            || !folders.paths()?.is_empty()
+            || folders.any_present()?)
     }
 
     fn take(

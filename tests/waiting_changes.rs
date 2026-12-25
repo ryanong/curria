@@ -267,6 +267,32 @@ fn a_song_the_home_no_longer_has_is_left_out_and_named() {
 }
 
 #[test]
+fn a_song_only_in_a_watched_folder_is_left_out_and_named() {
+    let (root, library) = library_at_home("folder-song");
+    let promos = root.join("Promos");
+    std::fs::create_dir_all(&promos).unwrap();
+    std::fs::write(promos.join("promo.mp3"), "").unwrap();
+    let folder = library.watched_folders().add(&promos).unwrap();
+    library.sync().run().unwrap();
+    let promo = library
+        .catalog()
+        .track_id_for_home_id(&format!("folder:{folder}/promo.mp3"))
+        .unwrap()
+        .unwrap();
+    let mut set = songs(&library, &["a", "c"]);
+    set.insert(1, promo);
+    let id = library
+        .waiting_changes()
+        .queue(&create("Set", set))
+        .unwrap();
+
+    let report = library.approve_changes().run(&[id]).unwrap();
+
+    assert_eq!(members(&root, "Set"), ["a.mp3", "c.mp3"]);
+    assert!(report.written[0].left_out[0].contains("promo"));
+}
+
+#[test]
 fn a_change_stays_with_the_reason_while_the_home_cannot_be_written() {
     let (root, library) = library_at_home("busy");
     let id = library
