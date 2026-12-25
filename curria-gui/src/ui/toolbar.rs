@@ -17,6 +17,8 @@ const HINT: &str =
 pub struct Toolbar {
     state: Entity<LibraryState>,
     search_input: Entity<InputState>,
+    /// The search box shows the hint for beside a set.
+    hinting_set: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -30,6 +32,7 @@ impl Toolbar {
         Self {
             state,
             search_input,
+            hinting_set: false,
             _subscriptions: subscriptions,
         }
     }
@@ -178,6 +181,17 @@ impl Toolbar {
 }
 
 impl Toolbar {
+    /// "Search the library" beside a set, "Anything" on its own.
+    fn show_placeholder(&mut self, in_set: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.hinting_set == in_set {
+            return;
+        }
+        self.hinting_set = in_set;
+        let words = if in_set { "Search the library" } else { "Anything" };
+        self.search_input
+            .update(cx, |input, cx| input.set_placeholder(words, window, cx));
+    }
+
     /// Beside a set: one plain search box, no hint or tag filter.
     fn render_compact(&self, cx: &mut Context<Self>) -> AnyElement {
         v_flex()
@@ -201,8 +215,10 @@ impl Toolbar {
 }
 
 impl Render for Toolbar {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if matches!(self.state.read(cx).navigation().current(), Area::Set(_)) {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let in_set = matches!(self.state.read(cx).navigation().current(), Area::Set(_));
+        self.show_placeholder(in_set, window, cx);
+        if in_set {
             return self.render_compact(cx);
         }
         v_flex()

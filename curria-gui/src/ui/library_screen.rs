@@ -76,6 +76,9 @@ impl LibraryScreen {
     /// Lay the table's columns out for this width.
     pub fn fit_to(&self, width: f32, cx: &mut Context<Self>) {
         self.set.update(cx, |set, cx| set.fit_to(width, cx));
+        let narrow = width < crate::ui::set_panel::WIDE_ENOUGH;
+        self.narrow_list
+            .update(cx, |list, cx| list.fit_to(narrow, cx));
         self.table.update(cx, |table, cx| {
             if table.delegate_mut().fit_to(width) {
                 table.refresh(cx);

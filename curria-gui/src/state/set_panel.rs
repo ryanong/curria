@@ -6,7 +6,7 @@ use curria::catalog::TrackId;
 use curria::sets::{Direction, EditedSet, KeyFit, Place, RankedSong, Set, SetEntry, SetId};
 
 use super::next_songs::{Comparison, Ranking, RankingKey};
-use super::{LibraryState, Moment, Notice, SetView, TrackRow, describe};
+use super::{LibraryState, Moment, Notice, SetView, SongName, TrackRow, describe};
 use crate::track_column::{Sorting, TrackColumn};
 use crate::workers::{QueryCommand, RequestId};
 
@@ -45,6 +45,8 @@ pub struct SetPanel {
     ranking: Option<Ranking>,
     /// The ranking asked for and not yet answered.
     pub(super) ranking_asked: Option<(RequestId, RankingKey)>,
+    /// The catalogue's names for the open set's songs.
+    names: Vec<SongName>,
 }
 
 impl SetPanel {
@@ -176,11 +178,18 @@ impl SetPanel {
 
     /// Open another set: nothing of the last one's selection, sorting or
     /// undo carries over.
-    fn receive(&mut self, request: RequestId, entries: Vec<SetEntry>, set: Set) {
+    fn receive(
+        &mut self,
+        request: RequestId,
+        entries: Vec<SetEntry>,
+        set: Set,
+        names: Vec<SongName>,
+    ) {
         if self.request != Some(request) {
             return;
         }
         self.entries = entries;
+        self.names = names;
         self.edited = Some(EditedSet::new(set));
         self.selected = None;
         self.sorted = None;
@@ -239,8 +248,14 @@ impl LibraryState {
         self.queries.send(QueryCommand::OpenLatestSet { request });
     }
 
-    pub(super) fn set_opened(&mut self, request: RequestId, entries: Vec<SetEntry>, set: Set) {
-        self.set.receive(request, entries, set);
+    pub(super) fn set_opened(
+        &mut self,
+        request: RequestId,
+        entries: Vec<SetEntry>,
+        set: Set,
+        names: Vec<SongName>,
+    ) {
+        self.set.receive(request, entries, set, names);
         self.rebuild_shown();
     }
 
@@ -504,6 +519,13 @@ impl LibraryState {
         format!("{key} {note}").trim().to_string()
     }
 
+    /// The song's key is the compared song's, or blends with it.
+    pub fn key_blends(&self, song: TrackId) -> bool {
+        self.tracks
+            .find(song)
+            .is_some_and(|song| self.key_fit(song) != KeyFit::Apart)
+    }
+
     /// What the library says when it lists no song.
     pub fn nothing_listed(&self) -> &'static str {
         match (
@@ -532,7 +554,7 @@ impl LibraryState {
     /// What the panel draws of the open set.
     pub fn set_view(&self) -> Option<SetView> {
         let set = self.set.set()?;
-        Some(SetView::of(set, &self.tracks))
+        Some(SetView::of(set, &self.tracks).named(&self.set.names))
     }
 
     /// Sort every section by `column`; songs the library lacks come first.
@@ -631,7 +653,7 @@ mod tests {
         }
         let mut panel = SetPanel::default();
         panel.awaiting(RequestId(1));
-        panel.receive(RequestId(1), Vec::new(), set);
+        panel.receive(RequestId(1), Vec::new(), set, Vec::new());
         panel
     }
 

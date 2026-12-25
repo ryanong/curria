@@ -72,7 +72,7 @@ pub use reviewed_song::{ReviewedSong, Standing};
 pub use search::Search;
 pub use selection::SoundSwitch;
 pub use set_panel::{Landing, SetPanel};
-pub use set_view::{Moment, SectionView, SetSong, SetView, TagRun};
+pub use set_view::{Moment, SectionView, SetSong, SetView, SongName, TagRun};
 pub use settings::{Confirming, Settings, SettingsFacts};
 pub use song_panel::{Likeness, SongPanel, percent, personal_suggestions, sound_suggestions};
 pub use sounds::{SAVED_GROUP, Sounds, TermGroup};
@@ -583,7 +583,8 @@ impl LibraryState {
                 request,
                 entries,
                 set,
-            } => self.set_opened(request, entries, set),
+                names,
+            } => self.set_opened(request, entries, set, names),
             Event::SetSaved { .. } => {}
             Event::NextSongsRanked {
                 request,
@@ -826,6 +827,7 @@ mod tests {
             request: RequestId(5),
             entries: Vec::new(),
             set,
+            names: Vec::new(),
         });
         state.select_set_song(TrackId(1));
         state

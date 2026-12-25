@@ -45,6 +45,26 @@ pub struct SetSong {
     pub id: TrackId,
     /// `None` when the library no longer has the song.
     pub row: Option<TrackRow>,
+    /// What the catalogue calls the song, for one the library lacks.
+    pub name: Option<SongName>,
+}
+
+/// A song's title and artist as the catalogue last knew them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SongName {
+    pub id: TrackId,
+    pub title: String,
+    pub artist: String,
+}
+
+impl SongName {
+    pub fn of(track: &curria::catalog::Track) -> Self {
+        Self {
+            id: track.id(),
+            title: track.display_title().to_string(),
+            artist: track.tags.artist.clone().unwrap_or_default(),
+        }
+    }
 }
 
 /// Songs side by side with the same tag, or none.
@@ -75,9 +95,22 @@ impl SetSong {
     }
 
     pub fn title(&self) -> String {
-        self.row
-            .as_ref()
-            .map_or_else(|| "Missing song".to_string(), |row| row.title.clone())
+        match (&self.row, &self.name) {
+            (Some(row), _) => row.title.clone(),
+            (None, Some(name)) => name.title.clone(),
+            (None, None) => "Missing song".to_string(),
+        }
+    }
+
+    /// The artist, or that the library no longer has the song.
+    pub fn artist_line(&self) -> String {
+        match (&self.row, &self.name) {
+            (Some(row), _) => row.artist.clone(),
+            (None, Some(name)) if !name.artist.is_empty() => {
+                format!("{} · not in the library", name.artist)
+            }
+            _ => "Not in the library".to_string(),
+        }
     }
 }
 
@@ -136,11 +169,22 @@ impl SetView {
                     .map(|&id| SetSong {
                         id,
                         row: tracks.find(id).map(TrackRow::of),
+                        name: None,
                     })
                     .collect(),
             })
             .collect();
         Self { sections }
+    }
+
+    /// Give each song the library lacks the catalogue's name for it.
+    pub fn named(mut self, names: &[SongName]) -> Self {
+        for song in self.sections.iter_mut().flat_map(|s| &mut s.songs) {
+            if song.row.is_none() {
+                song.name = names.iter().find(|name| name.id == song.id).cloned();
+            }
+        }
+        self
     }
 
     /// Where `fraction` of the way through `song` falls in the whole set.
@@ -257,6 +301,19 @@ mod tests {
         let view = SetView::of(&set_of(&[1, 2]), &tracks);
 
         assert_eq!(view.totals(), "2 songs · 1h 2m · 3 sections");
+    }
+
+    #[test]
+    fn a_song_the_library_no_longer_has_keeps_its_catalogue_title() {
+        let name = SongName {
+            id: TrackId(7),
+            title: "Ke Ahi".into(),
+            artist: "Kora".into(),
+        };
+
+        let view = SetView::of(&set_of(&[7]), &TrackList::default()).named(&[name]);
+
+        assert_eq!(view.sections[0].songs[0].title(), "Ke Ahi");
     }
 
     #[test]

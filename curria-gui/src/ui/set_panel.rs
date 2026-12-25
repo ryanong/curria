@@ -27,7 +27,7 @@ use crate::ui::shape::{IntensityShape, Pick, Progress};
 pub const SET_WIDTH: f32 = 380.0;
 const HANDLE: &str = "⋮⋮";
 /// The narrowest main column that shows every column of the set.
-const WIDE_ENOUGH: f32 = 900.0;
+pub const WIDE_ENOUGH: f32 = 900.0;
 /// Room under a section's songs to drop one at its end.
 const SECTION_END: f32 = 12.0;
 
@@ -275,8 +275,9 @@ impl SetPanel {
                     .flex_1()
                     .min_w_0()
                     .truncate()
+                    .font_family(look::font::DISPLAY)
                     .text_size(px(m.section_name))
-                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                    .font_weight(gpui_kit::FontWeight::BOLD)
                     .cursor_text()
                     .map(|cell| {
                         if self.renaming == Some(index) {
@@ -349,14 +350,15 @@ impl SetPanel {
             title: title.clone(),
         };
         let (tag, tag_colour) = self.tag_of(song, cx);
-        let (artist, bpm, key, length) = song
+        let artist = song.artist_line();
+        let (bpm, key, length) = song
             .row
             .as_ref()
             .map(|row| {
                 let bpm = row.bpm.map(|bpm| format!("{bpm:.0}")).unwrap_or_default();
-                (row.artist.clone(), bpm, row.key.clone(), row.length())
+                (bpm, row.key.clone(), row.length())
             })
-            .unwrap_or_else(|| ("Not in the library".into(), String::new(), String::new(), String::new()));
+            .unwrap_or_default();
         h_flex()
             .id(("set-song", id.0 as u64))
             .gap(px(m.gap))

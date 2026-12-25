@@ -27,7 +27,7 @@ pub const SET: Measures = Measures {
     padding: 24.0,
     text: 13.0,
     name: 32.0,
-    section_name: 15.0,
+    section_name: 18.0,
     section_gap: 14.0,
     picture_height: 56.0,
     tag_line: 3.0,

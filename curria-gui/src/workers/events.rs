@@ -1,3 +1,4 @@
+use crate::state::SongName;
 use crate::state::RankingKey;
 use curria::catalog::TrackId;
 use curria::catalog::rewrite_genres::GenreWriteReport;
@@ -148,6 +149,9 @@ pub enum Event {
         request: RequestId,
         entries: Vec<SetEntry>,
         set: Set,
+        /// What the catalogue calls each of the set's songs, even ones the
+        /// library no longer has.
+        names: Vec<SongName>,
     },
     SetSaved {
         request: RequestId,

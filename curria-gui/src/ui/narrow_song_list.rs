@@ -1,5 +1,6 @@
-//! The library as a narrow list, beside an expanded set: each song's
-//! tag, key and artist share one line under its title.
+//! The library as a narrow table beside a set, to suggest what comes next:
+//! title with its tag and artist under it, intensity, BPM, key, fit and an
+//! add button.
 
 use std::ops::Range;
 use std::rc::Rc;
@@ -11,22 +12,39 @@ use gpui_kit::{
     Styled as _, Window, div, prelude::FluentBuilder as _, px, rgb, uniform_list,
 };
 
-use crate::look::{self, ACCENT, ON_ACCENT, RAISED, SURFACE, TEXT, TEXT_MUTED};
+use crate::look::{self, ACCENT, BORDER, SURFACE, TEXT, TEXT_MUTED, TEXT_SOFT};
 use crate::state::{LibraryState, TrackRow};
-use crate::ui::controls::{PlayButton, outlined_button};
+use crate::ui::controls::outlined_button;
 use crate::ui::set_drag::{DragPreview, DraggedSong};
 use crate::ui::shape::{IntensityShape, Pick, Progress};
 
-const ROW_HEIGHT: f32 = 76.0;
+const ROW_HEIGHT: f32 = 56.0;
+const SHAPE: f32 = 56.0;
+const NUMBER: f32 = 32.0;
+const FIT: f32 = 36.0;
+const ADD: f32 = 44.0;
 
 pub struct NarrowSongList {
     state: Entity<LibraryState>,
+    /// Too narrow for the Intensity and BPM columns.
+    narrow: bool,
 }
 
 impl NarrowSongList {
     pub fn new(state: Entity<LibraryState>, cx: &mut Context<Self>) -> Self {
         cx.observe(&state, |_, _, cx| cx.notify()).detach();
-        Self { state }
+        Self {
+            state,
+            narrow: false,
+        }
+    }
+
+    /// Leave out Intensity and BPM on a narrow window.
+    pub fn fit_to(&mut self, narrow: bool, cx: &mut Context<Self>) {
+        if narrow != self.narrow {
+            self.narrow = narrow;
+            cx.notify();
+        }
     }
 
     fn render_rows(&self, places: Range<usize>, cx: &App) -> Vec<AnyElement> {
@@ -47,14 +65,19 @@ impl NarrowSongList {
             .id(("narrow-row", row.id.0 as u64))
             .w_full()
             .h(px(ROW_HEIGHT))
-            .gap(px(10.))
-            .border_b_1()
-            .border_color(rgb(SURFACE))
+            .px(px(4.))
+            .gap(px(8.))
+            .rounded(px(8.))
+            .text_size(px(look::size::SMALL))
+            .hover(|row| row.bg(rgb(SURFACE)))
             .when(loaded, |row| row.bg(rgb(SURFACE)))
-            .child(self.play_button(row, cx))
             .child(self.words(row, cx))
-            .children(self.fit(row, cx))
-            .child(self.shape(row, cx))
+            .when(!self.narrow, |line| {
+                line.child(self.shape(row, cx))
+                    .child(cell(NUMBER, bpm_words(row), TEXT_SOFT))
+            })
+            .child(self.key(row, cx))
+            .child(self.fit(row, cx))
             .child(self.set_button(row, cx))
             .on_drag(dragged, |song, _, _, cx| {
                 cx.new(|_| DragPreview::of(song.title.clone()))
@@ -65,10 +88,12 @@ impl NarrowSongList {
     fn words(&self, row: &TrackRow, cx: &App) -> AnyElement {
         let colours = self.state.read(cx).tag_colours();
         let tag = row.tags.first().map(|tag| {
-            div()
+            h_flex()
+                .flex_none()
+                .gap(px(4.))
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(rgb(colours.of(&tag.name)))
-                .child(tag.words())
+                .child(div().size(px(6.)).rounded_full().bg(rgb(colours.of(&tag.name))))
+                .child(tag.name.clone())
         });
         v_flex()
             .flex_1()
@@ -77,6 +102,7 @@ impl NarrowSongList {
             .child(
                 div()
                     .truncate()
+                    .text_size(px(look::size::BODY))
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(row.title.clone()),
             )
@@ -85,9 +111,8 @@ impl NarrowSongList {
                     .gap(px(8.))
                     .overflow_hidden()
                     .whitespace_nowrap()
-                    .text_size(px(look::size::SMALL))
+                    .text_size(px(look::size::CAPTION))
                     .children(tag)
-                    .child(self.state.read(cx).key_words(row.id, &row.key))
                     .child(
                         div()
                             .truncate()
@@ -98,48 +123,16 @@ impl NarrowSongList {
             .into_any_element()
     }
 
-    /// How well the song fits beside the set's selected song, as "72%".
-    fn fit(&self, row: &TrackRow, cx: &App) -> Option<AnyElement> {
-        let fit = self.state.read(cx).suggestion_fit(row.id)?;
-        Some(
-            div()
-                .flex_none()
-                .w(px(40.))
-                .text_right()
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(format!("{fit}%"))
-                .into_any_element(),
-        )
+    /// The key, yellow when it blends with the compared song's.
+    fn key(&self, row: &TrackRow, cx: &App) -> AnyElement {
+        let blends = self.state.read(cx).key_blends(row.id);
+        cell(NUMBER, row.key.clone(), if blends { ACCENT } else { TEXT_SOFT }).into_any_element()
     }
 
-    fn play_button(&self, row: &TrackRow, cx: &App) -> AnyElement {
-        let player = self.state.read(cx).player();
-        let loaded = player.has_loaded(row.id);
-        let (fill, ink) = if loaded {
-            (ACCENT, ON_ACCENT)
-        } else {
-            (RAISED, TEXT)
-        };
-        let (id, state) = (row.id, self.state.clone());
-        PlayButton {
-            playing: loaded && player.is_playing(),
-            diameter: 40.0,
-            icon: 14.0,
-            fill,
-            ink,
-        }
-        .render(
-            SharedString::from(format!("narrow-play-{}", id.0)),
-            &row.title,
-            cx,
-        )
-        .on_click(move |_, _, cx: &mut App| {
-            state.update(cx, |state, cx| {
-                state.play_or_pause(id);
-                cx.notify();
-            })
-        })
-        .into_any_element()
+    /// How well the song fits beside the set's selected song, as "72%".
+    fn fit(&self, row: &TrackRow, cx: &App) -> AnyElement {
+        let fit = self.state.read(cx).suggestion_fit(row.id);
+        cell(FIT, fit.map(|fit| format!("{fit}%")).unwrap_or_default(), TEXT).into_any_element()
     }
 
     fn shape(&self, row: &TrackRow, cx: &App) -> AnyElement {
@@ -154,12 +147,12 @@ impl NarrowSongList {
             intensity: row.intensity,
             played: self.state.read(cx).player().playhead(id),
             progress: Progress::Playhead,
-            height: 28.0,
+            height: 22.0,
             on_pick,
         };
         div()
-            .w(px(64.))
-            .h(px(44.))
+            .w(px(SHAPE))
+            .h(px(ROW_HEIGHT))
             .flex_none()
             .child(shape.render(SharedString::from(format!("narrow-shape-{}", id.0))))
             .into_any_element()
@@ -200,12 +193,54 @@ impl Render for NarrowSongList {
                 .child(self.state.read(cx).nothing_listed())
                 .into_any_element();
         }
-        uniform_list(
-            "narrow-songs",
-            count,
-            cx.processor(|this, places, _, cx| this.render_rows(places, cx)),
-        )
-        .size_full()
-        .into_any_element()
+        v_flex()
+            .size_full()
+            .child(header(self.narrow))
+            .child(
+                uniform_list(
+                    "narrow-songs",
+                    count,
+                    cx.processor(|this, places, _, cx| this.render_rows(places, cx)),
+                )
+                .flex_1()
+                .min_h_0(),
+            )
+            .into_any_element()
     }
+}
+
+/// Title, Intensity, BPM, Key and Fit over their columns.
+fn header(narrow: bool) -> impl IntoElement {
+    h_flex()
+        .flex_none()
+        .min_h(px(28.))
+        .px(px(4.))
+        .gap(px(8.))
+        .border_b_1()
+        .border_color(rgb(BORDER))
+        .text_size(px(look::size::CAPTION))
+        .text_color(rgb(TEXT_MUTED))
+        .child(div().flex_1().min_w_0().child("Title"))
+        .when(!narrow, |header| {
+            header
+                .child(div().w(px(SHAPE)).flex_none().child("Intensity"))
+                .child(cell(NUMBER, "BPM".into(), TEXT_MUTED))
+        })
+        .child(cell(NUMBER, "Key".into(), TEXT_MUTED))
+        .child(cell(FIT, "Fit".into(), TEXT_MUTED))
+        .child(div().w(px(ADD)).flex_none())
+}
+
+fn cell(width: f32, words: String, ink: look::Rgb) -> impl IntoElement {
+    div()
+        .w(px(width))
+        .flex_none()
+        .text_right()
+        .whitespace_nowrap()
+        .text_color(rgb(ink))
+        .child(words)
+}
+
+fn bpm_words(row: &TrackRow) -> String {
+    row.bpm.map(|bpm| format!("{bpm:.0}")).unwrap_or_default()
 }

@@ -1,3 +1,4 @@
+use crate::state::SongName;
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::thread;
@@ -594,12 +595,27 @@ impl Answerer {
 
     /// The set now open, with every set to choose from.
     fn sets_with(&self, request: RequestId, open: Result<Set>) -> Event {
-        let listed = open.and_then(|set| Ok((self.library.sets().list()?, set)));
-        reply(request, listed, |(entries, set)| Event::SetOpened {
+        let listed = open.and_then(|set| {
+            let names = self.song_names(&set)?;
+            Ok((self.library.sets().list()?, set, names))
+        });
+        reply(request, listed, |(entries, set, names)| Event::SetOpened {
             request,
             entries,
             set,
+            names,
         })
+    }
+
+    fn song_names(&self, set: &Set) -> Result<Vec<SongName>> {
+        let catalog = self.library.catalog();
+        let mut names = Vec::new();
+        for id in set.songs() {
+            if let Some(track) = catalog.track(id)? {
+                names.push(SongName::of(&track));
+            }
+        }
+        Ok(names)
     }
 
     /// Terms are encoded once, the first time the screen is opened.
