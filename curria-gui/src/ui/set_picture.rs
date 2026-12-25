@@ -6,11 +6,11 @@ use std::rc::Rc;
 use curria::catalog::TrackId;
 use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, Entity, IntoElement, ParentElement as _, SharedString, Styled as _, div,
+    AnyElement, Entity, FontWeight, IntoElement, ParentElement as _, SharedString, Styled as _, div,
     prelude::FluentBuilder as _, px, relative, rgb,
 };
 
-use crate::look::{OUTLINE, TEXT};
+use crate::look::{self, OUTLINE, TEXT, TEXT_MUTED};
 use crate::state::{LibraryState, SectionView, SetSong, SetView, TagColours};
 use crate::ui::set_size::Measures;
 use crate::ui::shape::{IntensityShape, Pick, Progress};
@@ -47,6 +47,26 @@ impl SetPicture<'_> {
                     .min_w_0()
                     .child(bars)
                     .child(self.tag_runs(section))
+                    .child(
+                        h_flex()
+                            .mt(px(6.))
+                            .pr(px(8.))
+                            .gap(px(6.))
+                            .text_size(px(look::size::SMALL))
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .truncate()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(section.name.clone()),
+                            )
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .text_color(rgb(TEXT_MUTED))
+                                    .child(section.minutes()),
+                            ),
+                    )
             }))
             .into_any_element()
     }
@@ -79,7 +99,7 @@ impl SetPicture<'_> {
             .w(relative(share))
             .min_w_0()
             .child(div().h(px(self.measures.picture_height)).w_full().child(
-                shape.render_pointed(SharedString::from(format!("bar-{}", id.0)), Some(on_point)),
+                shape.render_unlabelled(SharedString::from(format!("bar-{}", id.0)), Some(on_point)),
             ))
             .when(selected, |bar| {
                 bar.child(div().h(px(2.)).w_full().bg(rgb(TEXT)))

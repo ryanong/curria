@@ -14,7 +14,7 @@ use gpui_kit::{
 };
 
 use crate::look::{
-    self, ACCENT, ASIDE, BORDER, OUTLINE, SELECTED, SURFACE, TEXT, TEXT_MUTED, TEXT_SOFT,
+    self, ACCENT, BACKGROUND, BORDER, OUTLINE, SELECTED, SURFACE, TEXT, TEXT_MUTED, TEXT_SOFT,
 };
 use crate::state::{Landing, LibraryState, SectionView, SetSong, SetView};
 use crate::track_column::TrackColumn;
@@ -26,18 +26,21 @@ use crate::ui::shape::{IntensityShape, Pick, Progress};
 
 pub const SET_WIDTH: f32 = 380.0;
 const HANDLE: &str = "⋮⋮";
+/// The narrowest main column that shows every column of the set.
+const WIDE_ENOUGH: f32 = 900.0;
 /// Room under a section's songs to drop one at its end.
 const SECTION_END: f32 = 12.0;
 
 /// The columns the set sorts by, under the names the panel gives them,
 /// with the width of each, or `None` for the one that takes the rest.
-fn sorts(m: Measures) -> [(TrackColumn, &'static str, Option<f32>); 5] {
+fn sorts(m: Measures) -> [(TrackColumn, &'static str, Option<f32>); 6] {
     [
-        (TrackColumn::Title, "Song", None),
-        (TrackColumn::Tags, "Tag", Some(m.tag)),
+        (TrackColumn::Title, "Title", None),
+        (TrackColumn::Tags, "Tags", Some(m.tag)),
         (TrackColumn::Shape, "Intensity", Some(m.shape)),
+        (TrackColumn::Tempo, "BPM", Some(m.bpm)),
         (TrackColumn::Key, "Key", Some(m.key)),
-        (TrackColumn::Length, "Time", Some(m.time)),
+        (TrackColumn::Length, "Length", Some(m.time)),
     ]
 }
 
@@ -48,6 +51,8 @@ pub struct SetPanel {
     section_name: Entity<InputState>,
     /// The section whose name is being typed over.
     renaming: Option<usize>,
+    /// Too narrow for the Intensity and BPM columns.
+    narrow: bool,
 }
 
 impl SetPanel {
@@ -62,10 +67,20 @@ impl SetPanel {
             focus: cx.focus_handle(),
             section_name,
             renaming: None,
+            narrow: false,
         }
     }
 
     // ── Renaming a section ──────────────────────────────────────────────
+
+    /// Leave out Intensity and BPM when the main column is under `width`.
+    pub fn fit_to(&mut self, main_width: f32, cx: &mut Context<Self>) {
+        let narrow = main_width < WIDE_ENOUGH;
+        if narrow != self.narrow {
+            self.narrow = narrow;
+            cx.notify();
+        }
+    }
 
     fn start_renaming(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(name) = self
@@ -138,7 +153,11 @@ impl SetPanel {
     fn render_sort_row(&self, cx: &mut Context<Self>) -> AnyElement {
         let m = SET;
         let sorted = self.state.read(cx).set_panel().sorted();
-        let buttons = sorts(m).into_iter().map(|(column, name, width)| {
+        let narrow = self.narrow;
+        let buttons = sorts(m)
+            .into_iter()
+            .filter(move |(column, _, _)| !narrow || !matches!(column, TrackColumn::Shape | TrackColumn::Tempo))
+            .map(|(column, name, width)| {
             let arrow = match sorted {
                 Some(s) if s.column == column && s.descending => " ↓",
                 Some(s) if s.column == column => " ↑",
@@ -161,21 +180,27 @@ impl SetPanel {
             }
         });
         h_flex()
+            .mt(px(16.))
             .gap(px(m.gap))
-            .pl(px(10. + m.gap))
+            .pl(px(m.handle + m.gap))
             .pr(px(m.cross + m.gap))
+            .border_b_1()
+            .border_color(rgb(BORDER))
             .text_size(px(look::size::CAPTION))
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
             .text_color(rgb(TEXT_MUTED))
-            .child(div().flex_none().child("Sort by"))
+            .child(div().w(px(m.number)).flex_none().child("#"))
             .children(buttons)
             .into_any_element()
     }
 
     // ── Sections ────────────────────────────────────────────────────────
 
+    /// `first` is the number of the section's first song in the whole set.
     fn render_section(
         &self,
         index: usize,
+        first: usize,
         section: &SectionView,
         only: bool,
         cx: &mut Context<Self>,
@@ -186,7 +211,7 @@ impl SetPanel {
             if landing == Some(Landing::Song(Place::new(index, position))) {
                 songs = songs.child(landing_line());
             }
-            songs = songs.child(self.render_song(Place::new(index, position), song, cx));
+            songs = songs.child(self.render_song(Place::new(index, position), first + position, song, cx));
         }
         let end = Place::new(index, section.songs.len());
         if landing == Some(Landing::Song(end)) {
@@ -308,7 +333,13 @@ impl SetPanel {
 
     // ── Songs ───────────────────────────────────────────────────────────
 
-    fn render_song(&self, place: Place, song: &SetSong, cx: &mut Context<Self>) -> AnyElement {
+    fn render_song(
+        &self,
+        place: Place,
+        number: usize,
+        song: &SetSong,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let m = SET;
         let id = song.id;
         let title: SharedString = song.title().into();
@@ -318,11 +349,14 @@ impl SetPanel {
             title: title.clone(),
         };
         let (tag, tag_colour) = self.tag_of(song, cx);
-        let (key, length) = song
+        let (artist, bpm, key, length) = song
             .row
             .as_ref()
-            .map(|row| (row.key.clone(), row.length()))
-            .unwrap_or_default();
+            .map(|row| {
+                let bpm = row.bpm.map(|bpm| format!("{bpm:.0}")).unwrap_or_default();
+                (row.artist.clone(), bpm, row.key.clone(), row.length())
+            })
+            .unwrap_or_else(|| ("Not in the library".into(), String::new(), String::new(), String::new()));
         h_flex()
             .id(("set-song", id.0 as u64))
             .gap(px(m.gap))
@@ -332,28 +366,39 @@ impl SetPanel {
             .hover(|style| style.bg(rgb(SURFACE)))
             .when(selected, |row| row.bg(rgb(SELECTED)))
             .child(handle())
+            .child(column(m.number, number.to_string()))
             .child(
-                div()
+                v_flex()
                     .flex_1()
                     .min_w_0()
-                    .flex()
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .font_weight(gpui_kit::FontWeight::MEDIUM)
-                    .text_color(rgb(if song.row.is_some() { TEXT } else { TEXT_MUTED }))
-                    .child(div().min_w_0().truncate().child(title)),
+                    .child(
+                        div()
+                            .truncate()
+                            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                            .text_color(rgb(if song.row.is_some() { TEXT } else { TEXT_MUTED }))
+                            .child(title),
+                    )
+                    .child(
+                        div()
+                            .truncate()
+                            .text_size(px(look::size::CAPTION))
+                            .text_color(rgb(TEXT_MUTED))
+                            .child(artist),
+                    ),
             )
             .child(
-                div()
-                    .w(px(m.tag))
-                    .flex_none()
-                    .truncate()
-                    .text_size(px(m.tag_text))
-                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                    .text_color(rgb(tag_colour))
-                    .child(tag),
+                div().w(px(m.tag)).flex_none().child(
+                    h_flex()
+                        .gap(px(5.))
+                        .text_size(px(m.tag_text))
+                        .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                        .child(div().size(px(7.)).flex_none().rounded_full().bg(rgb(tag_colour)))
+                        .child(div().min_w_0().truncate().child(tag)),
+                ),
             )
-            .child(self.mini_shape(song, m))
+            .when(!self.narrow, |row| {
+                row.child(self.mini_shape(song, m)).child(column(m.bpm, bpm))
+            })
             .child(column(m.key, key))
             .child(column(m.time, length))
             .child(cross(
@@ -449,12 +494,12 @@ impl SetPanel {
         }
         .render();
         let only = view.sections.len() == 1;
-        let sections: Vec<_> = view
-            .sections
-            .iter()
-            .enumerate()
-            .map(|(index, section)| self.render_section(index, section, only, cx))
-            .collect();
+        let mut first = 1;
+        let mut sections = Vec::new();
+        for (index, section) in view.sections.iter().enumerate() {
+            sections.push(self.render_section(index, first, section, only, cx));
+            first += section.songs.len();
+        }
         let after_last = view.sections.len();
         v_flex()
             .child(self.header.clone())
@@ -562,7 +607,7 @@ fn cross(
         .text_color(rgb(TEXT_MUTED))
         .hover(|style| style.text_color(rgb(TEXT)))
         .cursor_pointer()
-        .child("×")
+        .child("−")
         .on_click(move |event, window, cx| {
             cx.stop_propagation();
             on_click(event, window, cx)
@@ -586,14 +631,14 @@ impl Render for SetPanel {
             .track_focus(&self.focus)
             .key_context(crate::ui::shortcuts::OWN_KEYS)
             .capture_key_down(cx.listener(Self::on_key))
-            .w(px(SET_WIDTH))
-            .flex_none()
+            .flex_1()
+            .min_w_0()
             .h_full()
             .overflow_y_scroll()
             .px(px(m.padding))
-            .pt(px(16.))
+            .pt(px(24.))
             .pb(px(24.))
-            .bg(rgb(ASIDE))
+            .bg(rgb(BACKGROUND))
             .text_size(px(m.text))
             .text_color(rgb(TEXT))
             .child(body)

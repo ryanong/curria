@@ -151,6 +151,10 @@ impl MainWindow {
             .min_h_0()
             .overflow_hidden()
             .child(self.main(open));
+        if matches!(open, Area::Set(_)) {
+            let width = self.content_width(window, cx);
+            self.fit_tables(width, cx);
+        }
         if !open.lists_songs() {
             return main.size_full().into_any_element();
         }

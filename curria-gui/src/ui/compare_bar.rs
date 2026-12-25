@@ -94,8 +94,20 @@ fn song_line(song: &ListedTrack) -> String {
 impl Render for CompareBar {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let state = self.state.read(cx);
+        let in_set = matches!(state.navigation().current(), crate::state::Area::Set(_));
         let Some(from) = state.compared_song().map(song_line) else {
-            return div().into_any_element();
+            return match in_set {
+                true => v_flex()
+                    .gap(px(6.))
+                    .child(heading())
+                    .child(
+                        div()
+                            .text_color(rgb(TEXT_MUTED))
+                            .child("Choose a song in the set to see what could follow it."),
+                    )
+                    .into_any_element(),
+                false => div().into_any_element(),
+            };
         };
         let between = state.set_panel().is_between();
         let next = state.song_after_compared().map(song_line);
@@ -112,13 +124,9 @@ impl Render for CompareBar {
             .map(|direction| self.choice(direction, cx))
             .collect();
         v_flex()
-            .mt(px(14.))
+            .when(!in_set, |bar| bar.mt(px(14.)))
             .gap(px(6.))
-            .child(
-                div()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child("What comes next?"),
-            )
+            .child(heading())
             .child(h_flex().flex_wrap().gap(px(6.)).children(modes))
             .children(
                 fitting_to
@@ -130,4 +138,11 @@ impl Render for CompareBar {
             })
             .into_any_element()
     }
+}
+
+fn heading() -> impl IntoElement {
+    div()
+        .text_size(px(crate::look::size::SECTION))
+        .font_weight(FontWeight::BOLD)
+        .child("What comes next?")
 }

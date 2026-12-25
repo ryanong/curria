@@ -44,6 +44,25 @@ impl IntensityShape {
         id: impl Into<gpui_kit::ElementId>,
         on_point: Option<Pick>,
     ) -> impl IntoElement {
+        self.draw(id, on_point, true)
+    }
+
+    /// As `render_pointed`, without words on an unmeasured song: for shapes
+    /// too narrow to hold them.
+    pub fn render_unlabelled(
+        self,
+        id: impl Into<gpui_kit::ElementId>,
+        on_point: Option<Pick>,
+    ) -> impl IntoElement {
+        self.draw(id, on_point, false)
+    }
+
+    fn draw(
+        self,
+        id: impl Into<gpui_kit::ElementId>,
+        on_point: Option<Pick>,
+        label: bool,
+    ) -> impl IntoElement {
         let Self {
             intensity,
             played,
@@ -78,7 +97,7 @@ impl IntensityShape {
             .size_full()
             .cursor_pointer()
             .child(drawing)
-            .children(intensity.is_none().then(not_measured))
+            .children((label && intensity.is_none()).then(not_measured))
             .on_click({
                 let bounds = bounds.clone();
                 move |event: &ClickEvent, window, cx| {

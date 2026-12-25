@@ -6,7 +6,7 @@ use gpui_kit::{
 };
 
 use crate::look::{self, BACKGROUND, BORDER, RAISED, TEXT, TEXT_MUTED, TEXT_SOFT};
-use crate::state::LibraryState;
+use crate::state::{Area, LibraryState};
 use crate::ui::controls::{filled_button, plain_button};
 
 const ANY_TAG: &str = "Any tag";
@@ -177,8 +177,34 @@ impl Toolbar {
     }
 }
 
+impl Toolbar {
+    /// Beside a set: one plain search box, no hint or tag filter.
+    fn render_compact(&self, cx: &mut Context<Self>) -> AnyElement {
+        v_flex()
+            .flex_none()
+            .child(
+                div()
+                    .px(px(12.))
+                    .rounded(px(10.))
+                    .border_1()
+                    .border_color(rgb(BORDER))
+                    .child(
+                        Styled::h(Input::new(&self.search_input), px(40.))
+                            .aria_label("Search the library")
+                            .appearance(false)
+                            .px_0(),
+                    ),
+            )
+            .children(self.render_search_status(cx))
+            .into_any_element()
+    }
+}
+
 impl Render for Toolbar {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if matches!(self.state.read(cx).navigation().current(), Area::Set(_)) {
+            return self.render_compact(cx);
+        }
         v_flex()
             .flex_none()
             .child(div().truncate().text_color(rgb(TEXT_MUTED)).child(HINT))
@@ -194,6 +220,7 @@ impl Render for Toolbar {
                     .child(div().flex_1())
                     .children(self.render_search_status(cx)),
             )
+            .into_any_element()
     }
 }
 

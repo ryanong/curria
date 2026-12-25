@@ -6,10 +6,10 @@ use gpui_kit::component::table::{DataTable, TableState};
 use gpui_kit::component::{Sizable as _, Size};
 use gpui_kit::{
     AnyElement, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
-    Styled as _, Subscription, Window, div, prelude::FluentBuilder as _, px, rgb,
+    Styled as _, Subscription, Window, div, prelude::FluentBuilder as _, px, relative, rgb,
 };
 
-use crate::look::{self, PAGE_MARGIN, TEXT_MUTED};
+use crate::look::{self, ASIDE, PAGE_MARGIN, TEXT_MUTED};
 use crate::ui::compare_bar::CompareBar;
 use crate::ui::narrow_song_list::NarrowSongList;
 use crate::ui::welcome::WelcomePanel;
@@ -75,6 +75,7 @@ impl LibraryScreen {
 
     /// Lay the table's columns out for this width.
     pub fn fit_to(&self, width: f32, cx: &mut Context<Self>) {
+        self.set.update(cx, |set, cx| set.fit_to(width, cx));
         self.table.update(cx, |table, cx| {
             if table.delegate_mut().fit_to(width) {
                 table.refresh(cx);
@@ -111,38 +112,53 @@ impl LibraryScreen {
 }
 
 impl Render for LibraryScreen {
-    /// Library is the full table. A set shows the library narrowed beside it,
-    /// to add songs from.
+    /// Library is the full table. A set fills the screen, with the library
+    /// narrowed beside it to suggest what comes next.
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let in_set = matches!(self.state.read(cx).navigation().current(), Area::Set(_));
+        if in_set {
+            return self.render_set_screen().into_any_element();
+        }
         let first_launch = self.state.read(cx).sources().is_first_launch();
         let songs = if first_launch {
             self.welcome.clone().into_any_element()
-        } else if in_set {
-            self.narrow_list.clone().into_any_element()
         } else {
             self.render_table()
         };
-        let library = v_flex()
-            .h_full()
-            .px(px(if in_set { 24. } else { PAGE_MARGIN }))
+        v_flex()
+            .size_full()
+            .px(px(PAGE_MARGIN))
             .pt(px(20.))
             .when(!first_launch, |library| {
                 library
                     .child(self.toolbar.clone())
-                    .when(!in_set, |library| library.child(self.render_heading(cx)))
+                    .child(self.render_heading(cx))
                     .child(self.compare_bar.clone())
             })
-            .child(div().flex_1().min_h_0().mt(px(14.)).child(songs));
+            .child(div().flex_1().min_h_0().mt(px(14.)).child(songs))
+            .into_any_element()
+    }
+}
+
+impl LibraryScreen {
+    /// The set, and beside it what could come next.
+    fn render_set_screen(&self) -> impl IntoElement + use<> {
+        let suggestions = v_flex()
+            .flex_shrink(1.)
+            .w(relative(0.4))
+            .min_w(px(300.))
+            .max_w(px(NARROW_LIBRARY))
+            .h_full()
+            .px(px(24.))
+            .pt(px(24.))
+            .bg(rgb(ASIDE))
+            .child(self.compare_bar.clone())
+            .child(div().mt(px(14.)).child(self.toolbar.clone()))
+            .child(div().flex_1().min_h_0().mt(px(14.)).child(self.narrow_list.clone()));
         h_flex()
-            .relative()
             .size_full()
             .items_start()
-            .child(if in_set {
-                library.flex_1().min_w_0().max_w(px(NARROW_LIBRARY))
-            } else {
-                library.flex_1().min_w_0()
-            })
-            .when(in_set, |screen| screen.child(self.set.clone()))
+            .child(self.set.clone())
+            .child(suggestions)
     }
 }

@@ -103,13 +103,13 @@ impl SectionView {
         runs
     }
 
-    /// "4 songs, 20 min".
+    /// "4 songs · 20 min".
     pub fn count_and_minutes(&self) -> String {
         let count = match self.songs.len() {
             1 => "1 song".to_string(),
             n => format!("{n} songs"),
         };
-        format!("{count}, {}", self.minutes())
+        format!("{count} · {}", self.minutes())
     }
 
     /// "20 min", from the songs whose length is known.
@@ -159,7 +159,7 @@ impl SetView {
         })
     }
 
-    /// "14 songs, 1 h 2 min".
+    /// "14 songs · 1h 2m · 3 sections".
     pub fn totals(&self) -> String {
         let songs: Vec<_> = self.sections.iter().flat_map(|s| &s.songs).collect();
         let secs: f64 = songs
@@ -171,7 +171,11 @@ impl SetView {
             1 => "1 song".to_string(),
             n => format!("{n} songs"),
         };
-        format!("{count}, {} h {} min", minutes / 60, minutes % 60)
+        let sections = match self.sections.len() {
+            1 => "1 section".to_string(),
+            n => format!("{n} sections"),
+        };
+        format!("{count} · {}h {}m · {sections}", minutes / 60, minutes % 60)
     }
 }
 
@@ -252,7 +256,7 @@ mod tests {
 
         let view = SetView::of(&set_of(&[1, 2]), &tracks);
 
-        assert_eq!(view.totals(), "2 songs, 1 h 2 min");
+        assert_eq!(view.totals(), "2 songs · 1h 2m · 3 sections");
     }
 
     #[test]
