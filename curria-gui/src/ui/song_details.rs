@@ -10,12 +10,12 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
     IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Subscription, Window, div, px, rgb,
+    Styled as _, Subscription, Window, div, prelude::FluentBuilder as _, px, rgb,
 };
 
 use crate::look::{
-    self, ACCENT, ASIDE, BORDER, ON_ACCENT, ON_PARTLY, PARTLY, SELECTED, TEXT, TEXT_MUTED,
-    TEXT_SOFT,
+    self, ACCENT, ASIDE, BORDER, ON_ACCENT, ON_PARTLY, OUTLINE, PARTLY, SELECTED, TEXT,
+    TEXT_MUTED, TEXT_SOFT,
 };
 use crate::state::{
     Answer, Area, LibraryState, Likeness, TrackRow, percent, personal_suggestions,
@@ -24,6 +24,7 @@ use crate::state::{
 use crate::ui::controls::filled_button;
 use crate::ui::new_songs_screen::NewSongsScreen;
 use crate::ui::shape::{IntensityShape, Pick, Progress};
+use crate::ui::words::headline;
 
 pub const MIN_WIDTH: f32 = 300.0;
 const SHAPE_HEIGHT: f32 = 56.0;
@@ -88,23 +89,26 @@ impl SongDetailsView {
         let state = self.state.read(cx);
         let tags = &song.track.tags;
         let added = details.map(|details| day_of(&details.added_at));
+        let genre = tags.genre.clone().unwrap_or_default();
         v_flex()
             .flex_none()
-            .gap(px(6.))
-            .child(
+            .gap(px(4.))
+            .children(self.confirming_place(cx).map(|place| {
                 div()
-                    .text_size(px(look::size::SECTION))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(row.title.clone()),
-            )
-            .child(div().text_color(rgb(TEXT_MUTED)).child(row.artist.clone()))
+                    .text_size(px(look::size::CAPTION))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(rgb(OUTLINE))
+                    .child(place)
+            }))
+            .child(headline(row.title.clone().into(), 30.0))
+            .child(div().text_color(rgb(TEXT_SOFT)).child(row.artist.clone()))
             .child(self.render_shape(&row, cx))
             .child(
                 div()
                     .grid()
-                    .grid_cols(2)
+                    .grid_cols(3)
                     .gap_x(px(16.))
-                    .gap_y(px(4.))
+                    .gap_y(px(12.))
                     .child(fact("Key", state.key_words(row.id, &row.key)))
                     .child(fact("Tempo", with_unit(row.tempo(), "BPM")))
                     .child(fact("Length", row.length()))
@@ -113,10 +117,31 @@ impl SongDetailsView {
                         tags.year.map(|year| year.to_string()).unwrap_or_default(),
                     ))
                     .child(fact("Added", added.unwrap_or_default()))
-                    .child(fact("From", folder_of(song.track.path())))
-                    .child(fact("Genre", tags.genre.clone().unwrap_or_default())),
+                    .child(fact("From", folder_of(song.track.path()))),
             )
+            .when(!genre.is_empty(), |facts| {
+                facts.child(
+                    h_flex()
+                        .mt(px(8.))
+                        .gap(px(4.))
+                        .text_size(px(13.))
+                        .text_color(rgb(TEXT_MUTED))
+                        .child("Genre field:")
+                        .child(div().min_w_0().truncate().text_color(rgb(TEXT_SOFT)).child(genre)),
+                )
+            })
             .into_any_element()
+    }
+
+    /// `CONFIRMING · 4 OF 12` on New songs.
+    fn confirming_place(&self, cx: &App) -> Option<String> {
+        let state = self.state.read(cx);
+        if !state.navigation().is_open(&Area::NewSongs) {
+            return None;
+        }
+        let queue = state.new_songs();
+        let place = queue.open_place()? + 1;
+        Some(format!("CONFIRMING · {place} OF {}", queue.songs().len()))
     }
 
     fn render_shape(&self, row: &TrackRow, cx: &App) -> AnyElement {
@@ -382,7 +407,7 @@ fn fact(name: &'static str, value: String) -> impl IntoElement {
                 .text_color(rgb(TEXT_MUTED))
                 .child(name),
         )
-        .child(div().truncate().child(if value.is_empty() {
+        .child(div().truncate().font_weight(FontWeight::SEMIBOLD).child(if value.is_empty() {
             "—".into()
         } else {
             value

@@ -34,7 +34,6 @@ mod sources_screen;
 mod tag_actions;
 mod tag_chip;
 mod tag_songs;
-mod tag_tile;
 mod tags_screen;
 mod teach_aside;
 mod teach_screen;

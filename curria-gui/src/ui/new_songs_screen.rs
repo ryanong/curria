@@ -4,22 +4,23 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, FocusHandle, Focusable as _, FontWeight,
     InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Render,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px, rgb,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, prelude::FluentBuilder as _, px, rgb,
 };
 
 use crate::keyboard::{KEYED_TAGS, TagKeys};
 use crate::look::{
-    self, ACCENT, BACKGROUND, BORDER, KEY_ON_ACCENT, ON_ACCENT, OUTLINE, TEXT, TEXT_MUTED,
+    self, ACCENT, BACKGROUND, BORDER, ON_ACCENT, OUTLINE, RAISED, SELECTED, TEXT, TEXT_MUTED,
     TEXT_SOFT,
 };
 use crate::state::SoundSwitch;
-use crate::state::{KeyPress, LibraryState, ReviewAction, ReviewedSong, Standing};
+use crate::state::{Answer, KeyPress, LibraryState, ReviewAction, ReviewedSong, Standing};
 use crate::ui::controls::{filled_button, plain_button, variant};
-use crate::ui::tag_tile::TagTile;
 use crate::ui::words::headline;
 
-const CONFIRM_HEIGHT: f32 = 76.0;
-const TAGS_PER_ROW: u16 = 2;
+const CONFIRM_HEIGHT: f32 = 48.0;
+const TAG_ROW_HEIGHT: f32 = 44.0;
+/// Two rows side by side when each gets this much room, else one.
+const TAG_ROW_MIN: f32 = 170.0;
 
 /// Plays one unrated song at a time, with curria's suggested tags filled in
 /// for the user to change and confirm.
@@ -135,8 +136,8 @@ impl NewSongsScreen {
                 .w_full()
                 .h(px(height))
                 .px(px(4.))
-                .rounded(px(14.))
-                .border_2()
+                .rounded(px(10.))
+                .border_1()
                 .border_dashed()
                 .border_color(rgb(OUTLINE))
                 .font_weight(FontWeight::MEDIUM)
@@ -167,33 +168,33 @@ impl NewSongsScreen {
         tags: &[String],
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let height = if tags.len() < KEYED_TAGS { 64.0 } else { 52.0 };
-        let name_size = look::size::TITLE;
         let numbers = TagKeys::numbers();
-        let tiles: Vec<_> = tags
+        let colours: Vec<_> = {
+            let palette = self.state.read(cx).tag_colours();
+            tags.iter().map(|tag| palette.of(tag)).collect()
+        };
+        let rows: Vec<_> = tags
             .iter()
             .enumerate()
             .map(|(nth, tag)| {
-                TagTile {
-                    tag: tag.clone(),
-                    key: numbers.letter(nth),
-                    answer: song.answer_for(tag),
-                    height,
-                    name_size,
-                }
-                .render(cx)
-                .on_click(
-                    cx.listener(move |this, _, _, cx| this.act(ReviewAction::StepTag(nth), cx)),
-                )
+                tag_row(nth, tag, numbers.letter(nth), colours[nth], song.answer_for(tag))
+                    .on_click(
+                        cx.listener(move |this, _, _, cx| this.act(ReviewAction::StepTag(nth), cx)),
+                    )
+                    .into_any_element()
             })
             .collect();
-        div()
+        h_flex()
             .flex_none()
-            .grid()
-            .grid_cols(TAGS_PER_ROW)
-            .gap(px(10.))
-            .children(tiles)
-            .child(self.render_create_tag(height, cx))
+            .flex_wrap()
+            .gap(px(6.))
+            .children(rows.into_iter().map(|row| div().flex_1().min_w(px(TAG_ROW_MIN)).child(row)))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(TAG_ROW_MIN))
+                    .child(self.render_create_tag(TAG_ROW_HEIGHT, cx)),
+            )
     }
 
     fn render_confirm_bar(
@@ -210,19 +211,19 @@ impl NewSongsScreen {
         let instead = instead.map(|(word, action)| {
             plain_button("instead-of-confirming", word, TEXT, cx)
                 .flex_none()
-                .w(px(110.))
+                .px(px(18.))
                 .h(px(CONFIRM_HEIGHT))
-                .rounded(px(16.))
-                .border_2()
+                .rounded(px(CONFIRM_HEIGHT / 2.))
+                .border_1()
                 .border_color(rgb(BORDER))
                 .on_click(cx.listener(move |this, _, _, cx| this.act(action, cx)))
         });
         h_flex()
             .flex_none()
-            .gap(px(12.))
-            .pt(px(28.))
+            .gap(px(8.))
+            .pt(px(4.))
             .child(
-                confirm_button(confirm_words(song, tags), cx)
+                confirm_button(confirm_words(song), song.summary(tags), cx)
                     .on_click(cx.listener(|this, _, _, cx| this.act(ReviewAction::Confirm, cx))),
             )
             .children(instead)
@@ -232,10 +233,25 @@ impl NewSongsScreen {
     /// and Confirm.
     fn render_song(&self, song: &ReviewedSong, cx: &mut Context<Self>) -> AnyElement {
         let tags = self.state.read(cx).review_tags();
+        let keys = format!("· press 1–{} to cycle", tags.len().min(KEYED_TAGS));
         v_flex()
             .flex_none()
-            .child(tags_heading(hint(song)))
-            .child(self.render_tags(song, &tags, cx))
+            .gap(px(20.))
+            .child(
+                v_flex()
+                    .pt(px(18.))
+                    .border_t_1()
+                    .border_color(rgb(SELECTED))
+                    .child(heading("Personal tags", keys))
+                    .child(self.render_tags(song, &tags, cx))
+                    .child(
+                        div()
+                            .mt(px(8.))
+                            .text_size(px(look::size::CAPTION))
+                            .text_color(rgb(TEXT_MUTED))
+                            .child(hint(song)),
+                    ),
+            )
             .child(self.render_sounds(cx))
             .child(self.render_confirm_bar(song, &tags, cx))
             .into_any_element()
@@ -250,51 +266,47 @@ impl NewSongsScreen {
             .collect();
         v_flex()
             .flex_none()
-            .gap(px(8.))
-            .pt(px(20.))
-            .child(
-                div()
-                    .text_size(px(look::size::TITLE))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child("Sound tags"),
-            )
-            .child(h_flex().flex_wrap().gap(px(8.)).children(pills))
+            .child(heading("Sound tags", "· added on their own".into()))
+            .child(h_flex().flex_wrap().gap(px(6.)).children(pills))
             .into_any_element()
     }
 
     fn render_sound(&self, nth: usize, switch: SoundSwitch, cx: &mut Context<Self>) -> AnyElement {
-        let (fill, ink) = if switch.is_on {
-            (ACCENT, ON_ACCENT)
-        } else {
-            (BACKGROUND, TEXT_SOFT)
-        };
-        let key = self.sound_keys.letter(nth).map(|key| {
-            div()
-                .text_size(px(look::size::CAPTION))
-                .text_color(rgb(if switch.is_on {
-                    KEY_ON_ACCENT
-                } else {
-                    TEXT_MUTED
-                }))
-                .child(key.to_string())
-        });
+        let key = self
+            .sound_keys
+            .letter(nth)
+            .map(|key| key_mark(key.to_string()));
+        let sign = if switch.is_on { "×" } else { "+" };
         h_flex()
             .id(("sound-pill", nth))
             .flex_none()
-            .gap(px(8.))
-            .px(px(12.))
-            .py(px(6.))
-            .rounded_full()
+            .gap(px(6.))
+            .min_h(px(30.))
+            .px(px(10.))
+            .rounded(px(15.))
             .border_1()
-            .border_color(rgb(BORDER))
-            .bg(rgb(fill))
-            .text_color(rgb(ink))
+            .map(|pill| {
+                if switch.is_on {
+                    pill.border_color(rgb(RAISED)).bg(rgb(RAISED))
+                } else {
+                    pill.border_dashed().border_color(rgb(BORDER))
+                }
+            })
+            .text_size(px(13.))
+            .font_weight(FontWeight::SEMIBOLD)
             .cursor_pointer()
             .on_click(
                 cx.listener(move |this, _, _, cx| this.act(ReviewAction::ToggleSound(nth), cx)),
             )
-            .child(format!("{} · {}", switch.term, switch.likeness))
             .children(key)
+            .child(switch.term)
+            .child(
+                div()
+                    .font_weight(FontWeight::NORMAL)
+                    .text_color(rgb(TEXT_MUTED))
+                    .child(switch.likeness),
+            )
+            .child(sign)
             .into_any_element()
     }
 
@@ -332,34 +344,71 @@ impl NewSongsScreen {
     }
 }
 
-fn tags_heading(hint: &'static str) -> impl IntoElement {
+/// `Personal tags · press 1–4 to cycle`.
+fn heading(name: &'static str, note: String) -> impl IntoElement {
     h_flex()
         .flex_none()
         .flex_wrap()
-        .justify_between()
-        .gap_x(px(20.))
-        .mb(px(10.))
+        .items_baseline()
+        .gap(px(6.))
+        .mb(px(8.))
+        .child(div().font_weight(FontWeight::BOLD).child(name))
         .child(
             div()
-                .text_size(px(look::size::TITLE))
-                .font_weight(FontWeight::SEMIBOLD)
-                .child("Tags"),
-        )
-        .child(
-            div()
-                .min_w_0()
-                .whitespace_normal()
+                .text_size(px(13.))
                 .text_color(rgb(TEXT_MUTED))
-                .child(hint),
+                .child(note),
         )
 }
 
-fn confirm_words(song: &ReviewedSong, tags: &[String]) -> String {
-    if song.is_settled() {
-        "Next song".into()
-    } else {
-        format!("Confirm {}", song.summary(tags))
-    }
+/// A personal tag as a row: its key, colour, name and the answer.
+fn tag_row(
+    nth: usize,
+    tag: &str,
+    key: Option<char>,
+    colour: look::Rgb,
+    answer: Answer,
+) -> gpui_kit::Stateful<gpui_kit::Div> {
+    let (word, ink) = match answer {
+        Answer::Yes => ("Yes", ACCENT),
+        Answer::Partly => ("Partly", TEXT_MUTED),
+        Answer::No => ("No", TEXT_MUTED),
+    };
+    h_flex()
+        .id(("tag-row", nth))
+        .min_w_0()
+        .gap(px(8.))
+        .min_h(px(TAG_ROW_HEIGHT))
+        .px(px(12.))
+        .rounded(px(10.))
+        .bg(rgb(if answer == Answer::Yes { SELECTED } else { RAISED }))
+        .font_weight(FontWeight::SEMIBOLD)
+        .cursor_pointer()
+        .children(key.map(|key| key_mark(key.to_string())))
+        .child(div().size(px(8.)).flex_none().rounded_full().bg(rgb(colour)))
+        .child(div().min_w_0().truncate().child(tag.to_string()))
+        .child(
+            div()
+                .ml_auto()
+                .flex_none()
+                .text_size(px(look::size::CAPTION))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(rgb(ink))
+                .child(word),
+        )
+}
+
+fn key_mark(key: String) -> impl IntoElement {
+    div()
+        .flex_none()
+        .text_size(px(11.))
+        .font_weight(FontWeight::NORMAL)
+        .text_color(rgb(OUTLINE))
+        .child(key)
+}
+
+fn confirm_words(song: &ReviewedSong) -> &'static str {
+    if song.is_settled() { "Next song" } else { "Confirm" }
 }
 
 fn hint(song: &ReviewedSong) -> &'static str {
@@ -374,41 +423,24 @@ fn hint(song: &ReviewedSong) -> &'static str {
     }
 }
 
-/// The whole summary shows, over several lines if need be: it is what gets saved.
-fn confirm_button(words: String, cx: &App) -> Button {
+/// `Confirm ↵`; the label says what gets saved.
+fn confirm_button(words: &'static str, summary: String, cx: &App) -> Button {
     Button::new("confirm-open")
         .custom(variant(rgb(ACCENT).into(), ON_ACCENT, cx))
-        .accessibility_label(words.clone())
+        .accessibility_label(format!("{words} {summary}"))
         .bg(rgb(ACCENT))
         .flex_1()
         .min_w_0()
-        .h_auto()
-        .min_h(px(CONFIRM_HEIGHT))
-        .py(px(10.))
-        .rounded(px(16.))
+        .h(px(CONFIRM_HEIGHT))
+        .rounded(px(CONFIRM_HEIGHT / 2.))
         .child(
             h_flex()
-                .w_full()
-                .justify_center()
-                .gap(px(10.))
+                .gap(px(8.))
+                .text_size(px(15.))
+                .font_weight(FontWeight::BOLD)
                 .text_color(rgb(ON_ACCENT))
-                .child(
-                    div()
-                        .min_w_0()
-                        .whitespace_normal()
-                        .text_size(px(20.))
-                        .line_height(px(26.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(words),
-                )
-                .child(
-                    div()
-                        .flex_none()
-                        .text_size(px(look::size::SMALL))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(rgb(KEY_ON_ACCENT))
-                        .child("Enter"),
-                ),
+                .child(words)
+                .child(div().font_weight(FontWeight::NORMAL).child("↵")),
         )
 }
 
