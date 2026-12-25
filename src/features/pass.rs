@@ -122,6 +122,12 @@ fn collect(
     ))
 }
 
+/// The frame series alone, for exploring measures in tests.
+#[cfg(test)]
+pub(crate) fn collect_for_probe(path: &Path) -> Result<FrameSeries> {
+    Ok(collect(path)?.0)
+}
+
 /// Gather the feature record from one track's reduced series and its tempo.
 fn assemble(
     series: &FrameSeries,

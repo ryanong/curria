@@ -1,35 +1,37 @@
-//! Intensity over the length of a track: how loud and how busy each sixtieth
-//! of it is, on one scale shared by every track.
+//! Intensity over the length of a track: how percussive, bright, restless
+//! and busy each sixtieth of it is, lifted where it is louder than the rest of
+//! the track, on one scale shared by every track.
 //!
 //! For showing and comparing songs, never a classifier input. It has its own
 //! [`INTENSITY_VERSION`] so it can be retuned without making training refuse
 //! the library's other features.
 
-use std::ops::Range;
-
-use crate::features::frames::{ANALYSIS_N_FFT, FRAME_SECS, FrameSeries};
+use crate::features::frames::FrameSeries;
+use crate::features::intensity_ingredients::{PartIngredients, ingredients};
 
 /// Version of the intensity formula. Bump it whenever the curve of unchanged
 /// audio would change; the next analysis pass then measures every track again.
 ///
 /// History:
 /// - `1`: half loudness, half onset rate, in 60 parts
-pub const INTENSITY_VERSION: i64 = 1;
+/// - `2`: percussive share, brightness, fluctuation and onset rate, swung by
+///   loudness against the rest of the track; a track's volume no longer counts
+pub const INTENSITY_VERSION: i64 = 2;
 
 /// Parts every track is divided into, whatever its length.
 pub const INTENSITY_PARTS: usize = 60;
 
-/// Level at which a part starts to count as loud, in dBFS.
-const QUIETEST_DB: f64 = -41.0;
+const PERCUSSIVE_WEIGHT: f64 = 0.35;
+const BRIGHTNESS_WEIGHT: f64 = 0.25;
+const FLUCTUATION_WEIGHT: f64 = 0.20;
+const ONSETS_WEIGHT: f64 = 0.20;
 
-/// Decibels above [`QUIETEST_DB`] at which loudness counts in full.
-const LOUDNESS_SPAN_DB: f64 = 33.0;
+/// How far a part's loudness against the track's average moves its score.
+const LOUDNESS_SWING: f64 = 0.35;
 
-/// Onsets per second at which busyness counts in full.
-const BUSIEST_ONSET_RATE: f64 = 10.0;
-
-/// Mean square of the Hann window the analysis frames are weighted by.
-const WINDOW_POWER: f64 = 0.375;
+/// Score above which the scale bends, so the most intense tracks keep their
+/// differences instead of all reaching 100.
+const KNEE: f64 = 0.7;
 
 /// A track's intensity from start to end, each part from 0 to 100.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -55,85 +57,61 @@ impl IntensityCurve {
 /// Measure a track's curve from its frames and the tempo stage's onsets,
 /// given as ascending frame indices. The series must hold at least one frame.
 pub(crate) fn estimate(series: &FrameSeries, onsets: &[usize]) -> IntensityCurve {
+    let parts = ingredients(series, onsets);
+    let average_level = average_relative_level(&parts);
     IntensityCurve::new(std::array::from_fn(|part| {
-        let frames = frames_of_part(part, series.frames);
-        let loudness = loudness_share(&series.energy[frames.clone()]);
-        let busyness = busyness_share(onsets, &frames);
-        (100.0 * (0.5 * loudness + 0.5 * busyness)) as f32
+        score(&parts[part], average_level)
     }))
 }
 
-/// The frames a part covers. Parts of a track with fewer frames than parts
-/// share frames, so that none is empty.
-fn frames_of_part(part: usize, frames: usize) -> Range<usize> {
-    let start = part * frames / INTENSITY_PARTS;
-    let end = (part + 1) * frames / INTENSITY_PARTS;
-    start..end.max(start + 1)
+/// The mean relative level of the track's sounding parts.
+fn average_relative_level(parts: &[PartIngredients]) -> f64 {
+    let sounding: Vec<f64> = parts
+        .iter()
+        .filter(|part| !part.silent)
+        .map(|part| part.relative_level)
+        .collect();
+    if sounding.is_empty() {
+        return 0.0;
+    }
+    sounding.iter().sum::<f64>() / sounding.len() as f64
 }
 
-/// How loud the frames are, from 0 to 1. Silence is negative infinity
-/// decibels, which clamps to 0.
-fn loudness_share(energy: &[f32]) -> f64 {
-    let mean_energy = energy.iter().map(|&e| e as f64).sum::<f64>() / energy.len() as f64;
-    let level_db = 10.0 * mean_square(mean_energy).log10();
-    ((level_db - QUIETEST_DB) / LOUDNESS_SPAN_DB).clamp(0.0, 1.0)
+fn score(part: &PartIngredients, average_level: f64) -> f32 {
+    if part.silent {
+        return 0.0;
+    }
+    let sound = PERCUSSIVE_WEIGHT * part.percussive
+        + BRIGHTNESS_WEIGHT * part.brightness
+        + FLUCTUATION_WEIGHT * part.fluctuation
+        + ONSETS_WEIGHT * part.onsets;
+    let swing = LOUDNESS_SWING * (part.relative_level - average_level);
+    (100.0 * bend(sound + swing).clamp(0.0, 1.0)) as f32
 }
 
-/// Mean square of the samples behind a frame's spectral energy, by Parseval's
-/// theorem: the energy covers half the spectrum of a windowed frame.
-fn mean_square(energy: f64) -> f64 {
-    let fft_size = ANALYSIS_N_FFT as f64;
-    2.0 * energy / (fft_size * fft_size * WINDOW_POWER)
-}
-
-/// How many onsets per second start in the frames, from 0 to 1.
-fn busyness_share(onsets: &[usize], frames: &Range<usize>) -> f64 {
-    let first = onsets.partition_point(|&onset| onset < frames.start);
-    let past_last = onsets.partition_point(|&onset| onset < frames.end);
-    let secs = frames.len() as f64 * FRAME_SECS;
-    ((past_last - first) as f64 / secs / BUSIEST_ONSET_RATE).clamp(0.0, 1.0)
+/// Straight up to the knee, then easing towards 1.
+fn bend(raw: f64) -> f64 {
+    if raw <= KNEE {
+        return raw;
+    }
+    let room = 1.0 - KNEE;
+    KNEE + room * ((raw - KNEE) / room).tanh()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::features::frames::{ANALYSIS_HOP, ANALYSIS_SAMPLE_RATE, FrameCollector};
+    use crate::features::frames::{
+        ANALYSIS_HOP, ANALYSIS_N_FFT, ANALYSIS_SAMPLE_RATE, FrameCollector,
+    };
     use crate::features::tempo;
-    use std::f64::consts::PI;
+    use crate::features::test_audio::{drums, noise, tone};
 
     fn curve_of(samples: &[f32]) -> IntensityCurve {
         let mut collector = FrameCollector::new();
         collector.push(samples);
         let series = collector.finish();
         estimate(&series, &tempo::estimate(&series).onsets)
-    }
-
-    /// A 440 Hz sine with the given peak amplitude.
-    fn tone(amplitude: f64, secs: f64) -> Vec<f32> {
-        let rate = ANALYSIS_SAMPLE_RATE as f64;
-        (0..(secs * rate) as usize)
-            .map(|i| (amplitude * (2.0 * PI * 440.0 * i as f64 / rate).sin()) as f32)
-            .collect()
-    }
-
-    fn noise(secs: f64) -> Vec<f32> {
-        let mut state = 1u32;
-        (0..(secs * ANALYSIS_SAMPLE_RATE as f64) as usize)
-            .map(|_| {
-                state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-                (state as f64 / u32::MAX as f64 - 0.5) as f32
-            })
-            .collect()
-    }
-
-    /// Short noise bursts, eight per second.
-    fn drums(secs: f64) -> Vec<f32> {
-        let gap = ANALYSIS_SAMPLE_RATE as usize / 8;
-        noise(secs)
-            .into_iter()
-            .enumerate()
-            .map(|(i, s)| if i % gap < gap / 4 { s } else { 0.0 })
-            .collect()
     }
 
     #[test]
@@ -168,18 +146,60 @@ mod tests {
     }
 
     #[test]
-    fn a_steady_tone_scores_half_its_share_of_the_loudness_range() {
-        // -24.5 dBFS RMS is halfway up the loudness range; a tone has no
-        // onsets, so loudness's half is all it scores.
-        let amplitude = 10f64.powf(-24.5 / 20.0) * 2f64.sqrt();
+    fn a_steady_low_tone_sits_near_the_bottom_of_the_scale() {
+        let curve = curve_of(&tone(0.5, 60.0));
 
-        let curve = curve_of(&tone(amplitude, 60.0));
+        assert!(curve.parts()[30] < 10.0, "read {}", curve.parts()[30]);
+    }
+
+    #[test]
+    fn a_passage_that_gets_louder_rises() {
+        let mut samples: Vec<f32> = noise(30.0).iter().map(|s| s * 0.1).collect();
+        samples.extend(noise(30.0));
+
+        let curve = curve_of(&samples);
 
         assert!(
-            (curve.parts()[30] - 25.0).abs() < 0.5,
-            "read {}",
-            curve.parts()[30]
+            curve.parts()[45] > curve.parts()[15] + 15.0,
+            "{} then {}",
+            curve.parts()[15],
+            curve.parts()[45]
         );
+    }
+
+    #[test]
+    fn held_notes_score_below_drums_at_the_same_level() {
+        let drums = drums(60.0);
+        let rms = (drums.iter().map(|s| (*s as f64).powi(2)).sum::<f64>()
+            / drums.len() as f64)
+            .sqrt();
+        let held = tone(rms * 2f64.sqrt(), 60.0);
+
+        let (held, drums) = (curve_of(&held), curve_of(&drums));
+
+        assert!(
+            held.overall() + 30.0 < drums.overall(),
+            "held {} drums {}",
+            held.overall(),
+            drums.overall()
+        );
+    }
+
+    #[test]
+    fn turning_a_track_down_leaves_its_curve_unchanged() {
+        let mut samples = tone(0.05, 30.0);
+        samples.extend(drums(30.0));
+        let quieter: Vec<f32> = samples.iter().map(|s| s * 0.25).collect();
+
+        let (as_is, turned_down) = (curve_of(&samples), curve_of(&quieter));
+
+        let largest_change = as_is
+            .parts()
+            .iter()
+            .zip(turned_down.parts())
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0, f32::max);
+        assert!(largest_change <= 3.0, "{as_is:?}\n{turned_down:?}");
     }
 
     #[test]
@@ -204,7 +224,7 @@ mod tests {
     fn a_track_with_fewer_frames_than_parts_still_fills_every_part() {
         let ten_frames = ANALYSIS_N_FFT + 9 * ANALYSIS_HOP;
 
-        let curve = curve_of(&tone(1.0, 1.0)[..ten_frames]);
+        let curve = curve_of(&noise(1.0)[..ten_frames]);
 
         assert!(
             curve

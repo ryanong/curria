@@ -13,7 +13,10 @@ pub mod audio_features;
 pub(crate) mod dynamics;
 pub mod frames;
 pub mod intensity;
+mod intensity_ingredients;
 pub mod intensity_repository;
+#[cfg(test)]
+mod intensity_probe;
 pub(crate) mod key;
 pub(crate) mod pass;
 pub mod repository;
@@ -21,6 +24,8 @@ pub(crate) mod spectral;
 pub(crate) mod stats;
 pub(crate) mod stereo;
 pub mod tempo;
+#[cfg(test)]
+mod test_audio;
 
 pub use audio_features::{AudioFeatures, KeySegment, Mode, TempoCandidate};
 pub use intensity::{INTENSITY_PARTS, INTENSITY_VERSION, IntensityCurve};
