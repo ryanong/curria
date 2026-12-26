@@ -103,8 +103,8 @@ Readiness verdicts and the calibrated thresholds derived from them MUST be store
 - **WHEN** a background update measures STILL without a learning curve
 - **THEN** the new verdict is stored, and whether more examples are expected to help is reported from the last full check, with its date
 
-### Requirement: Readiness report command
-The system MUST provide a command that reports, for every label, its readiness verdict, example count, measured accuracy, prevalence baseline, separability and — where the bar is unmet — what the evidence implies about labeling more tracks.
+### Requirement: Readiness report
+The system MUST be able to report, for every label, its readiness verdict, example count, measured accuracy, prevalence baseline, separability and — where the bar is unmet — what the evidence implies about labeling more tracks.
 
 #### Scenario: Readiness report
 - **WHEN** the readiness report is run on a library with a rare, weak label
@@ -132,7 +132,7 @@ Tracks may carry several labels, so a track is a candidate for a label when it h
 - **THEN** the track is eligible and ranked by similarity like any other candidate
 
 #### Scenario: Predicted tracks remain candidates
-- **WHEN** candidates are requested for LYRICAL after `curria classify` has created unrated LYRICAL suggestions
+- **WHEN** candidates are requested for LYRICAL after classification has created unrated LYRICAL suggestions
 - **THEN** those tracks are still eligible candidates and are ranked by similarity like any other candidate
 
 ### Requirement: Guided selection validated against random selection

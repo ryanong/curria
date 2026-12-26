@@ -54,11 +54,11 @@ The classifier's score for a (track, label) pair MUST be stored keyed by the mod
 - **THEN** a score of 0.12 for model 7 is stored, and no LYRICAL row is created
 
 #### Scenario: Retrain keeps earlier scores
-- **WHEN** model 3 and then model 7 score the same track for LYRICAL, both trained with `curria train`
+- **WHEN** model 3 and then model 7 score the same track for LYRICAL, both trained by the user
 - **THEN** both scores are stored, each with its model id
 
 #### Scenario: Background updates do not pile up
-- **WHEN** twenty background updates run after model 7 was trained with `curria train`
+- **WHEN** twenty background updates run after model 7 was trained by the user
 - **THEN** scores are stored for model 7 and for the latest background update only
 
 ### Requirement: Scoring coverage is answerable
@@ -67,4 +67,3 @@ The system MUST be able to report, for a given model, which (track, label) pairs
 #### Scenario: Never scored distinguished from scored low
 - **WHEN** model 7 scored track A for LYRICAL at 0.05 and has not scored track B
 - **THEN** track A is reported as scored and track B as not scored
-

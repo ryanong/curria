@@ -2,20 +2,16 @@
 
 ## Purpose
 Define what any client of the library crate can rely on: every operation is
-callable without the CLI, returns typed results and errors, reports progress,
+callable through it, returns typed results and errors, reports progress,
 can be cancelled, and can run beside another client on the same database.
 
 ## Requirements
-### Requirement: Use cases are invocable without the CLI
-Every operation the CLI offers — import, ingest, analyze, train, classify, readiness, search, list and dedup — MUST be callable through the library crate's public API by a client that does not use the CLI's argument parsing. Each operation MUST return a typed result describing what it did, from which the CLI renders its output.
+### Requirement: Use cases are invocable through the library
+Syncing, ingest, analysis, training, classification, readiness, search and listing MUST each be callable through the library crate's public API. Each operation MUST return a typed result describing what it did, from which a client renders what it shows.
 
-#### Scenario: A non-CLI client trains a model
+#### Scenario: A client trains a model
 - **WHEN** a client opens a library and invokes training through the library API
-- **THEN** it receives a result carrying the per-label verdicts, thresholds and training summary, with no command-line parsing involved
-
-#### Scenario: CLI output is rendered from the returned result
-- **WHEN** `curria train` is run
-- **THEN** the report printed is derived from the result returned by the library, and matches the report printed before this change
+- **THEN** it receives a result carrying the per-label verdicts, thresholds and training summary
 
 ### Requirement: The library does not write to the terminal
 Library code MUST NOT write to stdout or stderr. Warnings that are currently printed mid-operation (missing embeddings, missing features, skipped files) MUST be returned in the operation's result or delivered through its progress reporter.

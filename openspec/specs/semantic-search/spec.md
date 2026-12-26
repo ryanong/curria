@@ -10,47 +10,47 @@ meet.
 ## Requirements
 
 ### Requirement: Natural language query search
-The search command MUST accept a free-text natural language query, encode it using the CLAP text encoder, and return ranked results by cosine similarity against stored audio embeddings. Ranking MUST default to cosine similarity against the track-level mean embedding. A `--match-section` flag MUST rank instead by the maximum cosine similarity across a track's individual chunk embeddings.
+Search MUST accept a free-text natural language query, encode it using the CLAP text encoder, and return ranked results by cosine similarity against stored audio embeddings. Ranking MUST default to cosine similarity against the track-level mean embedding. An option to match sections MUST rank instead by the maximum cosine similarity across a track's individual chunk embeddings.
 
 #### Scenario: Semantic search query
-- **WHEN** `curria search "flowing ethereal piano with no vocals"` is run
-- **THEN** the top-N most semantically similar tracks are returned, ranked by cosine similarity against their mean embeddings, with score displayed
+- **WHEN** "flowing ethereal piano with no vocals" is searched for
+- **THEN** the top-N most semantically similar tracks are returned, ranked by cosine similarity against their mean embeddings, each with its score
 
 #### Scenario: Section-level match
-- **WHEN** `curria search "tribal drum breakdown" --match-section` is run
-- **THEN** tracks are ranked by the highest similarity achieved by any single chunk, and the `offset_secs` of the best-matching chunk is displayed for each result
+- **WHEN** "tribal drum breakdown" is searched for by section
+- **THEN** tracks are ranked by the highest similarity achieved by any single chunk, and the `offset_secs` of the best-matching chunk is returned with each result
 
 ### Requirement: Configurable result count
-The search command MUST accept a `--limit` flag (default: 10) to control how many results are returned.
+Search MUST accept a limit on how many results are returned.
 
 #### Scenario: Custom result count
-- **WHEN** `curria search "dark techno" --limit 25` is run
+- **WHEN** "dark techno" is searched for with a limit of 25
 - **THEN** up to 25 results are returned
 
 ### Requirement: Label filter
-The search command MUST accept a `--label` flag to restrict results to tracks that belong to a label, fully or partly: tracks whose row for the label has fit ≥ 3, or is a `suggested` row with no fit. Rows with fit ≤ 2 MUST NOT match. Results MUST show which tracks belong only partly. When the flag names a sound tag, ignoring case, results MUST be restricted to the tracks that have that sound tag.
+Search MUST accept a label that restricts results to tracks that belong to a label, fully or partly: tracks whose row for the label has fit ≥ 3, or is a `suggested` row with no fit. Rows with fit ≤ 2 MUST NOT match. Results MUST show which tracks belong only partly. When the label names a sound tag, ignoring case, results MUST be restricted to the tracks that have that sound tag.
 
 #### Scenario: Search within label
-- **WHEN** `curria search "sparse and meditative" --label stillness` is run
+- **WHEN** "sparse and meditative" is searched for within stillness
 - **THEN** only tracks with a stillness fit of 3, 4 or 5, or an unrated stillness suggestion, are searched, ranked by cosine similarity to the query
 
 #### Scenario: Partly shown as partly
-- **WHEN** a track with stillness fit 3 is in the results of a search with `--label stillness`
+- **WHEN** a track with stillness fit 3 is in the results of a search within stillness
 - **THEN** it is shown as partly stillness
 
 #### Scenario: Rejected track excluded
-- **WHEN** a track's stillness row has fit 1 and `curria search "quiet" --label stillness` is run
+- **WHEN** a track's stillness row has fit 1 and "quiet" is searched for within stillness
 - **THEN** the track is not in the results
 
 #### Scenario: Search within a sound tag
-- **WHEN** "tribal drums" is a saved sound tag and `curria search "warm and slow" --label "tribal drums"` is run
+- **WHEN** "tribal drums" is a saved sound tag and "warm and slow" is searched for within it
 - **THEN** only tracks that have the tribal drums sound tag are searched
 
 ### Requirement: Metadata filter
-The search command MUST accept optional filters over computed audio features: `--tempo` (BPM range), `--camelot`, `--min-dynamics`, and `--has-pulse`. Filters MUST operate on computed values rather than tag-derived values, so that filter semantics are uniform across every track in the library. The existing `--bpm-min` and `--bpm-max` flags MUST filter on computed tempo. Tracks whose relevant computed feature is undefined MUST be excluded from results for that filter rather than matched against a substituted value.
+Search MUST accept optional filters over computed audio features: tempo (a BPM range), Camelot key, least dynamics, and whether there is a pulse. Filters MUST operate on computed values rather than tag-derived values, so that filter semantics are uniform across every track in the library. Tracks whose relevant computed feature is undefined MUST be excluded from results for that filter rather than matched against a substituted value.
 
 #### Scenario: BPM-filtered search
-- **WHEN** `curria search "energetic driving" --bpm-min 120 --bpm-max 135` is run
+- **WHEN** "energetic driving" is searched for between 120 and 135 BPM
 - **THEN** every track in the library is considered using its computed tempo, not only tracks that carry a BPM tag
 
 #### Scenario: Pulseless tracks excluded from tempo filters
@@ -58,35 +58,12 @@ The search command MUST accept optional filters over computed audio features: `-
 - **THEN** those tracks are excluded from the filtered results and are not matched against a fabricated tempo
 
 #### Scenario: Harmonic mixing filter
-- **WHEN** `curria search "warm melodic" --camelot 8A` is run
+- **WHEN** "warm melodic" is searched for in Camelot key 8A
 - **THEN** only tracks whose computed key maps to that Camelot value are returned
 
 #### Scenario: Pulse presence filter
-- **WHEN** `curria search "sparse texture" --has-pulse false` is run
+- **WHEN** "sparse texture" is searched for among tracks without a pulse
 - **THEN** only tracks with low `beat_confidence` are returned
-
-### Requirement: Search result display
-Results MUST be displayed as a formatted table showing: rank, title, artist, BPM, key, labels, and similarity score. Where both a computed value and a tag-derived value exist for the same property, both MUST be displayable and MUST be distinguishable by provenance, so that disagreement between them is visible rather than hidden. When `--match-section` is used, the matched offset MUST also be displayed.
-
-#### Scenario: Result table output
-- **WHEN** a search returns results
-- **THEN** a formatted table is printed to stdout with the specified columns
-
-#### Scenario: Tag provenance marked
-- **WHEN** a result's BPM or key value was read from file tags rather than measured from audio
-- **THEN** the display marks that value as tag-sourced
-
-#### Scenario: Computed and tagged values both shown
-- **WHEN** a track has both a tag-derived BPM and a computed tempo, and the two disagree
-- **THEN** both values are displayable and marked by provenance so the disagreement is visible to the user
-
-#### Scenario: Computed value shown where no tag exists
-- **WHEN** a track has a computed tempo but no BPM tag
-- **THEN** the computed value is displayed and marked as computed
-
-#### Scenario: Matched offset shown
-- **WHEN** a search is run with `--match-section`
-- **THEN** each result displays the timestamp of its best-matching chunk
 
 ### Requirement: All-embeddings in-memory search
 For the 10k-track scale, cosine similarity MUST be computed in-memory by loading embeddings from SQLite at query time. Mean-pool ranking MUST load only track-level mean embeddings. Section-level ranking MUST load per-chunk embeddings. No external vector database is required.
@@ -96,32 +73,14 @@ For the 10k-track scale, cosine similarity MUST be computed in-memory by loading
 - **THEN** results are returned in under 1 second on modern hardware
 
 #### Scenario: Section search latency
-- **WHEN** a `--match-section` search is run against a 10k-track library with up to 16 chunks per track
+- **WHEN** a search by section is run against a 10k-track library with up to 16 chunks per track
 - **THEN** results are returned in under 2 seconds on modern hardware
-
-### Requirement: Homogeneity exposed in results
-The search command MUST be able to display each result's homogeneity score, indicating whether a track holds a consistent character throughout or varies across its length.
-
-#### Scenario: Homogeneity displayed
-- **WHEN** search results are displayed with homogeneity enabled
-- **THEN** each result shows its homogeneity score, or a blank value for tracks where it is undefined
-
-### Requirement: Grounded match explanations
-The search command MUST be able to report which computed features contributed to a result's ranking, so that a match can be explained in terms of measurable properties rather than a bare similarity score.
-
-#### Scenario: Explanation displayed
-- **WHEN** a search is run with explanations enabled
-- **THEN** each result reports the computed features that contributed to its match, such as tempo, onset density and mode
-
-#### Scenario: Explanation omits undefined features
-- **WHEN** a result has undefined computed features
-- **THEN** those features are omitted from its explanation rather than reported with a substituted value
 
 ### Requirement: Unwanted terms in a query
 A query MUST accept unwanted terms, each a word or double-quoted phrase directly preceded by a minus, where the minus is at the start of the query or follows whitespace. Unwanted terms MUST NOT be part of the text encoded for the wanted words. A minus anywhere else MUST be treated as ordinary text. A query without unwanted terms MUST produce the same ranking and scores as before this requirement.
 
 #### Scenario: Unwanted word
-- **WHEN** `curria search "flowing and ethereal -vocals"` is run
+- **WHEN** the query is `flowing and ethereal -vocals`
 - **THEN** the wanted text is "flowing and ethereal" and "vocals" is unwanted
 
 #### Scenario: Unwanted phrase
@@ -133,11 +92,11 @@ A query MUST accept unwanted terms, each a word or double-quoted phrase directly
 - **THEN** it has no unwanted terms and is encoded as written
 
 #### Scenario: Query starts with an unwanted term
-- **WHEN** `curria search "-vocals flowing" --limit 5` is run
+- **WHEN** the query is `-vocals flowing` with a limit of 5
 - **THEN** "vocals" is unwanted, and the limit still applies
 
 ### Requirement: Unwanted sounds rank lower
-An unwanted term that is not a tag name MUST lower the rank of tracks in proportion to their similarity to it, relative to the rest of the library. It MUST NOT remove tracks from the results. Its strength MUST NOT depend on the other filters in use. With `--match-section`, similarity to the unwanted term MUST be judged on the whole track. The displayed score MUST remain the similarity to the wanted words.
+An unwanted term that is not a tag name MUST lower the rank of tracks in proportion to their similarity to it, relative to the rest of the library. It MUST NOT remove tracks from the results. Its strength MUST NOT depend on the other filters in use. When matching sections, similarity to the unwanted term MUST be judged on the whole track. The displayed score MUST remain the similarity to the wanted words.
 
 #### Scenario: Similar match with an unwanted sound
 - **WHEN** two tracks match the wanted words equally and one is more similar to the unwanted term
@@ -155,7 +114,7 @@ An unwanted term that is not a tag name MUST lower the rank of tracks in proport
 An unwanted term that equals a tag name, ignoring case, MUST exclude every track whose fit for that tag is 4 or 5. Tracks with only an unrated suggestion for the tag MUST stay. An unwanted term that equals a saved sound tag's name, ignoring case, MUST exclude every track that has that sound tag. A query whose only terms are unwanted tags MUST fail with a message asking for a description of the wanted sound.
 
 #### Scenario: Exclude a tag
-- **WHEN** `curria search "slow warm piano -still"` is run and the library has a STILL tag
+- **WHEN** the query is `slow warm piano -still` and the library has a STILL tag
 - **THEN** no track with a STILL fit of 4 or 5 is in the results
 
 #### Scenario: Suggestion does not exclude
@@ -167,7 +126,7 @@ An unwanted term that equals a tag name, ignoring case, MUST exclude every track
 - **THEN** search fails and asks for a description of the wanted sound
 
 #### Scenario: Exclude a sound tag
-- **WHEN** "tribal drums" is a saved sound tag and `curria search "deep and warm -\"tribal drums\""` is run
+- **WHEN** "tribal drums" is a saved sound tag and the query is `deep and warm -"tribal drums"`
 - **THEN** no track with the tribal drums sound tag is in the results
 
 #### Scenario: Unsaved vocabulary term stays a sound

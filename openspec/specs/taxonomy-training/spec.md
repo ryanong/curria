@@ -10,7 +10,7 @@ metadata confined to validation data.
 ## Requirements
 
 ### Requirement: Multi-label linear classifier training
-The system MUST train a linear classifier head (feature_dim → num_labels, sigmoid activation) using binary cross-entropy loss over the stored track-level CLAP embeddings and tagging embeddings of labeled tracks, concatenated with standardized computed audio features. Both embeddings MUST enter the feature vector at unit length, without fitted standardization. The classifier feature vector MUST consist solely of audio-derived values. Tag-derived metadata — including but not limited to BPM, musical key, genre, year and loudness read from file tags — MUST NOT be included in the classifier feature vector under any flag or configuration.
+The system MUST train a linear classifier head (feature_dim → num_labels, sigmoid activation) using binary cross-entropy loss over the stored track-level CLAP embeddings and tagging embeddings of labeled tracks, concatenated with standardized computed audio features. Both embeddings MUST enter the feature vector at unit length, without fitted standardization. The classifier feature vector MUST consist solely of audio-derived values. Tag-derived metadata — including but not limited to BPM, musical key, genre, year and loudness read from file tags — MUST NOT be included in the classifier feature vector under any option or configuration.
 
 A feature MAY be included in the classifier feature vector only if it is available for every track by construction. Computed audio features satisfy this condition because audio is present for every track. Tag-derived fields do not, because their availability is determined by file provenance.
 
@@ -19,7 +19,7 @@ Computed features MUST be standardized before entering the linear head. Standard
 No constant sentinel value may stand in for an absent or undefined computed feature. Undefined values MUST be conveyed through an accompanying confidence feature rather than a magic value.
 
 #### Scenario: Successful training
-- **WHEN** `curria train` is run with labeled tracks that all have stored embeddings and feature records
+- **WHEN** training is run with labeled tracks that all have stored embeddings and feature records
 - **THEN** a linear classifier is trained over feature vectors combining the 512-dimensional CLAP embedding and the 1024-dimensional tagging embedding with standardized computed audio features, and saved to the database with per-label training accuracy reported
 
 #### Scenario: Tag metadata excluded from features
@@ -52,7 +52,7 @@ No constant sentinel value may stand in for an absent or undefined computed feat
 
 #### Scenario: Missing embeddings warning
 - **WHEN** some labeled tracks lack a CLAP embedding or a tagging embedding
-- **THEN** the user is warned and prompted to run `curria ingest` first; training is aborted
+- **THEN** an error says how many tracks have not been listened to; training is aborted
 
 #### Scenario: Missing feature records warning
 - **WHEN** some labeled tracks do not yet have computed feature records
@@ -107,8 +107,8 @@ The system MUST report, for every label, whether it has enough examples to be us
 Before training, the system MUST optionally compute zero-shot accuracy using CLAP's text encoder with the label names as prompts, providing a baseline to compare trained classifier performance against.
 
 #### Scenario: Zero-shot baseline report
-- **WHEN** `curria train --zero-shot-baseline` is run
-- **THEN** zero-shot accuracy per label is printed before training begins
+- **WHEN** training is run with the zero-shot baseline
+- **THEN** zero-shot accuracy per label is in the result
 
 ### Requirement: Model persistence
 The trained classifier weights MUST be saved to the SQLite database and versioned with a timestamp. Each model MUST record the time its label snapshot was taken (`trained_as_of`), so that its training set can be reconstructed from the label history. The most recent trained model SHALL be used by default for classification.
@@ -155,8 +155,8 @@ The trained model MUST record the feature layout it was trained under, including
 - **THEN** classification fails with an error naming both layouts and the action required, rather than producing predictions from mismatched features
 
 #### Scenario: Model trained before tagging embeddings
-- **WHEN** `curria classify` is run with a model trained on CLAP embeddings alone
-- **THEN** an error states that the model's layout is out of date and directs the user to run `curria train`, and no scores or labels are written
+- **WHEN** classification is run with a model trained on CLAP embeddings alone
+- **THEN** an error states that the model's layout is out of date and says that the model must be trained again, and no scores or labels are written
 
 #### Scenario: Model trained on an older tagging embedding
 - **WHEN** a stored model was trained on an earlier version of the tagging embedding
@@ -174,14 +174,14 @@ Training MUST calibrate a confidence threshold for each label on held-out data, 
 - **THEN** each label's chosen threshold is reported alongside the performance it achieves at that threshold
 
 ### Requirement: Default training settings fit the head
-The train command's default epoch count and learning rate MUST be large enough for the linear head to fit a library of around a thousand labeled tracks, so that a readiness verdict reflects the labels rather than an unfinished fit. The defaults MUST be 500 epochs at learning rate 0.01, and the `--epochs` and `--lr` flags MUST override them. Readiness learning curves MUST use the same settings as the production fit.
+Training's default epoch count and learning rate MUST be large enough for the linear head to fit a library of around a thousand labeled tracks, so that a readiness verdict reflects the labels rather than an unfinished fit. The defaults MUST be 500 epochs at learning rate 0.01, and a client MUST be able to override them. Readiness learning curves MUST use the same settings as the production fit.
 
 #### Scenario: Defaults applied
-- **WHEN** `curria train` is run without `--epochs` or `--lr`
+- **WHEN** training is run without overrides
 - **THEN** the classifier is trained for 500 epochs at learning rate 0.01
 
 #### Scenario: Overrides respected
-- **WHEN** `curria train --epochs 100 --lr 0.001` is run
+- **WHEN** training is run with 100 epochs at learning rate 0.001
 - **THEN** the classifier is trained for 100 epochs at learning rate 0.001
 
 ### Requirement: Training set derived from ratings
@@ -204,8 +204,8 @@ The training set MUST be derived from label fits as specified by label-fit: fit 
 - **THEN** the track is a negative example of STACATO
 
 ### Requirement: Training as of a date
-The train command MUST accept an `--as-of` time and, when given, MUST derive the training set from each pair's fit as of that time. The resulting model's `trained_as_of` MUST be that time. Without `--as-of`, `trained_as_of` MUST be the time training began.
+Training MUST accept an as-of time and, when given, MUST derive the training set from each pair's fit as of that time. The resulting model's `trained_as_of` MUST be that time. Without one, `trained_as_of` MUST be the time training began.
 
 #### Scenario: Training against an earlier snapshot
-- **WHEN** `curria train --as-of 2026-03-01` is run and a track's LYRICAL fit was 4 on that date but is 1 now
+- **WHEN** training is run as of 2026-03-01 and a track's LYRICAL fit was 4 on that date but is 1 now
 - **THEN** the track is a positive LYRICAL example and the model's `trained_as_of` is 2026-03-01
