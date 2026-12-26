@@ -2,6 +2,7 @@
 //! and ask it to send commands; they never touch a `Library`. Nothing here
 //! depends on the toolkit.
 
+mod answer_key;
 mod answers;
 mod approvals;
 mod counts;
@@ -33,15 +34,16 @@ mod shortcuts;
 mod song_panel;
 mod sounds;
 mod sources;
+mod suggestion_list;
 mod tag_colours;
 mod tag_draft;
 mod tag_outcome;
 mod tag_readiness;
 mod tag_songs;
 mod tag_standing;
-mod teach_key;
-mod teach_run;
-mod teaching;
+mod tag_tabs;
+#[cfg(test)]
+mod tag_tabs_tests;
 mod teaching_playlists;
 #[cfg(test)]
 pub(crate) mod test_tracks;
@@ -56,6 +58,7 @@ use curria::catalog::rewrite_genres::GenreWriteReport;
 use curria::catalog::{AudioSource, TrackId};
 use curria::{LabelOutcome, ListedTrack, MarkOutcome, TrackOrder};
 
+pub use answer_key::AnswerKey;
 pub use answers::{Answer, Undoable, tag_to_add};
 pub use approvals::{Approvals, ChangeRow, describe_change};
 pub use counts::{counted, songs, with_thousands};
@@ -84,15 +87,15 @@ pub use sources::{HomeFolders, Sources, tilde};
 pub use tag_colours::TagColours;
 pub use tag_draft::{TagDraft, TagStep, TeachWay};
 pub use tag_songs::answer_for;
+pub use tag_tabs::TagTab;
 pub use tag_standing::{NextStep, SongCount, TagStanding, TagStatus};
-pub use teach_key::TeachAction;
-pub use teach_run::{SONGS_PER_RUN, TeachRun, Verdict};
 pub use teaching_playlists::{NewTeacher, Teacher, TeacherChange};
 pub use track_list::{SongFilter, TrackList};
 pub use track_row::{RowTag, SHAPE_PARTS, Suggestion, TrackRow};
 pub use update_steps::{StepRow, StepState};
 
 use tag_readiness::TagReadiness;
+use tag_tabs::TagTabs;
 
 use crate::playback::PlaybackEvent;
 use crate::workers::{
@@ -121,7 +124,7 @@ pub struct LibraryState {
     ignored_genres: Vec<String>,
     player: Player,
     last_rating: Option<Undoable>,
-    teaching: Option<TeachRun>,
+    tag_tabs: TagTabs,
     new_songs: NewSongs,
     tag_readiness: TagReadiness,
     tag_draft: Option<TagDraft>,
@@ -172,7 +175,7 @@ impl LibraryState {
             ignored_genres: Vec::new(),
             player: Player::default(),
             last_rating: None,
-            teaching: None,
+            tag_tabs: TagTabs::default(),
             new_songs: NewSongs::default(),
             tag_readiness: TagReadiness::default(),
             tag_draft: None,
@@ -236,11 +239,6 @@ impl LibraryState {
     /// The rating the user can take back, if they have made one.
     pub fn last_rating(&self) -> Option<&Undoable> {
         self.last_rating.as_ref()
-    }
-
-    /// The run of songs being answered, while its screen is open.
-    pub fn teaching(&self) -> Option<&TeachRun> {
-        self.teaching.as_ref()
     }
 
     pub fn playlists(&self) -> &Playlists {
@@ -507,7 +505,12 @@ impl LibraryState {
         self.send_label(path, tag, fit);
     }
 
-    pub(super) fn send_label(&mut self, path: String, label: String, fit: Option<u8>) {
+    pub(super) fn send_label(
+        &mut self,
+        path: String,
+        label: String,
+        fit: Option<u8>,
+    ) -> RequestId {
         let request = self.take_request_id();
         self.queries.send(QueryCommand::Label {
             request,
@@ -515,6 +518,7 @@ impl LibraryState {
             label,
             fit,
         });
+        request
     }
 
     pub fn refresh_playlists(&mut self) {
@@ -567,7 +571,9 @@ impl LibraryState {
     pub fn apply(&mut self, event: Event) {
         match event {
             Event::Tracks { request, tracks } => {
-                self.tracks.receive(request, tracks);
+                if self.tracks.receive(request, tracks) {
+                    self.suggestions_after_library_read();
+                }
                 self.names.fold_songs(self.tracks.all());
                 self.match_names();
             }
@@ -605,8 +611,11 @@ impl LibraryState {
                     self.play_open_song_unless(before);
                 }
             }
-            Event::RatingUndone { .. }
-            | Event::RatedTogether { .. }
+            Event::RatingUndone { request, .. } => {
+                self.suggested_answer_saved(request);
+                self.rating_changed();
+            }
+            Event::RatedTogether { .. }
             | Event::RatingsUndone { .. } => self.rating_changed(),
             Event::Playback(event) => self.playback_happened(event),
             Event::Media(command) => self.answer_media(command),
@@ -614,8 +623,11 @@ impl LibraryState {
                 request,
                 suggestions,
                 ..
-            } => self.songs_to_teach(request, suggestions),
-            Event::Labeled { outcome, .. } => self.labeled(outcome),
+            } => self.closest_to_tag_found(request, suggestions),
+            Event::Labeled { request, outcome } => {
+                self.suggested_answer_saved(request);
+                self.labeled(outcome)
+            }
             Event::Playlists { request, playlists } => self.playlists.receive(request, playlists),
             Event::Marked { request, outcome } => {
                 self.genre_writes.write_queued();
@@ -732,10 +744,6 @@ impl LibraryState {
     }
 
     fn playback_happened(&mut self, event: PlaybackEvent) {
-        if self.teaching_cannot_open(&event) {
-            self.player.apply(&event);
-            return self.pass_over_unplayable_song();
-        }
         self.player.apply(&event);
         match event {
             PlaybackEvent::Outputs(outputs) => self.outputs_listed(outputs),
@@ -816,6 +824,9 @@ impl LibraryState {
             self.playlists.fail(request, message);
             return;
         }
+        if self.suggestions_failed(request) {
+            return;
+        }
         if let Some(draft) = self.tag_draft.as_mut() {
             draft.failed(request);
         }
@@ -823,9 +834,6 @@ impl LibraryState {
         self.import_review_failed(request);
         if self.confirmation_failed(request) {
             self.refresh_tracks();
-        }
-        if self.teaching.as_ref().is_some_and(|run| run.owns(request)) {
-            self.teaching = None;
         }
         if self.search.owns(request) {
             self.search.fail();

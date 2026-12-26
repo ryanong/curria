@@ -18,7 +18,7 @@ impl LibraryState {
     }
 
     pub fn is_reviewing(&self) -> bool {
-        self.navigation.is_open(&Area::NewSongs) && self.teaching.is_none()
+        self.navigation.is_open(&Area::NewSongs)
     }
 
     pub fn do_while_reviewing(&mut self, action: ReviewAction) {

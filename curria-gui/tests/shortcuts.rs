@@ -3,10 +3,11 @@
 
 mod support;
 
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use curria::catalog::TrackId;
-use curria_gui::state::{Area, LibraryState};
+use curria_gui::state::{Answer, Area, LibraryState, NextStep, TagTab};
 use curria_gui::ui::MainWindow;
 use curria_gui::ui::shortcuts::{self, PlayOrPause};
 use curria_gui::workers::Event;
@@ -15,7 +16,7 @@ use gpui_kit::{
     AnyWindowHandle, AppContext as _, Bounds, Entity, HeadlessAppContext, WindowBounds,
     WindowOptions, point, px, size,
 };
-use support::{TAG, library_of, state_on};
+use support::{TAG, library_of, library_suggesting, library_with_yes, state_on};
 
 struct Ui {
     cx: HeadlessAppContext,
@@ -26,7 +27,11 @@ struct Ui {
 
 impl Ui {
     fn with_songs(name: &str, songs: &[&str]) -> Self {
-        let (state, events) = state_on(&library_of(name, songs));
+        Self::on(library_of(name, songs))
+    }
+
+    fn on(library: PathBuf) -> Self {
+        let (state, events) = state_on(&library);
         let mut cx = HeadlessAppContext::with_platform(
             gpui_kit::platform::current_platform(true).text_system(),
             std::sync::Arc::new(curria_gui::ui::Assets),
@@ -92,6 +97,16 @@ impl Ui {
     fn press(&mut self, key: &str) {
         self.cx
             .update_window(self.window, |_, window, cx| window.press(key, cx))
+            .unwrap();
+        self.cx.run_until_parked();
+    }
+
+    fn click(&mut self, id: &'static str) {
+        self.cx
+            .update_window(self.window, |_, window, cx| {
+                window.render_frame(cx);
+                window.click(id, cx);
+            })
             .unwrap();
         self.cx.run_until_parked();
     }
@@ -224,17 +239,16 @@ fn command_left_follows_the_order_the_library_is_sorted_in() {
     ui.until_plays("a");
 }
 
-fn command_right_while_teaching_opens_the_next_song_of_the_run() {
-    let mut ui = Ui::with_songs("next-teaching", &["a", "b"]);
-    ui.play("b");
-    ui.act(|state| state.teach(TAG.into()));
+fn command_right_in_suggestions_plays_the_next_suggestion() {
+    let mut ui = Ui::on(library_suggesting("next-suggested", &["a", "b"]));
+    ui.act(|state| state.open_suggestions_of(TAG.into()));
+    ui.press("down");
+    ui.press("enter");
     ui.until_plays("a");
 
     ui.press("cmd-right");
 
     ui.until_plays("b");
-    let taught = ui.read(|state| state.teaching().unwrap().current().unwrap().track.id());
-    assert_eq!(taught, ui.song("b"));
 }
 
 fn command_right_on_new_songs_opens_the_next_new_song() {
@@ -334,6 +348,63 @@ fn command_r_updates_the_library() {
     assert!(ui.read(|state| state.running_job().is_some()));
 }
 
+// ── Answering suggestions ───────────────────────────────────────────────
+
+fn key_1_answers_the_selected_suggestion_and_plays_the_next() {
+    let mut ui = Ui::on(library_suggesting("answer-key", &["a", "b"]));
+    let a = ui.song("a");
+    ui.act(|state| state.open_suggestions_of(TAG.into()));
+    ui.press("down");
+
+    ui.press("1");
+
+    ui.until_plays("b");
+    let answer = ui.read(|state| state.answer_in_open_tag(a));
+    assert_eq!(answer, Some(Answer::Yes));
+}
+
+fn a_number_typed_in_the_tags_new_name_answers_nothing() {
+    let mut ui = Ui::on(library_suggesting("answer-typing", &["a", "b"]));
+    let a = ui.song("a");
+    ui.act(|state| state.open_suggestions_of(TAG.into()));
+    ui.press("down");
+    ui.click("rename-tag");
+
+    ui.press("1");
+
+    assert_eq!(ui.read(|state| state.answer_in_open_tag(a)), None);
+}
+
+fn a_number_on_the_songs_tab_answers_nothing() {
+    let mut ui = Ui::on(library_suggesting("answer-songs-tab", &["a"]));
+    let example = ui.song("example");
+    ui.act(|state| state.open_area(Area::PersonalTag(TAG.into())));
+    ui.press("down");
+
+    ui.press("3");
+
+    let answer = ui.read(|state| state.answer_in_open_tag(example));
+    assert_eq!(answer, Some(Answer::Yes));
+}
+
+fn the_answer_songs_step_opens_the_tag_on_suggestions() {
+    let songs: Vec<String> = (0..60).map(|nth| format!("song {nth}")).collect();
+    let songs: Vec<&str> = songs.iter().map(String::as_str).collect();
+    let mut ui = Ui::on(library_with_yes("answer-step", &songs));
+    ui.until(|state| {
+        state
+            .tag_standings()
+            .iter()
+            .any(|tag| tag.next_step == NextStep::AnswerSongs)
+    });
+    ui.press("cmd-3");
+
+    ui.click("next-LYRICAL");
+
+    assert_eq!(ui.area(), Area::PersonalTag(TAG.into()));
+    assert_eq!(ui.read(LibraryState::tag_tab), TagTab::Suggestions);
+}
+
 // ── Song lists and Esc ──────────────────────────────────────────────────
 
 fn down_then_return_plays_the_selected_song() {
@@ -366,7 +437,7 @@ fn escape_gives_up_a_new_tag_with_no_answers() {
 
 #[cfg(target_os = "macos")]
 fn main() {
-    let cases: [(&str, fn()); 18] = [
+    let cases: [(&str, fn()); 22] = [
         (
             "space_pauses_the_song_playing_in_the_library",
             space_pauses_the_song_playing_in_the_library,
@@ -388,8 +459,8 @@ fn main() {
             command_left_follows_the_order_the_library_is_sorted_in,
         ),
         (
-            "command_right_while_teaching_opens_the_next_song_of_the_run",
-            command_right_while_teaching_opens_the_next_song_of_the_run,
+            "command_right_in_suggestions_plays_the_next_suggestion",
+            command_right_in_suggestions_plays_the_next_suggestion,
         ),
         (
             "command_right_on_new_songs_opens_the_next_new_song",
@@ -423,6 +494,22 @@ fn main() {
         (
             "command_r_updates_the_library",
             command_r_updates_the_library,
+        ),
+        (
+            "key_1_answers_the_selected_suggestion_and_plays_the_next",
+            key_1_answers_the_selected_suggestion_and_plays_the_next,
+        ),
+        (
+            "a_number_typed_in_the_tags_new_name_answers_nothing",
+            a_number_typed_in_the_tags_new_name_answers_nothing,
+        ),
+        (
+            "a_number_on_the_songs_tab_answers_nothing",
+            a_number_on_the_songs_tab_answers_nothing,
+        ),
+        (
+            "the_answer_songs_step_opens_the_tag_on_suggestions",
+            the_answer_songs_step_opens_the_tag_on_suggestions,
         ),
         (
             "down_then_return_plays_the_selected_song",

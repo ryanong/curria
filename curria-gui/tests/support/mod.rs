@@ -107,6 +107,39 @@ pub fn library_of(name: &str, songs: &[&str]) -> PathBuf {
     path
 }
 
+/// The same library, with the tag suggested for every one of `songs`.
+pub fn library_suggesting(name: &str, songs: &[&str]) -> PathBuf {
+    let path = library_of(name, songs);
+    let library = open(&path);
+    for song in songs {
+        let track = library
+            .catalog()
+            .track_id_at(&path_of(song))
+            .unwrap()
+            .unwrap();
+        library.catalog().suggest(track, TAG).unwrap();
+    }
+    path
+}
+
+/// The same library, with every one of `songs` answered Yes for the tag.
+pub fn library_with_yes(name: &str, songs: &[&str]) -> PathBuf {
+    let path = library_of(name, songs);
+    let library = open(&path);
+    for song in songs {
+        let track = library
+            .catalog()
+            .track_id_at(&path_of(song))
+            .unwrap()
+            .unwrap();
+        library
+            .catalog()
+            .assign(track, TAG, Fit::new(5).unwrap())
+            .unwrap();
+    }
+    path
+}
+
 pub fn open(path: &Path) -> Library {
     Library::open_with(path, Default::default()).unwrap()
 }
@@ -128,18 +161,6 @@ pub fn state_on(path: &Path) -> (LibraryState, flume::Receiver<Event>) {
         ModelDownloadWorker::spawn(sender),
     );
     (state, events)
-}
-
-/// Whether the song being asked about is the one playing.
-pub fn current_plays(state: &LibraryState) -> bool {
-    let current = state
-        .teaching()
-        .and_then(|run| run.current())
-        .map(|song| song.track.id());
-    state
-        .player()
-        .loaded()
-        .is_some_and(|loaded| loaded.playing && Some(loaded.track) == current)
 }
 
 pub fn path_of(song: &str) -> String {

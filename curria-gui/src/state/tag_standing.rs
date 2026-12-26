@@ -31,7 +31,7 @@ impl NextStep {
     pub fn words(self) -> &'static str {
         match self {
             Self::KeepTeaching => "Keep teaching",
-            Self::AnswerSongs => "Answer 10 songs",
+            Self::AnswerSongs => "Answer songs",
             Self::ListenToNewFinds => "Listen to new finds",
         }
     }
@@ -110,7 +110,7 @@ fn judge(tag: &str, songs: SongCount, evidence: Evidence) -> (TagStatus, String,
     }
     (
         TagStatus::StillLearning,
-        format!("{results} It would learn most from your answers on 10 songs."),
+        format!("{results} It would learn most from your answers."),
         NextStep::AnswerSongs,
     )
 }
@@ -192,7 +192,7 @@ mod tests {
         assert_eq!(
             standing.explanation,
             "In testing it found 39% of your STACATO songs, and 70% of its picks were right. \
-             It would learn most from your answers on 10 songs."
+             It would learn most from your answers."
         );
         assert_eq!(standing.next_step, NextStep::AnswerSongs);
     }

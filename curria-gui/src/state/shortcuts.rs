@@ -1,7 +1,15 @@
 //! What the app-wide keys do, whichever screen is open.
 
-use super::teaching::JUMP_SECS;
-use super::{Area, LibraryState, ReviewAction, SongOrder, TeachAction};
+use curria::catalog::AudioSource;
+
+use super::{Area, LibraryState, ReviewAction, SongOrder, position_of_click};
+use crate::workers::PlaybackCommand;
+
+/// Where in a song to start playing it for an answer: past the intro.
+const PAST_INTRO: f32 = 1.0 / 3.0;
+const JUMP_SECS: f64 = 10.0;
+/// A jump forward stops this far from the end, so there is something to hear.
+const LAST_SECS: f64 = 1.0;
 
 impl LibraryState {
     // ── Playback ────────────────────────────────────────────────────────
@@ -11,12 +19,10 @@ impl LibraryState {
         self.player.loaded().is_some() || self.screen_song_is_open()
     }
 
-    /// Space: the song a run or New songs is asking about, otherwise the
-    /// song that is loaded.
+    /// Space: the song New songs is asking about, otherwise the song that
+    /// is loaded.
     pub fn play_or_pause_anything(&mut self) {
-        if self.teaching.is_some() {
-            self.play_or_pause_taught_song();
-        } else if self.is_reviewing() {
+        if self.is_reviewing() {
             self.play_or_pause_new_song();
         } else {
             self.toggle_playback();
@@ -31,8 +37,7 @@ impl LibraryState {
         self.jump_by(JUMP_SECS);
     }
 
-    /// The previous song: in a run or New songs, the one asked about before;
-    /// elsewhere, the song above the loaded one in the list it was played from.
+    /// The previous song: in New songs, the one asked about before; elsewhere, the song above the loaded one in the list it was played from.
     pub fn play_previous_song(&mut self) {
         self.play_song_beside(false);
     }
@@ -42,17 +47,11 @@ impl LibraryState {
     }
 
     fn screen_song_is_open(&self) -> bool {
-        let taught = self
-            .teaching
-            .as_ref()
-            .is_some_and(|run| run.current().is_some());
-        taught || (self.is_reviewing() && self.new_songs.open().is_some())
+        self.is_reviewing() && self.new_songs.open().is_some()
     }
 
     fn jump_by(&mut self, by_secs: f64) {
-        if self.teaching.is_some() {
-            self.jump_in_taught_song(by_secs);
-        } else if self.is_reviewing() {
+        if self.is_reviewing() {
             self.jump_in_new_song(by_secs);
         } else if let Some(source) = self.loaded_source() {
             self.jump_in(source, by_secs);
@@ -60,14 +59,7 @@ impl LibraryState {
     }
 
     fn play_song_beside(&mut self, later: bool) {
-        if self.teaching.is_some() {
-            let change = if later {
-                TeachAction::NextSong
-            } else {
-                TeachAction::PreviousSong
-            };
-            self.do_while_teaching(change);
-        } else if self.is_reviewing() {
+        if self.is_reviewing() {
             let change = if later {
                 ReviewAction::NextSong
             } else {
@@ -79,7 +71,7 @@ impl LibraryState {
         }
     }
 
-    fn loaded_source(&self) -> Option<curria::catalog::AudioSource> {
+    fn loaded_source(&self) -> Option<AudioSource> {
         let loaded = self.player.loaded()?;
         Some(self.tracks.find(loaded.track)?.track.source.clone())
     }
@@ -98,6 +90,30 @@ impl LibraryState {
             .loaded()
             .map(|loaded| loaded.played_from.clone())
             .unwrap_or_default()
+    }
+
+    pub(super) fn play_past_intro(&mut self, source: AudioSource, list: SongOrder) {
+        let from_secs = source
+            .duration_secs
+            .map_or(0.0, |duration| position_of_click(duration, PAST_INTRO));
+        self.play_from(source, from_secs, list);
+    }
+
+    /// Jump in a song, if it is the one that is loaded.
+    pub(super) fn jump_in(&mut self, source: AudioSource, by_secs: f64) {
+        let Some(loaded) = self
+            .player
+            .loaded()
+            .filter(|loaded| loaded.track == source.id)
+        else {
+            return;
+        };
+        let secs = loaded.position_after(by_secs, LAST_SECS);
+        if loaded.ended {
+            self.play_from(source, secs, self.followed_list());
+        } else {
+            self.playback.send(PlaybackCommand::Seek { secs });
+        }
     }
 
     // ── Song lists ──────────────────────────────────────────────────────

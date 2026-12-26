@@ -128,7 +128,7 @@ impl Sidebar {
                 words: tag.clone(),
                 icon: Icon::Dot(colours.of(tag)),
                 count: Some(Count {
-                    number: state.tracks().count_carrying(tag),
+                    number: state.tracks().count_with(tag),
                     waiting: false,
                 }),
             })

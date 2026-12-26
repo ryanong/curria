@@ -37,8 +37,6 @@ mod tag_actions;
 mod tag_chip;
 mod tag_songs;
 mod tags_screen;
-mod teach_aside;
-mod teach_screen;
 mod teaching_playlists;
 mod toolbar;
 mod waiting_changes;

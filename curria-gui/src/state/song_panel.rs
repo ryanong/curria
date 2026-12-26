@@ -4,6 +4,8 @@
 use curria::catalog::TrackId;
 use curria::{ListedTrack, SongDetails, SongSound};
 
+use super::Answer;
+use super::tag_songs::{answer_for, has_tag};
 use crate::workers::RequestId;
 
 /// A tag beside a song with how alike they are, from 0 to 1.
@@ -11,11 +13,19 @@ use crate::workers::RequestId;
 pub struct Likeness {
     pub tag: String,
     pub likeness: f32,
+    /// The user said the song does not have the tag.
+    pub answered_no: bool,
 }
 
 impl Likeness {
-    pub fn percent(&self) -> String {
-        percent(self.likeness)
+    /// "71%", or "71% · No" when the user answered No.
+    pub fn words(&self) -> String {
+        let percent = percent(self.likeness);
+        if self.answered_no {
+            format!("{percent} · No")
+        } else {
+            percent
+        }
     }
 }
 
@@ -62,8 +72,8 @@ impl SongPanel {
 }
 
 /// With nothing typed, the song's unrated suggestions. While typing, the
-/// user's tags that contain the words and the song does not have yet. Most
-/// alike first either way.
+/// user's tags that contain the words and the song does not have, those
+/// answered No too. Most alike first either way.
 pub fn personal_suggestions(song: &ListedTrack, tags: &[String], typed: &str) -> Vec<Likeness> {
     let typed = typed.trim().to_lowercase();
     let mut suggestions: Vec<Likeness> = if typed.is_empty() {
@@ -75,7 +85,7 @@ pub fn personal_suggestions(song: &ListedTrack, tags: &[String], typed: &str) ->
     } else {
         tags.iter()
             .filter(|tag| tag.to_lowercase().contains(&typed))
-            .filter(|tag| !is_rated(song, tag))
+            .filter(|tag| !has_tag(song, tag))
             .map(|tag| likeness(song, tag))
             .collect()
     };
@@ -98,13 +108,8 @@ fn likeness(song: &ListedTrack, tag: &str) -> Likeness {
     Likeness {
         tag: tag.to_string(),
         likeness: song.scores.get(tag).map_or(0.0, |score| score.score as f32),
+        answered_no: answer_for(song, tag) == Some(Answer::No),
     }
-}
-
-fn is_rated(song: &ListedTrack, tag: &str) -> bool {
-    song.labels
-        .iter()
-        .any(|label| label.name.eq_ignore_ascii_case(tag) && label.fit.is_some())
 }
 
 #[cfg(test)]
@@ -146,6 +151,22 @@ mod tests {
     }
 
     #[test]
+    fn typing_finds_a_tag_answered_no_and_marks_it() {
+        let song = with_score(with_fit(listed(1, &[]), "STILL", 1), "STILL", 0.3, false);
+
+        let found = personal_suggestions(&song, &tags(&["STILL"]), "still");
+
+        assert_eq!(found[0].words(), "30% · No");
+    }
+
+    #[test]
+    fn a_tag_answered_no_is_not_listed_with_nothing_typed() {
+        let song = with_fit(listed(1, &[]), "STILL", 1);
+
+        assert_eq!(personal_suggestions(&song, &tags(&["STILL"]), ""), []);
+    }
+
+    #[test]
     fn with_nothing_typed_the_songs_suggestions_are_listed_most_alike_first() {
         let song = with_suggestion(with_suggestion(listed(1, &[]), "STILL"), "LYRICAL");
         let song = with_score(
@@ -158,7 +179,7 @@ mod tests {
         let found = personal_suggestions(&song, &tags(&["STILL", "LYRICAL"]), "");
 
         assert_eq!(found[0].tag, "LYRICAL");
-        assert_eq!(found[0].percent(), "71%");
+        assert_eq!(found[0].words(), "71%");
     }
 
     #[test]

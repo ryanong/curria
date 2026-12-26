@@ -1,18 +1,20 @@
 //! The main window's answers to the app-wide actions. A handler is listed
 //! only while its action can run, so the menu bar greys out the rest.
 
-use gpui_kit::{Context, Div, InteractiveElement as _, Window, prelude::FluentBuilder as _};
+use gpui_kit::{
+    Context, Div, InteractiveElement as _, KeyDownEvent, Window, prelude::FluentBuilder as _,
+};
 
 use super::MainWindow;
-use crate::state::{Area, LibraryState};
+use crate::state::{AnswerKey, Area, LibraryState};
 use crate::ui::shortcuts::*;
 
 impl MainWindow {
     pub(super) fn answer_actions(&self, frame: Div, cx: &mut Context<Self>) -> Div {
         let state = self.state.read(cx);
         let can_play = state.has_song_to_play();
-        let in_a_list = state.teaching().is_none()
-            && state.navigation().current().lists_songs()
+        let answering = state.is_answering_suggestions();
+        let in_a_list = state.navigation().current().lists_songs()
             && state.navigation().current() != &Area::NewSongs;
         frame
             .on_action(cx.listener(|_, _: &CloseWindow, window, _| window.remove_window()))
@@ -35,6 +37,30 @@ impl MainWindow {
             .on_action(cx.listener(|this, _: &Cancel, _, cx| this.change(cx, LibraryState::cancel)))
             .when(can_play, |frame| self.answer_playback(frame, cx))
             .when(in_a_list, |frame| self.answer_list_keys(frame, cx))
+            .when(answering, |frame| {
+                frame.on_key_down(cx.listener(Self::answer_suggestion))
+            })
+    }
+
+    /// The answer keys belong to a tag's Suggestions, not to the menu bar.
+    /// Holding one down answers a single song.
+    fn answer_suggestion(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let typing = window.context_stack().iter().any(|on| on.contains("Input"));
+        if typing || event.keystroke.modifiers.modified() {
+            return;
+        }
+        let Some(key) = AnswerKey::for_key(&event.keystroke.key) else {
+            return;
+        };
+        cx.stop_propagation();
+        if !event.is_held {
+            self.change(cx, |state| state.press_answer_key(key));
+        }
     }
 
     fn answer_playback(&self, frame: Div, cx: &mut Context<Self>) -> Div {
@@ -76,23 +102,16 @@ impl MainWindow {
     }
 
     fn open(&self, area: Area, cx: &mut Context<Self>) {
-        self.change(cx, |state| {
-            state.finish_teaching();
-            state.open_area(area);
-        });
+        self.change(cx, |state| state.open_area(area));
     }
 
     fn find_songs(&mut self, _: &FindSongs, window: &mut Window, cx: &mut Context<Self>) {
-        self.change(cx, |state| {
-            state.finish_teaching();
-            state.open_area_with_search();
-        });
+        self.change(cx, LibraryState::open_area_with_search);
         self.library
             .update(cx, |library, cx| library.focus_search(window, cx));
     }
 
     fn new_tag(&mut self, _: &NewTag, window: &mut Window, cx: &mut Context<Self>) {
-        self.change(cx, LibraryState::finish_teaching);
         self.tags
             .update(cx, |tags, cx| tags.start_new_tag(window, cx));
     }

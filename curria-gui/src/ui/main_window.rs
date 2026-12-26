@@ -6,7 +6,7 @@ use gpui_kit::component::notification::Notification;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, FocusHandle, Focusable,
     InteractiveElement as _, IntoElement, ParentElement as _, Render, Styled as _, Subscription,
-    Window, div, prelude::FluentBuilder as _, px, rgb,
+    Window, div, px, rgb,
 };
 
 use crate::look::{self, BACKGROUND, PAGE_MARGIN, TEXT};
@@ -27,7 +27,6 @@ use crate::ui::sounds_screen::SoundsScreen;
 use crate::ui::sources_screen::SourcesScreen;
 use crate::ui::tag_songs::TagSongs;
 use crate::ui::tags_screen::TagsScreen;
-use crate::ui::teach_screen::TeachScreen;
 
 /// The narrowest the main column gets with the song details beside it.
 const MAIN_MIN_WIDTH: f32 = 380.0;
@@ -48,7 +47,6 @@ pub struct MainWindow {
     details: Entity<SongDetailsView>,
     tags: Entity<TagsScreen>,
     sounds: Entity<SoundsScreen>,
-    teach: Entity<TeachScreen>,
     sources: Entity<SourcesScreen>,
     settings: Entity<SettingsScreen>,
     models: Entity<ModelsScreen>,
@@ -99,7 +97,6 @@ impl MainWindow {
             tags: cx.new(|cx| TagsScreen::new(state.clone(), window, cx)),
             sounds,
             import_review,
-            teach: cx.new(|cx| TeachScreen::new(state.clone(), cx)),
             player: cx.new(|cx| PlayerBar::new(state.clone(), window, cx)),
             state,
             focus,
@@ -117,10 +114,7 @@ impl MainWindow {
         for notice in notices {
             window.push_notification(notification(notice), cx);
         }
-        if state.read(cx).teaching().is_some() {
-            self.teach
-                .update(cx, |teach, cx| teach.take_keys(window, cx));
-        } else if state.read(cx).navigation().current() == &Area::ImportReview {
+        if state.read(cx).navigation().current() == &Area::ImportReview {
             self.import_review
                 .update(cx, |review, cx| review.take_keys(window, cx));
         } else if state.read(cx).is_reviewing() && state.read(cx).selected_song().is_some() {
@@ -256,7 +250,6 @@ fn notification(notice: Notice) -> Notification {
 
 impl Render for MainWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let teaching = self.state.read(cx).teaching().is_some();
         let frame = v_flex().track_focus(&self.focus).key_context(MAIN_WINDOW);
         self.answer_actions(frame, cx)
             .size_full()
@@ -270,13 +263,7 @@ impl Render for MainWindow {
                 cx.listener(|this, _, _, cx| this.state.read(cx).user_is_active()),
             )
             .capture_key_down(cx.listener(|this, _, _, cx| this.state.read(cx).user_is_active()))
-            .map(|frame| {
-                if teaching {
-                    frame.child(self.teach.clone())
-                } else {
-                    frame.child(self.render_areas(window, cx))
-                }
-            })
+            .child(self.render_areas(window, cx))
     }
 }
 

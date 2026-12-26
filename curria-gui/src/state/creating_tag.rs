@@ -7,7 +7,7 @@ use curria::{HomePlaylistEntry, MarkOutcome, PlaylistKind};
 
 use super::tag_draft::AfterSaving;
 use super::tag_standing::SongCount;
-use super::{Answer, Area, LibraryState, SongOrder, TagDraft, TagStanding, TeachAction, TeachWay};
+use super::{Answer, AnswerKey, Area, LibraryState, SongOrder, TagDraft, TagStanding, TeachWay};
 use crate::workers::{JobKind, JobReport, QueryCommand, RequestId, UpdateSignal};
 
 impl LibraryState {
@@ -182,7 +182,7 @@ impl LibraryState {
             .navigation
             .is_open(&Area::PersonalTag(from.to_string()))
         {
-            self.navigation.open(Area::PersonalTag(to.clone()));
+            self.open_tag_renamed(to.clone());
         }
         self.inform(format!("{from} is now {to}."));
         self.tag_names_changed();
@@ -191,6 +191,7 @@ impl LibraryState {
     pub(super) fn tag_deleted(&mut self, tag: &str, songs: usize) {
         if self.navigation.is_open(&Area::PersonalTag(tag.to_string())) {
             self.navigation.open(Area::Tags);
+            self.area_opened();
         }
         self.inform(format!("{tag} was taken off {}.", super::songs(songs)));
         self.tag_names_changed();
@@ -211,7 +212,7 @@ impl LibraryState {
     /// Keys 1, 2 and 3 answer the selected song and move to the next one.
     /// Returns whether the key did anything.
     pub fn press_key_for_tag(&mut self, key: &str) -> bool {
-        let Some(TeachAction::Answer(answer)) = TeachAction::for_key(key) else {
+        let Some(AnswerKey::Answer(answer)) = AnswerKey::for_key(key) else {
             return false;
         };
         self.change_draft(|draft| draft.answer_selected(answer));

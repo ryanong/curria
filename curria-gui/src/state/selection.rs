@@ -15,6 +15,7 @@ use crate::workers::{QueryCommand, RequestId, SoundChange};
 impl LibraryState {
     pub fn open_area(&mut self, area: Area) {
         self.navigation.open(area.clone());
+        self.area_opened();
         match area {
             Area::Sources => {
                 self.refresh_playlists();
@@ -68,11 +69,11 @@ impl LibraryState {
 
     // ── Songs in an area ────────────────────────────────────────────────
 
-    /// The songs a personal tag or sound tag area lists, most alike first
-    /// for a sound tag.
+    /// The songs a personal tag's open tab or a sound tag area lists, most
+    /// alike first for a sound tag.
     pub fn songs_in_open_area(&self) -> Arc<Vec<ListedTrack>> {
         let songs: Vec<ListedTrack> = match self.navigation.current() {
-            Area::PersonalTag(tag) => super::tag_songs::tag_songs(tag, self.tracks.all()),
+            Area::PersonalTag(tag) => self.songs_in_open_tag(tag),
             Area::SoundTag(_) => self
                 .sounds
                 .songs()
@@ -103,18 +104,6 @@ impl LibraryState {
         } else {
             self.shown_order()
         }
-    }
-
-    /// Answer whether a song of the open personal tag has the tag.
-    pub fn answer_for_open_tag(&mut self, song: TrackId, answer: super::Answer) {
-        let Area::PersonalTag(tag) = self.navigation.current().clone() else {
-            return;
-        };
-        let Some(listed) = self.tracks.find(song) else {
-            return;
-        };
-        let path = listed.track.source.path.clone();
-        self.send_label(path, tag, Some(answer.fit()));
     }
 
     // ── The selected song ───────────────────────────────────────────────
@@ -173,6 +162,10 @@ impl LibraryState {
         let Some(song) = self.selected_song() else {
             return;
         };
+        let id = song.track.id();
+        if self.suggests(&tag, id) {
+            return self.answer_suggested(id, answer);
+        }
         let path = song.track.path().to_string();
         self.send_label(path, tag, Some(answer.fit()));
     }

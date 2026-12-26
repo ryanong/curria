@@ -5,6 +5,7 @@ use std::sync::Arc;
 use curria::ListedTrack;
 use curria::catalog::TrackId;
 
+use super::tag_songs::has_tag;
 use crate::workers::RequestId;
 
 /// Which songs the Filters menu keeps, beside the tag filter.
@@ -47,12 +48,14 @@ impl TrackList {
         self.request = Some(request);
     }
 
-    pub fn receive(&mut self, request: RequestId, tracks: Vec<ListedTrack>) {
+    /// Returns whether the list was the one expected.
+    pub fn receive(&mut self, request: RequestId, tracks: Vec<ListedTrack>) -> bool {
         if self.request != Some(request) {
-            return;
+            return false;
         }
         self.all = Arc::new(tracks);
         self.refilter();
+        true
     }
 
     pub fn filter_by_label(&mut self, label: Option<String>) {
@@ -140,12 +143,9 @@ impl TrackList {
         format!("{} · {}", songs(self.all.len()), counted(hours, "hour"))
     }
 
-    /// How many songs carry `label`, partly or fully.
-    pub fn count_carrying(&self, label: &str) -> usize {
-        self.all
-            .iter()
-            .filter(|listed| carries(listed, label))
-            .count()
+    /// How many songs have the tag `name`, fully or partly.
+    pub fn count_with(&self, name: &str) -> usize {
+        self.all.iter().filter(|listed| has_tag(listed, name)).count()
     }
 
     pub fn find(&self, id: TrackId) -> Option<&ListedTrack> {

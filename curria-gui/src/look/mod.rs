@@ -30,9 +30,6 @@ pub const ON_PARTLY: Rgb = 0xffeeb8;
 pub const PARTLY_WORD: Rgb = 0xe6d592;
 
 /// The key under each answer, quieter than the answer itself.
-pub const KEY_ON_ACCENT: Rgb = 0x4a3b08;
-pub const KEY_ON_PARTLY: Rgb = 0xe6d592;
-pub const KEY_ON_SELECTED: Rgb = 0xbccdc7;
 
 pub mod size {
     pub const CAPTION: f32 = 12.0;
@@ -43,7 +40,6 @@ pub mod size {
     pub const BRAND: f32 = 24.0;
     pub const SEARCH: f32 = 46.0;
     pub const ARTIST: f32 = 22.0;
-    pub const ANSWER: f32 = 34.0;
     pub const TAG: f32 = 40.0;
     pub const TAG_LARGE: f32 = 56.0;
     pub const TAG_NAME_INPUT: f32 = 44.0;

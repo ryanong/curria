@@ -3,13 +3,14 @@
 
 mod support;
 
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use curria::catalog::TrackId;
 use curria_gui::media::MediaCommand;
 use curria_gui::state::LibraryState;
 use curria_gui::workers::Event;
-use support::{SONG_SECS, TAG, current_plays, library_of, state_on};
+use support::{SONG_SECS, TAG, library_of, library_suggesting, state_on};
 
 struct App {
     state: LibraryState,
@@ -18,7 +19,11 @@ struct App {
 
 impl App {
     fn with_songs(name: &str, songs: &[&str]) -> Self {
-        let (state, events) = state_on(&library_of(name, songs));
+        Self::on(library_of(name, songs))
+    }
+
+    fn on(library: PathBuf) -> Self {
+        let (state, events) = state_on(&library);
         let mut app = Self { state, events };
         app.state.refresh_tracks();
         app.until(|state| !state.tracks().is_empty());
@@ -136,16 +141,17 @@ fn previous_plays_the_song_before_in_the_list() {
 }
 
 #[test]
-fn next_while_teaching_opens_the_next_song_and_answers_nothing() {
-    let mut app = App::with_songs("media-teaching", &["a", "b"]);
-    app.state.teach(TAG.into());
-    app.until(current_plays);
+fn next_in_a_tags_suggestions_plays_the_next_one_and_answers_nothing() {
+    let mut app = App::on(library_suggesting("media-suggestions", &["a", "b"]));
+    app.state.open_suggestions_of(TAG.into());
+    let list = app.state.shown_order();
+    app.state.play(app.song("a"), 0.0, list);
+    app.until(|state| state.player().is_playing());
 
     app.send(MediaCommand::Next);
 
-    let run = app.state.teaching().unwrap();
-    assert_eq!(run.current().unwrap().track.id(), app.song("b"));
-    assert_eq!(run.songs_left(), 2);
+    assert!(app.state.player().has_loaded(app.song("b")));
+    assert_eq!(app.state.answer_in_open_tag(app.song("a")), None);
 }
 
 #[test]

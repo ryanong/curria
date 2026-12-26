@@ -48,7 +48,7 @@ Playback MUST use the output chosen in Settings, or the system default when Syst
 - **THEN** the song continues from 1:30 on the new output
 
 ### Requirement: Next and previous follow the list played from
-Starting a song from a list MUST make next and previous follow that list, in the order it was shown, until a song is started from another list. Opening another screen, searching or sorting MUST NOT change it. At either end of the list, next or previous MUST do nothing. While Teach or New songs is open, next and previous MUST move between the songs being asked about instead.
+Starting a song from a list MUST make next and previous follow that list, in the order it was shown, until a song is started from another list. Opening another screen, searching or sorting MUST NOT change it. At either end of the list, next or previous MUST do nothing. While New songs is open, next and previous MUST move between the songs being asked about instead.
 
 #### Scenario: Another screen is open
 - **WHEN** the user plays a song from the Library, opens Sources and asks for the next song
@@ -69,6 +69,10 @@ Starting a song from a list MUST make next and previous follow that list, in the
 #### Scenario: A song that has gone
 - **WHEN** the next song in the list is no longer in the library
 - **THEN** the one after it plays
+
+#### Scenario: From a tag's Suggestions
+- **WHEN** the user plays the second suggestion of a tag and asks for the next song
+- **THEN** the third suggestion plays
 
 ### Requirement: Playing outside a list keeps the list
 Starting the loaded song again from the player bar or the song details panel MUST keep the list being followed. Starting another song from the song details panel MUST follow the list open beside it.

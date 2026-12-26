@@ -7,7 +7,8 @@
 //! Sets menu; `sounds`, which opens the Sounds screen on "tribal drums";
 //! `collapsed`, which collapses the sidebar; `select`, which selects the
 //! first song in Library; `tag`, which opens the first personal tag with its
-//! first song selected; `tags`, which opens the Personal tags overview;
+//! first song selected; `suggestions`, which opens that tag's Suggestions, or
+//! those of another with `suggestions=TAG`; `tags`, which opens the Personal tags overview;
 //! `new`, which opens New songs; `import`, which opens the import review
 //! (with `genres`, on its second page); `point`, which points at the
 //! middle of the set's second section's first song; `set`, which opens the
@@ -140,6 +141,16 @@ fn main() -> Result<()> {
                 .cloned()
                 .expect("no tag");
             state.open_area(Area::PersonalTag(tag));
+        });
+    }
+    let suggestions_of = words
+        .iter()
+        .find_map(|word| word.strip_prefix("suggestions="));
+    if has("suggestions") || suggestions_of.is_some() {
+        act(&mut cx, &|state| {
+            let first = state.tag_colours().names().first().cloned();
+            let tag = suggestions_of.map(str::to_string).or(first);
+            state.open_suggestions_of(tag.expect("no tag"));
         });
     }
     if has("tags") {

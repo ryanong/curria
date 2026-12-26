@@ -6,6 +6,7 @@ use std::thread;
 use anyhow::Result;
 use curria::catalog::{Fit, TrackId};
 use curria::embedding::encoder::{ClapTextEncoder, detect_device};
+use curria::modeling::suggest_candidates::SUGGESTION_LIMIT;
 use curria::search::{RankMode, SearchFilters};
 use curria::{
     ChangeId, ExistingExamples, HomeChange, HomeLocation, HomePlaylistId, Library, SearchOutcome,
@@ -17,7 +18,6 @@ use curria::sets::{Set, SetId};
 
 use super::events::{Event, RequestId};
 use crate::state::ImportDecisions;
-use crate::state::SONGS_PER_RUN;
 use crate::state::{Redo, SettingsFacts};
 
 /// What the set made for a user who has none is called.
@@ -340,7 +340,7 @@ impl Answerer {
                 request,
                 library
                     .suggest_candidates()
-                    .one_per_song(&label, SONGS_PER_RUN),
+                    .one_per_song(&label, SUGGESTION_LIMIT),
                 |suggestions| Event::Suggestions {
                     request,
                     label,

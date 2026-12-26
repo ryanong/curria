@@ -1,53 +1,88 @@
 //! The songs of the personal tag or sound tag open in the sidebar, in the
-//! same table as Library.
+//! same table as Library. A personal tag has its songs and its suggestions on
+//! tabs.
 
+use curria::catalog::TrackId;
 use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::component::table::{DataTable, TableState};
 use gpui_kit::component::{Sizable as _, Size};
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, Styled as _,
-    Subscription, Window, div, px, rgb,
+    App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, ScrollStrategy,
+    Styled as _, Subscription, Window, div, prelude::FluentBuilder as _, px, rgb,
 };
 
-use crate::look::{self, PAGE_MARGIN, TEXT_MUTED};
-use crate::state::{Area, LibraryState, SongOrder, counted, songs};
-use crate::ui::song_list::{HEADER_HEIGHT, ROW_HEIGHT, SongList};
+use crate::look::{self, ASIDE, PAGE_MARGIN, SELECTED, TEXT, TEXT_MUTED};
+use crate::state::{Area, LibraryState, SongOrder, TagTab, counted, songs, with_thousands};
+use crate::ui::controls::filled_button;
+use crate::ui::song_list::{FeelColumn, HEADER_HEIGHT, ROW_HEIGHT, SongList};
 use crate::ui::tag_actions::TagActions;
 use crate::ui::words::headline;
 
 pub struct TagSongs {
     state: Entity<LibraryState>,
-    table: Entity<TableState<SongList>>,
+    /// The songs that have the tag.
+    songs: Entity<TableState<SongList>>,
+    suggestions: Entity<TableState<SongList>>,
+    /// The suggestion last scrolled to, so the user can look around.
+    in_sight: Option<TrackId>,
     actions: Entity<TagActions>,
     _state_changes: Subscription,
 }
 
+fn new_table(
+    state: &Entity<LibraryState>,
+    window: &mut Window,
+    cx: &mut Context<TagSongs>,
+) -> Entity<TableState<SongList>> {
+    cx.new(|cx| {
+        TableState::new(SongList::new(state.clone()), window, cx)
+            .col_movable(false)
+            .col_resizable(false)
+            .col_selectable(false)
+    })
+}
+
 impl TagSongs {
     pub fn new(state: Entity<LibraryState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let table = cx.new(|cx| {
-            TableState::new(SongList::new(state.clone()), window, cx)
-                .col_movable(false)
-                .col_resizable(false)
-                .col_selectable(false)
+        let state_changes = cx.observe(&state, |this, _, cx| {
+            this.show_latest_songs(cx);
+            this.keep_selected_suggestion_in_sight(cx);
         });
-        let state_changes = cx.observe(&state, |this, _, cx| this.show_latest_songs(cx));
         Self {
             actions: cx.new(|cx| TagActions::new(state.clone(), window, cx)),
+            songs: new_table(&state, window, cx),
+            suggestions: new_table(&state, window, cx),
+            in_sight: None,
             state,
-            table,
             _state_changes: state_changes,
+        }
+    }
+
+    /// The table of the open tab.
+    fn table(&self, cx: &App) -> &Entity<TableState<SongList>> {
+        if self.state.read(cx).is_answering_suggestions() {
+            &self.suggestions
+        } else {
+            &self.songs
         }
     }
 
     fn show_latest_songs(&mut self, cx: &mut Context<Self>) {
         let state = self.state.read(cx);
+        let area = state.navigation().current();
+        if !matches!(area, Area::PersonalTag(_) | Area::SoundTag(_)) {
+            return;
+        }
         let songs = state.songs_in_open_area();
-        let answering = match state.navigation().current() {
-            Area::PersonalTag(tag) => Some(tag.clone()),
-            _ => None,
+        let feel = match area {
+            Area::PersonalTag(tag) if state.is_answering_suggestions() => {
+                FeelColumn::Answers(tag.clone())
+            }
+            Area::PersonalTag(tag) => FeelColumn::TagsFrom(tag.clone()),
+            _ => FeelColumn::Tags,
         };
-        self.table.update(cx, |table, cx| {
-            table.delegate_mut().answer(answering);
+        self.table(cx).clone().update(cx, |table, cx| {
+            table.delegate_mut().show_feel(feel);
             // The same songs may stand at new answers, so they are taken
             // either way; only a different list is laid out again.
             let same = table.delegate().shows_the_same(&songs);
@@ -61,27 +96,87 @@ impl TagSongs {
         cx.notify();
     }
 
-    /// The songs in the order the table shows them.
-    pub fn order(&self, cx: &App) -> SongOrder {
-        self.table.read(cx).delegate().song_order()
+    /// The answer keys move the selection down, out of the window in the end.
+    fn keep_selected_suggestion_in_sight(&mut self, cx: &mut Context<Self>) {
+        let state = self.state.read(cx);
+        let selected = state
+            .is_answering_suggestions()
+            .then(|| state.navigation().selected())
+            .flatten();
+        if selected == self.in_sight {
+            return;
+        }
+        self.in_sight = selected;
+        let table = self.suggestions.read(cx);
+        let order = table.delegate().song_order();
+        if let Some(row) = order.iter().position(|&song| Some(song) == selected) {
+            table
+                .vertical_scroll_handle
+                .scroll_to_item(row, ScrollStrategy::Nearest);
+        }
     }
 
-    /// The table fits the main column, which is two thirds of what the
+    /// The songs in the order the open table shows them.
+    pub fn order(&self, cx: &App) -> SongOrder {
+        self.table(cx).read(cx).delegate().song_order()
+    }
+
+    /// The tables fit the main column, which is two thirds of what the
     /// sidebar leaves.
     pub fn fit_to(&self, width: f32, cx: &mut Context<Self>) {
-        self.table.update(cx, |table, cx| {
-            if table.delegate_mut().fit_to(width) {
-                table.refresh(cx);
-            }
-        });
+        for table in [&self.songs, &self.suggestions] {
+            table.update(cx, |table, cx| {
+                if table.delegate_mut().fit_to(width) {
+                    table.refresh(cx);
+                }
+            });
+        }
+    }
+
+    fn render_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let state = self.state.read(cx);
+        let tabs = [
+            (TagTab::Songs, "Songs", state.songs_with_open_tag()),
+            (
+                TagTab::Suggestions,
+                "Suggestions",
+                state.suggestions_for_open_tag(),
+            ),
+        ];
+        let open = state.tag_tab();
+        h_flex()
+            .flex_none()
+            .mt(px(14.))
+            .gap(px(4.))
+            .children(tabs.map(|(tab, name, count)| {
+                let is_open = tab == open;
+                let (fill, ink) = if is_open {
+                    (SELECTED, TEXT)
+                } else {
+                    (ASIDE, TEXT_MUTED)
+                };
+                let words = format!("{name} · {}", with_thousands(count));
+                filled_button(name, words, fill, ink, cx)
+                    .toggled(is_open)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.state.update(cx, |state, cx| {
+                            state.open_tag_tab(tab);
+                            cx.notify();
+                        })
+                    }))
+            }))
     }
 }
 
 impl Render for TagSongs {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let state = self.state.read(cx);
-        let name = state.navigation().current().name();
+        let open = state.navigation().current();
+        let is_personal = matches!(open, Area::PersonalTag(_));
+        let name = open.name();
         let about = about_the_tag(state);
+        let note = state.suggestions_note();
+        let table = self.table(cx).clone();
         v_flex()
             .size_full()
             .px(px(PAGE_MARGIN))
@@ -96,9 +191,19 @@ impl Render for TagSongs {
                     .child(self.actions.clone()),
             )
             .child(div().text_color(rgb(TEXT_MUTED)).child(about))
+            .when(is_personal, |page| page.child(self.render_tabs(cx)))
+            .when(!note.is_empty(), |page| {
+                page.child(
+                    div()
+                        .mt(px(8.))
+                        .text_size(px(look::size::SMALL))
+                        .text_color(rgb(TEXT_MUTED))
+                        .child(note),
+                )
+            })
             .child(
                 div().flex_1().min_h_0().mt(px(14.)).child(
-                    DataTable::new(&self.table)
+                    DataTable::new(&table)
                         .with_size(Size::Size(px(ROW_HEIGHT)))
                         .header_row_height(px(HEADER_HEIGHT))
                         .bordered(false)
@@ -108,20 +213,18 @@ impl Render for TagSongs {
     }
 }
 
-/// How many songs a personal tag has and how well it is known; for a sound
-/// tag, how many songs it has.
+/// How well a personal tag is known; for a sound tag, how many songs it has.
 fn about_the_tag(state: &LibraryState) -> String {
     let Area::PersonalTag(tag) = state.navigation().current() else {
         return songs(state.songs_in_open_area().len());
     };
     let standings = state.tag_standings();
     let Some(standing) = standings.iter().find(|standing| &standing.tag == tag) else {
-        return songs(0);
+        return String::new();
     };
     let answers = standing.songs.clear + standing.songs.partly;
     format!(
-        "{} · {}, {} · least sure first. {}",
-        songs(standing.songs.clear),
+        "{}, {}. {}",
         standing.status.words(),
         counted(answers, "answer"),
         standing.explanation

@@ -6,6 +6,15 @@ use crate::state::RowTag;
 /// A tag in a song table: a small pill in its own colour, softer when the
 /// song only partly has it.
 pub fn tag_pill(tag: &RowTag, colour: look::Rgb) -> impl IntoElement {
+    pill(tag, tag.name.clone(), colour)
+}
+
+/// The same pill, saying in words when the song only partly has the tag.
+pub fn tag_pill_in_words(tag: &RowTag, colour: look::Rgb) -> impl IntoElement {
+    pill(tag, tag.words(), colour)
+}
+
+fn pill(tag: &RowTag, words: String, colour: look::Rgb) -> impl IntoElement {
     div()
         .flex_none()
         .flex()
@@ -19,7 +28,7 @@ pub fn tag_pill(tag: &RowTag, colour: look::Rgb) -> impl IntoElement {
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(rgb(if tag.partly { TEXT_MUTED } else { TEXT }))
         .child(div().size(px(6.)).rounded_full().bg(rgb(colour)))
-        .child(tag.name.clone())
+        .child(words)
 }
 
 /// A tag in the player.

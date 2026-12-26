@@ -86,6 +86,15 @@ impl TrackRow {
         tags.into_iter().chain(suggested).take(2).collect()
     }
 
+    /// The two tags as `top_tags`, but with `first` leading when the song has
+    /// it.
+    pub fn top_tags_from(&self, first: &str) -> Vec<RowTag> {
+        let mut tags = self.tags.clone();
+        tags.sort_by_key(|tag| (tag.name != first, tag.partly));
+        tags.truncate(2);
+        tags
+    }
+
     pub fn length(&self) -> String {
         self.duration_secs.map(format_length).unwrap_or_default()
     }

@@ -241,7 +241,7 @@ impl SongDetailsView {
             .child(
                 div()
                     .text_color(rgb(TEXT_MUTED))
-                    .child(suggestion.percent()),
+                    .child(suggestion.words()),
             )
             .children(buttons)
             .into_any_element()

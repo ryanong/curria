@@ -85,7 +85,7 @@ impl TagsScreen {
             NextStep::KeepTeaching => self.open_tag(|state| state.keep_teaching(tag), window, cx),
             NextStep::AnswerSongs | NextStep::ListenToNewFinds => {
                 self.state.update(cx, |state, cx| {
-                    state.teach(tag);
+                    state.open_suggestions_of(tag);
                     cx.notify();
                 })
             }

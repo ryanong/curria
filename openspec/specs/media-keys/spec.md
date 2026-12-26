@@ -18,8 +18,8 @@ Once a song has been played, the play/pause, next and previous media keys MUST d
 - **THEN** the next song plays and the typed text does not change
 
 #### Scenario: Teaching a tag
-- **WHEN** the user is teaching a tag and presses the next key
-- **THEN** the next song to answer opens, and the current one is not answered
+- **WHEN** the user plays a song from a tag's Suggestions and presses the next key
+- **THEN** the next suggestion plays, and the current one is not answered
 
 ### Requirement: Separate play, pause and stop commands
 A play command MUST only start or resume, and a pause command MUST only pause. A stop command MUST pause and keep the position.

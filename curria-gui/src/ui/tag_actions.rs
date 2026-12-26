@@ -145,19 +145,6 @@ impl Render for TagActions {
         match self.step {
             Step::Idle => div().child(
                 row.child(
-                    plain_button("teach-mode", "Teach mode", TEXT_SOFT, cx).on_click(cx.listener(
-                        move |this, _, _, cx| {
-                            let tag = this.tag.clone();
-                            this.state.update(cx, |state, cx| {
-                                if let Some(tag) = tag {
-                                    state.teach_least_sure(tag);
-                                }
-                                cx.notify();
-                            })
-                        },
-                    )),
-                )
-                .child(
                     plain_button("rename-tag", "Rename", TEXT_SOFT, cx).on_click(
                         cx.listener(|this, _, window, cx| this.start_renaming(window, cx)),
                     ),

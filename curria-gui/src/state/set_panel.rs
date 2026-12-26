@@ -530,6 +530,9 @@ impl LibraryState {
 
     /// What the library says when it lists no song.
     pub fn nothing_listed(&self) -> &'static str {
+        if let Some(words) = self.nothing_in_open_tag() {
+            return words;
+        }
         match (
             self.search.is_pending(),
             self.search.is_active(),

@@ -14,11 +14,6 @@ pub fn headline(words: String, size: f32) -> impl IntoElement {
         .child(words)
 }
 
-pub fn clock(secs: f64) -> String {
-    let whole = secs as u64;
-    format!("{}:{:02}", whole / 60, whole % 60)
-}
-
 /// The title of part of a screen, and what that part is for.
 pub fn section(title: &'static str, purpose: impl Into<SharedString>) -> impl IntoElement {
     v_flex()
