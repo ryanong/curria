@@ -2,7 +2,7 @@
 
 ## Purpose
 
-After a sync, let the user turn the genre tokens and playlists they already keep into tags or journeys in one review, so curria starts with the DJ's own vocabulary and asks about each item only once.
+After a sync, let the user turn the genre tokens and playlists they already keep into tags or sets in one review, so curria starts with the DJ's own vocabulary and asks about each item only once.
 
 ## Requirements
 
@@ -18,14 +18,14 @@ After a sync, every genre token that is neither a tag nor ignored MUST be offere
 - **THEN** `Electronic` joins the ignored genres and is not offered again
 
 ### Requirement: Review new playlists
-After a sync, every playlist not yet reviewed MUST be offered once as tag, journey or ignore. A playlist made a tag MUST give its songs confirmed labels. A playlist made a journey MUST become a journey. An ignored playlist MUST NOT be offered again.
+After a sync, every playlist not yet reviewed MUST be offered once as tag, set or ignore. A playlist made a tag MUST give its songs confirmed labels. A playlist made a set MUST become one. An ignored playlist MUST NOT be offered again.
 
 #### Scenario: Playlist as tag
 - **WHEN** the user makes the 80-song playlist `Peak Tech` a tag
 - **THEN** a PEAK TECH tag exists and those 80 songs have confirmed labels
 
 ### Requirement: Pre-filled playlist guess
-Each playlist MUST be shown with a guess the user can change. A smart playlist MUST be guessed a tag. A playlist whose name holds a date, or that sits in a folder named like `Sets` or `Gigs`, MUST be guessed a journey. Otherwise a playlist with more than 45 songs MUST be guessed a tag, and any other a journey. Nothing MUST be applied until the user confirms.
+Each playlist MUST be shown with a guess the user can change. A smart playlist MUST be guessed a tag. A playlist whose name holds a date, or that sits in a folder named like `Sets` or `Gigs`, MUST be guessed a set. Otherwise a playlist with more than 45 songs MUST be guessed a tag, and any other a set. Nothing MUST be applied until the user confirms.
 
 #### Scenario: Large crate
 - **WHEN** a plain playlist `Afro` has 120 songs
@@ -33,7 +33,7 @@ Each playlist MUST be shown with a guess the user can change. A smart playlist M
 
 #### Scenario: Dated set
 - **WHEN** a 70-song playlist is named `2025-11-02 Sunday Wave`
-- **THEN** it is guessed a journey
+- **THEN** it is guessed a set
 
 ### Requirement: Same name means one tag
 A genre token and a playlist whose names match, ignoring capitals and surrounding spaces, MUST become one tag when made tags.
@@ -43,7 +43,7 @@ A genre token and a playlist whose names match, ignoring capitals and surroundin
 - **THEN** one DEEP tag exists holding the songs of both
 
 ### Requirement: Review in steps
-The review MUST go through playlists, then genres, then sounds, each on its own page with Back and Next. Keys 1, 2 and 3 MUST choose tag, journey or ignore for the selected playlist, and 1 and 2 tag or ignore for the selected genre. Anything left undecided MUST be ignored when the user finishes, after saying so. An item chosen as a tag with fewer songs than readiness needs MUST say how many it has and needs. Selecting an item MUST list its songs, playable.
+The review MUST go through playlists, then genres, then sounds, each on its own page with Back and Next. Keys 1, 2 and 3 MUST choose tag, set or ignore for the selected playlist, and 1 and 2 tag or ignore for the selected genre. Anything left undecided MUST be ignored when the user finishes, after saying so. An item chosen as a tag with fewer songs than readiness needs MUST say how many it has and needs. Selecting an item MUST list its songs, playable.
 
 #### Scenario: Undecided on finish
 - **WHEN** the user finishes with four genres undecided

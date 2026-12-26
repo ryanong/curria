@@ -32,8 +32,8 @@ Choosing a folder's arrow MUST show or hide its contents under it, indented, wit
 Choosing a folder's name MUST make the sidebar show only that folder's contents below the find box, under the folder's name and a back arrow. Back MUST go up one folder, and from an outermost folder to the whole sidebar. Opening a folder or going back MUST NOT change the open screen. The app MUST start on the whole sidebar.
 
 #### Scenario: Open
-- **WHEN** the set My journey is open and the user chooses the name Gigs
-- **THEN** the sidebar shows only what is in Gigs, titled Gigs, and My journey is still open beside it
+- **WHEN** the set My set is open and the user chooses the name Gigs
+- **THEN** the sidebar shows only what is in Gigs, titled Gigs, and My set is still open beside it
 
 #### Scenario: Back from a folder in a folder
 - **WHEN** the user opens Gigs, then 2026, then chooses back twice
@@ -58,8 +58,8 @@ A new set or folder MUST be made in the folder the sidebar is showing on its own
 The user MUST be able to move a set or folder by dragging it onto a folder, or onto the Sets heading to take it out of every folder. With a folder open on its own, dropping on its title MUST move the item up one folder. The place it would go to MUST be marked while dragging. The same moves MUST be possible from the keyboard. A folder MUST NOT move into itself or a folder inside it.
 
 #### Scenario: Drag into a folder
-- **WHEN** the user drags My journey onto Gigs
-- **THEN** My journey is in Gigs, with its songs unchanged
+- **WHEN** the user drags My set onto Gigs
+- **THEN** My set is in Gigs, with its songs unchanged
 
 #### Scenario: From the menu
 - **WHEN** the user opens a set's menu with ⇧F10 and chooses Move to folder, then "Gigs / 2026"
