@@ -6,6 +6,7 @@
 
 pub mod keyboard;
 pub mod look;
+pub mod media;
 pub mod playback;
 pub mod state;
 pub mod track_column;

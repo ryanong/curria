@@ -1,8 +1,10 @@
 use std::path::PathBuf;
+use std::time::Instant;
 
 use anyhow::Result;
 use curria::{Library, Paths};
 use curria_gui::look::SMALLEST_WINDOW;
+use curria_gui::media::{NowPlayingPublisher, SystemMedia};
 use curria_gui::state::LibraryState;
 use curria_gui::ui::MainWindow;
 use curria_gui::workers::{
@@ -41,7 +43,8 @@ fn main() -> Result<()> {
     clean_hidden_results_in_background(Library::open(&paths)?);
     let chosen_output = curria::infra::config::load(&paths.config)?.sound.output;
     let playback = PlaybackWorker::spawn(events.clone(), chosen_output);
-    let model_files = ModelDownloadWorker::spawn(events);
+    let model_files = ModelDownloadWorker::spawn(events.clone());
+    let now_playing = NowPlayingPublisher::new(SystemMedia::new(events));
 
     gpui_kit::application()
         .with_assets(curria_gui::ui::Assets)
@@ -58,7 +61,7 @@ fn main() -> Result<()> {
                 state.get_models();
                 state
             });
-            forward_events(inbox, state.downgrade(), cx);
+            forward_events(inbox, state.downgrade(), now_playing, cx);
             open_main_window(state, cx);
             cx.on_window_closed(|cx, _| cx.quit()).detach();
             cx.activate(true);
@@ -66,12 +69,19 @@ fn main() -> Result<()> {
     Ok(())
 }
 
-/// Apply each worker event to the state on the UI thread, redrawing after.
-fn forward_events(inbox: flume::Receiver<Event>, state: WeakEntity<LibraryState>, cx: &mut App) {
+/// Apply each worker event to the state on the UI thread, redrawing after,
+/// and keep the system's Now Playing up to date.
+fn forward_events(
+    inbox: flume::Receiver<Event>,
+    state: WeakEntity<LibraryState>,
+    mut now_playing: NowPlayingPublisher<SystemMedia>,
+    cx: &mut App,
+) {
     cx.spawn(async move |cx| {
         while let Ok(event) = inbox.recv_async().await {
             let applied = state.update(cx, |state, cx| {
                 state.apply(event);
+                now_playing.follow(state.now_playing(), Instant::now());
                 cx.notify();
             });
             if applied.is_err() {

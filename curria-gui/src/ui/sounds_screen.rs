@@ -331,7 +331,11 @@ fn play_button(state: &Entity<LibraryState>, row: &TrackRow, cx: &App) -> impl I
         ink,
     }
     .render(element_id("play-sound", id), &row.title, cx)
-    .on_click(move |_, _, cx: &mut App| change(&state, cx, |state| state.play_or_pause(id)))
+    .on_click(move |_, _, cx: &mut App| {
+        change(&state, cx, |state| {
+            state.play_or_pause(id, state.sounds().order())
+        })
+    })
 }
 
 fn title_and_artist(row: &TrackRow) -> impl IntoElement + use<> {

@@ -9,7 +9,7 @@ use curria::SongDetails;
 use curria::catalog::TrackId;
 use curria::sets::SetEntry;
 
-use super::{Answer, Area, LibraryState};
+use super::{Answer, Area, LibraryState, SongOrder};
 use crate::workers::{QueryCommand, RequestId, SoundChange};
 
 impl LibraryState {
@@ -83,6 +83,26 @@ impl LibraryState {
             _ => return self.shown_tracks(),
         };
         Arc::new(songs)
+    }
+
+    /// The songs shown, in the order the state has them.
+    pub fn shown_order(&self) -> SongOrder {
+        self.shown.iter().map(|song| song.track.id()).collect()
+    }
+
+    /// The open set's songs, in its order.
+    pub fn set_order(&self) -> SongOrder {
+        self.set.set().into_iter().flat_map(|set| set.songs()).collect()
+    }
+
+    /// With a set open there are two lists: the set, and the suggestions
+    /// beside it. The one that has `song`.
+    pub fn list_beside_set_with(&self, song: TrackId) -> SongOrder {
+        if self.set.set().is_some_and(|set| set.contains(song)) {
+            self.set_order()
+        } else {
+            self.shown_order()
+        }
     }
 
     /// Answer whether a song of the open personal tag has the tag.

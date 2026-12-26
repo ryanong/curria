@@ -64,9 +64,15 @@ impl MainWindow {
             .on_action(cx.listener(|this, _: &SelectNext, _, cx| {
                 this.change(cx, |state| state.select_listed_beside(true))
             }))
-            .on_action(cx.listener(|this, _: &PlaySelected, _, cx| {
-                this.change(cx, LibraryState::play_selected)
-            }))
+            .on_action(cx.listener(Self::play_selected))
+    }
+
+    fn play_selected(&mut self, _: &PlaySelected, _: &mut Window, cx: &mut Context<Self>) {
+        let Some(song) = self.state.read(cx).navigation().selected() else {
+            return;
+        };
+        let list = self.open_list.with(song, cx);
+        self.change(cx, |state| state.play_selected(list));
     }
 
     fn open(&self, area: Area, cx: &mut Context<Self>) {

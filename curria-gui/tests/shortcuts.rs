@@ -13,9 +13,9 @@ use curria_gui::workers::Event;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{
     AnyWindowHandle, AppContext as _, Bounds, Entity, HeadlessAppContext, WindowBounds,
-    WindowOptions, px, size,
+    WindowOptions, point, px, size,
 };
-use support::{library_of, state_on};
+use support::{TAG, library_of, state_on};
 
 struct Ui {
     cx: HeadlessAppContext,
@@ -117,10 +117,27 @@ impl Ui {
         })
     }
 
+    /// Play a song from the list as the state has it.
     fn play(&mut self, title: &str) {
         let song = self.song(title);
-        self.act(|state| state.play(song, 0.0));
+        self.act(|state| state.play(song, 0.0, state.shown_order()));
+        self.until_plays(title);
+    }
+
+    fn until_plays(&mut self, title: &str) {
+        let song = self.song(title);
         self.until(|state| state.player().has_loaded(song) && state.player().is_playing());
+    }
+
+    /// Sort the open table by title, the first name in its second column.
+    fn sort_by_title(&mut self) {
+        self.cx
+            .update_window(self.window, |_, window, cx| {
+                window.render_frame(cx);
+                window.click_at(("col-header", 1usize), point(px(10.), px(18.)), cx);
+            })
+            .unwrap();
+        self.cx.run_until_parked();
     }
 
     fn area(&mut self) -> Area {
@@ -182,6 +199,54 @@ fn command_right_plays_the_next_song_in_the_list() {
     ui.press("cmd-right");
 
     ui.until(|state| state.player().has_loaded(b));
+}
+
+fn command_right_on_sources_plays_the_next_song_of_the_library() {
+    let mut ui = Ui::with_songs("next-on-sources", &["a", "b"]);
+    ui.play("a");
+    ui.press("cmd-5");
+
+    ui.press("cmd-right");
+
+    ui.until_plays("b");
+}
+
+fn command_left_follows_the_order_the_library_is_sorted_in() {
+    let mut ui = Ui::with_songs("next-sorted", &["b", "c", "a"]);
+    let b = ui.song("b");
+    ui.sort_by_title();
+    ui.act(|state| state.select_song(b));
+    ui.press("enter");
+    ui.until_plays("b");
+
+    ui.press("cmd-left");
+
+    ui.until_plays("a");
+}
+
+fn command_right_while_teaching_opens_the_next_song_of_the_run() {
+    let mut ui = Ui::with_songs("next-teaching", &["a", "b"]);
+    ui.play("b");
+    ui.act(|state| state.teach(TAG.into()));
+    ui.until_plays("a");
+
+    ui.press("cmd-right");
+
+    ui.until_plays("b");
+    let taught = ui.read(|state| state.teaching().unwrap().current().unwrap().track.id());
+    assert_eq!(taught, ui.song("b"));
+}
+
+fn command_right_on_new_songs_opens_the_next_new_song() {
+    let mut ui = Ui::with_songs("next-new", &["older", "newer"]);
+    ui.until(|state| state.new_songs().open().is_some());
+    ui.press("cmd-2");
+
+    ui.press("cmd-right");
+
+    ui.until_plays("older");
+    let open = ui.read(|state| state.new_songs().open().unwrap().id());
+    assert_eq!(open, ui.song("older"));
 }
 
 fn a_space_typed_in_search_leaves_playback_alone() {
@@ -301,7 +366,7 @@ fn escape_gives_up_a_new_tag_with_no_answers() {
 
 #[cfg(target_os = "macos")]
 fn main() {
-    let cases: [(&str, fn()); 14] = [
+    let cases: [(&str, fn()); 18] = [
         (
             "space_pauses_the_song_playing_in_the_library",
             space_pauses_the_song_playing_in_the_library,
@@ -313,6 +378,22 @@ fn main() {
         (
             "command_right_plays_the_next_song_in_the_list",
             command_right_plays_the_next_song_in_the_list,
+        ),
+        (
+            "command_right_on_sources_plays_the_next_song_of_the_library",
+            command_right_on_sources_plays_the_next_song_of_the_library,
+        ),
+        (
+            "command_left_follows_the_order_the_library_is_sorted_in",
+            command_left_follows_the_order_the_library_is_sorted_in,
+        ),
+        (
+            "command_right_while_teaching_opens_the_next_song_of_the_run",
+            command_right_while_teaching_opens_the_next_song_of_the_run,
+        ),
+        (
+            "command_right_on_new_songs_opens_the_next_new_song",
+            command_right_on_new_songs_opens_the_next_new_song,
         ),
         (
             "a_space_typed_in_search_leaves_playback_alone",

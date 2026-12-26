@@ -1881,11 +1881,15 @@ name = "curria-gui"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "block2 0.6.2",
  "cpal",
  "curria",
  "flume",
  "gpui-kit",
+ "objc2 0.6.5",
  "objc2-core-foundation",
+ "objc2-foundation 0.3.2",
+ "objc2-media-player",
 ]
 
 [[package]]
@@ -6326,6 +6330,18 @@ version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d099084c1c266bb91cc050ff8bde5a40f4e3840932c6a79428819177e24ebd1e"
 dependencies = [
+ "objc2 0.6.5",
+ "objc2-foundation 0.3.2",
+]
+
+[[package]]
+name = "objc2-media-player"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "85f2a98483f6e76313cb85a5a185eaa3cda86a177b13a8852d56cbd0085bf635"
+dependencies = [
+ "bitflags 2.13.2",
+ "block2 0.6.2",
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
 ]

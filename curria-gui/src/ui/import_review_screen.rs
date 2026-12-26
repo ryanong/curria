@@ -13,7 +13,7 @@ use crate::look::{
     self, ACCENT, BACKGROUND, ON_ACCENT, PAGE_MARGIN, RAISED, SELECTED, SURFACE, TEXT, TEXT_MUTED,
     TEXT_SOFT,
 };
-use crate::state::{ImportReview, LibraryState, ReviewItem, ReviewStep, UseAs, counted};
+use crate::state::{ImportReview, LibraryState, ReviewItem, ReviewStep, SongOrder, UseAs, counted};
 use crate::ui::controls::{filled_button, plain_button};
 use crate::ui::sounds_screen::SoundsScreen;
 use crate::ui::words::headline;
@@ -270,16 +270,16 @@ impl ImportReviewScreen {
 
     /// The selected item's songs; a click plays one.
     fn render_songs(&self, item: &ReviewItem, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let shown = &item.songs[..item.songs.len().min(SONGS_LISTED)];
+        let list = SongOrder::from(shown);
         let tracks = self.state.read(cx).tracks();
-        let rows: Vec<_> = item
-            .songs
+        let rows: Vec<_> = shown
             .iter()
-            .take(SONGS_LISTED)
             .map(|&song| (song, song_name(tracks.find(song).map(|t| &t.track))))
             .collect();
         let buttons: Vec<_> = rows
             .into_iter()
-            .map(|(song, name)| self.render_song(song, name, cx))
+            .map(|(song, name)| self.render_song(song, name, list.clone(), cx))
             .collect();
         v_flex()
             .gap(px(4.))
@@ -297,6 +297,7 @@ impl ImportReviewScreen {
         &self,
         song: TrackId,
         name: String,
+        list: SongOrder,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let TrackId(number) = song;
@@ -310,7 +311,7 @@ impl ImportReviewScreen {
         .accessibility_label(format!("Play {name}"))
         .on_click(cx.listener(move |this, _, _, cx| {
             this.state.update(cx, |state, cx| {
-                state.play(song, 0.0);
+                state.play(song, 0.0, list.clone());
                 cx.notify();
             })
         }))

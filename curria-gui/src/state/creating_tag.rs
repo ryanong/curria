@@ -7,7 +7,7 @@ use curria::{HomePlaylistEntry, MarkOutcome, PlaylistKind};
 
 use super::tag_draft::AfterSaving;
 use super::tag_standing::SongCount;
-use super::{Answer, Area, LibraryState, TagDraft, TagStanding, TeachAction, TeachWay};
+use super::{Answer, Area, LibraryState, SongOrder, TagDraft, TagStanding, TeachAction, TeachWay};
 use crate::workers::{JobKind, JobReport, QueryCommand, RequestId, UpdateSignal};
 
 impl LibraryState {
@@ -63,6 +63,14 @@ impl LibraryState {
 
     pub fn tag_draft(&self) -> Option<&TagDraft> {
         self.tag_draft.as_ref()
+    }
+
+    /// The songs shown as closest to the new tag's description.
+    pub fn closest_songs_order(&self) -> SongOrder {
+        self.tag_draft
+            .as_ref()
+            .map(|draft| draft.shown_songs().into())
+            .unwrap_or_default()
     }
 
     pub fn start_new_tag(&mut self) {

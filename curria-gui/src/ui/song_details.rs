@@ -23,6 +23,7 @@ use crate::state::{
 };
 use crate::ui::controls::filled_button;
 use crate::ui::new_songs_screen::NewSongsScreen;
+use crate::ui::open_list::OpenList;
 use crate::ui::shape::{IntensityShape, Pick, Progress};
 use crate::ui::words::headline;
 
@@ -33,6 +34,7 @@ pub struct SongDetailsView {
     state: Entity<LibraryState>,
     /// What New songs shows below the facts: its tag tiles and Confirm.
     confirming: Entity<NewSongsScreen>,
+    open_list: OpenList,
     tag_search: Entity<InputState>,
     sound_search: Entity<InputState>,
     _subscriptions: Vec<Subscription>,
@@ -42,6 +44,7 @@ impl SongDetailsView {
     pub fn new(
         state: Entity<LibraryState>,
         confirming: Entity<NewSongsScreen>,
+        open_list: OpenList,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -58,6 +61,7 @@ impl SongDetailsView {
         Self {
             state,
             confirming,
+            open_list,
             tag_search,
             sound_search,
             _subscriptions: subscriptions,
@@ -145,10 +149,11 @@ impl SongDetailsView {
     }
 
     fn render_shape(&self, row: &TrackRow, cx: &App) -> AnyElement {
-        let (id, state) = (row.id, self.state.clone());
+        let (id, state, open_list) = (row.id, self.state.clone(), self.open_list.clone());
         let on_pick: Pick = Rc::new(move |fraction, _, cx| {
+            let list = open_list.with(id, cx);
             state.update(cx, |state, cx| {
-                state.play(id, fraction);
+                state.play_in_details(id, fraction, list);
                 cx.notify();
             })
         });

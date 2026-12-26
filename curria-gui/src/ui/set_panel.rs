@@ -436,7 +436,7 @@ impl SetPanel {
         let (id, state) = (song.id, self.state.clone());
         let on_pick: Pick = Rc::new(move |fraction, _, cx| {
             state.update(cx, |state, cx| {
-                state.play(id, fraction);
+                state.play(id, fraction, state.set_order());
                 cx.notify();
             })
         });

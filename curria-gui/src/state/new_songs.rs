@@ -4,7 +4,7 @@ use curria::ListedTrack;
 use curria::catalog::{Example, Fit, TrackId};
 
 use super::reviewed_song::{Standing, summarize_answers};
-use super::{Answer, ReviewedSong, TrackList, tag_to_add};
+use super::{Answer, ReviewedSong, SongOrder, TrackList, tag_to_add};
 use crate::workers::RequestId;
 
 /// The songs that had no rating when the app started or were added since,
@@ -88,6 +88,10 @@ impl NewSongs {
 
     pub fn songs(&self) -> &[ReviewedSong] {
         &self.songs
+    }
+
+    pub fn order(&self) -> SongOrder {
+        self.songs.iter().map(ReviewedSong::id).collect()
     }
 
     pub fn open(&self) -> Option<&ReviewedSong> {

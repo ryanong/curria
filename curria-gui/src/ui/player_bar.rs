@@ -121,16 +121,16 @@ impl PlayerBar {
     }
 
     fn render_shape(&self, row: &TrackRow, cx: &App) -> AnyElement {
-        let (id, state) = (row.id, self.state.clone());
+        let state = self.state.clone();
         let on_pick: Pick = Rc::new(move |fraction, _, cx| {
             state.update(cx, |state, cx| {
-                state.play(id, fraction);
+                state.play_loaded(fraction);
                 cx.notify();
             })
         });
         let shape = IntensityShape {
             intensity: row.intensity,
-            played: self.state.read(cx).player().playhead(id),
+            played: self.state.read(cx).player().playhead(row.id),
             progress: Progress::Dimmed,
             height: 44.0,
             on_pick,

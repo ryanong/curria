@@ -4,7 +4,7 @@
 use curria::Suggestions;
 use curria::catalog::{AudioSource, TrackId};
 
-use super::{Answer, LibraryState, TeachAction, TeachRun, Verdict, position_of_click};
+use super::{Answer, LibraryState, SongOrder, TeachAction, TeachRun, Verdict, position_of_click};
 use crate::playback::PlaybackEvent;
 use crate::workers::{PlaybackCommand, QueryCommand, RequestId};
 
@@ -50,6 +50,15 @@ impl LibraryState {
             TeachAction::PreviousSong => self.change_taught_song(TeachRun::go_to_previous),
             TeachAction::NextSong => self.change_taught_song(TeachRun::go_to_next),
         }
+    }
+
+    /// The run's songs, in its order.
+    pub fn taught_songs(&self) -> SongOrder {
+        self.teaching
+            .iter()
+            .flat_map(TeachRun::songs)
+            .map(|(song, _)| song.track.id())
+            .collect()
     }
 
     fn taught_song(&self) -> Option<AudioSource> {
@@ -129,16 +138,16 @@ impl LibraryState {
     /// Play the song being asked about, or nothing once the run is over.
     fn play_taught_song(&mut self) {
         match self.taught_song() {
-            Some(source) => self.play_past_intro(source),
+            Some(source) => self.play_past_intro(source, self.taught_songs()),
             None => self.playback.send(PlaybackCommand::Pause),
         }
     }
 
-    pub(super) fn play_past_intro(&mut self, source: AudioSource) {
+    pub(super) fn play_past_intro(&mut self, source: AudioSource, list: SongOrder) {
         let from_secs = source
             .duration_secs
             .map_or(0.0, |duration| position_of_click(duration, PAST_INTRO));
-        self.play_from(source, from_secs);
+        self.play_from(source, from_secs, list);
     }
 
     pub(super) fn play_or_pause_taught_song(&mut self) {
@@ -169,7 +178,7 @@ impl LibraryState {
         };
         let secs = loaded.position_after(by_secs, LAST_SECS);
         if loaded.ended {
-            self.play_from(source, secs);
+            self.play_from(source, secs, self.followed_list());
         } else {
             self.playback.send(PlaybackCommand::Seek { secs });
         }

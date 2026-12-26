@@ -174,7 +174,10 @@ impl LibraryState {
     /// Nothing plays once no song is left.
     fn play_open_song(&mut self) {
         match self.new_songs.open() {
-            Some(song) => self.play_past_intro(song.listed().track.source.clone()),
+            Some(song) => {
+                let source = song.listed().track.source.clone();
+                self.play_past_intro(source, self.new_songs.order());
+            }
             None => self.playback.send(PlaybackCommand::Pause),
         }
     }

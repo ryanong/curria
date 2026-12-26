@@ -123,7 +123,11 @@ fn play_button(state: &Entity<LibraryState>, row: &TrackRow, cx: &App) -> impl I
         ink,
     }
     .render(element_id("play-closest", id), &row.title, cx)
-    .on_click(move |_, _, cx: &mut App| change(&state, cx, |state| state.play_or_pause(id)))
+    .on_click(move |_, _, cx: &mut App| {
+        change(&state, cx, |state| {
+            state.play_or_pause(id, state.closest_songs_order())
+        })
+    })
 }
 
 fn title_and_artist(row: &TrackRow) -> impl IntoElement + use<> {
@@ -149,8 +153,11 @@ fn shape(state: &Entity<LibraryState>, row: &TrackRow, cx: &App) -> impl IntoEle
     let id = row.id;
     let played = state.read(cx).player().playhead(id);
     let state = state.clone();
-    let on_pick: Pick =
-        Rc::new(move |fraction, _, cx| change(&state, cx, |state| state.play(id, fraction)));
+    let on_pick: Pick = Rc::new(move |fraction, _, cx| {
+        change(&state, cx, |state| {
+            state.play(id, fraction, state.closest_songs_order())
+        })
+    });
     IntensityShape {
         intensity: row.intensity,
         played,

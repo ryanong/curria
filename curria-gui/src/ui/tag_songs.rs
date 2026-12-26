@@ -5,12 +5,12 @@ use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::component::table::{DataTable, TableState};
 use gpui_kit::component::{Sizable as _, Size};
 use gpui_kit::{
-    AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, Styled as _,
+    App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, Styled as _,
     Subscription, Window, div, px, rgb,
 };
 
 use crate::look::{self, PAGE_MARGIN, TEXT_MUTED};
-use crate::state::{Area, LibraryState, counted, songs};
+use crate::state::{Area, LibraryState, SongOrder, counted, songs};
 use crate::ui::song_list::{HEADER_HEIGHT, ROW_HEIGHT, SongList};
 use crate::ui::tag_actions::TagActions;
 use crate::ui::words::headline;
@@ -59,6 +59,11 @@ impl TagSongs {
             }
         });
         cx.notify();
+    }
+
+    /// The songs in the order the table shows them.
+    pub fn order(&self, cx: &App) -> SongOrder {
+        self.table.read(cx).delegate().song_order()
     }
 
     /// The table fits the main column, which is two thirds of what the

@@ -1,7 +1,7 @@
 //! What the app-wide keys do, whichever screen is open.
 
 use super::teaching::JUMP_SECS;
-use super::{Area, LibraryState, ReviewAction, TeachAction};
+use super::{Area, LibraryState, ReviewAction, SongOrder, TeachAction};
 
 impl LibraryState {
     // ── Playback ────────────────────────────────────────────────────────
@@ -32,7 +32,7 @@ impl LibraryState {
     }
 
     /// The previous song: in a run or New songs, the one asked about before;
-    /// elsewhere, the song above the loaded one in the open list.
+    /// elsewhere, the song above the loaded one in the list it was played from.
     pub fn play_previous_song(&mut self) {
         self.play_song_beside(false);
     }
@@ -74,8 +74,8 @@ impl LibraryState {
                 ReviewAction::PreviousSong
             };
             self.do_while_reviewing(change);
-        } else if let Some(song) = self.listed_beside_loaded(later) {
-            self.play(song, 0.0);
+        } else {
+            self.play_listed_beside_loaded(later);
         }
     }
 
@@ -84,16 +84,20 @@ impl LibraryState {
         Some(self.tracks.find(loaded.track)?.track.source.clone())
     }
 
-    fn listed_beside_loaded(&self, later: bool) -> Option<curria::catalog::TrackId> {
-        let loaded = self.player.loaded()?.track;
-        let songs = self.songs_in_open_area();
-        let at = songs.iter().position(|song| song.track.id() == loaded)?;
-        let beside = if later {
-            at.checked_add(1)?
-        } else {
-            at.checked_sub(1)?
+    fn play_listed_beside_loaded(&mut self, later: bool) {
+        let is_there = |song| self.tracks.find(song).is_some();
+        let Some(song) = self.player.song_beside(later, is_there) else {
+            return;
         };
-        songs.get(beside).map(|song| song.track.id())
+        self.play(song, 0.0, self.followed_list());
+    }
+
+    /// The list next and previous follow.
+    pub(super) fn followed_list(&self) -> SongOrder {
+        self.player
+            .loaded()
+            .map(|loaded| loaded.played_from.clone())
+            .unwrap_or_default()
     }
 
     // ── Song lists ──────────────────────────────────────────────────────
@@ -115,10 +119,10 @@ impl LibraryState {
         }
     }
 
-    /// Return: play the selected song from its start.
-    pub fn play_selected(&mut self) {
+    /// Return: play the selected song from its start, in the open list.
+    pub fn play_selected(&mut self, open_list: SongOrder) {
         if let Some(song) = self.navigation.selected() {
-            self.play(song, 0.0);
+            self.play(song, 0.0, open_list);
         }
     }
 

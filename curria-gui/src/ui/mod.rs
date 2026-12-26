@@ -17,6 +17,7 @@ mod new_songs_list;
 mod new_songs_screen;
 mod new_tag_screen;
 mod new_tag_songs;
+mod open_list;
 mod player_bar;
 mod readiness_fields;
 mod set_drag;

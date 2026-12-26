@@ -5,7 +5,7 @@ use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::component::table::{DataTable, TableState};
 use gpui_kit::component::{Sizable as _, Size};
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
+    AnyElement, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
     Styled as _, Subscription, Window, div, px, relative, rgb,
 };
 
@@ -21,7 +21,7 @@ const SWITCH_INSIDE_BOX: f32 = 600.0;
 
 /// The widest the library gets beside a set.
 pub const NARROW_LIBRARY: f32 = 420.0;
-use crate::state::{Area, LibraryState};
+use crate::state::{Area, LibraryState, SongOrder};
 use crate::ui::set_panel::SetPanel;
 use crate::ui::song_list::{HEADER_HEIGHT, ROW_HEIGHT, SongList};
 use crate::ui::toolbar::Toolbar;
@@ -77,6 +77,11 @@ impl LibraryScreen {
     pub fn focus_search(&self, window: &mut Window, cx: &mut Context<Self>) {
         self.toolbar
             .update(cx, |toolbar, cx| toolbar.focus_search(window, cx));
+    }
+
+    /// The songs in the order the table shows them.
+    pub fn order(&self, cx: &App) -> SongOrder {
+        self.table.read(cx).delegate().song_order()
     }
 
     /// Lay the table's columns out for this width.

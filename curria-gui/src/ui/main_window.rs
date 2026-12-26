@@ -17,6 +17,7 @@ use crate::ui::library_screen::LibraryScreen;
 use crate::ui::models_screen::ModelsScreen;
 use crate::ui::new_songs_list::NewSongsList;
 use crate::ui::new_songs_screen::NewSongsScreen;
+use crate::ui::open_list::OpenList;
 use crate::ui::player_bar::PlayerBar;
 use crate::ui::settings_screen::SettingsScreen;
 use crate::ui::shortcuts::MAIN_WINDOW;
@@ -43,6 +44,7 @@ pub struct MainWindow {
     new_songs: Entity<NewSongsScreen>,
     new_songs_list: Entity<NewSongsList>,
     tag_songs: Entity<TagSongs>,
+    open_list: OpenList,
     details: Entity<SongDetailsView>,
     tags: Entity<TagsScreen>,
     sounds: Entity<SoundsScreen>,
@@ -65,20 +67,35 @@ impl MainWindow {
         let sounds = cx.new(|cx| SoundsScreen::new(state.clone(), window, cx));
         let import_review =
             cx.new(|cx| ImportReviewScreen::new(state.clone(), sounds.clone(), window, cx));
+        let library = cx.new(|cx| LibraryScreen::new(state.clone(), window, cx));
+        let tag_songs = cx.new(|cx| TagSongs::new(state.clone(), window, cx));
+        let open_list = OpenList {
+            state: state.clone(),
+            library: library.clone(),
+            tag_songs: tag_songs.clone(),
+        };
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         Self {
             sidebar: cx.new(|cx| Sidebar::new(state.clone(), cx)),
             new_songs_list: cx.new(|cx| NewSongsList::new(state.clone(), cx)),
-            tag_songs: cx.new(|cx| TagSongs::new(state.clone(), window, cx)),
-            details: cx
-                .new(|cx| SongDetailsView::new(state.clone(), new_songs.clone(), window, cx)),
+            tag_songs,
+            details: cx.new(|cx| {
+                SongDetailsView::new(
+                    state.clone(),
+                    new_songs.clone(),
+                    open_list.clone(),
+                    window,
+                    cx,
+                )
+            }),
+            open_list,
             new_songs,
             sources: cx.new(|cx| SourcesScreen::new(state.clone(), job_bar.clone(), window, cx)),
             settings: cx.new(|cx| SettingsScreen::new(state.clone(), window, cx)),
             job_bar,
             models: cx.new(|cx| ModelsScreen::new(state.clone(), cx)),
-            library: cx.new(|cx| LibraryScreen::new(state.clone(), window, cx)),
+            library,
             tags: cx.new(|cx| TagsScreen::new(state.clone(), window, cx)),
             sounds,
             import_review,

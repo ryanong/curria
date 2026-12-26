@@ -187,7 +187,7 @@ impl TeachScreen {
         let (id, state) = (row.id, self.state.clone());
         let on_pick: Pick = Rc::new(move |fraction, _, cx| {
             state.update(cx, |state, cx| {
-                state.play(id, fraction);
+                state.play(id, fraction, state.taught_songs());
                 cx.notify();
             })
         });

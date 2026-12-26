@@ -12,7 +12,7 @@ use gpui_kit::{
 use crate::look::{
     self, ACCENT, ON_ACCENT, RAISED, SELECTED, SURFACE, TEXT, TEXT_MUTED, TEXT_SOFT,
 };
-use crate::state::{LibraryState, TrackRow, answer_for};
+use crate::state::{LibraryState, SongOrder, TrackRow, answer_for};
 use crate::track_column::{Sorting, TrackColumn};
 use crate::ui::answer_buttons::{OnAnswer, answer_buttons};
 use crate::ui::controls::{PlayButton, outlined_button};
@@ -98,6 +98,8 @@ pub struct SongList {
     tracks: Arc<Vec<ListedTrack>>,
     rows: Vec<TrackRow>,
     order: Vec<usize>,
+    /// The songs in the order shown, for next and previous to follow.
+    song_order: SongOrder,
     sorting: Option<Sorting>,
     width: f32,
     /// The personal tag whose songs are answered in place of their tags.
@@ -111,6 +113,7 @@ impl SongList {
             tracks: Arc::default(),
             rows: Vec::new(),
             order: Vec::new(),
+            song_order: SongOrder::default(),
             sorting: None,
             width: 0.0,
             answering: None,
@@ -155,11 +158,17 @@ impl SongList {
     }
 
     fn apply_sorting(&mut self) {
-        self.order = (0..self.rows.len()).collect();
-        let Some(sorting) = self.sorting else { return };
         let rows = &self.rows;
-        self.order
-            .sort_by(|&a, &b| sorting.compare(&rows[a], &rows[b]));
+        self.order = (0..rows.len()).collect();
+        if let Some(sorting) = self.sorting {
+            self.order
+                .sort_by(|&a, &b| sorting.compare(&rows[a], &rows[b]));
+        }
+        self.song_order = self.order.iter().map(|&row| rows[row].id).collect();
+    }
+
+    pub fn song_order(&self) -> SongOrder {
+        self.song_order.clone()
     }
 
     fn row(&self, row_ix: usize) -> &TrackRow {
@@ -203,7 +212,7 @@ impl SongList {
         } else {
             (RAISED, TEXT)
         };
-        let (id, state) = (row.id, self.state.clone());
+        let (id, state, list) = (row.id, self.state.clone(), self.song_order());
         PlayButton {
             playing: loaded && player.is_playing(),
             diameter: 40.0,
@@ -214,7 +223,7 @@ impl SongList {
         .render(SharedString::from(format!("play-{}", id.0)), &row.title, cx)
         .on_click(move |_, _, cx: &mut App| {
             state.update(cx, |state, cx| {
-                state.play_or_pause(id);
+                state.play_or_pause(id, list.clone());
                 cx.notify();
             })
         })
@@ -318,10 +327,10 @@ impl SongList {
     }
 
     fn shape(&self, row: &TrackRow, cx: &App) -> AnyElement {
-        let (id, state) = (row.id, self.state.clone());
+        let (id, state, list) = (row.id, self.state.clone(), self.song_order());
         let on_pick: Pick = Rc::new(move |fraction, _, cx| {
             state.update(cx, |state, cx| {
-                state.play(id, fraction);
+                state.play(id, fraction, list.clone());
                 cx.notify();
             })
         });

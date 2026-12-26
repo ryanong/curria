@@ -10,6 +10,7 @@ mod ignored_genres;
 mod import_review;
 mod job_status;
 mod learning;
+mod media;
 mod model_download;
 mod names;
 mod navigation;
@@ -66,7 +67,7 @@ pub use model_download::{FileState, ModelDownload, ModelFileRow, size};
 pub use navigation::{Area, Navigation, sidebar_order};
 pub use new_songs::{Confirmation, NewSongs};
 pub use notices::{Notice, describe};
-pub use player::{Loaded, Player, position_of_click};
+pub use player::{Loaded, Player, SongOrder, position_of_click};
 pub use playlists::Playlists;
 pub use review_action::{KeyPress, ReviewAction};
 pub use reviewed_song::{ReviewedSong, Standing};
@@ -396,8 +397,9 @@ impl LibraryState {
 
     // ── Playing ─────────────────────────────────────────────────────────
 
-    /// Play a song from `fraction` of the way along it, from 0 to 1.
-    pub fn play(&mut self, id: TrackId, fraction: f32) {
+    /// Play a song from `fraction` of the way along it, from 0 to 1. Next and
+    /// previous then follow `list`, where the user played it.
+    pub fn play(&mut self, id: TrackId, fraction: f32, list: SongOrder) {
         let Some(source) = self
             .tracks
             .find(id)
@@ -408,12 +410,31 @@ impl LibraryState {
         let from_secs = source
             .duration_secs
             .map_or(0.0, |duration| position_of_click(duration, fraction));
-        self.play_from(source, from_secs);
+        self.play_from(source, from_secs, list);
     }
 
-    fn play_from(&mut self, source: AudioSource, from_secs: f64) {
+    /// Play the loaded song again from `fraction` of the way along it, still
+    /// following the list it was played from.
+    pub fn play_loaded(&mut self, fraction: f32) {
+        if let Some(loaded) = self.player.loaded() {
+            let (song, list) = (loaded.track, loaded.played_from.clone());
+            self.play(song, fraction, list);
+        }
+    }
+
+    /// Play the song the details panel shows. Only a song that is not loaded
+    /// yet is played from `open_list`.
+    pub fn play_in_details(&mut self, id: TrackId, fraction: f32, open_list: SongOrder) {
+        if self.player.has_loaded(id) {
+            self.play_loaded(fraction);
+        } else {
+            self.play(id, fraction, open_list);
+        }
+    }
+
+    fn play_from(&mut self, source: AudioSource, from_secs: f64, list: SongOrder) {
         self.player
-            .requested(source.id, source.path.clone(), source.duration_secs);
+            .requested(source.id, source.path.clone(), source.duration_secs, list);
         self.playback.send(PlaybackCommand::Play {
             path: source.path,
             from_secs,
@@ -421,11 +442,11 @@ impl LibraryState {
     }
 
     /// The play button on a song's row: pause or resume the song that is
-    /// loaded, or start another from its beginning.
-    pub fn play_or_pause(&mut self, id: TrackId) {
+    /// loaded, or start it from its beginning, following the row's `list`.
+    pub fn play_or_pause(&mut self, id: TrackId, list: SongOrder) {
         match self.player.loaded() {
-            Some(loaded) if loaded.track == id => self.toggle_playback(),
-            _ => self.play(id, 0.0),
+            Some(loaded) if loaded.track == id && !loaded.ended => self.toggle_playback(),
+            _ => self.play(id, 0.0, list),
         }
     }
 
@@ -433,10 +454,9 @@ impl LibraryState {
         let Some(loaded) = self.player.loaded() else {
             return;
         };
-        let (track, playing, ended) = (loaded.track, loaded.playing, loaded.ended);
-        match (playing, ended) {
+        match (loaded.playing, loaded.ended) {
             (true, _) => self.playback.send(PlaybackCommand::Pause),
-            (false, true) => self.play(track, 0.0),
+            (false, true) => self.play_loaded(0.0),
             (false, false) => self.playback.send(PlaybackCommand::Resume),
         }
     }
@@ -589,6 +609,7 @@ impl LibraryState {
             | Event::RatedTogether { .. }
             | Event::RatingsUndone { .. } => self.rating_changed(),
             Event::Playback(event) => self.playback_happened(event),
+            Event::Media(command) => self.answer_media(command),
             Event::Suggestions {
                 request,
                 suggestions,
@@ -873,13 +894,15 @@ fn shown_tracks_of(tracks: &TrackList, search: &Search) -> Arc<Vec<ListedTrack>>
 }
 
 #[cfg(test)]
+mod playing_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::state::test_tracks::{listed, report_ranking};
 
     /// A state whose workers run on empty in-memory libraries. Their events
     /// go unread, but the inbox stays open: a worker stops once it closes.
-    fn state() -> LibraryState {
+    pub(super) fn state() -> LibraryState {
         let (events, inbox) = flume::unbounded();
         std::mem::forget(inbox);
         let library = || curria::Library::in_memory().unwrap();
@@ -897,7 +920,7 @@ mod tests {
         )
     }
 
-    fn with_tracks(state: &mut LibraryState, tracks: Vec<ListedTrack>) {
+    pub(super) fn with_tracks(state: &mut LibraryState, tracks: Vec<ListedTrack>) {
         state.tracks.awaiting(RequestId(1));
         state.apply(Event::Tracks {
             request: RequestId(1),
@@ -906,7 +929,7 @@ mod tests {
     }
 
     /// A state with songs 1 to 4 and a set of songs 1 and 2, song 1 selected.
-    fn state_with_set() -> LibraryState {
+    pub(super) fn state_with_set() -> LibraryState {
         let mut state = state();
         with_tracks(&mut state, (1..=4).map(|id| listed(id, &[])).collect());
         let mut set = curria::sets::Set::new(curria::sets::SetId(1), "Friday");
@@ -1005,7 +1028,7 @@ mod tests {
         let mut state = state();
         with_tracks(&mut state, vec![listed(1, &[])]);
         let path = "/music/1.mp3".to_string();
-        state.play(TrackId(1), 0.0);
+        state.play(TrackId(1), 0.0, SongOrder::default());
         state.apply(Event::Playback(PlaybackEvent::Started {
             path,
             duration_secs: Some(200.0),

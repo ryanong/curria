@@ -10,6 +10,7 @@ use curria::{
     UpdateReport, UpdateStep, WaitingChange,
 };
 
+use crate::media::MediaCommand;
 use crate::playback::PlaybackEvent;
 use crate::state::SettingsFacts;
 use curria::backups::Backup;
@@ -227,6 +228,8 @@ pub enum Event {
     },
 
     Playback(PlaybackEvent),
+    /// A media key, headphone button or Control Center asked for this.
+    Media(MediaCommand),
 
     /// The model files not on this computer, about to be downloaded in order.
     ModelFilesMissing {

@@ -4,6 +4,7 @@
 use curria::catalog::TrackId;
 use curria::{SoundSong, TermSummary};
 
+use super::SongOrder;
 use crate::workers::RequestId;
 
 /// The group saved sound tags are listed under, above the vocabulary's own.
@@ -126,6 +127,10 @@ impl Sounds {
             .iter()
             .filter(|song| saved || song.has_sound)
             .collect()
+    }
+
+    pub fn order(&self) -> SongOrder {
+        self.songs().iter().map(|song| song.track_id).collect()
     }
 
     pub fn is_loading_songs(&self) -> bool {

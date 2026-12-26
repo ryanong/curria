@@ -134,7 +134,7 @@ fn the_number_waiting_falls_when_a_song_is_rated_in_the_library_player() {
     app.state.open_area(Area::Library);
     let older = app.track("older");
     app.until(|state| state.tracks().find(older).is_some());
-    app.state.play(older, 0.0);
+    app.state.play(older, 0.0, [older].into());
     app.until_plays("older");
 
     app.state.answer_suggestion(Answer::Yes);
