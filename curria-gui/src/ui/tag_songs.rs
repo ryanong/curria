@@ -14,7 +14,9 @@ use gpui_kit::{
 use crate::look::{self, ASIDE, PAGE_MARGIN, SELECTED, TEXT, TEXT_MUTED};
 use crate::state::{Area, LibraryState, SongOrder, TagTab, counted, songs, with_thousands};
 use crate::ui::controls::filled_button;
-use crate::ui::song_list::{FeelColumn, HEADER_HEIGHT, ROW_HEIGHT, SongList};
+use crate::ui::song_columns::ListKind;
+use crate::ui::song_list::{FeelColumn, HEADER_HEIGHT, SongList};
+use crate::ui::song_row::ROW_HEIGHT;
 use crate::ui::tag_actions::TagActions;
 use crate::ui::words::headline;
 
@@ -31,11 +33,12 @@ pub struct TagSongs {
 
 fn new_table(
     state: &Entity<LibraryState>,
+    kind: ListKind,
     window: &mut Window,
     cx: &mut Context<TagSongs>,
 ) -> Entity<TableState<SongList>> {
     cx.new(|cx| {
-        TableState::new(SongList::new(state.clone()), window, cx)
+        TableState::new(SongList::new(state.clone(), kind), window, cx)
             .col_movable(false)
             .col_resizable(false)
             .col_selectable(false)
@@ -50,8 +53,8 @@ impl TagSongs {
         });
         Self {
             actions: cx.new(|cx| TagActions::new(state.clone(), window, cx)),
-            songs: new_table(&state, window, cx),
-            suggestions: new_table(&state, window, cx),
+            songs: new_table(&state, ListKind::Songs, window, cx),
+            suggestions: new_table(&state, ListKind::Suggestions, window, cx),
             in_sight: None,
             state,
             _state_changes: state_changes,

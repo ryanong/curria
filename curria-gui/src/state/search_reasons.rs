@@ -85,21 +85,31 @@ pub struct HitFacts<'a> {
     pub sound_tags: &'a [String],
 }
 
-/// A few words on why a song matched: how like the query it sounds, the
-/// sound tags the query names that it has or lacks, then what its features
-/// show. Undefined features are left out.
-pub fn reason(query: &str, unwanted: &[Unwanted], hit: &HitFacts) -> String {
+/// Why a song matched.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Reason {
+    /// `58% like it`, when it was scored.
+    pub likeness: Option<String>,
+    /// How like the query it sounds, the sound tags the query names that it
+    /// has or lacks, then what its features show.
+    pub full: String,
+}
+
+/// Undefined features are left out.
+pub fn reason(query: &str, unwanted: &[Unwanted], hit: &HitFacts) -> Reason {
     let likeness = hit
         .score
         .map(|score| format!("{:.0}% like it", score.clamp(0.0, 1.0) * 100.0));
     let features = hit.computed.map(feature_words).unwrap_or_default();
-    likeness
+    let full = likeness
+        .clone()
         .into_iter()
         .chain(sounds_named(query, hit.sound_tags))
         .chain(sounds_left_out(unwanted))
         .chain(features)
         .collect::<Vec<_>>()
-        .join(" · ")
+        .join(" · ");
+    Reason { likeness, full }
 }
 
 /// The song's sound tags that share a word with what the query wants.
@@ -231,7 +241,7 @@ mod tests {
         };
 
         assert_eq!(
-            reason("dark", &[], &hit),
+            reason("dark", &[], &hit).full,
             "82% like it · no pulse · mostly drums"
         );
     }
@@ -244,7 +254,7 @@ mod tests {
             sound_tags: &[],
         };
 
-        assert_eq!(reason("dark", &[], &hit), "50% like it");
+        assert_eq!(reason("dark", &[], &hit).full, "50% like it");
     }
 
     #[test]
@@ -259,6 +269,38 @@ mod tests {
 
         let reason = reason("warm drums -vocals", &unwanted, &hit);
 
-        assert_eq!(reason, "70% like it · tribal drums · no vocals");
+        assert_eq!(reason.full, "70% like it · tribal drums · no vocals");
+    }
+
+    #[test]
+    fn likeness_stands_apart_from_the_rest_of_the_reason() {
+        let hit = HitFacts {
+            score: Some(0.58),
+            computed: Some(&pulseless_drums()),
+            sound_tags: &[],
+        };
+
+        let reason = reason("dark", &[], &hit);
+
+        assert_eq!(reason.likeness.as_deref(), Some("58% like it"));
+    }
+
+    #[test]
+    fn a_hit_with_no_score_has_a_reason_but_no_likeness() {
+        let hit = HitFacts {
+            score: None,
+            computed: Some(&pulseless_drums()),
+            sound_tags: &[],
+        };
+
+        let reason = reason("dark", &[], &hit);
+
+        assert_eq!(
+            reason,
+            Reason {
+                likeness: None,
+                full: "no pulse · mostly drums".into()
+            }
+        );
     }
 }

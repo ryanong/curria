@@ -3,12 +3,14 @@
 //! `cargo run -p curria-gui --example screenshot -- LIBRARY.db OUT.png [WIDTH HEIGHT [WORDS…]]`
 //!
 //! WORDS: `similar`, `more` or `calmer`, which also select the
-//! first song of the set's second section; `menu`, which opens the
+//! first song of the set's second section; `library`, which then goes back
+//! to Library; `menu`, which opens the
 //! Sets menu; `sounds`, which opens the Sounds screen on "tribal drums";
 //! `collapsed`, which collapses the sidebar; `select`, which selects the
-//! first song in Library; `tag`, which opens the first personal tag with its
+//! first song in Library, or the first sound result of a search; `tag`, which opens the first personal tag with its
 //! first song selected; `suggestions`, which opens that tag's Suggestions, or
 //! those of another with `suggestions=TAG`; `tags`, which opens the Personal tags overview;
+//! `soundtag`, which opens the first saved sound tag;
 //! `new`, which opens New songs; `import`, which opens the import review
 //! (with `genres`, on its second page); `point`, which points at the
 //! middle of the set's second section's first song; `set`, which opens the
@@ -153,6 +155,12 @@ fn main() -> Result<()> {
             state.open_suggestions_of(tag.expect("no tag"));
         });
     }
+    if has("soundtag") {
+        act(&mut cx, &|state| {
+            let term = state.saved_sound_tags().first().cloned();
+            state.open_area(Area::SoundTag(term.expect("no sound tag")));
+        });
+    }
     if has("tags") {
         act(&mut cx, &|state| state.open_area(Area::Tags));
     }
@@ -202,15 +210,6 @@ fn main() -> Result<()> {
             state.open_area(Area::Set(set));
         });
     }
-    if has("select") || has("tag") {
-        act(&mut cx, &|state| {
-            let first = state
-                .songs_in_open_area()
-                .first()
-                .map(|song| song.track.id());
-            state.select_song(first.expect("no song"));
-        });
-    }
     if words.iter().any(|word| word == "menu") {
         cx.update(|cx| {
             state.update(cx, |state, cx| {
@@ -232,6 +231,9 @@ fn main() -> Result<()> {
         });
         settle(&mut cx);
     }
+    if has("library") {
+        act(&mut cx, &|state| state.open_area(Area::Library));
+    }
     // `search=sunday drums` searches; `scope=name` or `scope=feel` chooses
     // what it shows. The box itself stays empty.
     let given = |key: &str| {
@@ -249,6 +251,15 @@ fn main() -> Result<()> {
                 "feel" => Scope::Feel,
                 _ => Scope::All,
             })
+        });
+    }
+    if has("select") || has("tag") {
+        act(&mut cx, &|state| {
+            let first = state
+                .songs_in_open_area()
+                .first()
+                .map(|song| song.track.id());
+            state.select_song(first.expect("no song"));
         });
     }
     if has("point") {

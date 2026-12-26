@@ -64,15 +64,14 @@ pub struct NamedSong {
     pub song_in_set: Option<usize>,
 }
 
-/// `14 songs · 1:12:40`.
-pub fn set_size_words(entry: &SetEntry) -> String {
+/// `1:12:40`, or `42:10` for less than an hour.
+pub fn set_length_words(entry: &SetEntry) -> String {
     let whole = entry.length_secs.round() as u64;
     let (hours, minutes, seconds) = (whole / 3600, whole / 60 % 60, whole % 60);
-    let length = match hours {
+    match hours {
         0 => format!("{minutes}:{seconds:02}"),
         _ => format!("{hours}:{minutes:02}:{seconds:02}"),
-    };
-    format!("{} · {length}", super::counts::songs(entry.song_count))
+    }
 }
 
 /// `in set · song 3`, `calmer`, `72%`: how a name match sits beside a set.
@@ -163,14 +162,13 @@ mod tests {
     }
 
     #[test]
-    fn a_set_row_gives_its_songs_and_length() {
+    fn a_set_over_an_hour_gives_its_length_in_hours() {
         let sunday = SetEntry {
-            song_count: 14,
             length_secs: 4360.0,
             ..entry(7, "Sunday Wave")
         };
 
-        assert_eq!(set_size_words(&sunday), "14 songs · 1:12:40");
+        assert_eq!(set_length_words(&sunday), "1:12:40");
     }
 
     #[test]

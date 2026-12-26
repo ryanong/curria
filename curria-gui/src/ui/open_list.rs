@@ -23,7 +23,7 @@ impl OpenList {
             Area::Set(_) => state.list_beside_set_with(song),
             Area::NewSongs => state.new_songs().order(),
             Area::PersonalTag(_) | Area::SoundTag(_) => self.tag_songs.read(cx).order(cx),
-            _ => self.library.read(cx).order(cx),
+            _ => self.library.read(cx).order_with(song, cx),
         }
     }
 }

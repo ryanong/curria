@@ -8,7 +8,6 @@ pub enum TrackColumn {
     Title,
     Artist,
     Tags,
-    Suggestion,
     Shape,
     Key,
     Tempo,
@@ -21,7 +20,6 @@ impl TrackColumn {
             Self::Title => "Title",
             Self::Artist => "Artist",
             Self::Tags => "Tags",
-            Self::Suggestion => "Suggestion",
             Self::Shape => "Intensity",
             Self::Key => "Key",
             Self::Tempo => "BPM",
@@ -59,11 +57,6 @@ impl TrackColumn {
                 .map(|tag| tag.name.as_str())
                 .collect::<Vec<_>>()
                 .join(", "),
-            Self::Suggestion => row
-                .suggestion
-                .as_ref()
-                .map(|suggestion| suggestion.tag.clone())
-                .unwrap_or_default(),
             Self::Key => row.key.clone(),
             Self::Shape | Self::Tempo | Self::Length => String::new(),
         }

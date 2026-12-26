@@ -94,6 +94,7 @@ impl SongDetailsView {
         let tags = &song.track.tags;
         let added = details.map(|details| day_of(&details.added_at));
         let genre = tags.genre.clone().unwrap_or_default();
+        let why_found = state.why_found(row.id).map(|reason| reason.full.clone());
         v_flex()
             .flex_none()
             .gap(px(4.))
@@ -134,6 +135,13 @@ impl SongDetailsView {
                         .child(div().min_w_0().truncate().text_color(rgb(TEXT_SOFT)).child(genre)),
                 )
             })
+            .children(why_found.map(|reason| {
+                div()
+                    .mt(px(4.))
+                    .text_size(px(13.))
+                    .text_color(rgb(TEXT_SOFT))
+                    .child(reason)
+            }))
             .into_any_element()
     }
 

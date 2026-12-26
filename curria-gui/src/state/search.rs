@@ -5,7 +5,7 @@ use curria::catalog::TrackId;
 use curria::{ListedTrack, NameHit, NameSearch, ParsedQuery, SearchOutcome, SearchReport, Unwanted};
 
 use super::names::NameIndex;
-use super::search_reasons::{HitFacts, Interpretation, interpretation, reason};
+use super::search_reasons::{HitFacts, Interpretation, Reason, interpretation, reason};
 use super::track_list::TrackList;
 use crate::workers::RequestId;
 
@@ -47,8 +47,8 @@ pub struct Search {
     hits: Option<Arc<Vec<ListedTrack>>>,
     no_embeddings: bool,
     interpretation: Interpretation,
-    /// A few words on why each hit matched.
-    reasons: HashMap<TrackId, String>,
+    /// Why each hit matched.
+    reasons: HashMap<TrackId, Reason>,
     names: Vec<NameHit>,
     /// How the library read the unwanted terms, and the songs they leave out.
     read_unwanted: Option<(Vec<Unwanted>, HashSet<TrackId>)>,
@@ -182,8 +182,8 @@ impl Search {
         &self.interpretation
     }
 
-    pub fn reason_for(&self, track: TrackId) -> Option<&str> {
-        self.reasons.get(&track).map(String::as_str)
+    pub fn reason_for(&self, track: TrackId) -> Option<&Reason> {
+        self.reasons.get(&track)
     }
 }
 

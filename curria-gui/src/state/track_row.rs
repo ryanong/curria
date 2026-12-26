@@ -74,16 +74,12 @@ impl TrackRow {
         self.tempo.map(|tempo| tempo.bpm)
     }
 
-    /// The two tags a table row has room for: the song's own, those it fully
-    /// has first, then the suggestion if room is left.
+    /// The two tags a table row has room for, those the song fully has first.
     pub fn top_tags(&self) -> Vec<RowTag> {
         let mut tags = self.tags.clone();
         tags.sort_by_key(|tag| tag.partly);
-        let suggested = self.suggestion.as_ref().map(|suggestion| RowTag {
-            name: suggestion.tag.clone(),
-            partly: false,
-        });
-        tags.into_iter().chain(suggested).take(2).collect()
+        tags.truncate(2);
+        tags
     }
 
     /// The two tags as `top_tags`, but with `first` leading when the song has
@@ -255,9 +251,8 @@ mod tests {
     }
 
     #[test]
-    fn a_row_shows_the_songs_own_tags_before_a_suggestion() {
+    fn a_row_shows_the_tags_a_song_fully_has_first() {
         let track = with_fit(with_fit(listed(1, &[]), "LYRICAL", 3), "FLOWING", 5);
-        let track = with_suggestion(track, "STILL");
 
         let names: Vec<_> = TrackRow::of(&track)
             .top_tags()
@@ -269,7 +264,7 @@ mod tests {
     }
 
     #[test]
-    fn a_song_with_one_tag_shows_its_suggestion_beside_it() {
+    fn a_row_leaves_out_a_suggested_tag() {
         let track = with_suggestion(with_fit(listed(1, &[]), "FLOWING", 5), "STILL");
 
         let names: Vec<_> = TrackRow::of(&track)
@@ -278,7 +273,7 @@ mod tests {
             .map(|tag| tag.name)
             .collect();
 
-        assert_eq!(names, ["FLOWING", "STILL"]);
+        assert_eq!(names, ["FLOWING"]);
     }
 
     #[test]

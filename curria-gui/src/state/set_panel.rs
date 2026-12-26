@@ -6,7 +6,7 @@ use curria::catalog::TrackId;
 use curria::sets::{Direction, EditedSet, KeyFit, Place, RankedSong, Set, SetEntry, SetId};
 
 use super::next_songs::{Comparison, Ranking, RankingKey};
-use super::{LibraryState, Moment, Notice, SetView, SongName, TrackRow, describe};
+use super::{Area, LibraryState, Moment, Notice, SetView, SongName, TrackRow, describe};
 use crate::track_column::{Sorting, TrackColumn};
 use crate::workers::{QueryCommand, RequestId};
 
@@ -379,9 +379,10 @@ impl LibraryState {
         self.saved_or_told(saved);
     }
 
-    /// The set's selected song, when the set is in sight.
+    /// The set's selected song, when the set is in sight. Everywhere else
+    /// songs are listed for themselves, not for what they could follow.
     pub fn compared_song(&self) -> Option<&curria::ListedTrack> {
-        if self.set.hidden {
+        if self.set.hidden || !matches!(self.navigation.current(), Area::Set(_)) {
             return None;
         }
         self.tracks.find(self.set.selected?)

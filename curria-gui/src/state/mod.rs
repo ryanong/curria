@@ -74,7 +74,7 @@ pub use player::{Loaded, Player, SongOrder, position_of_click};
 pub use playlists::Playlists;
 pub use review_action::{KeyPress, ReviewAction};
 pub use reviewed_song::{ReviewedSong, Standing};
-pub use names::{NameRow, NamedSong, fit_words, set_size_words};
+pub use names::{NameRow, NamedSong, fit_words, set_length_words};
 pub use search::{Scope, Search};
 pub use search_reasons::{LeftOut, without_unwanted};
 pub use selection::SoundSwitch;
@@ -904,6 +904,8 @@ fn shown_tracks_of(tracks: &TrackList, search: &Search) -> Arc<Vec<ListedTrack>>
 #[cfg(test)]
 mod playing_tests;
 #[cfg(test)]
+mod search_rows_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::state::test_tracks::{listed, report_ranking};
@@ -936,7 +938,8 @@ mod tests {
         });
     }
 
-    /// A state with songs 1 to 4 and a set of songs 1 and 2, song 1 selected.
+    /// A state with songs 1 to 4 and an open set of songs 1 and 2, song 1
+    /// selected.
     pub(super) fn state_with_set() -> LibraryState {
         let mut state = state();
         with_tracks(&mut state, (1..=4).map(|id| listed(id, &[])).collect());
@@ -952,6 +955,7 @@ mod tests {
             set,
             names: Vec::new(),
         });
+        state.open_area(Area::Set(curria::sets::SetId(1)));
         state.select_set_song(TrackId(1));
         state
     }
@@ -1005,6 +1009,30 @@ mod tests {
             .collect();
         assert_eq!(shown, [4, 3]);
         assert_eq!(state.suggestion_fit(TrackId(3)), Some(60));
+    }
+
+    #[test]
+    fn library_lists_every_song_whatever_is_selected_in_a_set() {
+        let mut state = state_with_set();
+        answer_ranking(&mut state, &[(4, 90)]);
+        state.choose_direction(Some(curria::sets::Direction::Calmer));
+
+        state.open_area(Area::Library);
+
+        assert_eq!(state.shown_tracks().len(), 4);
+        assert!(!state.is_comparing());
+    }
+
+    #[test]
+    fn returning_to_a_set_brings_its_suggestions_back() {
+        let mut state = state_with_set();
+        answer_ranking(&mut state, &[(4, 90), (3, 60)]);
+        state.open_area(Area::Library);
+
+        state.open_area(Area::Set(curria::sets::SetId(1)));
+
+        let shown: Vec<_> = state.shown_order().iter().map(|song| song.0).collect();
+        assert_eq!(shown, [4, 3]);
     }
 
     #[test]
@@ -1228,7 +1256,7 @@ mod tests {
         assert_eq!(refusal, Err("must be between 0 and 1".to_string()));
     }
 
-    fn titled(id: i64, title: &str, intensity: f32) -> ListedTrack {
+    pub(super) fn titled(id: i64, title: &str, intensity: f32) -> ListedTrack {
         let mut song = listed(id, &[]);
         song.track.tags.title = Some(title.to_string());
         song.intensity = Some(curria::IntensityCurve::new(

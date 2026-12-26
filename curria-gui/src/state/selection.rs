@@ -9,7 +9,8 @@ use curria::SongDetails;
 use curria::catalog::TrackId;
 use curria::sets::SetEntry;
 
-use super::{Answer, Area, LibraryState, SongOrder};
+use super::search_reasons::Reason;
+use super::{Answer, Area, LibraryState, NameRow, SongOrder};
 use crate::workers::{QueryCommand, RequestId, SoundChange};
 
 impl LibraryState {
@@ -27,6 +28,8 @@ impl LibraryState {
             Area::Set(set) if self.set.set().map(|open| open.id) != Some(set) => self.open_set(set),
             _ => {}
         }
+        // Beside a set the songs are suggestions; elsewhere, the library.
+        self.rebuild_shown();
         self.ask_for_selected_details();
     }
 
@@ -91,18 +94,42 @@ impl LibraryState {
         self.shown.iter().map(|song| song.track.id()).collect()
     }
 
+    /// The songs among the search's name matches, best first.
+    pub fn name_order(&self) -> SongOrder {
+        self.name_rows
+            .iter()
+            .filter_map(|row| match row {
+                NameRow::Song(song) => Some(song.listed.track.id()),
+                NameRow::Set(_) => None,
+            })
+            .collect()
+    }
+
+    /// Why the search shown in Library found `song` by its sound.
+    pub fn why_found(&self, song: TrackId) -> Option<&Reason> {
+        let sounds_are_shown =
+            self.navigation.is_open(&Area::Library) && self.search.scope().shows_sounds();
+        self.search
+            .reason_for(song)
+            .filter(|_| sounds_are_shown)
+    }
+
     /// The open set's songs, in its order.
     pub fn set_order(&self) -> SongOrder {
         self.set.set().into_iter().flat_map(|set| set.songs()).collect()
     }
 
-    /// With a set open there are two lists: the set, and the suggestions
-    /// beside it. The one that has `song`.
+    /// With a set open there are three lists: the set, and beside it the
+    /// suggestions and a search's name matches. The first that has `song`.
     pub fn list_beside_set_with(&self, song: TrackId) -> SongOrder {
         if self.set.set().is_some_and(|set| set.contains(song)) {
-            self.set_order()
+            return self.set_order();
+        }
+        let suggestions = self.shown_order();
+        if suggestions.contains(&song) {
+            suggestions
         } else {
-            self.shown_order()
+            self.name_order()
         }
     }
 
