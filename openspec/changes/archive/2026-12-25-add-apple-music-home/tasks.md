@@ -22,7 +22,7 @@
 ## 4. Writing
 
 - [x] 4.1 Add a JXA runner that passes IDs as arguments and turns error -1743 into the blocked reason; verify the argument building and error mapping with unit tests
-- [ ] 4.2 Implement `write_readiness` from the Automation probe; verify manually by revoking Curria's Music permission in System Settings and seeing "Allow Curria to control Music in System Settings"
+- [x] 4.2 Implement `write_readiness` from the Automation probe; verify manually by revoking Curria's Music permission in System Settings and seeing "Allow Curria to control Music in System Settings"
 - [x] 4.3 Implement `add_to_playlist` / `add_all_to_playlist` (one script per batch), `create_playlist`, `create_folder` and `set_genre`; verify against a scratch playlist and folder in Music via an `#[ignore]` integration test
 - [x] 4.4 Back up an existing playlist's membership as JSON before its first change in a batch, keep the last 10, and refuse the write if the backup fails; verify with unit tests on the backup writer and the refusal
 - [x] 4.5 Add a test that writing a genre to a purchased `.m4a` keeps its `apID` and `ownr` atoms; verify it passes
@@ -31,8 +31,8 @@
 
 - [x] 5.1 Add `apple_music_found` to `LibraryStanding`; verify with a test that it is false off macOS
 - [x] 5.2 Offer Apple Music in the choose-home panel (`curria-gui/src/ui/welcome.rs` and Sources) only when found; verify by running the GUI on this Mac and choosing it, then syncing
-- [ ] 5.3 Add `NSAppleEventsUsageDescription` to the GUI bundle's Info.plist; verify the system prompt shows that text on first write
+- [x] 5.3 Add `NSAppleEventsUsageDescription` to the GUI bundle's Info.plist; verify the system prompt shows that text on first write
 
 ## 6. Integration
 
-- [ ] 6.1 On this Mac, choose Apple Music, sync, mark a playlist for training, approve a suggestion into an existing playlist and a genre change; verify both appear in Music, a backup JSON exists, and the sync report counts cloud-only and protected songs
+- [x] 6.1 On this Mac, choose Apple Music, sync, mark a playlist for training, approve a suggestion into an existing playlist and a genre change; verify both appear in Music, a backup JSON exists, and the sync report counts cloud-only and protected songs

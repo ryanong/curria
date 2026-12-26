@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: Apple Music home
-On a Mac, an Apple Music home MUST read the user's live Music library, with no export or path to choose. Writes MUST be limited to adding a track to a playlist, creating playlists and playlist folders, and setting a track's genre once approved. Curria MUST NOT change any other Music data. Each track MUST be identified by its Music persistent ID.
+On a Mac, an Apple Music home MUST read the user's live Music library, with no export or path to choose. Writes MUST be limited to adding a track to a playlist, creating playlists and playlist folders, and setting a track's genre or missing BPM once approved. Curria MUST NOT change any other Music data. Each track MUST be identified by its Music persistent ID.
 
 #### Scenario: Apple Music playlists read
 - **WHEN** sync runs against an Apple Music home
