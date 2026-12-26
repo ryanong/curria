@@ -83,7 +83,7 @@ impl<'a> LabRepository<'a> {
     ///
     /// The ids must already have been drawn uniformly at random from the
     /// labeled pool by the caller (see
-    /// [`crate::modeling::readiness::audit_subset_indices`]); this only
+    /// [`crate::modeling::readiness::audit::audit_subset_indices`]); this only
     /// persists them so the reservation survives across runs. Several
     /// statements; run it inside a transaction.
     pub fn reserve_audit_subset(&self, track_ids: &[TrackId]) -> Result<()> {

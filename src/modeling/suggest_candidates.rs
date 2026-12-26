@@ -11,8 +11,8 @@ use anyhow::{Result, bail};
 use crate::catalog::song_key::SongKey;
 use crate::catalog::{CatalogRepository, TrackId};
 use crate::embedding::repository::EmbeddingRepository;
+use crate::embedding::vectors::{centroid, cosine_similarity};
 use crate::infra::db::Db;
-use crate::modeling::readiness::suggest_candidates;
 
 /// How many candidates are suggested.
 pub const SUGGESTION_LIMIT: usize = 20;
@@ -96,6 +96,30 @@ impl<'a> SuggestCandidates<'a> {
             candidates: suggest_candidates(&labeled_embeddings, &candidates, candidates.len()),
         })
     }
+}
+
+/// Rank unlabeled candidate tracks by embedding similarity to a label's
+/// existing labeled examples (design D5/D6).
+///
+/// Returns `(track_id, similarity)` sorted by descending similarity, at most
+/// `limit` entries. This path needs no trained model and does not require the
+/// label to be ready — it is the escape route the gate must never block.
+fn suggest_candidates(
+    labeled_embeddings: &[Vec<f32>],
+    candidates: &[(TrackId, Vec<f32>)],
+    limit: usize,
+) -> Vec<(TrackId, f32)> {
+    if labeled_embeddings.is_empty() || candidates.is_empty() {
+        return Vec::new();
+    }
+    let label_centroid = centroid(labeled_embeddings);
+    let mut scored: Vec<(TrackId, f32)> = candidates
+        .iter()
+        .map(|(id, e)| (*id, cosine_similarity(&label_centroid, e)))
+        .collect();
+    scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+    scored.truncate(limit.min(scored.len()));
+    scored
 }
 
 fn rated_songs(
@@ -209,5 +233,32 @@ mod tests {
         add_song(&library, "/other.mp3", "Other", 0.5);
 
         assert_eq!(offered(&library, 2).len(), 2);
+    }
+
+    #[test]
+    fn candidates_are_ranked_by_similarity_to_labeled_examples() {
+        // Labeled examples near +x. Candidates near +x (close), near +y
+        // (mid), and near -x (far) must come back in that order, purely from
+        // embedding similarity — no classifier is involved (task 9.2).
+        let labeled = vec![vec![0.99f32, 0.01]];
+        let candidates = vec![
+            (TrackId(2), vec![-0.99f32, 0.01]),
+            (TrackId(1), vec![0.01f32, 0.99]),
+            (TrackId(3), vec![0.98f32, 0.02]),
+        ];
+
+        let ranked = suggest_candidates(&labeled, &candidates, 10);
+        assert_eq!(ranked.len(), 3);
+        assert_eq!(ranked[0].0, TrackId(3), "nearest candidate first");
+        assert_eq!(ranked[1].0, TrackId(1));
+        assert_eq!(ranked[2].0, TrackId(2));
+        assert!(
+            ranked[0].1 > ranked[2].1,
+            "similarity must fall with distance"
+        );
+
+        // An empty side degrades to nothing rather than panicking.
+        assert!(suggest_candidates(&[], &candidates, 10).is_empty());
+        assert!(suggest_candidates(&labeled, &[], 10).is_empty());
     }
 }
