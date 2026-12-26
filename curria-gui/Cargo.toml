@@ -14,6 +14,9 @@ flume = "0.12"
 # gpui-kit pins its own GPUI, so this one pin fixes both.
 gpui-kit = "=1.0.0"
 
+# Ends the process without running exit handlers.
+libc = "0.2"
+
 # Audio output for playback; decoding stays with the library's Symphonia.
 cpal = "0.18"
 

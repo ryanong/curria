@@ -62,11 +62,29 @@ fn main() -> Result<()> {
                 state
             });
             forward_events(inbox, state.downgrade(), now_playing, cx);
+            leave_at_once_on_quit(state.clone(), cx);
             open_main_window(state, cx);
             cx.on_window_closed(|cx, _| cx.quit()).detach();
             cx.activate(true);
         });
     Ok(())
+}
+
+/// End the process without the usual teardown. A normal exit takes ONNX Runtime
+/// down while a worker may still be loading a model with it, which crashes.
+/// Workers are cut off, and SQLite rolls back whatever they had not committed.
+///
+/// Holds on to `state` until then: dropping it waits for the query worker.
+fn leave_at_once_on_quit(state: Entity<LibraryState>, cx: &mut App) {
+    cx.on_app_quit(move |_| {
+        let state = state.clone();
+        async move {
+            let _kept_until_exit = state;
+            // SAFETY: `_exit` takes no pointers and does not return.
+            unsafe { libc::_exit(0) }
+        }
+    })
+    .detach();
 }
 
 /// Apply each worker event to the state on the UI thread, redrawing after,

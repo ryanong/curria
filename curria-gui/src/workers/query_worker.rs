@@ -3,7 +3,7 @@
 mod commands;
 mod lookups;
 
-use std::thread;
+use std::thread::{self, JoinHandle};
 
 use anyhow::Result;
 use curria::Library;
@@ -20,24 +20,43 @@ pub use commands::{ChosenHome, FolderChange, QueryCommand, SoundChange};
 
 /// Runs browsing, search and labelling on a thread that owns its own
 /// library, answering each command with one event.
+///
+/// Dropping it waits for the commands already sent: a process that ends while
+/// the thread loads the text encoder crashes inside ONNX Runtime.
 pub struct QueryWorker {
-    commands: flume::Sender<QueryCommand>,
+    commands: Option<flume::Sender<QueryCommand>>,
+    thread: Option<JoinHandle<()>>,
 }
 
 impl QueryWorker {
     pub fn spawn(library: Library, events: flume::Sender<Event>) -> Self {
         let (commands, inbox) = flume::unbounded();
-        thread::Builder::new()
+        let thread = thread::Builder::new()
             .name("curria-query".into())
             .spawn(move || Answerer::new(library).serve(&inbox, &events))
             .expect("failed to spawn the query worker");
-        Self { commands }
+        Self {
+            commands: Some(commands),
+            thread: Some(thread),
+        }
     }
 
     pub fn send(&self, command: QueryCommand) {
         self.commands
+            .as_ref()
+            .expect("commands are only closed on drop")
             .send(command)
             .expect("the query worker has stopped");
+    }
+}
+
+impl Drop for QueryWorker {
+    fn drop(&mut self) {
+        self.commands = None;
+        if let Some(thread) = self.thread.take() {
+            // A panic there has already been reported by the thread itself.
+            let _ = thread.join();
+        }
     }
 }
 
