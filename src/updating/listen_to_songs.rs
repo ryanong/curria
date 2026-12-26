@@ -14,6 +14,11 @@ use crate::features::analyze_tracks::{AnalyzeTracks, default_analyze_jobs};
 use crate::infra::db::Db;
 use crate::infra::progress::Progress;
 
+/// Work in analyzing a second of audio, and in embedding it. On a 10-core Mac
+/// 1,000 songs took about 110 s to analyze and 1,000 s to embed.
+const ANALYSIS_WORK_PER_SEC: u64 = 1;
+const EMBEDDING_WORK_PER_SEC: u64 = 9;
+
 /// What listening did.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ListenReport {
@@ -76,13 +81,13 @@ impl Listener for ListenToSongs<'_> {
         let embedding = self.embedding()?;
         warn_of_upgrade(&embedding, progress);
 
-        let total_secs = analysis.total_secs() + embedding.total_secs();
-        progress.start(total_secs.round().max(1.0) as u64);
-        let progress = WithinOneBar(progress);
+        progress.start(total_work(analysis.total_secs(), embedding.total_secs()));
+        let analyzing = WithinOneBar { progress, work_per_sec: ANALYSIS_WORK_PER_SEC };
+        let embedding_songs = WithinOneBar { progress, work_per_sec: EMBEDDING_WORK_PER_SEC };
         let mut unreadable = Vec::new();
         if !analysis.tracks.is_empty() {
             let report =
-                AnalyzeTracks::new(self.db).run(&analysis, default_analyze_jobs(), &progress)?;
+                AnalyzeTracks::new(self.db).run(&analysis, default_analyze_jobs(), &analyzing)?;
             unreadable.extend(report.unreadable);
         }
         if !embedding.tracks.is_empty() && !progress.is_cancelled() {
@@ -90,7 +95,7 @@ impl Listener for ListenToSongs<'_> {
                 &embedding,
                 &detect_device()?,
                 default_ingest_jobs(),
-                &progress,
+                &embedding_songs,
             )?;
             unreadable.extend(report.unreadable);
         }
@@ -120,27 +125,74 @@ fn warn_of_upgrade(plan: &IngestPlan, progress: &dyn Progress) {
     }
 }
 
-/// Reports several runs as one piece of work, whose size was already given.
-struct WithinOneBar<'a>(&'a dyn Progress);
+fn total_work(analysis_secs: f64, embedding_secs: f64) -> u64 {
+    let work = analysis_secs * ANALYSIS_WORK_PER_SEC as f64
+        + embedding_secs * EMBEDDING_WORK_PER_SEC as f64;
+    work.round().max(1.0) as u64
+}
+
+/// Reports one of several runs as its share of a single piece of work, whose
+/// size was already given. The run itself reports seconds of audio.
+struct WithinOneBar<'a> {
+    progress: &'a dyn Progress,
+    work_per_sec: u64,
+}
 
 impl Progress for WithinOneBar<'_> {
-    fn advance(&self, weight: u64) {
-        self.0.advance(weight);
+    fn advance(&self, audio_secs: u64) {
+        self.progress.advance(audio_secs * self.work_per_sec);
     }
 
     fn note(&self, message: &str) {
-        self.0.note(message);
+        self.progress.note(message);
     }
 
     fn warn(&self, message: &str) {
-        self.0.warn(message);
+        self.progress.warn(message);
     }
 
     fn error(&self, message: &str) {
-        self.0.error(message);
+        self.progress.error(message);
     }
 
     fn is_cancelled(&self) -> bool {
-        self.0.is_cancelled()
+        self.progress.is_cancelled()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    #[derive(Default)]
+    struct WorkDone(AtomicU64);
+
+    impl Progress for WorkDone {
+        fn advance(&self, weight: u64) {
+            self.0.fetch_add(weight, Ordering::Relaxed);
+        }
+    }
+
+    #[test]
+    fn analyzing_every_song_is_a_tenth_of_the_work() {
+        let done = WorkDone::default();
+        let analyzing = WithinOneBar { progress: &done, work_per_sec: ANALYSIS_WORK_PER_SEC };
+
+        analyzing.advance(300);
+
+        assert_eq!(done.0.into_inner() * 10, total_work(300.0, 300.0));
+    }
+
+    #[test]
+    fn analyzing_and_embedding_every_song_is_all_of_the_work() {
+        let done = WorkDone::default();
+        let analyzing = WithinOneBar { progress: &done, work_per_sec: ANALYSIS_WORK_PER_SEC };
+        let embedding = WithinOneBar { progress: &done, work_per_sec: EMBEDDING_WORK_PER_SEC };
+
+        analyzing.advance(300);
+        embedding.advance(300);
+
+        assert_eq!(done.0.into_inner(), total_work(300.0, 300.0));
     }
 }
