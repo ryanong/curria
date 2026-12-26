@@ -5,9 +5,17 @@ use curria::Library;
 use curria::catalog::{Fit, TrackId, TrackMetadata};
 use curria::embedding::VERSION;
 use curria::embedding::repository::{ChunkEmbedding, TrackEmbedding};
-use curria::features::analyze_file;
+use curria::features::{self, AudioFeatures, analyze_file};
 use curria::features::fingerprint_repository::FingerprintRepository;
 use curria::sets::Place;
+
+const FEATURES: &str = include_str!("fixtures/tone.mp3.features.json");
+
+fn measure_onsets(library: &Library, track: TrackId, onset_rate: f32) {
+    let mut features: AudioFeatures = serde_json::from_str(FEATURES).unwrap();
+    features.onset_rate = onset_rate;
+    library.features().upsert(track, &features, features::VERSION).unwrap();
+}
 
 fn fixture(name: &str) -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(name)
@@ -83,6 +91,37 @@ fn a_matched_song_keeps_its_sound_tags() {
         .query_row("SELECT COUNT(*) FROM sound_tag_members WHERE track_id = ?1", [hidden], |r| r.get(0))
         .unwrap();
     assert_eq!(members, 1);
+}
+
+#[test]
+fn a_matched_songs_old_analysis_is_replaced_by_the_new() {
+    let (library, hidden, new) = hidden_and_imported([0.999, 0.045]);
+    measure_onsets(&library, hidden, 2.0);
+    measure_onsets(&library, new, 3.0);
+
+    library.match_songs().run().unwrap();
+
+    assert_eq!(library.features().get(hidden).unwrap().unwrap().onset_rate, 3.0);
+}
+
+#[test]
+fn a_matched_songs_old_listening_is_replaced_by_the_new() {
+    let (library, hidden, new) = hidden_and_imported([0.999, 0.045]);
+    let heard_in_new = library.embeddings().mean_embedding(new).unwrap();
+
+    library.match_songs().run().unwrap();
+
+    assert_eq!(library.embeddings().mean_embedding(hidden).unwrap(), heard_in_new);
+}
+
+#[test]
+fn a_matched_song_keeps_its_analysis_when_the_new_copy_has_none() {
+    let (library, hidden, _new) = hidden_and_imported([0.999, 0.045]);
+    measure_onsets(&library, hidden, 2.0);
+
+    library.match_songs().run().unwrap();
+
+    assert_eq!(library.features().get(hidden).unwrap().unwrap().onset_rate, 2.0);
 }
 
 #[test]

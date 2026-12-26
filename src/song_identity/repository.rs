@@ -22,6 +22,17 @@ const HOME_COLUMNS: &str = "path, title, artist, album, genre, bpm, key, rating,
     color_label, play_count, duration_secs, file_hash, album_artist, composer, year,
     track_number, disc_number, home_track_id";
 
+/// What was measured from a track's audio file. Tags, sets and sound tags are
+/// not here: those stay with the hidden track.
+const MEASURED_TABLES: [&str; 6] = [
+    "audio_features",
+    "intensity_curves",
+    "fingerprints",
+    "embeddings",
+    "track_embeddings",
+    "muq_track_embeddings",
+];
+
 pub struct MatchRepository<'a> {
     conn: &'a Connection,
 }
@@ -74,8 +85,10 @@ impl<'a> MatchRepository<'a> {
     }
 
     /// The hidden track takes the new track's place in the home and is shown;
-    /// the new track, with whatever it gathered, is deleted.
+    /// the new track is deleted, once its measurements have replaced the
+    /// hidden one's.
     pub fn merge(&self, hidden: TrackId, new: TrackId) -> Result<()> {
+        self.replace_measurements(hidden, new)?;
         self.conn.execute_batch("CREATE TEMP TABLE IF NOT EXISTS merging AS SELECT * FROM tracks WHERE 0")?;
         self.conn.execute("DELETE FROM temp.merging", [])?;
         self.conn.execute("INSERT INTO temp.merging SELECT * FROM tracks WHERE id = ?1", [new])?;
@@ -89,6 +102,25 @@ impl<'a> MatchRepository<'a> {
             [hidden],
         )?;
         self.mark_checked(&[hidden])
+    }
+
+    /// Whatever the new track has not been measured for yet, the hidden one
+    /// keeps.
+    fn replace_measurements(&self, hidden: TrackId, new: TrackId) -> Result<()> {
+        for table in MEASURED_TABLES {
+            self.conn.execute(
+                &format!(
+                    "DELETE FROM {table} WHERE track_id = ?1
+                     AND EXISTS (SELECT 1 FROM {table} WHERE track_id = ?2)"
+                ),
+                params![hidden, new],
+            )?;
+            self.conn.execute(
+                &format!("UPDATE {table} SET track_id = ?1 WHERE track_id = ?2"),
+                params![hidden, new],
+            )?;
+        }
+        Ok(())
     }
 
     pub fn add_unclear(&self, hidden: TrackId, new: TrackId) -> Result<()> {
