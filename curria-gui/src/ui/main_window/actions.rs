@@ -112,12 +112,7 @@ impl MainWindow {
             .update(cx, |library, cx| library.focus_search(window, cx));
     }
 
-    fn find_in_sidebar(
-        &mut self,
-        _: &FindInSidebar,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn find_in_sidebar(&mut self, _: &FindInSidebar, window: &mut Window, cx: &mut Context<Self>) {
         self.sidebar
             .update(cx, |sidebar, cx| sidebar.focus_find(window, cx));
     }

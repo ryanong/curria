@@ -21,18 +21,18 @@ use crate::infra::schema::SCHEMA;
 #[cfg(any(test, feature = "lab"))]
 pub(crate) mod helpers;
 
-#[path = "202612251900_create_reanalysis_requests_table.rs"]
-mod create_reanalysis_requests_table;
-#[path = "202612252100_create_measured_tempo_tables.rs"]
-mod create_measured_tempo_tables;
 #[path = "202612252300_create_fingerprints_table.rs"]
 mod create_fingerprints_table;
-#[path = "202612252330_drop_watched_folders.rs"]
-mod drop_watched_folders;
-#[path = "202612260000_create_song_matching_tables.rs"]
-mod create_song_matching_tables;
+#[path = "202612252100_create_measured_tempo_tables.rs"]
+mod create_measured_tempo_tables;
+#[path = "202612251900_create_reanalysis_requests_table.rs"]
+mod create_reanalysis_requests_table;
 #[path = "202612261200_create_set_folders.rs"]
 mod create_set_folders;
+#[path = "202612260000_create_song_matching_tables.rs"]
+mod create_song_matching_tables;
+#[path = "202612252330_drop_watched_folders.rs"]
+mod drop_watched_folders;
 #[path = "202612261500_store_reviewed_sets_as_set.rs"]
 mod store_reviewed_sets_as_set;
 
@@ -87,13 +87,38 @@ pub const MIGRATIONS: &[Migration] = &[
 /// The migrations folded into `schema.sql` when the history was squashed. A
 /// library that recorded all of them is at the squash point.
 const SQUASHED: &[i64] = &[
-    202612190000, 202612190001, 202612190002, 202612190003, 202612190004,
-    202612190005, 202612190006, 202612190007, 202612190008, 202612190009,
-    202612190010, 202612190011, 202612190012, 202612190013, 202612190014,
-    202612190015, 202612190016, 202612190017, 202612190018, 202612190019,
-    202612190020, 202612190021, 202612190022, 202612190023, 202612191700,
-    202612191800, 202612191801, 202612191802, 202612191900, 202612201000,
-    202612250000, 202612250001,
+    202612190000,
+    202612190001,
+    202612190002,
+    202612190003,
+    202612190004,
+    202612190005,
+    202612190006,
+    202612190007,
+    202612190008,
+    202612190009,
+    202612190010,
+    202612190011,
+    202612190012,
+    202612190013,
+    202612190014,
+    202612190015,
+    202612190016,
+    202612190017,
+    202612190018,
+    202612190019,
+    202612190020,
+    202612190021,
+    202612190022,
+    202612190023,
+    202612191700,
+    202612191800,
+    202612191801,
+    202612191802,
+    202612191900,
+    202612201000,
+    202612250000,
+    202612250001,
 ];
 
 /// Bring a library's schema up to date, returning messages the migrations
@@ -102,7 +127,11 @@ pub fn run(conn: &Connection) -> Result<Vec<String>> {
     run_migrations(conn, SCHEMA, MIGRATIONS)
 }
 
-fn run_migrations(conn: &Connection, schema: &str, migrations: &[Migration]) -> Result<Vec<String>> {
+fn run_migrations(
+    conn: &Connection,
+    schema: &str,
+    migrations: &[Migration],
+) -> Result<Vec<String>> {
     check_order(migrations)?;
     if is_empty(conn)? {
         load_schema(conn, schema, migrations)?;
@@ -154,7 +183,10 @@ fn load_schema(conn: &Connection, schema: &str, migrations: &[Migration]) -> Res
         .execute_batch(schema)
         .context("Failed to create the library from schema.sql")?;
     create_schema_migrations(&transaction)?;
-    let included = SQUASHED.iter().copied().chain(migrations.iter().map(|m| m.version));
+    let included = SQUASHED
+        .iter()
+        .copied()
+        .chain(migrations.iter().map(|m| m.version));
     for version in included {
         transaction.execute(
             "INSERT INTO schema_migrations (version) VALUES (?1)",
@@ -349,16 +381,22 @@ mod tests {
     fn a_library_at_the_squash_opens_with_its_data() {
         let conn = Connection::open_in_memory().unwrap();
         conn.execute_batch(SQUASH_POINT).unwrap();
-        conn.execute_batch("INSERT INTO tracks (path) VALUES ('/song.m4a');").unwrap();
+        conn.execute_batch("INSERT INTO tracks (path) VALUES ('/song.m4a');")
+            .unwrap();
         create_schema_migrations(&conn).unwrap();
         for version in SQUASHED {
-            conn.execute("INSERT INTO schema_migrations (version) VALUES (?1)", [version])
-                .unwrap();
+            conn.execute(
+                "INSERT INTO schema_migrations (version) VALUES (?1)",
+                [version],
+            )
+            .unwrap();
         }
 
         run_migrations(&conn, SCHEMA, MIGRATIONS).unwrap();
 
-        let path: String = conn.query_row("SELECT path FROM tracks", [], |row| row.get(0)).unwrap();
+        let path: String = conn
+            .query_row("SELECT path FROM tracks", [], |row| row.get(0))
+            .unwrap();
         assert_eq!(path, "/song.m4a");
     }
 
@@ -375,8 +413,11 @@ mod tests {
         .unwrap();
         create_schema_migrations(&conn).unwrap();
         for version in SQUASHED {
-            conn.execute("INSERT INTO schema_migrations (version) VALUES (?1)", [version])
-                .unwrap();
+            conn.execute(
+                "INSERT INTO schema_migrations (version) VALUES (?1)",
+                [version],
+            )
+            .unwrap();
         }
 
         run_migrations(&conn, SCHEMA, MIGRATIONS).unwrap();
@@ -399,8 +440,11 @@ mod tests {
         .unwrap();
         create_schema_migrations(&conn).unwrap();
         for version in SQUASHED {
-            conn.execute("INSERT INTO schema_migrations (version) VALUES (?1)", [version])
-                .unwrap();
+            conn.execute(
+                "INSERT INTO schema_migrations (version) VALUES (?1)",
+                [version],
+            )
+            .unwrap();
         }
 
         run_migrations(&conn, SCHEMA, MIGRATIONS).unwrap();
@@ -425,27 +469,40 @@ mod tests {
     #[test]
     fn refuses_a_library_from_before_versioned_migrations_without_changing_it() {
         let conn = Connection::open_in_memory().unwrap();
-        conn.execute_batch("CREATE TABLE tracks (id INTEGER);").unwrap();
+        conn.execute_batch("CREATE TABLE tracks (id INTEGER);")
+            .unwrap();
 
         let error = run_migrations(&conn, SCHEMA, MIGRATIONS).unwrap_err();
 
-        assert!(error.to_string().contains("before curria's schema was squashed"));
+        assert!(
+            error
+                .to_string()
+                .contains("before curria's schema was squashed")
+        );
         assert!(!table_exists(&conn, "labels").unwrap());
     }
 
     #[test]
     fn refuses_a_library_that_applied_only_part_of_the_squashed_history() {
         let conn = Connection::open_in_memory().unwrap();
-        conn.execute_batch("CREATE TABLE tracks (id INTEGER);").unwrap();
+        conn.execute_batch("CREATE TABLE tracks (id INTEGER);")
+            .unwrap();
         create_schema_migrations(&conn).unwrap();
         for version in &SQUASHED[..SQUASHED.len() / 2] {
-            conn.execute("INSERT INTO schema_migrations (version) VALUES (?1)", [version])
-                .unwrap();
+            conn.execute(
+                "INSERT INTO schema_migrations (version) VALUES (?1)",
+                [version],
+            )
+            .unwrap();
         }
 
         let error = run_migrations(&conn, SCHEMA, MIGRATIONS).unwrap_err();
 
-        assert!(error.to_string().contains("before curria's schema was squashed"));
+        assert!(
+            error
+                .to_string()
+                .contains("before curria's schema was squashed")
+        );
     }
 
     #[test]
@@ -471,15 +528,21 @@ mod tests {
         conn.execute_batch(SQUASH_POINT).unwrap();
         create_schema_migrations(&conn).unwrap();
         for version in SQUASHED {
-            conn.execute("INSERT INTO schema_migrations (version) VALUES (?1)", [version])
-                .unwrap();
+            conn.execute(
+                "INSERT INTO schema_migrations (version) VALUES (?1)",
+                [version],
+            )
+            .unwrap();
         }
         run_migrations(&conn, SCHEMA, MIGRATIONS).unwrap();
         let migrated = crate::infra::schema::dump(&conn).unwrap();
 
         if std::env::var("UPDATE_SCHEMA").is_ok() {
-            std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/src/infra/schema.sql"), &migrated)
-                .unwrap();
+            std::fs::write(
+                concat!(env!("CARGO_MANIFEST_DIR"), "/src/infra/schema.sql"),
+                &migrated,
+            )
+            .unwrap();
             return;
         }
         assert!(
@@ -497,7 +560,10 @@ mod tests {
         create_schema_migrations(&upgraded).unwrap();
         for version in SQUASHED {
             upgraded
-                .execute("INSERT INTO schema_migrations (version) VALUES (?1)", [version])
+                .execute(
+                    "INSERT INTO schema_migrations (version) VALUES (?1)",
+                    [version],
+                )
                 .unwrap();
         }
         run(&upgraded).unwrap();
@@ -506,6 +572,9 @@ mod tests {
             crate::infra::schema::dump(&new).unwrap(),
             crate::infra::schema::dump(&upgraded).unwrap()
         );
-        assert_eq!(applied_versions(&new).unwrap(), applied_versions(&upgraded).unwrap());
+        assert_eq!(
+            applied_versions(&new).unwrap(),
+            applied_versions(&upgraded).unwrap()
+        );
     }
 }

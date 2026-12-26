@@ -44,9 +44,7 @@ impl<'a> MatchRepository<'a> {
 
     /// Shown tracks not yet compared, once they have a fingerprint and CLAP.
     pub fn new_tracks(&self) -> Result<Vec<PrintedTrack>> {
-        self.printed(
-            "t.present_in_home = 1 AND t.id NOT IN (SELECT track_id FROM match_checked)",
-        )
+        self.printed("t.present_in_home = 1 AND t.id NOT IN (SELECT track_id FROM match_checked)")
     }
 
     pub fn hidden_tracks(&self) -> Result<Vec<PrintedTrack>> {
@@ -62,7 +60,9 @@ impl<'a> MatchRepository<'a> {
         let rows: Vec<(TrackId, String, f64, Vec<u8>)> = self
             .conn
             .prepare(&sql)?
-            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)))?
+            .query_map([], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+            })?
             .collect::<rusqlite::Result<_>>()?;
         let embeddings = EmbeddingRepository::new(self.conn);
         let mut tracks = Vec::new();
@@ -71,13 +71,23 @@ impl<'a> MatchRepository<'a> {
                 continue;
             };
             let fingerprint = Fingerprint::from_blob(&blob);
-            tracks.push(PrintedTrack { id, path, print: SongPrint { fingerprint, duration_secs, clap } });
+            tracks.push(PrintedTrack {
+                id,
+                path,
+                print: SongPrint {
+                    fingerprint,
+                    duration_secs,
+                    clap,
+                },
+            });
         }
         Ok(tracks)
     }
 
     pub fn mark_checked(&self, tracks: &[TrackId]) -> Result<()> {
-        let mut insert = self.conn.prepare("INSERT OR IGNORE INTO match_checked (track_id) VALUES (?1)")?;
+        let mut insert = self
+            .conn
+            .prepare("INSERT OR IGNORE INTO match_checked (track_id) VALUES (?1)")?;
         for track in tracks {
             insert.execute([track])?;
         }
@@ -89,10 +99,16 @@ impl<'a> MatchRepository<'a> {
     /// hidden one's.
     pub fn merge(&self, hidden: TrackId, new: TrackId) -> Result<()> {
         self.replace_measurements(hidden, new)?;
-        self.conn.execute_batch("CREATE TEMP TABLE IF NOT EXISTS merging AS SELECT * FROM tracks WHERE 0")?;
+        self.conn.execute_batch(
+            "CREATE TEMP TABLE IF NOT EXISTS merging AS SELECT * FROM tracks WHERE 0",
+        )?;
         self.conn.execute("DELETE FROM temp.merging", [])?;
-        self.conn.execute("INSERT INTO temp.merging SELECT * FROM tracks WHERE id = ?1", [new])?;
-        self.conn.execute("DELETE FROM tracks WHERE id = ?1", [new])?;
+        self.conn.execute(
+            "INSERT INTO temp.merging SELECT * FROM tracks WHERE id = ?1",
+            [new],
+        )?;
+        self.conn
+            .execute("DELETE FROM tracks WHERE id = ?1", [new])?;
         self.conn.execute(
             &format!(
                 "UPDATE tracks SET ({HOME_COLUMNS}) = (SELECT {HOME_COLUMNS} FROM temp.merging),

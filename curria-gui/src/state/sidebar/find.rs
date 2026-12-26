@@ -2,8 +2,8 @@
 
 use curria::closest_names;
 
-use super::contents::{Contents, Shelved};
 use super::Area;
+use super::contents::{Contents, Shelved};
 
 /// A found set or folder, with the folders it is in: "Gigs / 2026".
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -73,17 +73,20 @@ fn found_sets(contents: &Contents) -> Vec<FoundSet> {
         .iter()
         .map(|set| (Shelved::Set(set.id), &set.name, set.folder));
     let shelved: Vec<_> = folders.chain(sets).collect();
-    closest_names(contents.typed, shelved.iter().map(|(_, name, _)| name.as_str()))
-        .into_iter()
-        .map(|index| {
-            let (item, name, folder) = shelved[index];
-            FoundSet {
-                item,
-                name: name.clone(),
-                path: folder.map(|folder| tree.path(folder)),
-            }
-        })
-        .collect()
+    closest_names(
+        contents.typed,
+        shelved.iter().map(|(_, name, _)| name.as_str()),
+    )
+    .into_iter()
+    .map(|index| {
+        let (item, name, folder) = shelved[index];
+        FoundSet {
+            item,
+            name: name.clone(),
+            path: folder.map(|folder| tree.path(folder)),
+        }
+    })
+    .collect()
 }
 
 fn found_tags(typed: &str, tags: &[String]) -> Vec<String> {
@@ -104,7 +107,10 @@ mod tests {
 
     #[test]
     fn sets_and_tags_are_found_in_their_groups_with_the_folders_a_set_is_in() {
-        let folders = [folder(1, "Gigs", None, false), folder(2, "2026", Some(1), false)];
+        let folders = [
+            folder(1, "Gigs", None, false),
+            folder(2, "2026", Some(1), false),
+        ];
         let sets = [set(1, "Floor work", Some(2)), set(2, "Sunday", None)];
         let typed = Contents {
             personal_tags: &["FLOWING".to_string(), "STILL".to_string()],
@@ -148,7 +154,10 @@ mod tests {
 
     #[test]
     fn a_set_is_found_from_inside_another_folder() {
-        let folders = [folder(1, "Gigs", None, false), folder(2, "Practice", None, false)];
+        let folders = [
+            folder(1, "Gigs", None, false),
+            folder(2, "Practice", None, false),
+        ];
         let sets = [set(1, "Friday", Some(1))];
 
         let found = find(&Contents {

@@ -17,9 +17,9 @@ pub mod frames;
 mod harmonic_percussive;
 pub mod intensity;
 mod intensity_ingredients;
-pub mod intensity_repository;
 #[cfg(test)]
 mod intensity_probe;
+pub mod intensity_repository;
 pub(crate) mod key;
 pub(crate) mod pass;
 pub mod repository;

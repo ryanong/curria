@@ -99,8 +99,9 @@ impl LibraryScreen {
     pub fn fit_to(&self, width: f32, cx: &mut Context<Self>) {
         self.set.update(cx, |set, cx| set.fit_to(width, cx));
         let narrow = width < crate::ui::set_panel::WIDE_ENOUGH;
-        self.toolbar
-            .update(cx, |toolbar, cx| toolbar.fit_to(width < SWITCH_INSIDE_BOX, cx));
+        self.toolbar.update(cx, |toolbar, cx| {
+            toolbar.fit_to(width < SWITCH_INSIDE_BOX, cx)
+        });
         self.narrow_list
             .update(cx, |list, cx| list.fit_to(narrow, cx));
         self.names
@@ -116,7 +117,9 @@ impl LibraryScreen {
 /// `SOUNDS LIKE SUNDAY DRUMS · 48`, with no count until the sounds arrive.
 fn sounds_heading(state: &LibraryState) -> String {
     let search = state.search();
-    let wanted = curria::ParsedQuery::parse(search.query()).wanted.to_uppercase();
+    let wanted = curria::ParsedQuery::parse(search.query())
+        .wanted
+        .to_uppercase();
     let heading = match wanted.is_empty() {
         true => "SOUNDS".to_string(),
         false => format!("SOUNDS LIKE {wanted}"),

@@ -47,7 +47,11 @@ mod tests {
     use super::*;
 
     fn voter(id: i64, embedding: [f32; 2], file_bpm: f64) -> Voter {
-        Voter { track_id: TrackId(id), embedding: embedding.to_vec(), file_bpm }
+        Voter {
+            track_id: TrackId(id),
+            embedding: embedding.to_vec(),
+            file_bpm,
+        }
     }
 
     #[test]

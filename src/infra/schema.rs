@@ -53,4 +53,3 @@ mod tests {
         assert!(first.find("TABLE b").unwrap() < first.find("INDEX a_id").unwrap());
     }
 }
-

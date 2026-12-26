@@ -33,11 +33,18 @@ impl Fingerprint {
     pub fn compare(&self, other: &Fingerprint) -> FingerprintMatch {
         let segments = match_fingerprints(&self.0, &other.0, &configuration()).unwrap_or_default();
         let covered: usize = segments.iter().map(|s| s.items_count).sum();
-        let weighted: f64 = segments.iter().map(|s| s.score * s.items_count as f64).sum();
+        let weighted: f64 = segments
+            .iter()
+            .map(|s| s.score * s.items_count as f64)
+            .sum();
         let shorter = self.0.len().min(other.0.len()).max(1);
         FingerprintMatch {
             covered: (covered as f64 / shorter as f64).min(1.0),
-            score: if covered > 0 { weighted / covered as f64 } else { 32.0 },
+            score: if covered > 0 {
+                weighted / covered as f64
+            } else {
+                32.0
+            },
         }
     }
 
@@ -46,7 +53,13 @@ impl Fingerprint {
     }
 
     pub fn from_blob(blob: &[u8]) -> Self {
-        Self(blob.as_chunks::<4>().0.iter().map(|&bytes| u32::from_le_bytes(bytes)).collect())
+        Self(
+            blob.as_chunks::<4>()
+                .0
+                .iter()
+                .map(|&bytes| u32::from_le_bytes(bytes))
+                .collect(),
+        )
     }
 }
 
@@ -66,13 +79,18 @@ impl FingerprintCollector {
         printer
             .start(ANALYSIS_SAMPLE_RATE, 1)
             .expect("the analysis rate and one channel are valid for the fingerprinter");
-        Self { printer, samples: Vec::new() }
+        Self {
+            printer,
+            samples: Vec::new(),
+        }
     }
 
     pub fn push(&mut self, mono: &[f32]) {
         self.samples.clear();
-        self.samples
-            .extend(mono.iter().map(|s| (s.clamp(-1.0, 1.0) * i16::MAX as f32) as i16));
+        self.samples.extend(
+            mono.iter()
+                .map(|s| (s.clamp(-1.0, 1.0) * i16::MAX as f32) as i16),
+        );
         self.printer.consume(&self.samples);
     }
 
@@ -89,12 +107,20 @@ mod tests {
     /// A few chords that change, so the print has something to follow.
     fn chords(secs: f32, gain: f32) -> Vec<f32> {
         let rate = ANALYSIS_SAMPLE_RATE as f32;
-        let notes = [[220.0, 277.2, 329.6], [196.0, 246.9, 293.7], [174.6, 220.0, 261.6]];
+        let notes = [
+            [220.0, 277.2, 329.6],
+            [196.0, 246.9, 293.7],
+            [174.6, 220.0, 261.6],
+        ];
         (0..(secs * rate) as usize)
             .map(|i| {
                 let t = i as f32 / rate;
                 let chord = notes[(t / 2.0) as usize % notes.len()];
-                gain * chord.iter().map(|f| (2.0 * std::f32::consts::PI * f * t).sin()).sum::<f32>() / 3.0
+                gain * chord
+                    .iter()
+                    .map(|f| (2.0 * std::f32::consts::PI * f * t).sin())
+                    .sum::<f32>()
+                    / 3.0
             })
             .collect()
     }
@@ -112,7 +138,11 @@ mod tests {
         let loud = print(&chords(30.0, 0.8));
         let quiet = print(&chords(30.0, 0.4));
 
-        assert!(loud.compare(&quiet).is_same_recording(), "{:?}", loud.compare(&quiet));
+        assert!(
+            loud.compare(&quiet).is_same_recording(),
+            "{:?}",
+            loud.compare(&quiet)
+        );
     }
 
     #[test]
@@ -130,8 +160,12 @@ mod tests {
     }
 
     fn fixture_print(name: &str) -> Fingerprint {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/audio").join(name);
-        crate::features::pass::analyze_file(&path).unwrap().fingerprint
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/audio")
+            .join(name);
+        crate::features::pass::analyze_file(&path)
+            .unwrap()
+            .fingerprint
     }
 
     #[test]
@@ -145,8 +179,12 @@ mod tests {
     }
 
     fn song_print(path: &str) -> Fingerprint {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(path);
-        crate::features::pass::analyze_file(&path).unwrap().fingerprint
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures")
+            .join(path);
+        crate::features::pass::analyze_file(&path)
+            .unwrap()
+            .fingerprint
     }
 
     #[test]

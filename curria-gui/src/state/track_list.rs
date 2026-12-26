@@ -145,7 +145,10 @@ impl TrackList {
 
     /// How many songs have the tag `name`, fully or partly.
     pub fn count_with(&self, name: &str) -> usize {
-        self.all.iter().filter(|listed| has_tag(listed, name)).count()
+        self.all
+            .iter()
+            .filter(|listed| has_tag(listed, name))
+            .count()
     }
 
     pub fn find(&self, id: TrackId) -> Option<&ListedTrack> {

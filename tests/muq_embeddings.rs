@@ -5,11 +5,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use candle_core::Device;
 use curria::catalog::{TrackId, TrackMetadata};
-use curria::embedding::vectors::cosine_similarity;
 use curria::embedding::ingest_tracks::{ComputedEmbeddings, record_embeddings};
 use curria::embedding::muq::MUQ_EMBEDDING_DIM;
 use curria::embedding::muq_repository::MuqEmbedding;
 use curria::embedding::repository::{ChunkEmbedding, TrackEmbedding};
+use curria::embedding::vectors::cosine_similarity;
 use curria::embedding::{MUQ_VERSION, VERSION};
 use curria::search::{RankMode, SearchFilters};
 use curria::{Library, MuqModelMissing, NoProgress, Progress, SearchOutcome};

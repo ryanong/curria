@@ -41,9 +41,7 @@ use crate::modeling::suggest_candidates::SuggestCandidates;
 use crate::modeling::train_model::TrainModel;
 use crate::modeling::update_model::UpdateModel;
 use crate::search::search_library::SearchLibrary;
-use crate::sets::{
-    FolderId, NextMode, RankNextSongs, RankedSong, Set, SetFolders, SetRepository,
-};
+use crate::sets::{FolderId, NextMode, RankNextSongs, RankedSong, Set, SetFolders, SetRepository};
 use crate::sound_tags::membership::SoundTags;
 use crate::updating::library_standing::ReviewStanding;
 use crate::updating::update_library::UpdateLibrary;
@@ -222,7 +220,6 @@ impl Library {
     pub fn import_review(&self) -> ImportReview<'_> {
         ImportReview::new(&self.db)
     }
-
 
     pub fn sync(&self) -> SyncLibrary<'_> {
         SyncLibrary::new(&self.db)

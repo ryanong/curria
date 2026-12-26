@@ -20,9 +20,7 @@ use crate::look::{self, ACCENT, ASIDE, OUTLINE, Rgb, SELECTED, TEXT, TEXT_MUTED}
 use crate::state::{
     Area, FoundNames, LibraryState, ShelfRow, SidebarChoice, SidebarView, with_thousands,
 };
-use crate::ui::assets::{
-    DOWNLOAD, LIBRARY, NEW, NEW_FOLDER, PANEL, SETTINGS, SOUND, SOURCES,
-};
+use crate::ui::assets::{DOWNLOAD, LIBRARY, NEW, NEW_FOLDER, PANEL, SETTINGS, SOUND, SOURCES};
 use crate::ui::controls::{plain_button, variant};
 use crate::ui::shortcuts::OWN_KEYS;
 use folder_name::Naming;
@@ -218,7 +216,8 @@ impl Sidebar {
     /// still move through the songs.
     fn row(&self, entry: Entry, collapsed: bool, cx: &mut Context<Self>) -> Stateful<Div> {
         let state = self.state.read(cx);
-        let open = matches!(&entry.choice, SidebarChoice::Area(area) if state.navigation().is_open(area));
+        let open =
+            matches!(&entry.choice, SidebarChoice::Area(area) if state.navigation().is_open(area));
         let marked = state.marked_result().as_ref() == Some(&entry.choice);
         let choice = entry.choice.clone();
         h_flex()
@@ -345,9 +344,9 @@ impl Sidebar {
             .flex_none()
             .size(px(24.))
             .p_0()
-            .on_click(cx.listener(|this, _, window, cx| {
-                this.start_naming(Naming::NewFolder, window, cx)
-            }))
+            .on_click(
+                cx.listener(|this, _, window, cx| this.start_naming(Naming::NewFolder, window, cx)),
+            )
             .child(
                 svg()
                     .path(NEW_FOLDER)
@@ -478,7 +477,10 @@ impl Sidebar {
         let sounds = self.sound_tags(found.sound_tags, cx);
         scrolling_list()
             .children(result_group("Sets", sets))
-            .children(result_group("Personal tags", self.rows(personal, false, cx)))
+            .children(result_group(
+                "Personal tags",
+                self.rows(personal, false, cx),
+            ))
             .children(result_group("Sound tags", self.rows(sounds, false, cx)))
             .into_any_element()
     }
@@ -551,7 +553,9 @@ fn result_group(words: &str, rows: Vec<AnyElement>) -> Vec<AnyElement> {
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(rgb(TEXT_MUTED))
         .child(words.to_uppercase());
-    std::iter::once(heading.into_any_element()).chain(rows).collect()
+    std::iter::once(heading.into_any_element())
+        .chain(rows)
+        .collect()
 }
 
 fn line(area: Area, path: &'static str) -> Entry {

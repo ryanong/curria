@@ -11,9 +11,9 @@ use ort::value::Tensor;
 use std::cell::RefCell;
 use std::path::PathBuf;
 
-use crate::embedding::vectors::l2_normalize;
 use crate::embedding::mel::{MelExtractor, N_FRAMES, N_MELS, fit_waveform};
 use crate::embedding::model_files;
+use crate::embedding::vectors::l2_normalize;
 use crate::signal::CHUNK_SAMPLES;
 use rayon::prelude::*;
 

@@ -3,7 +3,9 @@
 
 use anyhow::Result;
 use curria::catalog::TrackId;
-use curria::sets::{Direction, EditedSet, KeyFit, Place, RankedSong, Set, SetEntry, SetFolder, SetId};
+use curria::sets::{
+    Direction, EditedSet, KeyFit, Place, RankedSong, Set, SetEntry, SetFolder, SetId,
+};
 
 use super::next_songs::{Comparison, Ranking, RankingKey};
 use super::{Area, LibraryState, Moment, Notice, SetView, SongName, TrackRow, describe};

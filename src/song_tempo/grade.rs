@@ -62,7 +62,10 @@ pub struct MeasuredTempo {
 }
 
 impl MeasuredTempo {
-    const NONE: Self = Self { bpm: None, grade: Grade::None };
+    const NONE: Self = Self {
+        bpm: None,
+        grade: Grade::None,
+    };
 
     /// Choose and grade a song's tempo from its own measurements and the
     /// tempo its nearest neighbours vote for, if any could vote.
@@ -88,7 +91,10 @@ impl MeasuredTempo {
 
     fn graded(bpm: f64, sure: bool) -> Self {
         let grade = if sure { Grade::Sure } else { Grade::Estimate };
-        Self { bpm: Some(bpm), grade }
+        Self {
+            bpm: Some(bpm),
+            grade,
+        }
     }
 }
 
@@ -98,12 +104,24 @@ mod tests {
 
     fn candidates(bpms: &[f32]) -> Vec<TempoCandidate> {
         bpms.iter()
-            .map(|&bpm| TempoCandidate { bpm, strength: 1.0, octave_of_primary: None })
+            .map(|&bpm| TempoCandidate {
+                bpm,
+                strength: 1.0,
+                octave_of_primary: None,
+            })
             .collect()
     }
 
-    fn beat(candidates: &[TempoCandidate], beat_confidence: f32, onset_rate: f32) -> BeatMeasurements<'_> {
-        BeatMeasurements { candidates, beat_confidence, onset_rate }
+    fn beat(
+        candidates: &[TempoCandidate],
+        beat_confidence: f32,
+        onset_rate: f32,
+    ) -> BeatMeasurements<'_> {
+        BeatMeasurements {
+            candidates,
+            beat_confidence,
+            onset_rate,
+        }
     }
 
     #[test]
@@ -113,7 +131,13 @@ mod tests {
 
         let tempo = MeasuredTempo::choose(song, Some(82.0));
 
-        assert_eq!(tempo, MeasuredTempo { bpm: Some(80.0), grade: Grade::Sure });
+        assert_eq!(
+            tempo,
+            MeasuredTempo {
+                bpm: Some(80.0),
+                grade: Grade::Sure
+            }
+        );
     }
 
     #[test]
@@ -123,7 +147,13 @@ mod tests {
 
         let tempo = MeasuredTempo::choose(song, Some(80.0));
 
-        assert_eq!(tempo, MeasuredTempo { bpm: Some(76.0), grade: Grade::Estimate });
+        assert_eq!(
+            tempo,
+            MeasuredTempo {
+                bpm: Some(76.0),
+                grade: Grade::Estimate
+            }
+        );
     }
 
     #[test]
@@ -141,7 +171,10 @@ mod tests {
         let bpms = candidates(&[]);
         let song = beat(&bpms, 0.2, 1.0);
 
-        assert_eq!(MeasuredTempo::choose(song, Some(120.0)), MeasuredTempo::NONE);
+        assert_eq!(
+            MeasuredTempo::choose(song, Some(120.0)),
+            MeasuredTempo::NONE
+        );
     }
 
     #[test]
@@ -151,7 +184,13 @@ mod tests {
 
         let tempo = MeasuredTempo::choose(song, None);
 
-        assert_eq!(tempo, MeasuredTempo { bpm: Some(124.0), grade: Grade::Sure });
+        assert_eq!(
+            tempo,
+            MeasuredTempo {
+                bpm: Some(124.0),
+                grade: Grade::Sure
+            }
+        );
     }
 
     #[test]
@@ -161,6 +200,12 @@ mod tests {
 
         let tempo = MeasuredTempo::choose(song, None);
 
-        assert_eq!(tempo, MeasuredTempo { bpm: Some(84.0), grade: Grade::Estimate });
+        assert_eq!(
+            tempo,
+            MeasuredTempo {
+                bpm: Some(84.0),
+                grade: Grade::Estimate
+            }
+        );
     }
 }

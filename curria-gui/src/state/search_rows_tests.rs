@@ -132,8 +132,5 @@ fn a_name_match_beside_a_set_is_played_from_the_name_matches() {
 
     state.search.fail();
 
-    assert_eq!(
-        state.list_beside_set_with(TrackId(1)),
-        state.name_order()
-    );
+    assert_eq!(state.list_beside_set_with(TrackId(1)), state.name_order());
 }

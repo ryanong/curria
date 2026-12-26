@@ -14,10 +14,16 @@ impl ShownTempo {
     /// sure or an estimate, rounded to a whole number.
     pub fn of(file_bpm: Option<f64>, measured: Option<&MeasuredTempo>) -> Option<Self> {
         if let Some(bpm) = file_bpm.filter(|bpm| *bpm > 0.0) {
-            return Some(Self { bpm, measured: false });
+            return Some(Self {
+                bpm,
+                measured: false,
+            });
         }
         let measured = measured.filter(|tempo| tempo.grade != Grade::None)?;
-        Some(Self { bpm: measured.bpm?.round(), measured: true })
+        Some(Self {
+            bpm: measured.bpm?.round(),
+            measured: true,
+        })
     }
 
     /// "124", or "~84" for a measured tempo.
@@ -32,14 +38,23 @@ mod tests {
     use super::*;
 
     fn measured(bpm: f64, grade: Grade) -> MeasuredTempo {
-        MeasuredTempo { bpm: Some(bpm), grade }
+        MeasuredTempo {
+            bpm: Some(bpm),
+            grade,
+        }
     }
 
     #[test]
     fn a_file_bpm_wins_over_a_measured_one() {
         let shown = ShownTempo::of(Some(124.0), Some(&measured(62.0, Grade::Sure)));
 
-        assert_eq!(shown, Some(ShownTempo { bpm: 124.0, measured: false }));
+        assert_eq!(
+            shown,
+            Some(ShownTempo {
+                bpm: 124.0,
+                measured: false
+            })
+        );
     }
 
     #[test]
@@ -51,7 +66,10 @@ mod tests {
 
     #[test]
     fn a_tempo_graded_none_is_not_shown() {
-        let none = MeasuredTempo { bpm: None, grade: Grade::None };
+        let none = MeasuredTempo {
+            bpm: None,
+            grade: Grade::None,
+        };
 
         assert_eq!(ShownTempo::of(None, Some(&none)), None);
     }

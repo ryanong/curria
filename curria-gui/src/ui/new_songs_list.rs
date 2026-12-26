@@ -6,7 +6,8 @@ use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, ScrollStrategy, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Subscription, prelude::FluentBuilder as _, UniformListScrollHandle, Window, div, px, rgb, uniform_list,
+    Styled as _, Subscription, UniformListScrollHandle, Window, div, prelude::FluentBuilder as _,
+    px, rgb, uniform_list,
 };
 
 use crate::look::{
@@ -148,8 +149,7 @@ impl NewSongsList {
                     .children(chips),
             )
             .when(!self.narrow, |line| {
-                line.child(self.shape(&row))
-                    .child(cell(NUMBER, bpm))
+                line.child(self.shape(&row)).child(cell(NUMBER, bpm))
             })
             .child(cell(NUMBER, row.key.clone()))
             .when(!self.narrow, |line| line.child(cell(LENGTH, row.length())))
@@ -169,7 +169,10 @@ impl NewSongsList {
             .w(px(SHAPE))
             .h(px(ROW_HEIGHT))
             .flex_none()
-            .child(shape.render_unlabelled(SharedString::from(format!("new-shape-{}", row.id.0)), None))
+            .child(
+                shape
+                    .render_unlabelled(SharedString::from(format!("new-shape-{}", row.id.0)), None),
+            )
             .into_any_element()
     }
 
@@ -225,19 +228,16 @@ impl NewSongsList {
             .and_then(|standing| standing.home_read_on.clone())
             .map(|day| format!(", read {day}"))
             .unwrap_or_default();
-        let detail = format!(
-            "{}{from}{read}",
-            queue.progress()
-        );
+        let detail = format!("{}{from}{read}", queue.progress());
         let confirm_all = (waiting > 0).then(|| {
-            outlined_button("confirm-all-guesses", "Confirm all guesses", cx).on_click(
-                cx.listener(|this, _, _, cx| {
+            outlined_button("confirm-all-guesses", "Confirm all guesses", cx).on_click(cx.listener(
+                |this, _, _, cx| {
                     this.state.update(cx, |state, cx| {
                         state.confirm_all_guesses();
                         cx.notify();
                     })
-                }),
-            )
+                },
+            ))
         });
         h_flex()
             .flex_none()
@@ -261,7 +261,6 @@ impl NewSongsList {
             )
             .children(confirm_all)
     }
-
 }
 
 impl Render for NewSongsList {
@@ -306,7 +305,9 @@ fn header(narrow: bool) -> impl IntoElement {
                 .child(cell(NUMBER, "BPM".into()))
         })
         .child(cell(NUMBER, "Key".into()))
-        .when(!narrow, |header| header.child(cell(LENGTH, "Length".into())))
+        .when(!narrow, |header| {
+            header.child(cell(LENGTH, "Length".into()))
+        })
         .child(cell(STATUS, "Status".into()))
 }
 
@@ -366,16 +367,18 @@ impl Status {
             .text_size(px(11.))
             .font_weight(FontWeight::BOLD);
         let ring = match self {
-            Self::Confirmed => ring.bg(rgb(CONFIRMED)).text_color(rgb(BACKGROUND)).child("✓"),
+            Self::Confirmed => ring
+                .bg(rgb(CONFIRMED))
+                .text_color(rgb(BACKGROUND))
+                .child("✓"),
             Self::Confirming => ring.border_2().border_color(rgb(ACCENT)),
-            Self::Later => ring.border_2().border_dashed().border_color(rgb(TEXT_MUTED)),
+            Self::Later => ring
+                .border_2()
+                .border_dashed()
+                .border_color(rgb(TEXT_MUTED)),
             Self::ToConfirm => ring.border_2().border_color(rgb(OUTLINE)),
         };
-        h_flex()
-            .w(px(STATUS))
-            .flex_none()
-            .justify_end()
-            .child(ring)
+        h_flex().w(px(STATUS)).flex_none().justify_end().child(ring)
     }
 }
 

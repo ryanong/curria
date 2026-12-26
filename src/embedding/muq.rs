@@ -11,9 +11,9 @@ use std::path::{Path, PathBuf};
 use thiserror::Error;
 
 use crate::embedding::encoder::{allow_spinning, onnx_threads};
-use crate::embedding::vectors::mean_embedding;
 #[cfg(target_os = "macos")]
 use crate::embedding::encoder::{coreml_cache_dir, first_line};
+use crate::embedding::vectors::mean_embedding;
 use crate::signal::{CHUNK_DURATION_SECS, CHUNK_SAMPLES, TARGET_SAMPLE_RATE, resample};
 
 /// Width of a MuQ embedding.

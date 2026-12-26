@@ -170,13 +170,7 @@ impl SongList {
         div()
             .flex()
             .gap_x(px(4.))
-            .children(answer_buttons(
-                row.id,
-                &row.title,
-                given,
-                &on_answer,
-                cx,
-            ))
+            .children(answer_buttons(row.id, &row.title, given, &on_answer, cx))
             .into_any_element()
     }
 
@@ -196,17 +190,14 @@ impl SongList {
             .flex()
             .gap_x(px(6.))
             .overflow_hidden()
-            .children(
-                tags.iter()
-                    .map(|tag| {
-                        let colour = colours.of(&tag.name);
-                        if self.is_about(&tag.name) {
-                            tag_pill_in_words(tag, colour).into_any_element()
-                        } else {
-                            tag_pill(tag, colour).into_any_element()
-                        }
-                    }),
-            )
+            .children(tags.iter().map(|tag| {
+                let colour = colours.of(&tag.name);
+                if self.is_about(&tag.name) {
+                    tag_pill_in_words(tag, colour).into_any_element()
+                } else {
+                    tag_pill(tag, colour).into_any_element()
+                }
+            }))
             .into_any_element()
     }
 }

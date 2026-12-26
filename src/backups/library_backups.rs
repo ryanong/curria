@@ -24,9 +24,8 @@ impl LibraryBackups {
     /// Copy the database `conn` holds, with every change made so far, into a
     /// new backup, then delete the oldest beyond the ones kept.
     pub fn back_up(&self, conn: &Connection) -> Result<Backup> {
-        std::fs::create_dir_all(&self.dir).with_context(|| {
-            format!("Failed to create backup folder {}", self.dir.display())
-        })?;
+        std::fs::create_dir_all(&self.dir)
+            .with_context(|| format!("Failed to create backup folder {}", self.dir.display()))?;
         let path = self.unused_path();
         conn.execute("VACUUM INTO ?1", [path.to_string_lossy()])
             .with_context(|| format!("Failed to back up the library to {}", path.display()))?;

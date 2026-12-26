@@ -1,17 +1,21 @@
 //! Asking for every song to be analyzed, or listened to, again: the request,
 //! and how the plans pick songs measured before it.
 
+use curria::Library;
 use curria::catalog::{TrackId, TrackMetadata};
 use curria::embedding::muq::MUQ_EMBEDDING_DIM;
 use curria::embedding::muq_repository::MuqEmbedding;
 use curria::embedding::repository::{ChunkEmbedding, TrackEmbedding};
 use curria::embedding::{MUQ_VERSION, VERSION};
 use curria::features::{self, AudioFeatures, INTENSITY_PARTS, INTENSITY_VERSION, IntensityCurve};
-use curria::Library;
 
 const LONG_AGO: &str = "2000-01-01 00:00:00";
-const RESULT_TABLES: [&str; 4] =
-    ["audio_features", "intensity_curves", "track_embeddings", "muq_track_embeddings"];
+const RESULT_TABLES: [&str; 4] = [
+    "audio_features",
+    "intensity_curves",
+    "track_embeddings",
+    "muq_track_embeddings",
+];
 
 fn add_song(library: &Library, name: &str) -> TrackId {
     let metadata = TrackMetadata {
@@ -49,9 +53,15 @@ fn plain_features() -> AudioFeatures {
 }
 
 fn analyze_by_hand(library: &Library, track: TrackId) {
-    library.features().upsert(track, &plain_features(), features::VERSION).unwrap();
+    library
+        .features()
+        .upsert(track, &plain_features(), features::VERSION)
+        .unwrap();
     let curve = IntensityCurve::new([50.0; INTENSITY_PARTS]);
-    library.intensity().write(track, &curve, INTENSITY_VERSION).unwrap();
+    library
+        .intensity()
+        .write(track, &curve, INTENSITY_VERSION)
+        .unwrap();
 }
 
 fn listen_by_hand(library: &Library, track: TrackId) {
@@ -68,7 +78,10 @@ fn listen_by_hand(library: &Library, track: TrackId) {
         vector: vec![0.03125; MUQ_EMBEDDING_DIM],
         window_count: 10,
     };
-    library.muq_embeddings().write(track, &muq, MUQ_VERSION).unwrap();
+    library
+        .muq_embeddings()
+        .write(track, &muq, MUQ_VERSION)
+        .unwrap();
 }
 
 /// Makes every stored result look as if it was written long ago, so a
@@ -87,7 +100,9 @@ fn created_at(library: &Library, table: &str) -> String {
     library
         .db()
         .conn()
-        .query_row(&format!("SELECT created_at FROM {table}"), [], |row| row.get(0))
+        .query_row(&format!("SELECT created_at FROM {table}"), [], |row| {
+            row.get(0)
+        })
         .unwrap()
 }
 
@@ -108,7 +123,9 @@ fn planned_for_listening(library: &Library) -> Vec<TrackId> {
 /// Four songs analyzed and listened to long ago.
 fn measured_library() -> (Library, Vec<TrackId>) {
     let library = Library::in_memory().unwrap();
-    let songs: Vec<TrackId> = (0..4).map(|i| add_song(&library, &format!("song {i}"))).collect();
+    let songs: Vec<TrackId> = (0..4)
+        .map(|i| add_song(&library, &format!("song {i}")))
+        .collect();
     for &song in &songs {
         analyze_by_hand(&library, song);
         listen_by_hand(&library, song);
@@ -129,7 +146,10 @@ fn rewriting_a_result_moves_its_time_forward() {
     listen_by_hand(&library, song);
 
     for table in RESULT_TABLES {
-        assert!(created_at(&library, table).as_str() > LONG_AGO, "{table} kept its old time");
+        assert!(
+            created_at(&library, table).as_str() > LONG_AGO,
+            "{table} kept its old time"
+        );
     }
 }
 
@@ -140,7 +160,10 @@ fn requesting_twice_keeps_one_request_with_the_later_time() {
     library
         .db()
         .conn()
-        .execute("UPDATE reanalysis_requests SET requested_at = ?1", [LONG_AGO])
+        .execute(
+            "UPDATE reanalysis_requests SET requested_at = ?1",
+            [LONG_AGO],
+        )
         .unwrap();
 
     library.request_analysis_again().unwrap();
@@ -169,7 +192,9 @@ fn listening_requests_are_kept_apart_from_analysis_requests() {
     let kinds: i64 = library
         .db()
         .conn()
-        .query_row("SELECT count(*) FROM reanalysis_requests", [], |row| row.get(0))
+        .query_row("SELECT count(*) FROM reanalysis_requests", [], |row| {
+            row.get(0)
+        })
         .unwrap();
     assert_eq!(kinds, 2);
 }

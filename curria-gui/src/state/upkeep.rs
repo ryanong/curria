@@ -159,7 +159,8 @@ impl LibraryState {
     /// plans with it.
     fn request_redo(&mut self, redo: Redo) {
         let request = self.take_request_id();
-        self.queries.send(QueryCommand::RequestRedo { request, redo });
+        self.queries
+            .send(QueryCommand::RequestRedo { request, redo });
     }
 
     fn why_not(&self, action: &Confirming) -> Option<String> {

@@ -146,10 +146,18 @@ mod tests {
         let started = Instant::now();
         let mut job = listening_job(started);
 
-        job.record_at(JobUpdate::Advanced { completed_weight: 25 }, started);
+        job.record_at(
+            JobUpdate::Advanced {
+                completed_weight: 25,
+            },
+            started,
+        );
 
         let two_minutes_on = started + Duration::from_secs(120);
-        assert_eq!(job.time_left(two_minutes_on), Some(Duration::from_secs(360)));
+        assert_eq!(
+            job.time_left(two_minutes_on),
+            Some(Duration::from_secs(360))
+        );
     }
 
     #[test]
@@ -157,15 +165,29 @@ mod tests {
         let started = Instant::now();
         let mut job = listening_job(started);
 
-        job.record_at(JobUpdate::Advanced { completed_weight: 25 }, started);
+        job.record_at(
+            JobUpdate::Advanced {
+                completed_weight: 25,
+            },
+            started,
+        );
 
         assert_eq!(job.time_left(started + Duration::from_secs(1)), None);
     }
 
     #[test]
     fn time_left_is_said_in_minutes_then_hours() {
-        assert_eq!(time_left_words(Duration::from_secs(20)), "less than a minute left");
-        assert_eq!(time_left_words(Duration::from_secs(360)), "about 6 minutes left");
-        assert_eq!(time_left_words(Duration::from_secs(3 * 3600)), "about 3 hours left");
+        assert_eq!(
+            time_left_words(Duration::from_secs(20)),
+            "less than a minute left"
+        );
+        assert_eq!(
+            time_left_words(Duration::from_secs(360)),
+            "about 6 minutes left"
+        );
+        assert_eq!(
+            time_left_words(Duration::from_secs(3 * 3600)),
+            "about 3 hours left"
+        );
     }
 }

@@ -14,8 +14,8 @@ use gpui_kit::{
 };
 
 use crate::look::{
-    self, ACCENT, ASIDE, BORDER, ON_ACCENT, ON_PARTLY, OUTLINE, PARTLY, SELECTED, TEXT,
-    TEXT_MUTED, TEXT_SOFT,
+    self, ACCENT, ASIDE, BORDER, ON_ACCENT, ON_PARTLY, OUTLINE, PARTLY, SELECTED, TEXT, TEXT_MUTED,
+    TEXT_SOFT,
 };
 use crate::state::{
     Answer, Area, LibraryState, Likeness, TrackRow, percent, personal_suggestions,
@@ -132,7 +132,13 @@ impl SongDetailsView {
                         .text_size(px(13.))
                         .text_color(rgb(TEXT_MUTED))
                         .child("Genre field:")
-                        .child(div().min_w_0().truncate().text_color(rgb(TEXT_SOFT)).child(genre)),
+                        .child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .text_color(rgb(TEXT_SOFT))
+                                .child(genre),
+                        ),
                 )
             })
             .children(why_found.map(|reason| {
@@ -246,11 +252,7 @@ impl SongDetailsView {
                     .font_weight(FontWeight::MEDIUM)
                     .child(suggestion.tag.clone()),
             )
-            .child(
-                div()
-                    .text_color(rgb(TEXT_MUTED))
-                    .child(suggestion.words()),
-            )
+            .child(div().text_color(rgb(TEXT_MUTED)).child(suggestion.words()))
             .children(buttons)
             .into_any_element()
     }
@@ -420,11 +422,16 @@ fn fact(name: &'static str, value: String) -> impl IntoElement {
                 .text_color(rgb(TEXT_MUTED))
                 .child(name),
         )
-        .child(div().truncate().font_weight(FontWeight::SEMIBOLD).child(if value.is_empty() {
-            "—".into()
-        } else {
-            value
-        }))
+        .child(
+            div()
+                .truncate()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(if value.is_empty() {
+                    "—".into()
+                } else {
+                    value
+                }),
+        )
 }
 
 /// A pill with a cross that takes it off the song.

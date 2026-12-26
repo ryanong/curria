@@ -137,7 +137,12 @@ impl Sources {
             standing
                 .unclear_matches
                 .iter()
-                .map(|pair| format!("{} may be another version of {}, kept apart", pair.new, pair.hidden))
+                .map(|pair| {
+                    format!(
+                        "{} may be another version of {}, kept apart",
+                        pair.new, pair.hidden
+                    )
+                })
                 .collect()
         })
     }

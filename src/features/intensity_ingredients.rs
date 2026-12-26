@@ -49,7 +49,10 @@ pub(crate) fn ingredients(
     let parts: Vec<Range<usize>> = (0..INTENSITY_PARTS)
         .map(|part| frames_of_part(part, series.frames))
         .collect();
-    let levels: Vec<Option<f64>> = parts.iter().map(|frames| part_level_db(series, frames)).collect();
+    let levels: Vec<Option<f64>> = parts
+        .iter()
+        .map(|frames| part_level_db(series, frames))
+        .collect();
     let loud = loud_level_db(&levels);
     parts
         .iter()
@@ -136,7 +139,13 @@ fn fluctuation(series: &FrameSeries, frames: &Range<usize>, floor_db: f64) -> f6
     let second = FRAME_RATE.round() as usize;
     let levels: Vec<f64> = series.energy[frames.clone()]
         .iter()
-        .map(|&e| if e > 0.0 { decibels(e as f64).max(floor_db) } else { floor_db })
+        .map(|&e| {
+            if e > 0.0 {
+                decibels(e as f64).max(floor_db)
+            } else {
+                floor_db
+            }
+        })
         .collect();
     let spreads: Vec<f64> = levels
         .chunks(second)
@@ -146,7 +155,10 @@ fn fluctuation(series: &FrameSeries, frames: &Range<usize>, floor_db: f64) -> f6
     if spreads.is_empty() {
         return 0.0;
     }
-    share_of(FLUCTUATION_SPAN_DB, spreads.iter().sum::<f64>() / spreads.len() as f64)
+    share_of(
+        FLUCTUATION_SPAN_DB,
+        spreads.iter().sum::<f64>() / spreads.len() as f64,
+    )
 }
 
 fn standard_deviation(values: &[f64]) -> f64 {
@@ -170,7 +182,11 @@ mod tests {
     use crate::features::test_audio::{drums, noise, tone};
 
     fn ingredients_of(series: &FrameSeries) -> Vec<PartIngredients> {
-        ingredients(series, &HarmonicPercussive::of(series).percussive_shares, &[])
+        ingredients(
+            series,
+            &HarmonicPercussive::of(series).percussive_shares,
+            &[],
+        )
     }
 
     fn series_of(samples: &[f32]) -> FrameSeries {
@@ -201,7 +217,12 @@ mod tests {
         let high = middle(&crate::features::test_audio::tone_at(3000.0, 0.3, 60.0));
         let low = middle(&crate::features::test_audio::tone_at(300.0, 0.3, 60.0));
 
-        assert!(high.brightness > low.brightness + 0.5, "{} {}", high.brightness, low.brightness);
+        assert!(
+            high.brightness > low.brightness + 0.5,
+            "{} {}",
+            high.brightness,
+            low.brightness
+        );
     }
 
     #[test]
@@ -230,7 +251,11 @@ mod tests {
     #[test]
     fn a_silent_part_is_marked_silent() {
         let mut samples = noise(30.0);
-        samples.extend(vec![0.0; 30 * crate::features::frames::ANALYSIS_SAMPLE_RATE as usize]);
+        samples.extend(vec![
+            0.0;
+            30 * crate::features::frames::ANALYSIS_SAMPLE_RATE
+                as usize
+        ]);
 
         let parts = ingredients_of(&series_of(&samples));
 

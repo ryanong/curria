@@ -31,11 +31,11 @@ use std::path::PathBuf;
 
 use curria::Library;
 use curria::NoProgress;
-use curria::lab::eval_report::print_eval_report;
 use curria::embedding::MUQ_VERSION;
 use curria::embedding::encoder::EMBEDDING_DIM;
 use curria::embedding::muq::MUQ_EMBEDDING_DIM;
 use curria::lab::StderrProgress;
+use curria::lab::eval_report::print_eval_report;
 use curria::lab::repository::LabRepository;
 use curria::modeling::classifier;
 use curria::modeling::evaluation::{

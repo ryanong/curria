@@ -6,9 +6,9 @@ use anyhow::{Context, Result};
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::catalog::repository::{AUDIO_SOURCE_COLUMNS, PRESENT_IN_HOME, row_to_audio_source};
-use crate::infra::reanalysis_requests::ANALYSIS_REQUESTED;
 use crate::catalog::{AudioSource, TrackId};
 use crate::features::{AudioFeatures, Mode};
+use crate::infra::reanalysis_requests::ANALYSIS_REQUESTED;
 
 /// Reads and writes computed features over a borrowed connection.
 pub struct FeatureRepository<'a> {

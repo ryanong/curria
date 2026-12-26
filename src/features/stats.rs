@@ -70,7 +70,11 @@ pub fn median_of_sorted<T: Real>(sorted: &[T]) -> T {
 /// The window slides instead of being sorted afresh, so each step costs one
 /// removal and one insertion. A median filter over a spectrogram spends most of
 /// its time here.
-pub fn for_each_sorted_window<T: Real>(values: &[T], half: usize, mut each: impl FnMut(usize, &[T])) {
+pub fn for_each_sorted_window<T: Real>(
+    values: &[T],
+    half: usize,
+    mut each: impl FnMut(usize, &[T]),
+) {
     let mut window: Vec<T> = values[..half.min(values.len())].to_vec();
     window.reserve(half + 1);
     window.sort_unstable_by(T::total_cmp);
@@ -150,7 +154,8 @@ mod tests {
 
         let sorted_afresh: Vec<Vec<f32>> = (0..values.len())
             .map(|i| {
-                let mut w = values[i.saturating_sub(half)..(i + half + 1).min(values.len())].to_vec();
+                let mut w =
+                    values[i.saturating_sub(half)..(i + half + 1).min(values.len())].to_vec();
                 w.sort_by(f32::total_cmp);
                 w
             })

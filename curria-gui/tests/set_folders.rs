@@ -7,9 +7,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use curria::sets::{FolderId, SetId};
-use curria_gui::state::{
-    Area, LibraryState, ShelfRow, Shelved, SidebarChoice, SidebarView,
-};
+use curria_gui::state::{Area, LibraryState, ShelfRow, Shelved, SidebarChoice, SidebarView};
 use curria_gui::workers::Event;
 use support::{TAG, library_of, open, state_on};
 
@@ -45,7 +43,9 @@ impl App {
         };
         app.state.refresh_tracks();
         app.state.open_latest_set();
-        app.until(|state| state.set_entries().len() == 2 && !state.tag_colours().names().is_empty());
+        app.until(|state| {
+            state.set_entries().len() == 2 && !state.tag_colours().names().is_empty()
+        });
         app
     }
 
@@ -212,7 +212,8 @@ fn a_new_set_is_outside_any_folder_when_none_is_shown() {
 fn a_set_moves_into_a_folder() {
     let mut app = App::new("move-set");
 
-    app.state.move_in_sidebar(Shelved::Set(app.loose_set), Some(app.gigs));
+    app.state
+        .move_in_sidebar(Shelved::Set(app.loose_set), Some(app.gigs));
     app.until_arranged();
 
     assert_eq!(app.stored_folder_of(app.loose_set), Some(app.gigs));
@@ -223,8 +224,14 @@ fn a_set_moves_into_a_folder() {
 fn a_folder_cannot_move_into_one_inside_it() {
     let app = App::new("move-refused");
 
-    assert!(!app.state.can_move(Shelved::Folder(app.gigs), Some(app.year)));
-    assert!(!app.state.can_move(Shelved::Folder(app.gigs), Some(app.gigs)));
+    assert!(
+        !app.state
+            .can_move(Shelved::Folder(app.gigs), Some(app.year))
+    );
+    assert!(
+        !app.state
+            .can_move(Shelved::Folder(app.gigs), Some(app.gigs))
+    );
 }
 
 #[test]
@@ -253,7 +260,10 @@ fn the_move_menu_lists_folders_by_path_but_not_the_moved_one_or_those_inside_it(
         targets.into_iter().map(|target| target.words).collect()
     };
 
-    assert_eq!(words(Shelved::Set(app.friday)), ["No folder", "Gigs", "Gigs / 2026"]);
+    assert_eq!(
+        words(Shelved::Set(app.friday)),
+        ["No folder", "Gigs", "Gigs / 2026"]
+    );
     assert_eq!(words(Shelved::Folder(app.gigs)), ["No folder"]);
 }
 
@@ -277,7 +287,10 @@ fn choosing_a_found_tag_opens_it_and_keeps_the_results() {
 
     app.state.choose_marked_result();
 
-    assert_eq!(app.state.navigation().current(), &Area::PersonalTag(TAG.into()));
+    assert_eq!(
+        app.state.navigation().current(),
+        &Area::PersonalTag(TAG.into())
+    );
     assert_eq!(app.state.sidebar_find(), "lyr");
 }
 

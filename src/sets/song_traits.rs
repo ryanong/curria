@@ -6,8 +6,8 @@ use std::collections::HashMap;
 use anyhow::Result;
 
 use crate::catalog::TrackId;
-use crate::embedding::vectors::mean_embedding;
 use crate::embedding::repository::{EmbeddingRepository, TrackChunkEmbedding};
+use crate::embedding::vectors::mean_embedding;
 use crate::features::intensity::IntensityCurve;
 use crate::features::intensity_repository::IntensityRepository;
 use crate::features::repository::FeatureRepository;

@@ -349,21 +349,33 @@ mod tests {
     fn a_long_word_meets_two_name_words_joined() {
         let names = [song(1, "Sky Burial", "")];
 
-        assert_eq!(search("skyburial", &names), vec![NameSubject::Song(TrackId(1))]);
+        assert_eq!(
+            search("skyburial", &names),
+            vec![NameSubject::Song(TrackId(1))]
+        );
     }
 
     #[test]
     fn title_and_artist_match_together() {
         let names = [song(1, "Orion II", "Peter Sandberg")];
 
-        assert_eq!(search("sandberg orion", &names), vec![NameSubject::Song(TrackId(1))]);
+        assert_eq!(
+            search("sandberg orion", &names),
+            vec![NameSubject::Song(TrackId(1))]
+        );
     }
 
     #[test]
     fn accents_and_punctuation_are_ignored_when_searching() {
-        let names = [song(1, "Saman", "Ólafur Arnalds"), song(2, "Thunder", "AC/DC")];
+        let names = [
+            song(1, "Saman", "Ólafur Arnalds"),
+            song(2, "Thunder", "AC/DC"),
+        ];
 
-        assert_eq!(search("olafur", &names), vec![NameSubject::Song(TrackId(1))]);
+        assert_eq!(
+            search("olafur", &names),
+            vec![NameSubject::Song(TrackId(1))]
+        );
         assert_eq!(search("acdc", &names), vec![NameSubject::Song(TrackId(2))]);
     }
 
@@ -385,14 +397,20 @@ mod tests {
     fn one_typo_is_forgiven_in_a_word_of_four_to_seven_letters() {
         let names = [song(1, "Jarabi", "Ballaké Sissoko")];
 
-        assert_eq!(search("sisoko", &names), vec![NameSubject::Song(TrackId(1))]);
+        assert_eq!(
+            search("sisoko", &names),
+            vec![NameSubject::Song(TrackId(1))]
+        );
     }
 
     #[test]
     fn swapped_letters_count_as_one_typo() {
         let names = [song(1, "Saman", "Ólafur Arnalds")];
 
-        assert_eq!(search("arnlads", &names), vec![NameSubject::Song(TrackId(1))]);
+        assert_eq!(
+            search("arnlads", &names),
+            vec![NameSubject::Song(TrackId(1))]
+        );
     }
 
     #[test]
@@ -414,7 +432,10 @@ mod tests {
 
     #[test]
     fn a_title_match_comes_before_an_artist_match() {
-        let names = [song(1, "Echoes", "Home Sweet"), song(2, "Going Home", "Mira")];
+        let names = [
+            song(1, "Echoes", "Home Sweet"),
+            song(2, "Going Home", "Mira"),
+        ];
 
         assert_eq!(
             search("home", &names),
@@ -434,7 +455,10 @@ mod tests {
 
     #[test]
     fn a_title_that_is_exactly_the_query_comes_first() {
-        let names = [song(1, "Home Is", "Jacob Collier"), song(2, "Home", "Stan Kolev")];
+        let names = [
+            song(1, "Home Is", "Jacob Collier"),
+            song(2, "Home", "Stan Kolev"),
+        ];
 
         assert_eq!(
             search("home", &names),
@@ -454,7 +478,10 @@ mod tests {
 
     #[test]
     fn a_set_comes_before_an_equally_good_song() {
-        let names = [song(1, "Sunday Best", ""), FoldedName::set(SetId(7), "Sunday Wave")];
+        let names = [
+            song(1, "Sunday Best", ""),
+            FoldedName::set(SetId(7), "Sunday Wave"),
+        ];
 
         assert_eq!(
             search("sunday", &names),
@@ -490,7 +517,12 @@ mod tests {
         let unwanted = [Unwanted::Tag("STILL".into())];
 
         assert_eq!(
-            search_leaving_out("drums -STILL", &unwanted, HashSet::from([TrackId(2)]), &names),
+            search_leaving_out(
+                "drums -STILL",
+                &unwanted,
+                HashSet::from([TrackId(2)]),
+                &names
+            ),
             vec![NameSubject::Song(TrackId(1))]
         );
     }

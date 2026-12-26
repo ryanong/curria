@@ -1,8 +1,8 @@
 use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Entity, FontWeight, IntoElement,
-    ParentElement as _, Render, SharedString, Styled, Subscription, Window, div, px, rgb,
+    AnyElement, App, AppContext as _, Context, Entity, FontWeight, IntoElement, ParentElement as _,
+    Render, SharedString, Styled, Subscription, Window, div, px, rgb,
 };
 
 use crate::look::{self, BACKGROUND, RAISED, TEXT, TEXT_MUTED, TEXT_SOFT};
@@ -100,7 +100,11 @@ impl Toolbar {
     }
 
     /// The rounded box: the query, then All | Name | Feel.
-    fn render_search_box(&self, with_scopes: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn render_search_box(
+        &self,
+        with_scopes: bool,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let scopes = with_scopes.then(|| self.render_scopes(cx));
         let clear = self.state.read(cx).search().is_active().then(|| {
             plain_button("clear-search", "Clear", TEXT_SOFT, cx)
@@ -146,7 +150,11 @@ impl Toolbar {
             Some(count) => format!("{} {count}", scope.name()),
             None => scope.name().to_string(),
         };
-        let (fill, ink) = if chosen { (TEXT, BACKGROUND) } else { (BACKGROUND, TEXT_SOFT) };
+        let (fill, ink) = if chosen {
+            (TEXT, BACKGROUND)
+        } else {
+            (BACKGROUND, TEXT_SOFT)
+        };
         filled_button(
             SharedString::from(format!("scope-{}", scope.name())),
             label,
@@ -246,7 +254,13 @@ impl Toolbar {
 
     /// `Leaving out  [no vocal ×]  names with "vocal" left out · songs with vocal rank lower`.
     fn render_leaving_out(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let leaving_out = self.state.read(cx).search().interpretation().leaving_out.clone();
+        let leaving_out = self
+            .state
+            .read(cx)
+            .search()
+            .interpretation()
+            .leaving_out
+            .clone();
         if leaving_out.is_empty() {
             return None;
         }
@@ -380,7 +394,11 @@ fn chip(
     chosen: bool,
     cx: &App,
 ) -> gpui_kit::component::button::Button {
-    let (fill, ink) = if chosen { (TEXT, BACKGROUND) } else { (RAISED, TEXT_SOFT) };
+    let (fill, ink) = if chosen {
+        (TEXT, BACKGROUND)
+    } else {
+        (RAISED, TEXT_SOFT)
+    };
     filled_button(id, name, fill, ink, cx)
         .rounded(px(9.))
         .toggled(chosen)

@@ -1,5 +1,5 @@
-use crate::state::SongName;
 use crate::state::RankingKey;
+use crate::state::SongName;
 use curria::catalog::TrackId;
 use curria::catalog::rewrite_genres::GenreWriteReport;
 use curria::sets::{RankedSong, Set, SetEntry, SetFolder};

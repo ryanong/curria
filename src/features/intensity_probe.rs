@@ -13,7 +13,11 @@ use crate::features::pass::collect_for_probe;
 use crate::features::tempo;
 
 fn curve_of(series: &FrameSeries) -> IntensityCurve {
-    estimate(series, &HarmonicPercussive::of(series), &tempo::estimate(series).onsets)
+    estimate(
+        series,
+        &HarmonicPercussive::of(series),
+        &tempo::estimate(series).onsets,
+    )
 }
 
 /// The same frames as if the track were played `gain` times as loud.
@@ -49,7 +53,8 @@ fn version_one_overall(series: &FrameSeries, onsets: &[usize]) -> f64 {
             let db = 10.0 * (2.0 * mean / (n * n * 0.375)).log10();
             let loudness = ((db + 41.0) / 33.0).clamp(0.0, 1.0);
             let count = onsets.iter().filter(|&&o| o >= start && o < end).count();
-            let busyness = (count as f64 / ((end - start) as f64 * FRAME_SECS) / 10.0).clamp(0.0, 1.0);
+            let busyness =
+                (count as f64 / ((end - start) as f64 * FRAME_SECS) / 10.0).clamp(0.0, 1.0);
             100.0 * (0.5 * loudness + 0.5 * busyness)
         })
         .sum();
@@ -134,7 +139,15 @@ fn reanalyze_library() {
     let plan = analyze.plan(false).unwrap();
     println!("REANALYZE planned {}", plan.tracks.len());
     let report = analyze
-        .run(&plan, default_analyze_jobs(), &crate::infra::progress::NoProgress)
+        .run(
+            &plan,
+            default_analyze_jobs(),
+            &crate::infra::progress::NoProgress,
+        )
         .unwrap();
-    println!("REANALYZE done {} unreadable {}", report.total, report.unreadable.len());
+    println!(
+        "REANALYZE done {} unreadable {}",
+        report.total,
+        report.unreadable.len()
+    );
 }

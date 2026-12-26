@@ -55,11 +55,11 @@ mod tag_standing;
 mod tag_tabs;
 #[cfg(test)]
 mod tag_tabs_tests;
-#[cfg(test)]
-mod tests;
 mod teaching_playlists;
 #[cfg(test)]
 pub(crate) mod test_tracks;
+#[cfg(test)]
+mod tests;
 mod track_list;
 mod track_row;
 mod update_steps;
@@ -78,6 +78,7 @@ pub use import_review::{ImportDecisions, ImportReview, ReviewItem, ReviewStep, U
 pub use job_status::{RunningJob, can_stop, job_name, roughly, time_left_words};
 pub use learning::Learning;
 pub use model_download::{FileState, ModelDownload, ModelFileRow, size};
+pub use names::{NameRow, NamedSong, fit_words, set_length_words};
 pub use navigation::{Area, Navigation};
 pub use new_songs::{Confirmation, NewSongs};
 pub use next_songs::{Ranking, RankingKey};
@@ -86,7 +87,6 @@ pub use player::{Loaded, Player, SongOrder, position_of_click};
 pub use playlists::Playlists;
 pub use review_action::{KeyPress, ReviewAction};
 pub use reviewed_song::{ReviewedSong, Standing};
-pub use names::{NameRow, NamedSong, fit_words, set_length_words};
 pub use search::{Scope, Search};
 pub use search_reasons::{LeftOut, without_unwanted};
 pub use selection::SoundSwitch;
@@ -99,8 +99,8 @@ pub use sources::{HomeFolders, Sources, tilde};
 pub use tag_colours::TagColours;
 pub use tag_draft::{TagDraft, TagStep, TeachWay};
 pub use tag_songs::answer_for;
-pub use tag_tabs::TagTab;
 pub use tag_standing::{NextStep, SongCount, TagStanding, TagStatus};
+pub use tag_tabs::TagTab;
 pub use teaching_playlists::{NewTeacher, Teacher, TeacherChange};
 pub use track_list::{SongFilter, TrackList};
 pub use track_row::{RowTag, SHAPE_PARTS, Suggestion, TrackRow};

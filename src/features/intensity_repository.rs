@@ -6,9 +6,9 @@ use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::HashMap;
 
 use crate::catalog::repository::{AUDIO_SOURCE_COLUMNS, PRESENT_IN_HOME, row_to_audio_source};
-use crate::infra::reanalysis_requests::ANALYSIS_REQUESTED;
 use crate::catalog::{AudioSource, TrackId};
 use crate::features::intensity::{INTENSITY_VERSION, IntensityCurve};
+use crate::infra::reanalysis_requests::ANALYSIS_REQUESTED;
 
 /// Reads and writes intensity curves over a borrowed connection.
 pub struct IntensityRepository<'a> {

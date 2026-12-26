@@ -276,7 +276,8 @@ impl Sidebar {
         &self,
         item: Shelved,
         cx: &mut Context<Self>,
-    ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static + use<> {
+    ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static + use<>
+    {
         let (state, sidebar) = (self.state.clone(), cx.weak_entity());
         move |menu, window, cx| {
             let targets = state.read(cx).move_targets(item);

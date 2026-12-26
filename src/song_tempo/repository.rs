@@ -74,7 +74,10 @@ impl<'a> TempoRepository<'a> {
         let mut tempos = HashMap::new();
         while let Some(row) = rows.next()? {
             let grade: String = row.get(2)?;
-            let tempo = MeasuredTempo { bpm: row.get(1)?, grade: Grade::parse(&grade)? };
+            let tempo = MeasuredTempo {
+                bpm: row.get(1)?,
+                grade: Grade::parse(&grade)?,
+            };
             tempos.insert(row.get(0)?, tempo);
         }
         Ok(tempos)
@@ -94,9 +97,17 @@ impl<'a> TempoRepository<'a> {
     pub fn check(&self) -> Result<Option<TempoCheck>> {
         Ok(self
             .conn
-            .query_row("SELECT songs, agreeing, version FROM tempo_check WHERE id = 1", [], |row| {
-                Ok(TempoCheck { songs: row.get(0)?, agreeing: row.get(1)?, version: row.get(2)? })
-            })
+            .query_row(
+                "SELECT songs, agreeing, version FROM tempo_check WHERE id = 1",
+                [],
+                |row| {
+                    Ok(TempoCheck {
+                        songs: row.get(0)?,
+                        agreeing: row.get(1)?,
+                        version: row.get(2)?,
+                    })
+                },
+            )
             .optional()?)
     }
 

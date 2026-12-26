@@ -73,7 +73,9 @@ mod tests {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, "# my bar\n[readiness]\nmin_examples = 40\n").unwrap();
 
-        ConfigFile::at(&path).set("sound", "output", "Scarlett 2i2").unwrap();
+        ConfigFile::at(&path)
+            .set("sound", "output", "Scarlett 2i2")
+            .unwrap();
 
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("# my bar"));
@@ -85,7 +87,9 @@ mod tests {
     fn setting_a_value_creates_a_missing_file() {
         let path = scratch_path();
 
-        ConfigFile::at(&path).set("readiness", "min_examples", 60).unwrap();
+        ConfigFile::at(&path)
+            .set("readiness", "min_examples", 60)
+            .unwrap();
 
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("[readiness]\nmin_examples = 60"));
@@ -95,9 +99,15 @@ mod tests {
     fn removing_a_value_leaves_the_rest() {
         let path = scratch_path();
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, "[readiness]\nmin_examples = 40\nmin_precision = 60\n").unwrap();
+        std::fs::write(
+            &path,
+            "[readiness]\nmin_examples = 40\nmin_precision = 60\n",
+        )
+        .unwrap();
 
-        ConfigFile::at(&path).remove("readiness", "min_precision").unwrap();
+        ConfigFile::at(&path)
+            .remove("readiness", "min_precision")
+            .unwrap();
 
         let text = std::fs::read_to_string(&path).unwrap();
         assert_eq!(text, "[readiness]\nmin_examples = 40\n");

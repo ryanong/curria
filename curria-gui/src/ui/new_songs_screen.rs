@@ -4,7 +4,8 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, FocusHandle, Focusable as _, FontWeight,
     InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Render,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, prelude::FluentBuilder as _, px, rgb,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div,
+    prelude::FluentBuilder as _, px, rgb,
 };
 
 use crate::keyboard::{KEYED_TAGS, TagKeys};
@@ -177,18 +178,27 @@ impl NewSongsScreen {
             .iter()
             .enumerate()
             .map(|(nth, tag)| {
-                tag_row(nth, tag, numbers.letter(nth), colours[nth], song.answer_for(tag))
-                    .on_click(
-                        cx.listener(move |this, _, _, cx| this.act(ReviewAction::StepTag(nth), cx)),
-                    )
-                    .into_any_element()
+                tag_row(
+                    nth,
+                    tag,
+                    numbers.letter(nth),
+                    colours[nth],
+                    song.answer_for(tag),
+                )
+                .on_click(
+                    cx.listener(move |this, _, _, cx| this.act(ReviewAction::StepTag(nth), cx)),
+                )
+                .into_any_element()
             })
             .collect();
         h_flex()
             .flex_none()
             .flex_wrap()
             .gap(px(6.))
-            .children(rows.into_iter().map(|row| div().flex_1().min_w(px(TAG_ROW_MIN)).child(row)))
+            .children(
+                rows.into_iter()
+                    .map(|row| div().flex_1().min_w(px(TAG_ROW_MIN)).child(row)),
+            )
             .child(
                 div()
                     .flex_1()
@@ -381,11 +391,21 @@ fn tag_row(
         .min_h(px(TAG_ROW_HEIGHT))
         .px(px(12.))
         .rounded(px(10.))
-        .bg(rgb(if answer == Answer::Yes { SELECTED } else { RAISED }))
+        .bg(rgb(if answer == Answer::Yes {
+            SELECTED
+        } else {
+            RAISED
+        }))
         .font_weight(FontWeight::SEMIBOLD)
         .cursor_pointer()
         .children(key.map(|key| key_mark(key.to_string())))
-        .child(div().size(px(8.)).flex_none().rounded_full().bg(rgb(colour)))
+        .child(
+            div()
+                .size(px(8.))
+                .flex_none()
+                .rounded_full()
+                .bg(rgb(colour)),
+        )
         .child(div().min_w_0().truncate().child(tag.to_string()))
         .child(
             div()
@@ -408,7 +428,11 @@ fn key_mark(key: String) -> impl IntoElement {
 }
 
 fn confirm_words(song: &ReviewedSong) -> &'static str {
-    if song.is_settled() { "Next song" } else { "Confirm" }
+    if song.is_settled() {
+        "Next song"
+    } else {
+        "Confirm"
+    }
 }
 
 fn hint(song: &ReviewedSong) -> &'static str {

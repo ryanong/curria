@@ -111,14 +111,16 @@ impl LibraryState {
     pub fn why_found(&self, song: TrackId) -> Option<&Reason> {
         let sounds_are_shown =
             self.navigation.is_open(&Area::Library) && self.search.scope().shows_sounds();
-        self.search
-            .reason_for(song)
-            .filter(|_| sounds_are_shown)
+        self.search.reason_for(song).filter(|_| sounds_are_shown)
     }
 
     /// The open set's songs, in its order.
     pub fn set_order(&self) -> SongOrder {
-        self.set.set().into_iter().flat_map(|set| set.songs()).collect()
+        self.set
+            .set()
+            .into_iter()
+            .flat_map(|set| set.songs())
+            .collect()
     }
 
     /// With a set open there are three lists: the set, and beside it the

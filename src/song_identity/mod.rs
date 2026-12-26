@@ -6,5 +6,5 @@ pub mod pair_copies;
 pub mod repository;
 pub mod same_song;
 
-pub use match_songs::{MatchReport, MatchSongs, UnclearPair};
 pub use clean_hidden_results::CleanHiddenResults;
+pub use match_songs::{MatchReport, MatchSongs, UnclearPair};

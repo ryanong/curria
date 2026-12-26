@@ -5,9 +5,9 @@ use anyhow::Result;
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::catalog::repository::{AUDIO_SOURCE_COLUMNS, PRESENT_IN_HOME, row_to_audio_source};
-use crate::infra::reanalysis_requests::LISTENING_REQUESTED;
 use crate::catalog::{AudioSource, TrackId};
 use crate::embedding::repository::{blob_to_embedding, embedding_to_blob};
+use crate::infra::reanalysis_requests::LISTENING_REQUESTED;
 
 /// One track's MuQ vector and how many windows it averages.
 #[derive(Debug, Clone, PartialEq)]

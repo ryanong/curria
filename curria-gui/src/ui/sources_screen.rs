@@ -336,7 +336,10 @@ impl SourcesScreen {
         if pairs.is_empty() {
             return None;
         }
-        let words = format!("{} may be another version of a song you had", counted(pairs.len(), "new song"));
+        let words = format!(
+            "{} may be another version of a song you had",
+            counted(pairs.len(), "new song")
+        );
         let button = plain_button("unclear-matches", words, TEXT_MUTED, cx)
             .px_0()
             .on_click(cx.listener(|this, _, _, cx| {

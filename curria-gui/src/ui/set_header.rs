@@ -152,19 +152,17 @@ impl Render for SetHeader {
             .relative()
             .flex_none()
             .gap(px(8.))
-            .child(
-                pill("set-undo", "↶ Undo", can_undo, RAISED, TEXT).on_click(
-                    cx.listener(|this, _, _, cx| this.change(cx, LibraryState::undo_set_edit)),
-                ),
-            )
+            .child(pill("set-undo", "↶ Undo", can_undo, RAISED, TEXT).on_click(
+                cx.listener(|this, _, _, cx| this.change(cx, LibraryState::undo_set_edit)),
+            ))
             .child(
                 pill("set-send", send_words, true, ACCENT, ON_ACCENT).on_click(
                     cx.listener(|this, _, _, cx| this.change(cx, LibraryState::send_set)),
                 ),
             )
-            .child(pill("set-menu", "⋯", true, RAISED, TEXT).on_click(cx.listener(
-                |this, _, _, cx| this.change(cx, LibraryState::open_or_close_set_menu),
-            )))
+            .child(pill("set-menu", "⋯", true, RAISED, TEXT).on_click(
+                cx.listener(|this, _, _, cx| this.change(cx, LibraryState::open_or_close_set_menu)),
+            ))
             .when(menu_open, |actions| actions.child(self.render_menu(cx)));
         h_flex()
             .flex_wrap()

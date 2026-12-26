@@ -95,7 +95,10 @@ mod tests {
 
         ReadinessSetting::MinExamples.save(&path, 60.0).unwrap();
 
-        assert_eq!(config::load(&path).unwrap().readiness.min_examples, Some(60));
+        assert_eq!(
+            config::load(&path).unwrap().readiness.min_examples,
+            Some(60)
+        );
     }
 
     #[test]
@@ -112,7 +115,9 @@ mod tests {
     fn refuses_separability_above_one() {
         let path = scratch_path();
 
-        let error = ReadinessSetting::SeparabilityFloor.save(&path, 1.5).unwrap_err();
+        let error = ReadinessSetting::SeparabilityFloor
+            .save(&path, 1.5)
+            .unwrap_err();
 
         assert_eq!(error.to_string(), "must be between 0 and 1");
         assert!(!path.exists());
@@ -139,7 +144,9 @@ mod tests {
         let path = scratch_path();
 
         ReadinessSetting::MinPrecision.save(&path, 100.0).unwrap();
-        ReadinessSetting::SeparabilityFloor.save(&path, 0.0).unwrap();
+        ReadinessSetting::SeparabilityFloor
+            .save(&path, 0.0)
+            .unwrap();
         ReadinessSetting::MinExamples.save(&path, 1.0).unwrap();
     }
 }

@@ -2,7 +2,9 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use curria::catalog::TrackId;
-use curria::{ListedTrack, NameHit, NameSearch, ParsedQuery, SearchOutcome, SearchReport, Unwanted};
+use curria::{
+    ListedTrack, NameHit, NameSearch, ParsedQuery, SearchOutcome, SearchReport, Unwanted,
+};
 
 use super::names::NameIndex;
 use super::search_reasons::{HitFacts, Interpretation, Reason, interpretation, reason};

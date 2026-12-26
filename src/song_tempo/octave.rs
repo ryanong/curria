@@ -40,9 +40,15 @@ impl OctavePair {
         let primary = primary.bpm as f64;
         rest.iter().map(|c| c.bpm as f64).find_map(|other| {
             if is_double(other, primary) {
-                Some(Self { slow: primary, fast: other })
+                Some(Self {
+                    slow: primary,
+                    fast: other,
+                })
             } else if is_double(primary, other) {
-                Some(Self { slow: other, fast: primary })
+                Some(Self {
+                    slow: other,
+                    fast: primary,
+                })
             } else {
                 None
             }
@@ -68,7 +74,11 @@ impl OctavePair {
     pub fn nearer_to(&self, bpm: f64) -> Reading {
         let to_slow = (self.slow.log2() - bpm.log2()).abs();
         let to_fast = (self.fast.log2() - bpm.log2()).abs();
-        if to_slow < to_fast { Reading::Slow } else { Reading::Fast }
+        if to_slow < to_fast {
+            Reading::Slow
+        } else {
+            Reading::Fast
+        }
     }
 
     pub fn bpm(&self, reading: Reading) -> f64 {
@@ -94,26 +104,45 @@ mod tests {
 
     fn candidates(bpms: &[f32]) -> Vec<TempoCandidate> {
         bpms.iter()
-            .map(|&bpm| TempoCandidate { bpm, strength: 1.0, octave_of_primary: None })
+            .map(|&bpm| TempoCandidate {
+                bpm,
+                strength: 1.0,
+                octave_of_primary: None,
+            })
             .collect()
     }
 
     fn pair(slow: f64) -> OctavePair {
-        OctavePair { slow, fast: 2.0 * slow }
+        OctavePair {
+            slow,
+            fast: 2.0 * slow,
+        }
     }
 
     #[test]
     fn pairs_the_strongest_with_its_half() {
         let pair = OctavePair::of(&candidates(&[168.0, 84.0, 112.0]));
 
-        assert_eq!(pair, Some(OctavePair { slow: 84.0, fast: 168.0 }));
+        assert_eq!(
+            pair,
+            Some(OctavePair {
+                slow: 84.0,
+                fast: 168.0
+            })
+        );
     }
 
     #[test]
     fn pairs_the_strongest_with_its_double() {
         let pair = OctavePair::of(&candidates(&[80.0, 160.0]));
 
-        assert_eq!(pair, Some(OctavePair { slow: 80.0, fast: 160.0 }));
+        assert_eq!(
+            pair,
+            Some(OctavePair {
+                slow: 80.0,
+                fast: 160.0
+            })
+        );
     }
 
     #[test]

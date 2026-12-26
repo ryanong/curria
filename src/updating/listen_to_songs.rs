@@ -82,8 +82,14 @@ impl Listener for ListenToSongs<'_> {
         warn_of_upgrade(&embedding, progress);
 
         progress.start(total_work(analysis.total_secs(), embedding.total_secs()));
-        let analyzing = WithinOneBar { progress, work_per_sec: ANALYSIS_WORK_PER_SEC };
-        let embedding_songs = WithinOneBar { progress, work_per_sec: EMBEDDING_WORK_PER_SEC };
+        let analyzing = WithinOneBar {
+            progress,
+            work_per_sec: ANALYSIS_WORK_PER_SEC,
+        };
+        let embedding_songs = WithinOneBar {
+            progress,
+            work_per_sec: EMBEDDING_WORK_PER_SEC,
+        };
         let mut unreadable = Vec::new();
         if !analysis.tracks.is_empty() {
             let report =
@@ -177,7 +183,10 @@ mod tests {
     #[test]
     fn analyzing_every_song_is_a_tenth_of_the_work() {
         let done = WorkDone::default();
-        let analyzing = WithinOneBar { progress: &done, work_per_sec: ANALYSIS_WORK_PER_SEC };
+        let analyzing = WithinOneBar {
+            progress: &done,
+            work_per_sec: ANALYSIS_WORK_PER_SEC,
+        };
 
         analyzing.advance(300);
 
@@ -187,8 +196,14 @@ mod tests {
     #[test]
     fn analyzing_and_embedding_every_song_is_all_of_the_work() {
         let done = WorkDone::default();
-        let analyzing = WithinOneBar { progress: &done, work_per_sec: ANALYSIS_WORK_PER_SEC };
-        let embedding = WithinOneBar { progress: &done, work_per_sec: EMBEDDING_WORK_PER_SEC };
+        let analyzing = WithinOneBar {
+            progress: &done,
+            work_per_sec: ANALYSIS_WORK_PER_SEC,
+        };
+        let embedding = WithinOneBar {
+            progress: &done,
+            work_per_sec: EMBEDDING_WORK_PER_SEC,
+        };
 
         analyzing.advance(300);
         embedding.advance(300);

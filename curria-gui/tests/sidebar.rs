@@ -200,7 +200,12 @@ fn renaming_from_the_menu_types_over_the_name() {
     ui.type_words("Nights");
     ui.press("enter");
 
-    ui.until(|state| state.set_folders().iter().any(|folder| folder.name == "Nights"));
+    ui.until(|state| {
+        state
+            .set_folders()
+            .iter()
+            .any(|folder| folder.name == "Nights")
+    });
 }
 
 // ── Moving ──────────────────────────────────────────────────────────────
@@ -220,8 +225,14 @@ fn a_folder_dragged_onto_one_inside_it_stays() {
     ui.drag(folder_row(gigs), folder_row(year));
     ui.settle();
 
-    assert_eq!(ui.read(|state| state.folder_around(Shelved::Folder(gigs))), None);
-    assert_eq!(ui.read(|state| state.folder_around(Shelved::Folder(year))), Some(gigs));
+    assert_eq!(
+        ui.read(|state| state.folder_around(Shelved::Folder(gigs))),
+        None
+    );
+    assert_eq!(
+        ui.read(|state| state.folder_around(Shelved::Folder(year))),
+        Some(gigs)
+    );
 }
 
 fn a_folder_dragged_onto_the_sets_heading_leaves_every_folder() {

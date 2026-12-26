@@ -68,7 +68,10 @@ impl<'a> MatchSongs<'a> {
 
 type Unclear = (crate::catalog::TrackId, crate::catalog::TrackId);
 
-fn compare(new_tracks: &[PrintedTrack], hidden_tracks: &[PrintedTrack]) -> (Vec<SameSong>, Vec<Unclear>) {
+fn compare(
+    new_tracks: &[PrintedTrack],
+    hidden_tracks: &[PrintedTrack],
+) -> (Vec<SameSong>, Vec<Unclear>) {
     let mut same = Vec::new();
     let mut unclear = Vec::new();
     for new in new_tracks {

@@ -443,10 +443,21 @@ mod tests {
 
     #[test]
     fn fast_ln_is_close_to_ln_across_the_range_a_spectrum_spans() {
-        let worst = [f64::MIN_POSITIVE, 1e-30, 0.001, 0.7, 1.0, 1.5, 2.0, 3.0, 1e6, 1e30]
-            .map(|x| (fast_ln(x) - x.ln()).abs())
-            .into_iter()
-            .fold(0.0, f64::max);
+        let worst = [
+            f64::MIN_POSITIVE,
+            1e-30,
+            0.001,
+            0.7,
+            1.0,
+            1.5,
+            2.0,
+            3.0,
+            1e6,
+            1e30,
+        ]
+        .map(|x| (fast_ln(x) - x.ln()).abs())
+        .into_iter()
+        .fold(0.0, f64::max);
 
         assert!(worst < 2e-5, "worst error {worst}");
     }

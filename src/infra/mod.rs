@@ -7,6 +7,6 @@ pub mod db;
 pub(crate) mod migrations;
 pub mod paths;
 pub mod progress;
-pub(crate) mod reanalysis_requests;
 pub mod readiness_setting;
+pub(crate) mod reanalysis_requests;
 pub(crate) mod schema;

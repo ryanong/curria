@@ -123,7 +123,10 @@ fn a_failed_restore_leaves_the_current_library() {
     let library = open(&scratch.db());
     add_song(&library, "Today");
     std::fs::create_dir_all(scratch.dir.join("backups")).unwrap();
-    let broken = scratch.dir.join("backups").join("library-000000000000001.db");
+    let broken = scratch
+        .dir
+        .join("backups")
+        .join("library-000000000000001.db");
     std::fs::write(&broken, "not a database").unwrap();
     let broken = scratch.backups().list().unwrap().pop().unwrap();
 

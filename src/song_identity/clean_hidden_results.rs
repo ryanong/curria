@@ -14,7 +14,11 @@ fn stale_results() -> [(&'static str, &'static str, i64); 5] {
         ("intensity_curves", "version", features::INTENSITY_VERSION),
         ("embeddings", "analyzer_version", embedding::VERSION),
         ("track_embeddings", "analyzer_version", embedding::VERSION),
-        ("muq_track_embeddings", "muq_version", embedding::MUQ_VERSION),
+        (
+            "muq_track_embeddings",
+            "muq_version",
+            embedding::MUQ_VERSION,
+        ),
     ]
 }
 

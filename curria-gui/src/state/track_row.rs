@@ -1,6 +1,6 @@
 use curria::ListedTrack;
-use curria::song_tempo::ShownTempo;
 use curria::catalog::{Label, TrackId};
+use curria::song_tempo::ShownTempo;
 
 pub const SHAPE_PARTS: usize = curria::features::INTENSITY_PARTS;
 

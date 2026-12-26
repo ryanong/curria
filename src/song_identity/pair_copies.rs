@@ -21,7 +21,9 @@ impl SameSong {
 }
 
 fn file_name(path: &str) -> Option<String> {
-    Path::new(path).file_name().map(|name| name.to_string_lossy().to_lowercase())
+    Path::new(path)
+        .file_name()
+        .map(|name| name.to_string_lossy().to_lowercase())
 }
 
 /// As many pairs as pair up, each track in at most one.
@@ -54,7 +56,10 @@ mod tests {
     }
 
     fn pairs(found: &[SameSong]) -> Vec<(i64, i64)> {
-        pair_copies(found).iter().map(|p| (p.hidden.0, p.new.0)).collect()
+        pair_copies(found)
+            .iter()
+            .map(|p| (p.hidden.0, p.new.0))
+            .collect()
     }
 
     #[test]
@@ -71,7 +76,10 @@ mod tests {
 
     #[test]
     fn one_hidden_copy_takes_one_of_two_new_copies() {
-        let found = [same(1, "/nico/x.m4a", 10, "/music/y.m4a"), same(1, "/nico/x.m4a", 11, "/music/z.m4a")];
+        let found = [
+            same(1, "/nico/x.m4a", 10, "/music/y.m4a"),
+            same(1, "/nico/x.m4a", 11, "/music/z.m4a"),
+        ];
 
         assert_eq!(pairs(&found), vec![(1, 10)]);
     }

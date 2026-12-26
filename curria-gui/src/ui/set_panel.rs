@@ -156,29 +156,31 @@ impl SetPanel {
         let narrow = self.narrow;
         let buttons = sorts(m)
             .into_iter()
-            .filter(move |(column, _, _)| !narrow || !matches!(column, TrackColumn::Shape | TrackColumn::Tempo))
+            .filter(move |(column, _, _)| {
+                !narrow || !matches!(column, TrackColumn::Shape | TrackColumn::Tempo)
+            })
             .map(|(column, name, width)| {
-            let arrow = match sorted {
-                Some(s) if s.column == column && s.descending => " ↓",
-                Some(s) if s.column == column => " ↑",
-                _ => "",
-            };
-            let button = div()
-                .id(SharedString::from(format!("set-sort-{name}")))
-                .min_h(px(28.))
-                .flex()
-                .items_center()
-                .cursor_pointer()
-                .hover(|style| style.text_color(rgb(TEXT)))
-                .child(format!("{name}{arrow}"))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.change(cx, |state| state.sort_set(column))
-                }));
-            match width {
-                Some(width) => button.w(px(width)).flex_none(),
-                None => button.flex_1().min_w_0(),
-            }
-        });
+                let arrow = match sorted {
+                    Some(s) if s.column == column && s.descending => " ↓",
+                    Some(s) if s.column == column => " ↑",
+                    _ => "",
+                };
+                let button = div()
+                    .id(SharedString::from(format!("set-sort-{name}")))
+                    .min_h(px(28.))
+                    .flex()
+                    .items_center()
+                    .cursor_pointer()
+                    .hover(|style| style.text_color(rgb(TEXT)))
+                    .child(format!("{name}{arrow}"))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.change(cx, |state| state.sort_set(column))
+                    }));
+                match width {
+                    Some(width) => button.w(px(width)).flex_none(),
+                    None => button.flex_1().min_w_0(),
+                }
+            });
         h_flex()
             .mt(px(16.))
             .gap(px(m.gap))
@@ -211,7 +213,12 @@ impl SetPanel {
             if landing == Some(Landing::Song(Place::new(index, position))) {
                 songs = songs.child(landing_line());
             }
-            songs = songs.child(self.render_song(Place::new(index, position), first + position, song, cx));
+            songs = songs.child(self.render_song(
+                Place::new(index, position),
+                first + position,
+                song,
+                cx,
+            ));
         }
         let end = Place::new(index, section.songs.len());
         if landing == Some(Landing::Song(end)) {
@@ -394,12 +401,19 @@ impl SetPanel {
                         .gap(px(5.))
                         .text_size(px(m.tag_text))
                         .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                        .child(div().size(px(7.)).flex_none().rounded_full().bg(rgb(tag_colour)))
+                        .child(
+                            div()
+                                .size(px(7.))
+                                .flex_none()
+                                .rounded_full()
+                                .bg(rgb(tag_colour)),
+                        )
                         .child(div().min_w_0().truncate().child(tag)),
                 ),
             )
             .when(!self.narrow, |row| {
-                row.child(self.mini_shape(song, m)).child(column(m.bpm, bpm))
+                row.child(self.mini_shape(song, m))
+                    .child(column(m.bpm, bpm))
             })
             .child(column(m.key, key))
             .child(column(m.time, length))

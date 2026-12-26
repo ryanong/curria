@@ -37,7 +37,10 @@ fn a_set_in_a_folder_in_a_folder_is_there_after_reopening() {
     let gigs = library.set_folders().create("Gigs", None).unwrap();
     let year = library.set_folders().create("2026", Some(gigs)).unwrap();
     let friday = library.create_set("Friday", None).unwrap();
-    library.set_folders().move_set(friday.id, Some(year)).unwrap();
+    library
+        .set_folders()
+        .move_set(friday.id, Some(year))
+        .unwrap();
     drop(library);
 
     let reopened = Library::open_with(&path, Default::default()).unwrap();
@@ -110,7 +113,10 @@ fn a_moved_set_keeps_its_songs() {
     friday.place(song, Place::new(0, 0)).unwrap();
     library.save_set(&friday).unwrap();
 
-    library.set_folders().move_set(friday.id, Some(gigs)).unwrap();
+    library
+        .set_folders()
+        .move_set(friday.id, Some(gigs))
+        .unwrap();
 
     assert_eq!(listed_folder_of(&library, friday.id), Some(gigs));
     assert_eq!(library.sets().open(friday.id).unwrap(), friday);
@@ -143,7 +149,12 @@ fn a_folder_cannot_move_into_a_folder_inside_it() {
     let year = library.set_folders().create("2026", Some(gigs)).unwrap();
     let spring = library.set_folders().create("Spring", Some(year)).unwrap();
 
-    assert!(library.set_folders().move_folder(gigs, Some(spring)).is_err());
+    assert!(
+        library
+            .set_folders()
+            .move_folder(gigs, Some(spring))
+            .is_err()
+    );
     assert_eq!(folder(&library, gigs).parent, None);
 }
 

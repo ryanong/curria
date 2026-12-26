@@ -157,8 +157,15 @@ pub(super) mod tests {
 
     #[test]
     fn folders_come_before_sets_and_sets_stay_oldest_first() {
-        let folders = [folder(1, "Gigs", None, false), folder(2, "Practice", None, false)];
-        let sets = [set(1, "Wave", None), set(2, "Friday", Some(1)), set(3, "Anew", None)];
+        let folders = [
+            folder(1, "Gigs", None, false),
+            folder(2, "Practice", None, false),
+        ];
+        let sets = [
+            set(1, "Wave", None),
+            set(2, "Friday", Some(1)),
+            set(3, "Anew", None),
+        ];
 
         let SidebarView::Everything { sets: rows, .. } = contents(&folders, &sets).view() else {
             panic!("everything expected");
@@ -172,8 +179,15 @@ pub(super) mod tests {
 
     #[test]
     fn an_expanded_folder_is_followed_by_its_contents_indented() {
-        let folders = [folder(2, "2026", Some(1), true), folder(1, "Gigs", None, true)];
-        let sets = [set(1, "Wave", None), set(2, "Friday", Some(2)), set(3, "Party", Some(1))];
+        let folders = [
+            folder(2, "2026", Some(1), true),
+            folder(1, "Gigs", None, true),
+        ];
+        let sets = [
+            set(1, "Wave", None),
+            set(2, "Friday", Some(2)),
+            set(3, "Party", Some(1)),
+        ];
 
         let SidebarView::Everything { sets: rows, .. } = contents(&folders, &sets).view() else {
             panic!("everything expected");
@@ -181,14 +195,27 @@ pub(super) mod tests {
 
         assert_eq!(
             names_and_depths(&rows),
-            [("Gigs", 0), ("2026", 1), ("Friday", 2), ("Party", 1), ("Wave", 0)]
+            [
+                ("Gigs", 0),
+                ("2026", 1),
+                ("Friday", 2),
+                ("Party", 1),
+                ("Wave", 0)
+            ]
         );
     }
 
     #[test]
     fn a_folder_on_its_own_lists_only_what_is_in_it() {
-        let folders = [folder(2, "2026", Some(1), false), folder(1, "Gigs", None, false)];
-        let sets = [set(1, "Wave", None), set(2, "Friday", Some(2)), set(3, "Party", Some(1))];
+        let folders = [
+            folder(2, "2026", Some(1), false),
+            folder(1, "Gigs", None, false),
+        ];
+        let sets = [
+            set(1, "Wave", None),
+            set(2, "Friday", Some(2)),
+            set(3, "Party", Some(1)),
+        ];
         let gigs = Contents {
             open_folder: Some(FolderId(1)),
             ..contents(&folders, &sets)
@@ -221,12 +248,18 @@ pub(super) mod tests {
         };
 
         assert_eq!(names_and_depths(&sets), [("Wave", 0), ("Friday", 0)]);
-        assert_eq!((personal_tags, sound_tags), (vec!["FLOWING".into()], vec!["piano".into()]));
+        assert_eq!(
+            (personal_tags, sound_tags),
+            (vec!["FLOWING".into()], vec!["piano".into()])
+        );
     }
 
     #[test]
     fn a_stored_loop_of_folders_is_drawn_once() {
-        let folders = [folder(1, "Gigs", Some(2), true), folder(2, "2026", Some(1), true)];
+        let folders = [
+            folder(1, "Gigs", Some(2), true),
+            folder(2, "2026", Some(1), true),
+        ];
         let gigs = Contents {
             open_folder: Some(FolderId(1)),
             ..contents(&folders, &[])

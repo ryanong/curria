@@ -1,5 +1,5 @@
-use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_kit::component::Sizable as _;
+use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_kit::{
     App, ElementId, FontWeight, Hsla, IntoElement, ParentElement as _, SharedString, Styled as _,
     div, px, relative, rgb, svg, transparent_black,

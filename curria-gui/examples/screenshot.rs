@@ -26,14 +26,14 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result};
+use curria::UpdateStep;
 use curria::sets::Direction;
 use curria::{Config, DownloadProgress, Library};
-use curria::UpdateStep;
 use curria_gui::state::{Area, Confirming, LibraryState, RunningJob, Scope};
 use curria_gui::ui::MainWindow;
 use curria_gui::workers::{
-    Event, GenreWriteWorker, JobId, JobKind, JobUpdate, JobWorker, ModelDownloadWorker, PlaybackWorker, QueryWorker,
-    UpdateTiming, UpdateWorker,
+    Event, GenreWriteWorker, JobId, JobKind, JobUpdate, JobWorker, ModelDownloadWorker,
+    PlaybackWorker, QueryWorker, UpdateTiming, UpdateWorker,
 };
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{
@@ -311,7 +311,12 @@ fn made_up_update() -> RunningJob {
     let mut job = RunningJob::new(JobId(u64::MAX), JobKind::Update);
     job.record_at(JobUpdate::Step(UpdateStep::Listen), started);
     job.record_at(JobUpdate::Started { total_weight: 100 }, started);
-    job.record_at(JobUpdate::Advanced { completed_weight: 25 }, started);
+    job.record_at(
+        JobUpdate::Advanced {
+            completed_weight: 25,
+        },
+        started,
+    );
     job
 }
 

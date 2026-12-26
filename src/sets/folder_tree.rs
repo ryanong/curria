@@ -23,7 +23,10 @@ impl<'a> FolderTree<'a> {
     }
 
     /// The folders directly in `parent`, or outside any folder.
-    pub fn children(&self, parent: Option<FolderId>) -> impl Iterator<Item = &'a SetFolder> + use<'a> {
+    pub fn children(
+        &self,
+        parent: Option<FolderId>,
+    ) -> impl Iterator<Item = &'a SetFolder> + use<'a> {
         self.folders
             .iter()
             .filter(move |folder| folder.parent == parent)

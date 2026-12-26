@@ -31,12 +31,12 @@ use std::path::Path;
 use crate::features::dynamics::DynamicsCollector;
 use crate::features::fingerprint::{Fingerprint, FingerprintCollector};
 use crate::features::frames::{ANALYSIS_SAMPLE_RATE, FrameCollector, FrameSeries};
+use crate::features::harmonic_percussive::HarmonicPercussive;
 use crate::features::stereo::StereoCollector;
 use crate::features::tempo::Tempo;
 use crate::features::{
     AudioFeatures, IntensityCurve, articulation, intensity, key, spectral, tempo,
 };
-use crate::features::harmonic_percussive::HarmonicPercussive;
 use crate::signal::{StreamResampler, WindowedDecoder};
 
 /// Everything one pass over a file measures.

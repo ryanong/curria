@@ -6,8 +6,8 @@ use std::ops::Range;
 
 use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, App, Context, Entity, IntoElement, ParentElement as _, Render, Styled as _,
-    Window, div, prelude::FluentBuilder as _, px, rgb, uniform_list,
+    AnyElement, App, Context, Entity, IntoElement, ParentElement as _, Render, Styled as _, Window,
+    div, prelude::FluentBuilder as _, px, rgb, uniform_list,
 };
 
 use crate::look::{self, BORDER, TEXT_MUTED};

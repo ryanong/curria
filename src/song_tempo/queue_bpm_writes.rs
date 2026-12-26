@@ -42,7 +42,9 @@ impl<'a> QueueBpmWrites<'a> {
         if !check.as_ref().is_some_and(TempoCheck::allows_writing) {
             return Ok(BpmOffer::NotReliable);
         }
-        Ok(BpmOffer::Ready { songs: self.songs_to_offer()?.len() })
+        Ok(BpmOffer::Ready {
+            songs: self.songs_to_offer()?.len(),
+        })
     }
 
     /// Queue a change for each song on offer, returning how many.
@@ -53,7 +55,11 @@ impl<'a> QueueBpmWrites<'a> {
         let waiting = WaitingChanges::new(self.db);
         let songs = self.songs_to_offer()?;
         for (song, title, bpm) in &songs {
-            waiting.queue(&HomeChange::SetBpm { song: *song, title: title.clone(), bpm: *bpm })?;
+            waiting.queue(&HomeChange::SetBpm {
+                song: *song,
+                title: title.clone(),
+                bpm: *bpm,
+            })?;
         }
         Ok(songs.len())
     }

@@ -50,8 +50,8 @@ pub use catalog::write_to_home::{PlaylistWrite, WriteReport, WriteToHome};
 pub use embedding::ingest_plan::{IngestPlan, MuqTopUpCost, PlannedTrack, UpgradeCost};
 pub use embedding::ingest_tracks::{IngestReport, IngestTracks};
 pub use embedding::model_files::{
-    DownloadProgress, MODEL_CREDITS, ModelCredit, ModelFile, delete_all as delete_model_files, folder as model_files_folder,
-    missing as missing_model_files, size_on_disk as model_files_size,
+    DownloadProgress, MODEL_CREDITS, ModelCredit, ModelFile, delete_all as delete_model_files,
+    folder as model_files_folder, missing as missing_model_files, size_on_disk as model_files_size,
 };
 pub use embedding::muq::MuqModelMissing;
 pub use features::analyze_plan::{AnalyzePlan, PlannedAnalysis};

@@ -76,8 +76,12 @@ pub fn set_length_words(entry: &SetEntry) -> String {
 
 /// `in set · song 3`, `calmer`, `72%`: how a name match sits beside a set.
 pub fn fit_words(song: &NamedSong) -> Vec<String> {
-    let place = song.song_in_set.map(|place| format!("in set · song {place}"));
-    let direction = song.direction.map(|direction| direction.name().to_lowercase());
+    let place = song
+        .song_in_set
+        .map(|place| format!("in set · song {place}"));
+    let direction = song
+        .direction
+        .map(|direction| direction.name().to_lowercase());
     let fit = song.fit.map(|fit| format!("{fit}%"));
     [place, direction, fit].into_iter().flatten().collect()
 }
@@ -185,7 +189,12 @@ mod tests {
             fit: &|_| None,
         };
 
-        let rows = name_rows(&hits, &tracks(Vec::new()), &[entry(7, "Sunday Wave")], Some(&beside));
+        let rows = name_rows(
+            &hits,
+            &tracks(Vec::new()),
+            &[entry(7, "Sunday Wave")],
+            Some(&beside),
+        );
 
         assert!(rows.is_empty());
     }

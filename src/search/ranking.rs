@@ -4,8 +4,8 @@
 use std::collections::{BTreeMap, HashMap};
 
 use crate::catalog::{Track, TrackId};
-use crate::embedding::vectors::cosine_similarity;
 use crate::embedding::repository::TrackChunkEmbedding;
+use crate::embedding::vectors::cosine_similarity;
 use crate::search::SearchResult;
 
 /// How much an unwanted sound counts against a track, relative to the wanted

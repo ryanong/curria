@@ -100,12 +100,10 @@ impl SongRow<'_> {
             .flex()
             .whitespace_nowrap()
             .child(div().min_w_0().truncate().child(artist))
-            .children(likeness.map(|likeness| {
-                div()
-                    .flex_none()
-                    .text_color(rgb(TEXT_SOFT))
-                    .child(likeness)
-            }));
+            .children(
+                likeness
+                    .map(|likeness| div().flex_none().text_color(rgb(TEXT_SOFT)).child(likeness)),
+            );
         two_lines(self.row.title.clone(), under)
     }
 

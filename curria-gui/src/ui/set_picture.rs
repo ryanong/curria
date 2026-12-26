@@ -6,8 +6,8 @@ use std::rc::Rc;
 use curria::catalog::TrackId;
 use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, Entity, FontWeight, IntoElement, ParentElement as _, SharedString, Styled as _, div,
-    prelude::FluentBuilder as _, px, relative, rgb,
+    AnyElement, Entity, FontWeight, IntoElement, ParentElement as _, SharedString, Styled as _,
+    div, prelude::FluentBuilder as _, px, relative, rgb,
 };
 
 use crate::look::{self, OUTLINE, TEXT, TEXT_MUTED};
@@ -98,9 +98,15 @@ impl SetPicture<'_> {
         v_flex()
             .w(relative(share))
             .min_w_0()
-            .child(div().h(px(self.measures.picture_height)).w_full().child(
-                shape.render_unlabelled(SharedString::from(format!("bar-{}", id.0)), Some(on_point)),
-            ))
+            .child(
+                div()
+                    .h(px(self.measures.picture_height))
+                    .w_full()
+                    .child(shape.render_unlabelled(
+                        SharedString::from(format!("bar-{}", id.0)),
+                        Some(on_point),
+                    )),
+            )
             .when(selected, |bar| {
                 bar.child(div().h(px(2.)).w_full().bg(rgb(TEXT)))
             })

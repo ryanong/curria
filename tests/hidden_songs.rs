@@ -18,7 +18,10 @@ fn shown_and_hidden() -> (Library, TrackId, TrackId) {
     let library = Library::in_memory().unwrap();
     let shown = song(&library, "shown");
     let hidden = song(&library, "hidden");
-    library.catalog().mark_absent_except(&[shown].into()).unwrap();
+    library
+        .catalog()
+        .mark_absent_except(&[shown].into())
+        .unwrap();
     (library, shown, hidden)
 }
 
@@ -29,8 +32,14 @@ fn ids<T>(items: Vec<T>, id: impl Fn(&T) -> TrackId) -> Vec<TrackId> {
 #[test]
 fn a_hidden_song_does_not_train() {
     let (library, shown, hidden) = shown_and_hidden();
-    library.labels().assign(shown, "flowing", Fit::new(5).unwrap()).unwrap();
-    library.labels().assign(hidden, "flowing", Fit::new(5).unwrap()).unwrap();
+    library
+        .labels()
+        .assign(shown, "flowing", Fit::new(5).unwrap())
+        .unwrap();
+    library
+        .labels()
+        .assign(hidden, "flowing", Fit::new(5).unwrap())
+        .unwrap();
 
     let training = library.labels().training_set(None).unwrap();
 
@@ -50,7 +59,10 @@ fn a_hidden_song_is_not_classified() {
 fn a_hidden_song_is_not_analyzed() {
     let (library, shown, _hidden) = shown_and_hidden();
 
-    let features = library.features().tracks_needing_features(features::VERSION).unwrap();
+    let features = library
+        .features()
+        .tracks_needing_features(features::VERSION)
+        .unwrap();
     let intensity = library
         .intensity()
         .tracks_needing_intensity(features::INTENSITY_VERSION)
@@ -64,7 +76,10 @@ fn a_hidden_song_is_not_analyzed() {
 fn a_hidden_song_is_not_listened_to() {
     let (library, shown, _hidden) = shown_and_hidden();
 
-    let clap = library.embeddings().tracks_needing_embeddings(embedding::VERSION).unwrap();
+    let clap = library
+        .embeddings()
+        .tracks_needing_embeddings(embedding::VERSION)
+        .unwrap();
     let muq = library
         .muq_embeddings()
         .tracks_needing_embeddings(embedding::MUQ_VERSION)
@@ -78,7 +93,11 @@ fn intensity_version(library: &Library, song: TrackId) -> Option<i64> {
     library
         .db()
         .conn()
-        .query_row("SELECT version FROM intensity_curves WHERE track_id = ?1", [song], |r| r.get(0))
+        .query_row(
+            "SELECT version FROM intensity_curves WHERE track_id = ?1",
+            [song],
+            |r| r.get(0),
+        )
         .ok()
 }
 
@@ -96,7 +115,10 @@ fn give_intensity(library: &Library, song: TrackId, version: i64) {
 #[test]
 fn a_hidden_song_loses_old_results_but_keeps_its_tags() {
     let (library, _shown, hidden) = shown_and_hidden();
-    library.labels().assign(hidden, "flowing", Fit::new(5).unwrap()).unwrap();
+    library
+        .labels()
+        .assign(hidden, "flowing", Fit::new(5).unwrap())
+        .unwrap();
     give_intensity(&library, hidden, features::INTENSITY_VERSION - 1);
 
     library.clean_hidden_results().run().unwrap();
@@ -112,7 +134,10 @@ fn a_hidden_song_keeps_current_results() {
 
     library.clean_hidden_results().run().unwrap();
 
-    assert_eq!(intensity_version(&library, hidden), Some(features::INTENSITY_VERSION));
+    assert_eq!(
+        intensity_version(&library, hidden),
+        Some(features::INTENSITY_VERSION)
+    );
 }
 
 #[test]
@@ -122,5 +147,8 @@ fn a_shown_song_keeps_old_results() {
 
     library.clean_hidden_results().run().unwrap();
 
-    assert_eq!(intensity_version(&library, shown), Some(features::INTENSITY_VERSION - 1));
+    assert_eq!(
+        intensity_version(&library, shown),
+        Some(features::INTENSITY_VERSION - 1)
+    );
 }

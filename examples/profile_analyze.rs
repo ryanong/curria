@@ -14,7 +14,9 @@ use curria::infra::progress::NoProgress;
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().collect();
     let limit: usize = args.get(2).map_or(Ok(12), |a| a.parse())?;
-    let jobs: usize = args.get(3).map_or(Ok(default_analyze_jobs()), |a| a.parse())?;
+    let jobs: usize = args
+        .get(3)
+        .map_or(Ok(default_analyze_jobs()), |a| a.parse())?;
     let library = Library::open_with(Path::new(&args[1]), Default::default())?;
     let analyze = AnalyzeTracks::new(library.db());
     let mut plan = analyze.plan(true)?;
@@ -26,7 +28,12 @@ fn main() -> Result<()> {
     let wall = started.elapsed().as_secs_f64();
     println!(
         "{} tracks, {:.1} min audio, {} jobs: {:.2}s wall, {:.2}s/track, {:.0}x realtime",
-        report.succeeded, audio_min, jobs, wall, wall / report.succeeded.max(1) as f64, audio_min * 60.0 / wall
+        report.succeeded,
+        audio_min,
+        jobs,
+        wall,
+        wall / report.succeeded.max(1) as f64,
+        audio_min * 60.0 / wall
     );
     Ok(())
 }

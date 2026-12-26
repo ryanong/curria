@@ -31,7 +31,11 @@ impl SongPrint {
         if (self.duration_secs - other.duration_secs).abs() > LENGTH_TOLERANCE_SECS {
             return Verdict::Different;
         }
-        if !self.fingerprint.compare(&other.fingerprint).is_same_recording() {
+        if !self
+            .fingerprint
+            .compare(&other.fingerprint)
+            .is_same_recording()
+        {
             return Verdict::Different;
         }
         if cosine_similarity(&self.clap, &other.clap) < SAME_SOUND {
@@ -47,7 +51,9 @@ mod tests {
     use crate::features::analyze_file;
 
     fn print_of(fixture: &str, duration_secs: f64, clap: [f32; 2]) -> SongPrint {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(fixture);
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures")
+            .join(fixture);
         SongPrint {
             fingerprint: analyze_file(&path).unwrap().fingerprint,
             duration_secs,

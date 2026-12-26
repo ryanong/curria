@@ -35,7 +35,10 @@ impl LibraryFiles {
     /// `~/.curria/backups/library` for the usual library.
     pub fn beside(db: &Path) -> Self {
         let folder = db.parent().unwrap_or(Path::new("."));
-        Self::new(db, LibraryBackups::in_dir(&folder.join("backups").join("library")))
+        Self::new(
+            db,
+            LibraryBackups::in_dir(&folder.join("backups").join("library")),
+        )
     }
 
     pub fn backups(&self) -> &LibraryBackups {
@@ -59,7 +62,11 @@ impl LibraryFiles {
     /// an older Curria is brought up to date; one from a newer Curria is
     /// refused. A failure before the copy leaves the library as it was.
     pub fn restore(&self, backup: &Backup) -> Result<Backup> {
-        ensure!(backup.path.exists(), "The backup {} is gone", backup.path.display());
+        ensure!(
+            backup.path.exists(),
+            "The backup {} is gone",
+            backup.path.display()
+        );
         let safety = self.back_up_current()?;
         let incoming = self.with_suffix(".restoring");
         let copied = std::fs::copy(&backup.path, &incoming)
@@ -94,7 +101,10 @@ impl LibraryFiles {
         let copy = Copy::new(&source, &mut library)?;
         let waiting_since = Instant::now();
         loop {
-            match copy.step(ALL_PAGES).context("Failed to copy into the library")? {
+            match copy
+                .step(ALL_PAGES)
+                .context("Failed to copy into the library")?
+            {
                 StepResult::Done => return Ok(()),
                 _ if waiting_since.elapsed() > WAIT_FOR_WRITERS => {
                     bail!("The library stayed busy, so nothing was copied into it")

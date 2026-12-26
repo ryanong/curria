@@ -381,7 +381,10 @@ mod tests {
         let library = Library::in_memory().unwrap();
         let shown = add_track(&library, "shown", &[[1.0, 0.0, 0.0, 0.0]]);
         add_track(&library, "hidden", &[[1.0, 0.0, 0.0, 0.0]]);
-        library.catalog().mark_absent_except(&[shown].into()).unwrap();
+        library
+            .catalog()
+            .mark_absent_except(&[shown].into())
+            .unwrap();
 
         assert_eq!(ids(search(&library, "piano")), vec![shown]);
     }

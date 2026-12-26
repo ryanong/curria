@@ -30,9 +30,13 @@ pub enum Confirming {
     DeleteLibrary,
     DeleteModels,
     /// Measure every one of the library's songs again.
-    AnalyzeAgain { songs: usize },
+    AnalyzeAgain {
+        songs: usize,
+    },
     /// Run both listening models on every one of the library's songs again.
-    ListenAgain { songs: usize },
+    ListenAgain {
+        songs: usize,
+    },
 }
 
 /// Rough cost of measuring one song again: 1,011 songs took 107 s on a

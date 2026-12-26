@@ -21,10 +21,18 @@ fn add_song(library: &Library, path: &str, file_bpm: Option<f64>, sound: [f32; 2
         .unwrap();
     let mut embedding = vec![0.0; 512];
     embedding[..2].copy_from_slice(&sound);
-    let chunk = ChunkEmbedding { chunk_index: 0, offset_secs: 0.0, embedding };
+    let chunk = ChunkEmbedding {
+        chunk_index: 0,
+        offset_secs: 0.0,
+        embedding,
+    };
     library
         .embeddings()
-        .write(track, &TrackEmbedding::from_chunks(vec![chunk]), EMBEDDING_VERSION)
+        .write(
+            track,
+            &TrackEmbedding::from_chunks(vec![chunk]),
+            EMBEDDING_VERSION,
+        )
         .unwrap();
     track
 }
@@ -33,11 +41,18 @@ fn add_song(library: &Library, path: &str, file_bpm: Option<f64>, sound: [f32; 2
 fn analyze_as_168_or_84(library: &Library, track: TrackId) {
     let mut features: AudioFeatures = serde_json::from_str(FEATURES).unwrap();
     features.tempo_candidates = [168.0, 84.0]
-        .map(|bpm| TempoCandidate { bpm, strength: 1.0, octave_of_primary: None })
+        .map(|bpm| TempoCandidate {
+            bpm,
+            strength: 1.0,
+            octave_of_primary: None,
+        })
         .to_vec();
     features.beat_confidence = 0.5;
     features.onset_rate = 3.0;
-    library.features().upsert(track, &features, features::VERSION).unwrap();
+    library
+        .features()
+        .upsert(track, &features, features::VERSION)
+        .unwrap();
 }
 
 fn measured(library: &Library, track: TrackId) -> MeasuredTempo {
@@ -67,7 +82,13 @@ fn a_file_bpm_votes() {
 
     library.measure_tempo().run().unwrap();
 
-    assert_eq!(measured(&library, song), MeasuredTempo { bpm: Some(84.0), grade: Grade::Sure });
+    assert_eq!(
+        measured(&library, song),
+        MeasuredTempo {
+            bpm: Some(84.0),
+            grade: Grade::Sure
+        }
+    );
 }
 
 #[test]
@@ -107,11 +128,17 @@ mod writing {
     use curria::song_tempo::{BpmOffer, Grade, MeasuredTempo, TEMPO_VERSION, TempoCheck};
     use curria::{HomeChange, HomeLocation, HomePlaylistId, HomeTrackId, Library, WriteReadiness};
 
-    const PASSED: TempoCheck = TempoCheck { songs: 100, agreeing: 99, version: TEMPO_VERSION };
+    const PASSED: TempoCheck = TempoCheck {
+        songs: 100,
+        agreeing: 99,
+        version: TEMPO_VERSION,
+    };
 
     fn library_at_music() -> Library {
         let library = Library::in_memory().unwrap();
-        let home = HomeLocation::AppleMusic { backup_dir: PathBuf::from("/tmp/unused") };
+        let home = HomeLocation::AppleMusic {
+            backup_dir: PathBuf::from("/tmp/unused"),
+        };
         library.homes().set_home(&home).unwrap();
         library
     }
@@ -129,9 +156,20 @@ mod writing {
     fn measured_as(library: &Library, tempos: &[(TrackId, f64, Grade)]) {
         let tempos: Vec<_> = tempos
             .iter()
-            .map(|&(song, bpm, grade)| (song, MeasuredTempo { bpm: Some(bpm), grade }))
+            .map(|&(song, bpm, grade)| {
+                (
+                    song,
+                    MeasuredTempo {
+                        bpm: Some(bpm),
+                        grade,
+                    },
+                )
+            })
             .collect();
-        library.tempos().replace_all(&tempos, TEMPO_VERSION).unwrap();
+        library
+            .tempos()
+            .replace_all(&tempos, TEMPO_VERSION)
+            .unwrap();
     }
 
     fn waiting_bpms(library: &Library) -> Vec<(TrackId, u32)> {
@@ -153,7 +191,14 @@ mod writing {
         let sure = music_song(&library, "sure", None);
         let estimate = music_song(&library, "estimate", None);
         let tagged = music_song(&library, "tagged", Some(120.0));
-        measured_as(&library, &[(sure, 84.2, Grade::Sure), (estimate, 76.0, Grade::Estimate), (tagged, 60.0, Grade::Sure)]);
+        measured_as(
+            &library,
+            &[
+                (sure, 84.2, Grade::Sure),
+                (estimate, 76.0, Grade::Estimate),
+                (tagged, 60.0, Grade::Sure),
+            ],
+        );
         library.tempos().save_check(PASSED).unwrap();
 
         library.queue_bpm_writes().run().unwrap();
@@ -166,8 +211,14 @@ mod writing {
         let library = library_at_music();
         let in_music = music_song(&library, "in-music", None);
         let hidden = music_song(&library, "hidden", None);
-        library.catalog().mark_absent_except(&[in_music].into()).unwrap();
-        measured_as(&library, &[(in_music, 84.0, Grade::Sure), (hidden, 90.0, Grade::Sure)]);
+        library
+            .catalog()
+            .mark_absent_except(&[in_music].into())
+            .unwrap();
+        measured_as(
+            &library,
+            &[(in_music, 84.0, Grade::Sure), (hidden, 90.0, Grade::Sure)],
+        );
         library.tempos().save_check(PASSED).unwrap();
 
         library.queue_bpm_writes().run().unwrap();
@@ -191,10 +242,17 @@ mod writing {
     #[test]
     fn a_failed_check_offers_nothing() {
         let library = library_at_music();
-        let failed = TempoCheck { songs: 100, agreeing: 90, version: TEMPO_VERSION };
+        let failed = TempoCheck {
+            songs: 100,
+            agreeing: 90,
+            version: TEMPO_VERSION,
+        };
         library.tempos().save_check(failed).unwrap();
 
-        assert_eq!(library.queue_bpm_writes().offer().unwrap(), BpmOffer::NotReliable);
+        assert_eq!(
+            library.queue_bpm_writes().offer().unwrap(),
+            BpmOffer::NotReliable
+        );
     }
 
     #[test]
@@ -207,7 +265,10 @@ mod writing {
         library.homes().set_home(&home).unwrap();
         library.tempos().save_check(PASSED).unwrap();
 
-        assert_eq!(library.queue_bpm_writes().offer().unwrap(), BpmOffer::HomeCannot);
+        assert_eq!(
+            library.queue_bpm_writes().offer().unwrap(),
+            BpmOffer::HomeCannot
+        );
     }
 
     /// A home holding one track, `train`, with this BPM, that records BPM writes.
@@ -218,9 +279,16 @@ mod writing {
 
     impl HomeLibrary for OneSongHome {
         fn read(&self) -> Result<HomeSnapshot> {
-            let metadata = TrackMetadata { path: "/music/train.m4a".into(), bpm: self.bpm, ..Default::default() };
+            let metadata = TrackMetadata {
+                path: "/music/train.m4a".into(),
+                bpm: self.bpm,
+                ..Default::default()
+            };
             Ok(HomeSnapshot {
-                tracks: vec![HomeTrack { id: HomeTrackId("train".into()), metadata }],
+                tracks: vec![HomeTrack {
+                    id: HomeTrackId("train".into()),
+                    metadata,
+                }],
                 playlists: vec![],
                 skipped: vec![],
             })
@@ -234,7 +302,11 @@ mod writing {
         fn add_to_playlist(&mut self, _: &HomePlaylistId, _: &HomeTrackId) -> Result<()> {
             bail!("not used")
         }
-        fn create_playlist(&mut self, _: Option<&HomePlaylistId>, _: &str) -> Result<HomePlaylistId> {
+        fn create_playlist(
+            &mut self,
+            _: Option<&HomePlaylistId>,
+            _: &str,
+        ) -> Result<HomePlaylistId> {
             bail!("not used")
         }
         fn create_folder(&mut self, _: Option<&HomePlaylistId>, _: &str) -> Result<HomePlaylistId> {
@@ -248,7 +320,11 @@ mod writing {
 
     fn queue_84_for_train(library: &Library) -> (TrackId, curria::ChangeId) {
         let train = music_song(library, "train", None);
-        let change = HomeChange::SetBpm { song: train, title: "train".into(), bpm: 84 };
+        let change = HomeChange::SetBpm {
+            song: train,
+            title: "train".into(),
+            bpm: 84,
+        };
         (train, library.waiting_changes().queue(&change).unwrap())
     }
 
@@ -256,16 +332,33 @@ mod writing {
     fn an_approved_bpm_is_written_and_remembered() {
         let library = library_at_music();
         let (train, change) = queue_84_for_train(&library);
-        let mut home = OneSongHome { bpm: None, written: RefCell::new(vec![]) };
+        let mut home = OneSongHome {
+            bpm: None,
+            written: RefCell::new(vec![]),
+        };
 
-        library.approve_changes().write_to(&mut home, &[change]).unwrap();
+        library
+            .approve_changes()
+            .write_to(&mut home, &[change])
+            .unwrap();
 
         assert_eq!(*home.written.borrow(), vec![84]);
-        assert!(library.tempos().voters().unwrap().iter().all(|voter| voter.track_id != train));
+        assert!(
+            library
+                .tempos()
+                .voters()
+                .unwrap()
+                .iter()
+                .all(|voter| voter.track_id != train)
+        );
         let written: Option<f64> = library
             .db()
             .conn()
-            .query_row("SELECT bpm FROM written_bpms WHERE track_id = ?1", [train.0], |row| row.get(0))
+            .query_row(
+                "SELECT bpm FROM written_bpms WHERE track_id = ?1",
+                [train.0],
+                |row| row.get(0),
+            )
             .ok();
         assert_eq!(written, Some(84.0));
     }
@@ -274,11 +367,23 @@ mod writing {
     fn a_song_that_gained_a_bpm_is_left_alone_and_reported() {
         let library = library_at_music();
         let (_, change) = queue_84_for_train(&library);
-        let mut home = OneSongHome { bpm: Some(85.0), written: RefCell::new(vec![]) };
+        let mut home = OneSongHome {
+            bpm: Some(85.0),
+            written: RefCell::new(vec![]),
+        };
 
-        let report = library.approve_changes().write_to(&mut home, &[change]).unwrap();
+        let report = library
+            .approve_changes()
+            .write_to(&mut home, &[change])
+            .unwrap();
 
         assert!(home.written.borrow().is_empty());
-        assert!(report.kept[0].problem.as_deref().unwrap().contains("85 BPM"));
+        assert!(
+            report.kept[0]
+                .problem
+                .as_deref()
+                .unwrap()
+                .contains("85 BPM")
+        );
     }
 }

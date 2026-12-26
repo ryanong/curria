@@ -74,9 +74,14 @@ impl<'a> MeasureTempo<'a> {
 /// chosen without its own vote, so this is a leave-one-out check.
 fn check_against_files(measured: &[(TrackId, MeasuredTempo)], voters: &[Voter]) -> TempoCheck {
     let file_bpms: HashMap<_, _> = voters.iter().map(|v| (v.track_id, v.file_bpm)).collect();
-    let mut check = TempoCheck { songs: 0, agreeing: 0, version: TEMPO_VERSION };
+    let mut check = TempoCheck {
+        songs: 0,
+        agreeing: 0,
+        version: TEMPO_VERSION,
+    };
     for (track_id, tempo) in measured {
-        let (Some(file_bpm), Grade::Sure, Some(bpm)) = (file_bpms.get(track_id), tempo.grade, tempo.bpm)
+        let (Some(file_bpm), Grade::Sure, Some(bpm)) =
+            (file_bpms.get(track_id), tempo.grade, tempo.bpm)
         else {
             continue;
         };
@@ -94,28 +99,44 @@ mod tests {
 
     #[test]
     fn agreement_below_95_percent_does_not_allow_writing() {
-        let check = TempoCheck { songs: 100, agreeing: 94, version: TEMPO_VERSION };
+        let check = TempoCheck {
+            songs: 100,
+            agreeing: 94,
+            version: TEMPO_VERSION,
+        };
 
         assert!(!check.allows_writing());
     }
 
     #[test]
     fn agreement_at_95_percent_allows_writing() {
-        let check = TempoCheck { songs: 100, agreeing: 95, version: TEMPO_VERSION };
+        let check = TempoCheck {
+            songs: 100,
+            agreeing: 95,
+            version: TEMPO_VERSION,
+        };
 
         assert!(check.allows_writing());
     }
 
     #[test]
     fn a_check_from_an_older_version_does_not_allow_writing() {
-        let check = TempoCheck { songs: 100, agreeing: 100, version: TEMPO_VERSION - 1 };
+        let check = TempoCheck {
+            songs: 100,
+            agreeing: 100,
+            version: TEMPO_VERSION - 1,
+        };
 
         assert!(!check.allows_writing());
     }
 
     #[test]
     fn no_songs_checked_does_not_allow_writing() {
-        let check = TempoCheck { songs: 0, agreeing: 0, version: TEMPO_VERSION };
+        let check = TempoCheck {
+            songs: 0,
+            agreeing: 0,
+            version: TEMPO_VERSION,
+        };
 
         assert!(!check.allows_writing());
     }

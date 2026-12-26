@@ -15,6 +15,6 @@ pub mod shown_tempo;
 
 pub use grade::{BeatMeasurements, Grade, MeasuredTempo};
 pub use measure_tempo::{MeasureTempo, TEMPO_VERSION};
+pub use queue_bpm_writes::{BpmOffer, QueueBpmWrites};
 pub use repository::{TempoCheck, TempoRepository};
 pub use shown_tempo::ShownTempo;
-pub use queue_bpm_writes::{BpmOffer, QueueBpmWrites};

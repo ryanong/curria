@@ -31,7 +31,10 @@ const ICONS: &[(&str, &[u8])] = &[
     (SOUND, include_bytes!("../../assets/icons/sound.svg")),
     (SET, include_bytes!("../../assets/icons/set.svg")),
     (DOWNLOAD, include_bytes!("../../assets/icons/download.svg")),
-    (NEW_FOLDER, include_bytes!("../../assets/icons/new_folder.svg")),
+    (
+        NEW_FOLDER,
+        include_bytes!("../../assets/icons/new_folder.svg"),
+    ),
 ];
 
 /// The app's own icons, and the toolkit's for everything else.

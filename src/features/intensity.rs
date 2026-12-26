@@ -117,7 +117,11 @@ mod tests {
         let mut collector = FrameCollector::new();
         collector.push(samples);
         let series = collector.finish();
-        estimate(&series, &HarmonicPercussive::of(&series), &tempo::estimate(&series).onsets)
+        estimate(
+            &series,
+            &HarmonicPercussive::of(&series),
+            &tempo::estimate(&series).onsets,
+        )
     }
 
     #[test]
@@ -176,9 +180,8 @@ mod tests {
     #[test]
     fn held_notes_score_below_drums_at_the_same_level() {
         let drums = drums(60.0);
-        let rms = (drums.iter().map(|s| (*s as f64).powi(2)).sum::<f64>()
-            / drums.len() as f64)
-            .sqrt();
+        let rms =
+            (drums.iter().map(|s| (*s as f64).powi(2)).sum::<f64>() / drums.len() as f64).sqrt();
         let held = tone(rms * 2f64.sqrt(), 60.0);
 
         let (held, drums) = (curve_of(&held), curve_of(&drums));

@@ -22,7 +22,11 @@ impl Backup {
     /// The backup at `path`, or `None` when the file is not a backup.
     pub(super) fn read(path: &Path) -> Option<Self> {
         let name = path.file_name()?.to_str()?;
-        let millis: u64 = name.strip_prefix(PREFIX)?.strip_suffix(EXTENSION)?.parse().ok()?;
+        let millis: u64 = name
+            .strip_prefix(PREFIX)?
+            .strip_suffix(EXTENSION)?
+            .parse()
+            .ok()?;
         Some(Self {
             path: path.to_path_buf(),
             made_at: UNIX_EPOCH + Duration::from_millis(millis),
