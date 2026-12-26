@@ -218,7 +218,7 @@ impl Library {
         RewriteGenres::new(&self.db)
     }
 
-    /// The genres and playlists waiting to become tags, journeys or ignored.
+    /// The genres and playlists waiting to become tags, sets or ignored.
     pub fn import_review(&self) -> ImportReview<'_> {
         ImportReview::new(&self.db)
     }

@@ -1,5 +1,5 @@
 //! The pre-filled guess for a playlist on import review: a crate of songs
-//! that share a feel becomes a tag, a set played in order becomes a journey.
+//! that share a feel becomes a tag, one played in order becomes a set.
 
 use crate::catalog::playlist_reviews::PlaylistChoice;
 
@@ -19,12 +19,12 @@ pub fn guess(facts: &PlaylistFacts) -> PlaylistChoice {
         return PlaylistChoice::Tag;
     }
     if holds_a_date(facts.name) || facts.folder.is_some_and(is_set_folder) {
-        return PlaylistChoice::Journey;
+        return PlaylistChoice::Set;
     }
     if facts.songs > CRATE_SIZE {
         return PlaylistChoice::Tag;
     }
-    PlaylistChoice::Journey
+    PlaylistChoice::Set
 }
 
 /// A year on its own (`2025`), or day, month and year (`02.11.25`).
@@ -72,20 +72,20 @@ mod tests {
     }
 
     #[test]
-    fn a_dated_playlist_is_a_journey() {
+    fn a_dated_playlist_is_a_set() {
         assert_eq!(
             guess(&plain("2025-11-02 Sunday Wave", 70)),
-            PlaylistChoice::Journey
+            PlaylistChoice::Set
         );
     }
 
     #[test]
     fn a_short_numeric_date_is_a_date() {
-        assert_eq!(guess(&plain("Wave 02.11.25", 70)), PlaylistChoice::Journey);
+        assert_eq!(guess(&plain("Wave 02.11.25", 70)), PlaylistChoice::Set);
     }
 
     #[test]
-    fn a_playlist_in_a_sets_folder_is_a_journey() {
+    fn a_playlist_in_a_sets_folder_is_a_set() {
         let facts = PlaylistFacts {
             smart: false,
             name: "Sunday Wave",
@@ -93,7 +93,7 @@ mod tests {
             songs: 120,
         };
 
-        assert_eq!(guess(&facts), PlaylistChoice::Journey);
+        assert_eq!(guess(&facts), PlaylistChoice::Set);
     }
 
     #[test]
@@ -102,8 +102,8 @@ mod tests {
     }
 
     #[test]
-    fn a_small_plain_playlist_is_a_journey() {
-        assert_eq!(guess(&plain("Afro", 45)), PlaylistChoice::Journey);
+    fn a_small_plain_playlist_is_a_set() {
+        assert_eq!(guess(&plain("Afro", 45)), PlaylistChoice::Set);
     }
 
     #[test]

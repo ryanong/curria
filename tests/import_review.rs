@@ -1,4 +1,4 @@
-//! Turning the genres and playlists a DJ already keeps into tags, journeys
+//! Turning the genres and playlists a DJ already keeps into tags, sets
 //! or ignored items after a sync.
 
 // Its homes are folders of playlist files.
@@ -153,8 +153,8 @@ fn a_genre_and_a_playlist_with_the_same_name_become_one_tag() {
 }
 
 #[test]
-fn a_playlist_chosen_as_a_journey_becomes_a_journey_in_order() {
-    let root = home_root("journey");
+fn a_playlist_chosen_as_a_set_becomes_a_set_in_order() {
+    let root = home_root("set");
     write_file(&root.join("Music/a.mp3"), "");
     write_file(&root.join("Music/b.mp3"), "");
     write_file(
@@ -166,15 +166,15 @@ fn a_playlist_chosen_as_a_journey_becomes_a_journey_in_order() {
 
     library
         .import_review()
-        .choose_playlist(&playlist, PlaylistChoice::Journey)
+        .choose_playlist(&playlist, PlaylistChoice::Set)
         .unwrap();
 
     let entry = &library.sets().list().unwrap()[0];
-    let journey = library.sets().open(entry.id).unwrap();
-    assert_eq!(journey.name, "Sunday Wave");
-    assert_eq!(journey.sections().len(), 1);
+    let set = library.sets().open(entry.id).unwrap();
+    assert_eq!(set.name, "Sunday Wave");
+    assert_eq!(set.sections().len(), 1);
     assert_eq!(
-        journey.songs().collect::<Vec<_>>(),
+        set.songs().collect::<Vec<_>>(),
         [song(&library, "b.mp3"), song(&library, "a.mp3")]
     );
 }
@@ -216,7 +216,7 @@ fn a_reviewed_library_keeps_its_genres_and_labels_through_a_tag_an_undo_and_a_sy
     review.ignore_genre("House").unwrap();
     review.ignore_genre("Electronic").unwrap();
     review
-        .choose_playlist(&HomePlaylistId("Calm.m3u8".into()), PlaylistChoice::Journey)
+        .choose_playlist(&HomePlaylistId("Calm.m3u8".into()), PlaylistChoice::Set)
         .unwrap();
     library.rewrite_genres().run_queued().unwrap();
     let c = song(&library, "c.mp3");

@@ -14,7 +14,7 @@ use curria_gui::workers::Event;
 use support::{TAG, library_of, open, state_on};
 
 /// The folder Gigs, holding 2026, which holds the set Friday; and the set My
-/// journey outside any folder.
+/// set outside any folder.
 struct App {
     state: LibraryState,
     events: flume::Receiver<Event>,
@@ -22,7 +22,7 @@ struct App {
     gigs: FolderId,
     year: FolderId,
     friday: SetId,
-    journey: SetId,
+    loose_set: SetId,
 }
 
 impl App {
@@ -32,7 +32,7 @@ impl App {
         let gigs = library.set_folders().create("Gigs", None).unwrap();
         let year = library.set_folders().create("2026", Some(gigs)).unwrap();
         let friday = library.create_set("Friday", Some(year)).unwrap().id;
-        let journey = library.create_set("My journey", None).unwrap().id;
+        let loose_set = library.create_set("My set", None).unwrap().id;
         let (state, events) = state_on(&path);
         let mut app = Self {
             state,
@@ -41,7 +41,7 @@ impl App {
             gigs,
             year,
             friday,
-            journey,
+            loose_set,
         };
         app.state.refresh_tracks();
         app.state.open_latest_set();
@@ -95,18 +95,18 @@ impl App {
 fn the_app_starts_on_the_whole_sidebar() {
     let app = App::new("start");
 
-    assert_eq!(app.listed(), ["Gigs", "My journey"]);
+    assert_eq!(app.listed(), ["Gigs", "My set"]);
 }
 
 #[test]
 fn opening_a_folder_leaves_the_open_screen() {
     let mut app = App::new("open");
-    app.state.open_area(Area::Set(app.journey));
+    app.state.open_area(Area::Set(app.loose_set));
 
     app.state.open_folder(app.gigs);
 
     assert_eq!(app.listed(), ["2026"]);
-    assert_eq!(app.state.navigation().current(), &Area::Set(app.journey));
+    assert_eq!(app.state.navigation().current(), &Area::Set(app.loose_set));
 }
 
 #[test]
@@ -119,7 +119,7 @@ fn back_goes_up_one_folder_then_to_the_whole_sidebar() {
     assert_eq!(app.listed(), ["2026"]);
 
     app.state.leave_folder();
-    assert_eq!(app.listed(), ["Gigs", "My journey"]);
+    assert_eq!(app.listed(), ["Gigs", "My set"]);
 }
 
 #[test]
@@ -127,7 +127,7 @@ fn an_expanded_folder_is_still_expanded_when_the_app_is_reopened() {
     let mut app = App::new("expand");
 
     app.state.expand_or_fold(app.gigs);
-    assert_eq!(app.listed(), ["Gigs", "2026", "My journey"]);
+    assert_eq!(app.listed(), ["Gigs", "2026", "My set"]);
     app.until_arranged();
 
     let stored = open(&app.path).set_folders().list().unwrap();
@@ -156,7 +156,7 @@ fn a_renamed_folder_is_listed_by_its_new_name() {
     app.state.rename_folder(app.gigs, "Nights");
     app.until_arranged();
 
-    assert_eq!(app.listed(), ["Nights", "My journey"]);
+    assert_eq!(app.listed(), ["Nights", "My set"]);
 }
 
 #[test]
@@ -203,7 +203,7 @@ fn a_new_set_is_outside_any_folder_when_none_is_shown() {
     app.state.create_set();
     app.until(|state| state.set_entries().len() == 3);
 
-    assert_eq!(app.listed(), ["Gigs", "My journey", "New set"]);
+    assert_eq!(app.listed(), ["Gigs", "My set", "New set"]);
 }
 
 // ── Moving ──────────────────────────────────────────────────────────────
@@ -212,10 +212,10 @@ fn a_new_set_is_outside_any_folder_when_none_is_shown() {
 fn a_set_moves_into_a_folder() {
     let mut app = App::new("move-set");
 
-    app.state.move_in_sidebar(Shelved::Set(app.journey), Some(app.gigs));
+    app.state.move_in_sidebar(Shelved::Set(app.loose_set), Some(app.gigs));
     app.until_arranged();
 
-    assert_eq!(app.stored_folder_of(app.journey), Some(app.gigs));
+    assert_eq!(app.stored_folder_of(app.loose_set), Some(app.gigs));
     assert_eq!(app.listed(), ["Gigs"]);
 }
 
@@ -232,7 +232,7 @@ fn the_folder_an_item_is_in_is_not_a_place_to_move_it() {
     let app = App::new("move-nowhere");
 
     assert!(!app.state.can_move(Shelved::Set(app.friday), Some(app.year)));
-    assert!(!app.state.can_move(Shelved::Set(app.journey), None));
+    assert!(!app.state.can_move(Shelved::Set(app.loose_set), None));
 }
 
 #[test]

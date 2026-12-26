@@ -387,7 +387,7 @@ impl LibraryState {
 fn use_as(guess: PlaylistChoice) -> UseAs {
     match guess {
         PlaylistChoice::Tag => UseAs::TrainTag,
-        PlaylistChoice::Journey => UseAs::Set,
+        PlaylistChoice::Set => UseAs::Set,
         PlaylistChoice::Ignored => UseAs::Ignore,
     }
 }
@@ -395,7 +395,7 @@ fn use_as(guess: PlaylistChoice) -> UseAs {
 fn playlist_choice(choice: UseAs) -> PlaylistChoice {
     match choice {
         UseAs::TrainTag => PlaylistChoice::Tag,
-        UseAs::Set => PlaylistChoice::Journey,
+        UseAs::Set => PlaylistChoice::Set,
         UseAs::Ignore => PlaylistChoice::Ignored,
     }
 }
@@ -426,7 +426,7 @@ mod tests {
         ImportReview::new(
             vec![
                 playlist("Peak Tech", 80, PlaylistChoice::Tag),
-                playlist("Sunday Wave", 18, PlaylistChoice::Journey),
+                playlist("Sunday Wave", 18, PlaylistChoice::Set),
             ],
             vec![
                 genre("Tribal", 42),

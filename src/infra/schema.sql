@@ -147,7 +147,7 @@ CREATE TABLE playlist_members (
 
 CREATE TABLE playlist_reviews (
                 home_playlist_id TEXT PRIMARY KEY,
-                choice           TEXT NOT NULL CHECK(choice IN ('tag', 'journey', 'ignored')),
+                choice           TEXT NOT NULL CHECK(choice IN ('tag', 'set', 'ignored')),
                 reviewed_at      TEXT NOT NULL DEFAULT (datetime('now'))
             );
 

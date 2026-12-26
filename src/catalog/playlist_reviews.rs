@@ -9,7 +9,7 @@ use crate::catalog::home::HomePlaylistId;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PlaylistChoice {
     Tag,
-    Journey,
+    Set,
     Ignored,
 }
 
@@ -17,7 +17,7 @@ impl PlaylistChoice {
     fn as_str(self) -> &'static str {
         match self {
             Self::Tag => "tag",
-            Self::Journey => "journey",
+            Self::Set => "set",
             Self::Ignored => "ignored",
         }
     }
@@ -25,7 +25,7 @@ impl PlaylistChoice {
     fn parse(text: &str) -> Result<Self> {
         match text {
             "tag" => Ok(Self::Tag),
-            "journey" => Ok(Self::Journey),
+            "set" => Ok(Self::Set),
             "ignored" => Ok(Self::Ignored),
             other => bail!("Unknown playlist review choice '{other}'"),
         }

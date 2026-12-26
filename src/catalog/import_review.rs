@@ -1,5 +1,5 @@
 //! After a sync, the genre tokens and playlists the user already keeps,
-//! offered once each to become tags, journeys or ignored.
+//! offered once each to become tags, sets or ignored.
 
 use anyhow::{Result, anyhow};
 use std::collections::{HashMap, HashSet};
@@ -35,8 +35,8 @@ pub struct PendingPlaylist {
     pub guess: PlaylistChoice,
 }
 
-/// The name of the section a playlist made a journey keeps its songs in.
-const JOURNEY_SECTION: &str = "Songs";
+/// The name of the section a playlist made a set keeps its songs in.
+const SONGS_SECTION: &str = "Songs";
 
 pub struct ImportReview<'a> {
     db: &'a Db,
@@ -140,8 +140,8 @@ impl<'a> ImportReview<'a> {
             PlaylistChoice::Tag => {
                 self.confirm_tag_in(&tx, &node.name, &songs)?;
             }
-            PlaylistChoice::Journey => {
-                make_journey(&tx, &node.name, songs)?;
+            PlaylistChoice::Set => {
+                make_set(&tx, &node.name, songs)?;
             }
             PlaylistChoice::Ignored => {}
         }
@@ -241,13 +241,13 @@ fn new_tag_name(name: &str) -> String {
     name.trim().to_uppercase()
 }
 
-fn make_journey(conn: &rusqlite::Connection, name: &str, songs: Vec<TrackId>) -> Result<()> {
+fn make_set(conn: &rusqlite::Connection, name: &str, songs: Vec<TrackId>) -> Result<()> {
     let sets = SetRepository::new(conn);
     let created = sets.create(name)?;
     let section = Section {
-        name: JOURNEY_SECTION.into(),
+        name: SONGS_SECTION.into(),
         songs,
     };
-    let journey = Set::with_sections(created.id, &created.name, vec![section]);
-    sets.replace(&journey)
+    let set = Set::with_sections(created.id, &created.name, vec![section]);
+    sets.replace(&set)
 }

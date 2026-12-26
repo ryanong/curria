@@ -33,6 +33,8 @@ mod drop_watched_folders;
 mod create_song_matching_tables;
 #[path = "202612261200_create_set_folders.rs"]
 mod create_set_folders;
+#[path = "202612261500_store_reviewed_sets_as_set.rs"]
+mod store_reviewed_sets_as_set;
 
 type Run = fn(&Connection, &mut Vec<String>) -> Result<()>;
 
@@ -74,6 +76,11 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 202612261200,
         name: "create_set_folders",
         run: create_set_folders::run,
+    },
+    Migration {
+        version: 202612261500,
+        name: "store_reviewed_sets_as_set",
+        run: store_reviewed_sets_as_set::run,
     },
 ];
 
@@ -378,6 +385,41 @@ mod tests {
         assert_eq!(sets.len(), 1);
         assert_eq!(sets[0].songs, [crate::catalog::TrackId(1)]);
         assert_eq!(sets[0].folder, None);
+    }
+
+    #[test]
+    fn playlists_reviewed_before_the_rename_keep_their_choice_and_date() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(SQUASH_POINT).unwrap();
+        conn.execute_batch(
+            "INSERT INTO playlist_reviews VALUES
+                 ('friday', 'journey', '2026-12-20 10:00:00'),
+                 ('techno', 'tag', '2026-12-21 11:00:00');",
+        )
+        .unwrap();
+        create_schema_migrations(&conn).unwrap();
+        for version in SQUASHED {
+            conn.execute("INSERT INTO schema_migrations (version) VALUES (?1)", [version])
+                .unwrap();
+        }
+
+        run_migrations(&conn, SCHEMA, MIGRATIONS).unwrap();
+
+        let reviews: Vec<(String, String, String)> = conn
+            .prepare("SELECT * FROM playlist_reviews ORDER BY home_playlist_id")
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        let review = |id: &str, choice: &str, at: &str| (id.into(), choice.into(), at.into());
+        assert_eq!(
+            reviews,
+            [
+                review("friday", "set", "2026-12-20 10:00:00"),
+                review("techno", "tag", "2026-12-21 11:00:00"),
+            ]
+        );
     }
 
     #[test]
