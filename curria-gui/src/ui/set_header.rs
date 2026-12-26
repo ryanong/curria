@@ -89,7 +89,7 @@ impl SetHeader {
             )
             .child(
                 menu_item("duplicate-set".into(), "Duplicate".into(), TEXT).on_click(
-                    cx.listener(|this, _, _, cx| this.change(cx, LibraryState::duplicate_set)),
+                    cx.listener(|this, _, _, cx| this.change(cx, LibraryState::duplicate_open_set)),
                 ),
             )
             .child(

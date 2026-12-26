@@ -116,10 +116,34 @@ fn switching_opens_the_chosen_set() {
 fn duplicating_a_set_opens_its_copy() {
     let mut app = App::with_a_set("duplicate");
 
-    app.state.duplicate_set();
+    app.state.duplicate_open_set();
     app.until(|state| state.set_panel().entries().len() == 2);
 
     assert_eq!(app.open_name(), "My set copy");
+}
+
+#[test]
+fn duplicating_a_set_that_is_not_open_opens_its_copy() {
+    let mut app = App::with_a_set("duplicate-closed");
+    let first = app.state.set_panel().set().unwrap().id;
+    app.state.create_set();
+    app.until(|state| state.set_panel().entries().len() == 2);
+
+    app.state.duplicate_set(first);
+    app.until(|state| state.set_panel().entries().len() == 3);
+
+    assert_eq!(app.open_name(), "My set copy");
+}
+
+#[test]
+fn a_copy_has_the_edit_made_just_before() {
+    let mut app = App::with_a_set("duplicate-edited");
+
+    app.state.rename_set("Friday night");
+    app.state.duplicate_open_set();
+    app.until(|state| state.set_panel().entries().len() == 2);
+
+    assert_eq!(app.open_name(), "Friday night copy");
 }
 
 #[test]

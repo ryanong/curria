@@ -5,6 +5,7 @@ use anyhow::{Context, Result, anyhow};
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::catalog::TrackId;
+use crate::sets::folders::FolderId;
 use crate::sets::set::{Section, Set, SetId};
 
 /// A set's name and size, for choosing one to open.
@@ -12,6 +13,8 @@ use crate::sets::set::{Section, Set, SetId};
 pub struct SetEntry {
     pub id: SetId,
     pub name: String,
+    /// The folder it is in, or none when it is outside any.
+    pub folder: Option<FolderId>,
     pub song_count: usize,
     /// Songs of unknown length count as none.
     pub length_secs: f64,
@@ -38,7 +41,7 @@ impl<'a> SetRepository<'a> {
         Self { conn }
     }
 
-    /// Start a set with the first sections, and store it. Call inside a
+    /// Start a set with the first sections, and store it outside any folder. Call inside a
     /// transaction, so a set is never stored without its sections.
     pub fn create(&self, name: &str) -> Result<Set> {
         let mut set = Set::new(SetId(0), "untitled");
@@ -71,7 +74,8 @@ impl<'a> SetRepository<'a> {
     /// Every set, oldest first.
     pub fn list(&self) -> Result<Vec<SetEntry>> {
         let mut stmt = self.conn.prepare(
-            "SELECT sets.id, sets.name, COUNT(tracks.id), COALESCE(SUM(tracks.duration_secs), 0)
+            "SELECT sets.id, sets.name, COUNT(tracks.id), COALESCE(SUM(tracks.duration_secs), 0),
+                    sets.folder_id
              FROM sets
              LEFT JOIN set_songs ON set_songs.set_id = sets.id
              LEFT JOIN tracks ON tracks.id = set_songs.track_id
@@ -84,6 +88,7 @@ impl<'a> SetRepository<'a> {
                 name: row.get(1)?,
                 song_count: usize::try_from(row.get::<_, i64>(2)?).unwrap_or(0),
                 length_secs: row.get(3)?,
+                folder: row.get::<_, Option<i64>>(4)?.map(FolderId),
                 songs: Vec::new(),
             })
         })?;

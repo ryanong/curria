@@ -44,6 +44,8 @@ impl LibraryState {
     pub fn collapse_or_expand_sidebar(&mut self) {
         let collapsed = !self.navigation.is_collapsed();
         self.navigation.set_collapsed(collapsed);
+        // Collapsed, there is no box to clear them from.
+        self.clear_sidebar_find();
         if let Some(file) = &self.sidebar_file {
             let stored = if collapsed {
                 std::fs::write(file, "")

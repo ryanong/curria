@@ -67,7 +67,7 @@ pub use modeling::errors::{ModelError, TrainingError};
 pub use modeling::suggest_candidates::{SuggestCandidates, Suggestions};
 pub use modeling::train_model::{Check, TrainModel, TrainOptions, TrainOutcome};
 pub use modeling::update_model::{UpdateModel, UpdateReport};
-pub use search::names::{FoldedName, NameHit, NameSearch, NameSubject};
+pub use search::names::{FoldedName, NameHit, NameSearch, NameSubject, closest_names};
 pub use search::query::{ParsedQuery, Unwanted};
 pub use search::search_library::{SearchHit, SearchLibrary, SearchOutcome, SearchReport};
 pub use sound_tags::membership::{MembershipChange, SongSound, SoundSong, SoundTags, TermSummary};

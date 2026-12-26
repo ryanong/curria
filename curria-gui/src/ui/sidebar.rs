@@ -1,19 +1,31 @@
-//! Every area on the left: Library and New songs, the user's sets and tags,
-//! and Sources and Settings at the bottom. Collapses to icons.
+//! Every area on the left: the find box, Library and New songs, the user's
+//! sets in their folders and tags, and Sources and Settings at the bottom. A
+//! folder on its own takes their place. Collapses to icons.
+
+mod find_box;
+mod folder_name;
+mod shelf;
 
 use gpui_kit::base::{h_flex, v_flex};
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::input::InputState;
 use gpui_kit::{
-    AnyElement, App, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Subscription, Window, div, prelude::FluentBuilder as _, px, rgb, svg,
+    AnyElement, App, AppContext as _, ClickEvent, Context, Div, Entity, FontWeight,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, Role, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, Window, div,
+    prelude::FluentBuilder as _, px, rgb, svg, transparent_black,
 };
 
-use crate::look::{self, ACCENT, ASIDE, Rgb, SELECTED, TEXT, TEXT_MUTED};
-use crate::state::{Area, LibraryState, with_thousands};
-use crate::ui::assets::{DOWNLOAD, LIBRARY, NEW, PANEL, SET, SETTINGS, SOUND, SOURCES};
+use crate::look::{self, ACCENT, ASIDE, OUTLINE, Rgb, SELECTED, TEXT, TEXT_MUTED};
+use crate::state::{
+    Area, FoundNames, LibraryState, ShelfRow, SidebarChoice, SidebarView, with_thousands,
+};
+use crate::ui::assets::{
+    DOWNLOAD, LIBRARY, NEW, NEW_FOLDER, PANEL, SETTINGS, SOUND, SOURCES,
+};
 use crate::ui::controls::{plain_button, variant};
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::transparent_black;
+use crate::ui::shortcuts::OWN_KEYS;
+use folder_name::Naming;
 
 const WIDTH: f32 = 232.0;
 const COLLAPSED_WIDTH: f32 = 64.0;
@@ -26,15 +38,41 @@ pub fn width(collapsed: bool) -> f32 {
 
 pub struct Sidebar {
     state: Entity<LibraryState>,
-    _state_changes: Subscription,
+    find: Entity<InputState>,
+    folder_name: Entity<InputState>,
+    naming: Option<Naming>,
+    _subscriptions: Vec<Subscription>,
 }
 
 /// One destination as the sidebar draws it.
 struct Entry {
-    area: Area,
+    choice: SidebarChoice,
     words: String,
+    /// Smaller words under the name.
+    under: Option<String>,
     icon: Icon,
     count: Option<Count>,
+    indent: f32,
+}
+
+impl Entry {
+    fn new(choice: SidebarChoice, words: String, icon: Icon) -> Self {
+        Self {
+            choice,
+            words,
+            under: None,
+            icon,
+            count: None,
+            indent: 0.0,
+        }
+    }
+
+    fn id(&self) -> SharedString {
+        match &self.choice {
+            SidebarChoice::Area(area) => format!("sidebar-{area:?}").into(),
+            SidebarChoice::Folder(folder) => format!("sidebar-folder-{}", folder.0).into(),
+        }
+    }
 }
 
 /// A number beside an entry: songs waiting stand out, sizes don't.
@@ -75,12 +113,35 @@ impl Make {
 }
 
 impl Sidebar {
-    pub fn new(state: Entity<LibraryState>, cx: &mut Context<Self>) -> Self {
-        let state_changes = cx.observe(&state, |_, _, cx| cx.notify());
+    pub fn new(state: Entity<LibraryState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let find = cx.new(|cx| InputState::new(window, cx).placeholder(find_box::HINT));
+        let folder_name = cx.new(|cx| InputState::new(window, cx).placeholder("Folder name"));
+        let subscriptions = vec![
+            cx.observe_in(&state, window, Self::keep_find_in_step),
+            cx.subscribe_in(&find, window, Self::on_find_input),
+            cx.subscribe_in(&folder_name, window, Self::on_folder_name),
+        ];
         Self {
             state,
-            _state_changes: state_changes,
+            find,
+            folder_name,
+            naming: None,
+            _subscriptions: subscriptions,
         }
+    }
+
+    fn change(&self, cx: &mut Context<Self>, change: impl FnOnce(&mut LibraryState)) {
+        self.state.update(cx, |state, cx| {
+            change(state);
+            cx.notify();
+        });
+    }
+
+    /// Leave the sidebar's field or row, so the app-wide keys work again: the
+    /// main window takes them when it hears of a change.
+    fn give_back_keys(&self, window: &mut Window, cx: &mut Context<Self>) {
+        window.blur(cx);
+        self.state.update(cx, |_, cx| cx.notify());
     }
 
     fn top(&self, cx: &App) -> Vec<Entry> {
@@ -105,45 +166,31 @@ impl Sidebar {
         ]
     }
 
-    fn sets(&self, cx: &App) -> Vec<Entry> {
-        self.state
-            .read(cx)
-            .set_entries()
-            .iter()
-            .map(|entry| Entry {
-                words: entry.name.clone(),
-                ..line(Area::Set(entry.id), SET)
-            })
-            .collect()
-    }
-
-    fn personal_tags(&self, cx: &App) -> Vec<Entry> {
+    fn personal_tags(&self, tags: Vec<String>, cx: &App) -> Vec<Entry> {
         let state = self.state.read(cx);
-        let colours = state.tag_colours();
-        colours
-            .names()
-            .iter()
+        tags.into_iter()
             .map(|tag| Entry {
-                area: Area::PersonalTag(tag.clone()),
-                words: tag.clone(),
-                icon: Icon::Dot(colours.of(tag)),
                 count: Some(Count {
-                    number: state.tracks().count_with(tag),
+                    number: state.tracks().count_with(&tag),
                     waiting: false,
                 }),
+                ..Entry::new(
+                    SidebarChoice::Area(Area::PersonalTag(tag.clone())),
+                    tag.clone(),
+                    Icon::Dot(state.tag_colours().of(&tag)),
+                )
             })
             .collect()
     }
 
-    fn sound_tags(&self, cx: &App) -> Vec<Entry> {
-        self.state
-            .read(cx)
-            .saved_sound_tag_counts()
+    fn sound_tags(&self, terms: Vec<String>, cx: &App) -> Vec<Entry> {
+        let counts = self.state.read(cx).saved_sound_tag_counts();
+        let songs = |term: &str| counts.iter().find(|(counted, _)| counted == term);
+        terms
             .into_iter()
-            .map(|(term, songs)| Entry {
-                words: term.clone(),
-                count: Some(Count {
-                    number: songs,
+            .map(|term| Entry {
+                count: songs(&term).map(|(_, songs)| Count {
+                    number: *songs,
                     waiting: false,
                 }),
                 ..line(Area::SoundTag(term), SOUND)
@@ -151,39 +198,81 @@ impl Sidebar {
             .collect()
     }
 
-    fn row(&self, entry: Entry, collapsed: bool, cx: &mut Context<Self>) -> AnyElement {
-        let open = self.state.read(cx).navigation().is_open(&entry.area);
-        let id = SharedString::from(format!("sidebar-{:?}", entry.area));
-        let area = entry.area.clone();
+    fn rows(
+        &self,
+        entries: Vec<Entry>,
+        collapsed: bool,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        entries
+            .into_iter()
+            .map(|entry| {
+                self.row(entry, collapsed, cx)
+                    .test_support()
+                    .into_any_element()
+            })
+            .collect()
+    }
+
+    /// A row takes the keys only from the keyboard, so after a click ↑ and ↓
+    /// still move through the songs.
+    fn row(&self, entry: Entry, collapsed: bool, cx: &mut Context<Self>) -> Stateful<Div> {
+        let state = self.state.read(cx);
+        let open = matches!(&entry.choice, SidebarChoice::Area(area) if state.navigation().is_open(area));
+        let marked = state.marked_result().as_ref() == Some(&entry.choice);
+        let choice = entry.choice.clone();
         h_flex()
-            .id(id)
+            .id(entry.id())
+            .role(Role::Button)
+            .aria_label(entry.words.clone())
+            .tab_index(0)
             .flex_none()
             .gap(px(10.))
-            .px(px(8.))
-            .py(px(6.))
+            .pl(px(7. + if collapsed { 0. } else { entry.indent }))
+            .pr(px(7.))
+            .py(px(5.))
             .rounded(px(10.))
+            .border_1()
+            .border_color(if marked {
+                rgb(OUTLINE).into()
+            } else {
+                transparent_black()
+            })
             .cursor_pointer()
             .bg(rgb(if open { SELECTED } else { ASIDE }))
             .text_color(rgb(if open { TEXT } else { TEXT_MUTED }))
             .hover(|style| style.text_color(rgb(TEXT)))
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.state.update(cx, |state, cx| {
-                    state.open_area(area.clone());
-                    cx.notify();
-                })
+            .focus_visible(|style| style.border_color(rgb(OUTLINE)))
+            .on_any_mouse_down(|_, window, _| window.prevent_default())
+            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                if matches!(event, ClickEvent::Mouse(_)) {
+                    window.blur(cx);
+                }
+                this.change(cx, |state| state.choose_in_sidebar(choice.clone()));
             }))
             .child(icon(&entry.icon))
             .when(!collapsed, |row| {
-                row.child(div().flex_1().min_w_0().truncate().child(entry.words))
-                    .children(entry.count.map(|count| {
-                        div()
-                            .flex_none()
-                            .text_size(px(look::size::CAPTION))
-                            .text_color(rgb(if count.waiting { ACCENT } else { TEXT_MUTED }))
-                            .child(with_thousands(count.number))
-                    }))
+                row.child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .child(div().truncate().child(entry.words))
+                        .children(entry.under.map(|under| {
+                            div()
+                                .truncate()
+                                .text_size(px(look::size::CAPTION))
+                                .text_color(rgb(TEXT_MUTED))
+                                .child(under)
+                        })),
+                )
+                .children(entry.count.map(|count| {
+                    div()
+                        .flex_none()
+                        .text_size(px(look::size::CAPTION))
+                        .text_color(rgb(if count.waiting { ACCENT } else { TEXT_MUTED }))
+                        .child(with_thousands(count.number))
+                }))
             })
-            .into_any_element()
     }
 
     /// A heading that opens the overview of its kind, with a `+` that makes one.
@@ -221,18 +310,50 @@ impl Sidebar {
                     }))
             })
             .child(words.to_uppercase());
-        h_flex()
+        let makes_sets = matches!(make, Make::Set);
+        let heading = h_flex()
+            .id(SharedString::from(format!("heading-{words}")))
             .flex_none()
             .justify_between()
-            .pl(px(8.))
-            .pt(px(16.))
-            .pb(px(4.))
+            .mt(px(12.))
+            .pl(px(7.))
+            .py(px(3.))
+            .rounded(px(10.))
+            .border_1()
+            .border_color(transparent_black())
             .text_size(px(look::size::CAPTION))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(rgb(if open { TEXT } else { TEXT_MUTED }))
             .child(title)
-            .child(self.render_make(make, cx))
-            .into_any_element()
+            .when(makes_sets, |heading| {
+                heading.child(self.render_new_folder(cx))
+            })
+            .child(self.render_make(make, cx));
+        if makes_sets {
+            self.takes_drops(heading, None, cx)
+                .test_support()
+                .into_any_element()
+        } else {
+            heading.into_any_element()
+        }
+    }
+
+    fn render_new_folder(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        Button::new("new-folder")
+            .custom(variant(transparent_black(), TEXT_MUTED, cx))
+            .accessibility_label("New folder")
+            .flex_none()
+            .size(px(24.))
+            .p_0()
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.start_naming(Naming::NewFolder, window, cx)
+            }))
+            .child(
+                svg()
+                    .path(NEW_FOLDER)
+                    .size(px(16.))
+                    .text_color(rgb(TEXT_MUTED)),
+            )
     }
 
     fn render_make(&self, make: Make, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -288,35 +409,34 @@ impl Sidebar {
     }
 }
 
-impl Render for Sidebar {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let collapsed = self.state.read(cx).navigation().is_collapsed();
-        let rows = |entries: Vec<Entry>, this: &Self, cx: &mut Context<Self>| -> Vec<AnyElement> {
-            entries
-                .into_iter()
-                .map(|entry| this.row(entry, collapsed, cx))
-                .collect()
-        };
-        let top = rows(self.top(cx), self, cx);
-        let sets = rows(self.sets(cx), self, cx);
-        let personal = rows(self.personal_tags(cx), self, cx);
-        let sounds = rows(self.sound_tags(cx), self, cx);
-        let sources = self.row(line(Area::Sources, SOURCES), collapsed, cx);
-        let settings = self.row(line(Area::Settings, SETTINGS), collapsed, cx);
-        let models = self
-            .state
-            .read(cx)
-            .models()
-            .is_needed()
-            .then(|| self.row(line(Area::Models, DOWNLOAD), collapsed, cx));
-        let lists = v_flex()
-            .id("sidebar-lists")
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll()
-            .gap(px(2.))
+impl Sidebar {
+    fn render_view(&self, collapsed: bool, cx: &mut Context<Self>) -> AnyElement {
+        match self.state.read(cx).sidebar_view() {
+            SidebarView::Folder { folder, rows } => self.render_folder(folder, rows, collapsed, cx),
+            SidebarView::Results(found) => self.render_results(found, cx),
+            SidebarView::Everything {
+                sets,
+                personal_tags,
+                sound_tags,
+            } => self.render_lists(sets, personal_tags, sound_tags, collapsed, cx),
+        }
+    }
+
+    /// The user's sets in their folders, then their tags.
+    fn render_lists(
+        &self,
+        sets: Vec<ShelfRow>,
+        personal_tags: Vec<String>,
+        sound_tags: Vec<String>,
+        collapsed: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let personal = self.personal_tags(personal_tags, cx);
+        let sounds = self.sound_tags(sound_tags, cx);
+        scrolling_list()
             .child(self.heading("Sets", None, Make::Set, collapsed, cx))
-            .children(sets)
+            .children(self.new_folder_field(cx))
+            .children(self.shelf_rows(sets, collapsed, cx))
             .child(self.heading(
                 "Personal tags",
                 Some(Area::Tags),
@@ -324,7 +444,7 @@ impl Render for Sidebar {
                 collapsed,
                 cx,
             ))
-            .children(personal)
+            .children(self.rows(personal, collapsed, cx))
             .child(self.heading(
                 "Sound tags",
                 Some(Area::Sounds),
@@ -332,8 +452,57 @@ impl Render for Sidebar {
                 collapsed,
                 cx,
             ))
-            .children(sounds);
+            .children(self.rows(sounds, collapsed, cx))
+            .into_any_element()
+    }
+
+    /// What the typed words find, in place of the lists.
+    fn render_results(&self, found: FoundNames, cx: &mut Context<Self>) -> AnyElement {
+        if found.is_empty() {
+            return scrolling_list()
+                .child(
+                    div()
+                        .px(px(8.))
+                        .pt(px(8.))
+                        .text_color(rgb(TEXT_MUTED))
+                        .child("No set or tag has that name."),
+                )
+                .into_any_element();
+        }
+        let sets = found
+            .sets
+            .into_iter()
+            .map(|set| self.found_row(set, cx))
+            .collect();
+        let personal = self.personal_tags(found.personal_tags, cx);
+        let sounds = self.sound_tags(found.sound_tags, cx);
+        scrolling_list()
+            .children(result_group("Sets", sets))
+            .children(result_group("Personal tags", self.rows(personal, false, cx)))
+            .children(result_group("Sound tags", self.rows(sounds, false, cx)))
+            .into_any_element()
+    }
+
+    /// Sources and Settings, and the models while they download.
+    fn bottom(&self, cx: &App) -> Vec<Entry> {
+        let downloading = self.state.read(cx).models().is_needed();
+        downloading
+            .then(|| line(Area::Models, DOWNLOAD))
+            .into_iter()
+            .chain([line(Area::Sources, SOURCES), line(Area::Settings, SETTINGS)])
+            .collect()
+    }
+}
+
+impl Render for Sidebar {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let state = self.state.read(cx);
+        let collapsed = state.navigation().is_collapsed();
+        let in_folder = state.open_folder_id().is_some();
+        let top = self.top(cx);
+        let bottom = self.bottom(cx);
         v_flex()
+            .key_context(OWN_KEYS)
             .flex_none()
             .h_full()
             .w(px(width(collapsed)))
@@ -342,27 +511,52 @@ impl Render for Sidebar {
             .gap(px(2.))
             .bg(rgb(ASIDE))
             .child(self.render_brand(collapsed, cx))
-            .children(top)
-            .child(lists)
-            .child(
-                v_flex()
-                    .flex_none()
-                    .pt(px(8.))
-                    .gap(px(2.))
-                    .children(models)
-                    .child(sources)
-                    .child(settings),
-            )
+            .child(self.render_find(collapsed, cx))
+            .when(!in_folder, |sidebar| {
+                sidebar.children(self.rows(top, collapsed, cx))
+            })
+            .child(self.render_view(collapsed, cx))
+            .when(!in_folder, |sidebar| {
+                sidebar.child(
+                    v_flex()
+                        .flex_none()
+                        .pt(px(8.))
+                        .gap(px(2.))
+                        .children(self.rows(bottom, collapsed, cx)),
+                )
+            })
     }
 }
 
-fn line(area: Area, path: &'static str) -> Entry {
-    Entry {
-        words: area.name(),
-        area,
-        icon: Icon::Line(path),
-        count: None,
+fn scrolling_list() -> Stateful<Div> {
+    v_flex()
+        .id("sidebar-lists")
+        .flex_1()
+        .min_h_0()
+        .overflow_y_scroll()
+        .gap(px(2.))
+}
+
+/// Results of one kind under their name, or nothing when there are none.
+fn result_group(words: &str, rows: Vec<AnyElement>) -> Vec<AnyElement> {
+    if rows.is_empty() {
+        return rows;
     }
+    let heading = div()
+        .flex_none()
+        .px(px(8.))
+        .pt(px(12.))
+        .pb(px(4.))
+        .text_size(px(look::size::CAPTION))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(rgb(TEXT_MUTED))
+        .child(words.to_uppercase());
+    std::iter::once(heading.into_any_element()).chain(rows).collect()
+}
+
+fn line(area: Area, path: &'static str) -> Entry {
+    let words = area.name();
+    Entry::new(SidebarChoice::Area(area), words, Icon::Line(path))
 }
 
 fn icon(icon: &Icon) -> impl IntoElement + use<> {

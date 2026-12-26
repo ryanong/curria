@@ -6,7 +6,9 @@
 //! first song of the set's second section; `library`, which then goes back
 //! to Library; `menu`, which opens the
 //! Sets menu; `sounds`, which opens the Sounds screen on "tribal drums";
-//! `collapsed`, which collapses the sidebar; `select`, which selects the
+//! `collapsed`, which collapses the sidebar; `folder=NAME`, which shows that
+//! folder of sets on its own; `find=WORDS`, which finds sets and tags by name
+//! (the box itself stays empty); `select`, which selects the
 //! first song in Library, or the first sound result of a search; `tag`, which opens the first personal tag with its
 //! first song selected; `suggestions`, which opens that tag's Suggestions, or
 //! those of another with `suggestions=TAG`; `tags`, which opens the Personal tags overview;
@@ -252,6 +254,15 @@ fn main() -> Result<()> {
                 _ => Scope::All,
             })
         });
+    }
+    if let Some(name) = given("folder=") {
+        act(&mut cx, &|state| {
+            let folder = state.set_folders().iter().find(|f| f.name == name);
+            state.open_folder(folder.expect("no such folder").id);
+        });
+    }
+    if let Some(words) = given("find=") {
+        act(&mut cx, &|state| state.find_in_sidebar(words.clone()));
     }
     if has("select") || has("tag") {
         act(&mut cx, &|state| {

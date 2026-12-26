@@ -31,6 +31,8 @@ mod create_fingerprints_table;
 mod drop_watched_folders;
 #[path = "202612260000_create_song_matching_tables.rs"]
 mod create_song_matching_tables;
+#[path = "202612261200_create_set_folders.rs"]
+mod create_set_folders;
 
 type Run = fn(&Connection, &mut Vec<String>) -> Result<()>;
 
@@ -67,6 +69,11 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 202612260000,
         name: "create_song_matching_tables",
         run: create_song_matching_tables::run,
+    },
+    Migration {
+        version: 202612261200,
+        name: "create_set_folders",
+        run: create_set_folders::run,
     },
 ];
 
@@ -346,6 +353,31 @@ mod tests {
 
         let path: String = conn.query_row("SELECT path FROM tracks", [], |row| row.get(0)).unwrap();
         assert_eq!(path, "/song.m4a");
+    }
+
+    #[test]
+    fn sets_from_before_folders_keep_their_songs_and_have_no_folder() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(SQUASH_POINT).unwrap();
+        conn.execute_batch(
+            "INSERT INTO tracks (id, path) VALUES (1, '/song.m4a');
+             INSERT INTO sets (id, name) VALUES (7, 'Friday');
+             INSERT INTO set_sections (set_id, position, name) VALUES (7, 0, 'Beginning');
+             INSERT INTO set_songs (set_id, section, position, track_id) VALUES (7, 0, 0, 1);",
+        )
+        .unwrap();
+        create_schema_migrations(&conn).unwrap();
+        for version in SQUASHED {
+            conn.execute("INSERT INTO schema_migrations (version) VALUES (?1)", [version])
+                .unwrap();
+        }
+
+        run_migrations(&conn, SCHEMA, MIGRATIONS).unwrap();
+
+        let sets = crate::sets::SetRepository::new(&conn).list().unwrap();
+        assert_eq!(sets.len(), 1);
+        assert_eq!(sets[0].songs, [crate::catalog::TrackId(1)]);
+        assert_eq!(sets[0].folder, None);
     }
 
     #[test]

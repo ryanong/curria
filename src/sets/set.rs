@@ -254,7 +254,7 @@ impl Set {
     }
 }
 
-fn required_name(name: &str, what: &str) -> Result<String> {
+pub(super) fn required_name(name: &str, what: &str) -> Result<String> {
     let name = name.trim();
     if name.is_empty() {
         bail!("A {what} needs a name");

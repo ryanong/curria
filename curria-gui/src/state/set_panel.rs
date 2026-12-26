@@ -3,7 +3,7 @@
 
 use anyhow::Result;
 use curria::catalog::TrackId;
-use curria::sets::{Direction, EditedSet, KeyFit, Place, RankedSong, Set, SetEntry, SetId};
+use curria::sets::{Direction, EditedSet, KeyFit, Place, RankedSong, Set, SetEntry, SetFolder, SetId};
 
 use super::next_songs::{Comparison, Ranking, RankingKey};
 use super::{Area, LibraryState, Moment, Notice, SetView, SongName, TrackRow, describe};
@@ -24,6 +24,8 @@ pub enum Landing {
 #[derive(Default)]
 pub struct SetPanel {
     request: Option<RequestId>,
+    /// The request whose set is shown on the screen once it opens.
+    to_show: Option<RequestId>,
     edited: Option<EditedSet>,
     landing: Option<Landing>,
     /// How the set was last sorted, so sorting again turns it round.
@@ -176,6 +178,13 @@ impl SetPanel {
         self.request = Some(request);
     }
 
+    /// Every set as the library has it, but for the open one's name, which
+    /// may have been typed since.
+    pub(super) fn receive_entries(&mut self, entries: Vec<SetEntry>) {
+        self.entries = entries;
+        self.rename_entry();
+    }
+
     /// Open another set: nothing of the last one's selection, sorting or
     /// undo carries over.
     fn receive(
@@ -252,13 +261,28 @@ impl LibraryState {
         &mut self,
         request: RequestId,
         entries: Vec<SetEntry>,
+        folders: Vec<SetFolder>,
         set: Set,
         names: Vec<SongName>,
     ) {
+        let opened = set.id;
         self.names.fold_sets(&entries);
+        self.folders_read(folders);
         self.set.receive(request, entries, set, names);
         self.match_names();
         self.rebuild_shown();
+        if self.set.to_show == Some(request) {
+            self.set.to_show = None;
+            self.open_area(Area::Set(opened));
+        }
+    }
+
+    /// Ask for a set to open and be shown on the screen.
+    fn request_to_show(&mut self) -> RequestId {
+        let request = self.take_request_id();
+        self.set.awaiting(request);
+        self.set.to_show = Some(request);
+        request
     }
 
     pub fn open_or_close_set_menu(&mut self) {
@@ -271,22 +295,26 @@ impl LibraryState {
         self.queries.send(QueryCommand::OpenSet { request, set });
     }
 
+    /// Start a set where the user is: in the folder the sidebar shows on its
+    /// own, or outside any.
     pub fn create_set(&mut self) {
-        let request = self.take_request_id();
-        self.set.awaiting(request);
+        let request = self.request_to_show();
         self.queries.send(QueryCommand::CreateSet {
             request,
             name: NEW_SET.into(),
+            folder: self.open_folder_id(),
         });
     }
 
-    /// Copy the open set, as it now is, and open the copy.
-    pub fn duplicate_set(&mut self) {
-        let Some(set) = self.set.set().cloned() else {
-            return;
-        };
-        let request = self.take_request_id();
-        self.set.awaiting(request);
+    pub fn duplicate_open_set(&mut self) {
+        if let Some(set) = self.set.set().map(|set| set.id) {
+            self.duplicate_set(set);
+        }
+    }
+
+    /// Copy a set, open or not, and open the copy.
+    pub fn duplicate_set(&mut self, set: SetId) {
+        let request = self.request_to_show();
         self.queries
             .send(QueryCommand::DuplicateSet { request, set });
     }
@@ -296,8 +324,7 @@ impl LibraryState {
         let Some(set) = self.set.set().map(|set| set.id) else {
             return;
         };
-        let request = self.take_request_id();
-        self.set.awaiting(request);
+        let request = self.request_to_show();
         self.queries.send(QueryCommand::DeleteSet { request, set });
     }
 

@@ -1,0 +1,316 @@
+//! The sidebar's keys, clicks and drags, on the real main window. GPUI's macOS
+//! platform runs only on the main thread, so these don't use the test harness.
+
+mod support;
+
+use curria::sets::FolderId;
+use curria_gui::state::{Area, LibraryState, Shelved};
+use gpui_kit::SharedString;
+use support::window::Ui;
+use support::{library_of, open};
+
+/// A window on a library with "My set" and the folder Gigs holding 2026.
+fn ui_with_folders(name: &str) -> (Ui, FolderId, FolderId) {
+    let path = library_of(name, &["a", "b"]);
+    let library = open(&path);
+    library.create_set("My set", None).unwrap();
+    let gigs = library.set_folders().create("Gigs", None).unwrap();
+    let year = library.set_folders().create("2026", Some(gigs)).unwrap();
+    library.set_folders().expand(gigs, true).unwrap();
+    let mut ui = Ui::on(path);
+    ui.until(|state| state.set_folders().len() == 2);
+    (ui, gigs, year)
+}
+
+fn my_set(ui: &mut Ui) -> Shelved {
+    Shelved::Set(ui.read(|state| state.set_entries()[0].id))
+}
+
+fn set_row(item: Shelved) -> SharedString {
+    let Shelved::Set(set) = item else {
+        panic!("a set expected");
+    };
+    format!("sidebar-{:?}", Area::Set(set)).into()
+}
+
+fn folder_row(folder: FolderId) -> SharedString {
+    format!("sidebar-folder-{}", folder.0).into()
+}
+
+// ── The find box ────────────────────────────────────────────────────────
+
+fn command_k_types_in_the_find_box_beside_the_same_screen() {
+    let mut ui = Ui::with_songs("find-set", &["a"]);
+    ui.press("cmd-5");
+
+    ui.press("cmd-k");
+    ui.type_words("my");
+
+    assert_eq!(ui.read(|state| state.sidebar_find().to_string()), "my");
+    assert_eq!(ui.area(), Area::Sources);
+}
+
+fn command_k_expands_a_collapsed_sidebar_and_types_in_its_box() {
+    let mut ui = Ui::with_songs("find-collapsed", &["a"]);
+    ui.act(LibraryState::collapse_or_expand_sidebar);
+
+    ui.press("cmd-k");
+    ui.type_words("my");
+
+    assert!(!ui.read(|state| state.navigation().is_collapsed()));
+    assert_eq!(ui.read(|state| state.sidebar_find().to_string()), "my");
+}
+
+fn the_collapsed_search_icon_expands_the_sidebar_and_types_in_its_box() {
+    let mut ui = Ui::with_songs("find-icon", &["a"]);
+    ui.act(LibraryState::collapse_or_expand_sidebar);
+
+    ui.click("sidebar-find");
+    ui.type_words("my");
+
+    assert!(!ui.read(|state| state.navigation().is_collapsed()));
+    assert_eq!(ui.read(|state| state.sidebar_find().to_string()), "my");
+}
+
+fn down_twice_then_return_opens_the_second_result() {
+    let path = library_of("find-second", &["a"]);
+    let library = open(&path);
+    library.create_set("Friday", None).unwrap();
+    let second = library.create_set("Friday night", None).unwrap().id;
+    let mut ui = Ui::on(path);
+    ui.until(|state| state.set_entries().len() == 2);
+    ui.press("cmd-k");
+    ui.type_words("fri");
+
+    ui.press("down");
+    ui.press("down");
+    ui.press("enter");
+
+    assert_eq!(ui.area(), Area::Set(second));
+    assert_eq!(ui.read(|state| state.sidebar_find().to_string()), "fri");
+}
+
+fn return_opens_the_first_result_when_none_is_marked() {
+    let (mut ui, _, _) = ui_with_folders("find-first");
+    let Shelved::Set(set) = my_set(&mut ui) else {
+        panic!("a set expected");
+    };
+    ui.press("cmd-k");
+    ui.type_words("my");
+
+    ui.press("enter");
+
+    assert_eq!(ui.area(), Area::Set(set));
+}
+
+fn choosing_a_found_folder_empties_the_box() {
+    let (mut ui, gigs, _) = ui_with_folders("find-folder");
+    ui.press("cmd-k");
+    ui.type_words("gig");
+
+    ui.press("enter");
+    assert_eq!(ui.read(LibraryState::open_folder_id), Some(gigs));
+    ui.type_words("my");
+
+    assert_eq!(ui.read(|state| state.sidebar_find().to_string()), "my");
+}
+
+fn escape_in_the_box_clears_it_and_keeps_the_song_selected() {
+    let mut ui = Ui::with_songs("find-escape", &["a"]);
+    ui.press("down");
+    let selected = ui.read(LibraryState::selected_id);
+    ui.press("cmd-k");
+    ui.type_words("fl");
+
+    ui.press("escape");
+
+    assert_eq!(ui.read(|state| state.sidebar_find().to_string()), "");
+    assert!(selected.is_some());
+    assert_eq!(ui.read(LibraryState::selected_id), selected);
+}
+
+// ── Rows and song lists ─────────────────────────────────────────────────
+
+fn down_moves_through_songs_after_a_tag_is_clicked() {
+    let mut ui = Ui::with_songs("click-then-down", &["a"]);
+    let example = ui.song("example");
+    ui.until(|state| !state.tag_colours().names().is_empty());
+    let tag = Area::PersonalTag(support::TAG.into());
+    ui.click(SharedString::from(format!("sidebar-{tag:?}")));
+
+    ui.press("down");
+
+    assert_eq!(ui.read(LibraryState::selected_id), Some(example));
+}
+
+fn down_on_a_focused_row_leaves_the_song_list_alone() {
+    let mut ui = Ui::with_songs("row-then-down", &["a"]);
+    ui.press("cmd-k");
+    ui.press("tab");
+
+    ui.press("down");
+
+    assert_eq!(ui.read(LibraryState::selected_id), None);
+}
+
+// ── Folders ─────────────────────────────────────────────────────────────
+
+fn a_folder_typed_beside_sets_is_listed() {
+    let mut ui = Ui::with_songs("new-folder", &["a"]);
+
+    ui.click("new-folder");
+    ui.type_words("Gigs");
+    ui.press("enter");
+
+    ui.until(|state| state.set_folders().len() == 1);
+    assert_eq!(ui.read(|state| state.set_folders()[0].name.clone()), "Gigs");
+}
+
+fn escape_gives_up_a_new_folder() {
+    let mut ui = Ui::with_songs("no-new-folder", &["a"]);
+    ui.click("new-folder");
+    ui.type_words("Gigs");
+
+    ui.press("escape");
+    ui.settle();
+
+    assert!(ui.read(|state| state.set_folders().is_empty()));
+}
+
+fn the_arrow_folds_a_folder_and_its_name_opens_it() {
+    let (mut ui, gigs, _) = ui_with_folders("arrow");
+
+    ui.click(SharedString::from(format!("expand-{}", gigs.0)));
+    assert!(ui.read(|state| state.set_folders().iter().all(|folder| !folder.is_expanded)));
+    assert_eq!(ui.read(LibraryState::open_folder_id), None);
+
+    ui.click(folder_row(gigs));
+    assert_eq!(ui.read(LibraryState::open_folder_id), Some(gigs));
+    assert_eq!(ui.area(), Area::Library);
+}
+
+fn renaming_from_the_menu_types_over_the_name() {
+    let (mut ui, gigs, _) = ui_with_folders("rename-folder");
+    ui.right_click(folder_row(gigs));
+
+    ui.press("down");
+    ui.press("down");
+    ui.press("enter");
+    ui.press("cmd-a");
+    ui.type_words("Nights");
+    ui.press("enter");
+
+    ui.until(|state| state.set_folders().iter().any(|folder| folder.name == "Nights"));
+}
+
+// ── Moving ──────────────────────────────────────────────────────────────
+
+fn a_set_dragged_onto_a_folder_goes_into_it() {
+    let (mut ui, gigs, _) = ui_with_folders("drag-set");
+    let set = my_set(&mut ui);
+
+    ui.drag(set_row(set), folder_row(gigs));
+
+    ui.until(|state| state.folder_around(set) == Some(gigs));
+}
+
+fn a_folder_dragged_onto_one_inside_it_stays() {
+    let (mut ui, gigs, year) = ui_with_folders("drag-into-itself");
+
+    ui.drag(folder_row(gigs), folder_row(year));
+    ui.settle();
+
+    assert_eq!(ui.read(|state| state.folder_around(Shelved::Folder(gigs))), None);
+    assert_eq!(ui.read(|state| state.folder_around(Shelved::Folder(year))), Some(gigs));
+}
+
+fn a_folder_dragged_onto_the_sets_heading_leaves_every_folder() {
+    let (mut ui, _, year) = ui_with_folders("drag-out");
+
+    ui.drag(folder_row(year), "heading-Sets");
+
+    ui.until(|state| state.folder_around(Shelved::Folder(year)).is_none());
+}
+
+fn a_folder_dragged_onto_the_open_folders_title_moves_up_one() {
+    let (mut ui, gigs, year) = ui_with_folders("drag-up");
+    ui.click(folder_row(gigs));
+
+    ui.drag(folder_row(year), "folder-title");
+
+    ui.until(|state| state.folder_around(Shelved::Folder(year)).is_none());
+}
+
+fn shift_f10_on_a_set_moves_it_to_the_folder_chosen() {
+    let (mut ui, _, year) = ui_with_folders("menu-keys");
+    let set = my_set(&mut ui);
+    ui.press("cmd-k");
+    ui.type_words("my set");
+    // Library, New songs, then the only result.
+    ui.press("tab");
+    ui.press("tab");
+    ui.press("tab");
+
+    ui.press("shift-f10");
+    // Move to folder ▸ No folder, Gigs, Gigs / 2026.
+    ui.press("down");
+    ui.press("right");
+    ui.press("down");
+    ui.press("down");
+    ui.press("enter");
+
+    ui.until(|state| state.folder_around(set) == Some(year));
+}
+
+fn duplicate_in_a_sets_menu_opens_its_copy() {
+    let (mut ui, _, _) = ui_with_folders("menu-duplicate");
+    let set = my_set(&mut ui);
+    ui.right_click(set_row(set));
+
+    // Move to folder, Duplicate.
+    ui.press("down");
+    ui.press("down");
+    ui.press("enter");
+
+    ui.until(|state| state.set_entries().len() == 2);
+    let copy = ui.read(|state| state.set_panel().set().unwrap().clone());
+    assert_eq!(copy.name, "My set copy");
+    assert_eq!(ui.area(), Area::Set(copy.id));
+}
+
+macro_rules! run {
+    ($($case:ident),* $(,)?) => {
+        $(
+            $case();
+            println!("{} ... ok", stringify!($case));
+        )*
+    };
+}
+
+#[cfg(target_os = "macos")]
+fn main() {
+    run![
+        command_k_types_in_the_find_box_beside_the_same_screen,
+        command_k_expands_a_collapsed_sidebar_and_types_in_its_box,
+        the_collapsed_search_icon_expands_the_sidebar_and_types_in_its_box,
+        down_twice_then_return_opens_the_second_result,
+        return_opens_the_first_result_when_none_is_marked,
+        choosing_a_found_folder_empties_the_box,
+        escape_in_the_box_clears_it_and_keeps_the_song_selected,
+        down_moves_through_songs_after_a_tag_is_clicked,
+        down_on_a_focused_row_leaves_the_song_list_alone,
+        a_folder_typed_beside_sets_is_listed,
+        escape_gives_up_a_new_folder,
+        the_arrow_folds_a_folder_and_its_name_opens_it,
+        renaming_from_the_menu_types_over_the_name,
+        a_set_dragged_onto_a_folder_goes_into_it,
+        a_folder_dragged_onto_one_inside_it_stays,
+        a_folder_dragged_onto_the_sets_heading_leaves_every_folder,
+        a_folder_dragged_onto_the_open_folders_title_moves_up_one,
+        shift_f10_on_a_set_moves_it_to_the_folder_chosen,
+        duplicate_in_a_sets_menu_opens_its_copy,
+    ];
+}
+
+#[cfg(not(target_os = "macos"))]
+fn main() {}

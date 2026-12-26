@@ -12,6 +12,13 @@ pub const PANEL: &str = "curria/panel.svg";
 pub const SOUND: &str = "curria/sound.svg";
 pub const SET: &str = "curria/set.svg";
 pub const DOWNLOAD: &str = "curria/download.svg";
+pub const NEW_FOLDER: &str = "curria/new_folder.svg";
+// The toolkit's own.
+pub const FOLDER: &str = "icons/folder.svg";
+pub const FOLDED: &str = "icons/chevron-right.svg";
+pub const UNFOLDED: &str = "icons/chevron-down.svg";
+pub const BACK: &str = "icons/arrow-left.svg";
+pub const SEARCH: &str = "icons/search.svg";
 
 const ICONS: &[(&str, &[u8])] = &[
     (PLAY, include_bytes!("../../assets/icons/play.svg")),
@@ -24,6 +31,7 @@ const ICONS: &[(&str, &[u8])] = &[
     (SOUND, include_bytes!("../../assets/icons/sound.svg")),
     (SET, include_bytes!("../../assets/icons/set.svg")),
     (DOWNLOAD, include_bytes!("../../assets/icons/download.svg")),
+    (NEW_FOLDER, include_bytes!("../../assets/icons/new_folder.svg")),
 ];
 
 /// The app's own icons, and the toolkit's for everything else.

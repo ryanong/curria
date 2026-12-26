@@ -87,6 +87,7 @@ fn next_among_name_matches_skips_a_set() {
     let set = NameRow::Set(SetEntry {
         id: SetId(7),
         name: "Sunday Wave".into(),
+        folder: None,
         song_count: 14,
         length_secs: 4360.0,
         songs: Vec::new(),

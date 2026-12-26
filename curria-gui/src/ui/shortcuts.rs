@@ -30,6 +30,7 @@ actions!(
         OpenSources,
         OpenSettings,
         FindSongs,
+        FindInSidebar,
         NewSet,
         NewTag,
         UpdateLibrary,
@@ -73,6 +74,7 @@ fn bindings() -> Vec<KeyBinding> {
         KeyBinding::new("cmd-5", OpenSources, Some(MAIN_WINDOW)),
         KeyBinding::new("cmd-,", OpenSettings, Some(MAIN_WINDOW)),
         KeyBinding::new("cmd-f", FindSongs, Some(MAIN_WINDOW)),
+        KeyBinding::new("cmd-k", FindInSidebar, Some(MAIN_WINDOW)),
         KeyBinding::new("cmd-n", NewSet, Some(MAIN_WINDOW)),
         KeyBinding::new("shift-cmd-n", NewTag, Some(MAIN_WINDOW)),
         KeyBinding::new("cmd-r", UpdateLibrary, Some(MAIN_WINDOW)),
@@ -111,6 +113,7 @@ fn menus() -> Vec<Menu> {
             MenuItem::os_action("Select All", SelectAll, OsAction::SelectAll),
             MenuItem::separator(),
             MenuItem::action("Find", FindSongs),
+            MenuItem::action("Find a Set or Tag", FindInSidebar),
         ]),
         Menu::new("View").items([
             MenuItem::action("Library", OpenLibrary),

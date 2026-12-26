@@ -49,21 +49,6 @@ impl Area {
     }
 }
 
-/// The sidebar's destinations, top to bottom.
-pub fn sidebar_order(
-    sets: impl IntoIterator<Item = SetId>,
-    personal_tags: impl IntoIterator<Item = String>,
-    sound_tags: impl IntoIterator<Item = String>,
-) -> Vec<Area> {
-    [Area::Library, Area::NewSongs]
-        .into_iter()
-        .chain(sets.into_iter().map(Area::Set))
-        .chain(personal_tags.into_iter().map(Area::PersonalTag))
-        .chain(sound_tags.into_iter().map(Area::SoundTag))
-        .chain([Area::Sources, Area::Settings])
-        .collect()
-}
-
 /// Which area is open, the song selected in each, and whether the sidebar is
 /// collapsed to icons.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -136,24 +121,6 @@ mod tests {
 
         assert!(navigation.is_open(&Area::Set(SetId(3))));
         assert!(!navigation.is_open(&Area::Library));
-    }
-
-    #[test]
-    fn the_sidebar_lists_sets_then_personal_tags_then_sound_tags_then_sources_and_settings() {
-        let order = sidebar_order([SetId(1)], ["FLOWING".to_string()], ["piano".to_string()]);
-
-        assert_eq!(
-            order,
-            vec![
-                Area::Library,
-                Area::NewSongs,
-                Area::Set(SetId(1)),
-                Area::PersonalTag("FLOWING".into()),
-                Area::SoundTag("piano".into()),
-                Area::Sources,
-                Area::Settings,
-            ]
-        );
     }
 
     #[test]

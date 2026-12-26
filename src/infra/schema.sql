@@ -161,6 +161,13 @@ CREATE TABLE retired_tags (
                 retired_at TEXT NOT NULL DEFAULT (datetime('now'))
             );
 
+CREATE TABLE set_folders (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                name        TEXT NOT NULL,
+                parent_id   INTEGER REFERENCES set_folders(id) ON DELETE SET NULL,
+                is_expanded INTEGER NOT NULL DEFAULT 0
+            );
+
 CREATE TABLE set_sections (
                 set_id   INTEGER NOT NULL REFERENCES sets(id) ON DELETE CASCADE,
                 position INTEGER NOT NULL,
@@ -181,7 +188,7 @@ CREATE TABLE sets (
                 id         INTEGER PRIMARY KEY AUTOINCREMENT,
                 name       TEXT NOT NULL,
                 created_at TEXT NOT NULL DEFAULT (datetime('now'))
-            );
+            , folder_id INTEGER REFERENCES set_folders(id) ON DELETE SET NULL);
 
 CREATE TABLE sound_tag_members (
                 term     TEXT NOT NULL REFERENCES sound_tags(term) ON DELETE CASCADE,

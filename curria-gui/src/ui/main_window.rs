@@ -75,7 +75,7 @@ impl MainWindow {
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         Self {
-            sidebar: cx.new(|cx| Sidebar::new(state.clone(), cx)),
+            sidebar: cx.new(|cx| Sidebar::new(state.clone(), window, cx)),
             new_songs_list: cx.new(|cx| NewSongsList::new(state.clone(), cx)),
             tag_songs,
             details: cx.new(|cx| {

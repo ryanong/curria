@@ -4,6 +4,9 @@
 // Each test binary uses its own part of this.
 #![allow(dead_code)]
 
+#[cfg(target_os = "macos")]
+pub mod window;
+
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 

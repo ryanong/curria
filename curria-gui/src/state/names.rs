@@ -148,6 +148,7 @@ mod tests {
         SetEntry {
             id: SetId(id),
             name: name.into(),
+            folder: None,
             song_count: 0,
             length_secs: 0.0,
             songs: Vec::new(),

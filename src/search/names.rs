@@ -58,6 +58,12 @@ struct Meeting {
 #[derive(Debug, Clone)]
 pub struct FoldedName {
     pub subject: NameSubject,
+    text: FoldedText,
+}
+
+/// The words of a name, folded.
+#[derive(Debug, Clone)]
+struct FoldedText {
     sort_key: String,
     title: Vec<String>,
     words: Vec<NameWord>,
@@ -74,6 +80,19 @@ impl FoldedName {
     }
 
     fn from_parts(subject: NameSubject, title: Vec<String>, artist: Vec<String>) -> Self {
+        Self {
+            subject,
+            text: FoldedText::new(title, artist),
+        }
+    }
+
+    fn is_set(&self) -> bool {
+        matches!(self.subject, NameSubject::Set(_))
+    }
+}
+
+impl FoldedText {
+    fn new(title: Vec<String>, artist: Vec<String>) -> Self {
         let title_words = placed(&title, Place::in_title);
         let artist_words = placed(&artist, |_| Place::Artist);
         let joined_pairs = joined_pairs(&title_words)
@@ -81,7 +100,6 @@ impl FoldedName {
             .chain(joined_pairs(&artist_words))
             .collect();
         Self {
-            subject,
             sort_key: [title.as_slice(), artist.as_slice()].concat().join(" "),
             title,
             words: [title_words, artist_words].concat(),
@@ -117,9 +135,36 @@ impl FoldedName {
             .min()
     }
 
-    fn is_set(&self) -> bool {
-        matches!(self.subject, NameSubject::Set(_))
+    /// How well every wanted word meets the name, summed.
+    fn standing(&self, wanted: &[String]) -> Option<Standing> {
+        if wanted.is_empty() {
+            return None;
+        }
+        let standing = Standing {
+            not_whole_title: self.title != wanted,
+            ..Standing::default()
+        };
+        wanted
+            .iter()
+            .map(|typed| self.meeting(typed))
+            .try_fold(standing, |standing, meeting| Some(standing.with(meeting?)))
     }
+}
+
+/// The names matching every word of `typed`, best first as `NameSearch` ranks
+/// titles, by their index in `names`.
+pub fn closest_names<'a>(typed: &str, names: impl IntoIterator<Item = &'a str>) -> Vec<usize> {
+    let wanted = fold_words(typed);
+    let mut matches: Vec<(Standing, String, usize)> = names
+        .into_iter()
+        .enumerate()
+        .filter_map(|(index, name)| {
+            let text = FoldedText::new(fold_words(name), Vec::new());
+            Some((text.standing(&wanted)?, text.sort_key, index))
+        })
+        .collect();
+    matches.sort();
+    matches.into_iter().map(|(_, _, index)| index).collect()
 }
 
 /// A song or set whose name matches every wanted word.
@@ -168,13 +213,13 @@ impl NameSearch {
         let mut matches: Vec<(&FoldedName, Standing)> = names
             .iter()
             .filter(|name| !self.leaves_out(name))
-            .filter_map(|name| Some((name, self.standing(name)?)))
+            .filter_map(|name| Some((name, name.text.standing(&self.wanted)?)))
             .collect();
         matches.sort_by(|(a, a_standing), (b, b_standing)| {
             a_standing
                 .cmp(b_standing)
                 .then_with(|| b.is_set().cmp(&a.is_set()))
-                .then_with(|| a.sort_key.cmp(&b.sort_key))
+                .then_with(|| a.text.sort_key.cmp(&b.text.sort_key))
         });
         matches
             .into_iter()
@@ -183,21 +228,6 @@ impl NameSearch {
                 typos: standing.typos,
             })
             .collect()
-    }
-
-    /// How well every wanted word meets the name, summed.
-    fn standing(&self, name: &FoldedName) -> Option<Standing> {
-        if self.wanted.is_empty() {
-            return None;
-        }
-        let standing = Standing {
-            not_whole_title: name.title != self.wanted,
-            ..Standing::default()
-        };
-        self.wanted
-            .iter()
-            .map(|typed| name.meeting(typed))
-            .try_fold(standing, |standing, meeting| Some(standing.with(meeting?)))
     }
 
     fn leaves_out(&self, name: &FoldedName) -> bool {
@@ -209,7 +239,7 @@ impl NameSearch {
             || self
                 .unwanted_phrases
                 .iter()
-                .any(|phrase| name.contains_phrase(phrase))
+                .any(|phrase| name.text.contains_phrase(phrase))
     }
 }
 

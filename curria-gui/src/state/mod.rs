@@ -31,6 +31,7 @@ mod set_panel;
 mod set_view;
 mod settings;
 mod shortcuts;
+mod sidebar;
 mod song_panel;
 mod sounds;
 mod sources;
@@ -67,7 +68,7 @@ pub use import_review::{ImportDecisions, ImportReview, ReviewItem, ReviewStep, U
 pub use job_status::{RunningJob, can_stop, job_name, roughly, time_left_words};
 pub use learning::Learning;
 pub use model_download::{FileState, ModelDownload, ModelFileRow, size};
-pub use navigation::{Area, Navigation, sidebar_order};
+pub use navigation::{Area, Navigation};
 pub use new_songs::{Confirmation, NewSongs};
 pub use notices::{Notice, describe};
 pub use player::{Loaded, Player, SongOrder, position_of_click};
@@ -94,6 +95,10 @@ pub use track_list::{SongFilter, TrackList};
 pub use track_row::{RowTag, SHAPE_PARTS, Suggestion, TrackRow};
 pub use update_steps::{StepRow, StepState};
 
+pub use sidebar::{
+    FoundNames, FoundSet, MoveTarget, ShelfRow, Shelved, SidebarChoice, SidebarView,
+};
+
 use tag_readiness::TagReadiness;
 use tag_tabs::TagTabs;
 
@@ -113,6 +118,7 @@ pub struct LibraryState {
     model_files: ModelDownloadWorker,
     next_id: u64,
     navigation: Navigation,
+    sidebar: sidebar::SidebarState,
     tracks: TrackList,
     search: Search,
     shown: Arc<Vec<ListedTrack>>,
@@ -166,6 +172,7 @@ impl LibraryState {
             model_files,
             next_id: 0,
             navigation: Navigation::default(),
+            sidebar: sidebar::SidebarState::default(),
             tracks: TrackList::default(),
             search: Search::default(),
             shown: Arc::default(),
@@ -665,9 +672,15 @@ impl LibraryState {
             Event::SetOpened {
                 request,
                 entries,
+                folders,
                 set,
                 names,
-            } => self.set_opened(request, entries, set, names),
+            } => self.set_opened(request, entries, folders, set, names),
+            Event::SetsArranged {
+                request,
+                entries,
+                folders,
+            } => self.sets_arranged(request, entries, folders),
             Event::SetSaved { .. } => {}
             Event::NextSongsRanked {
                 request,
@@ -952,6 +965,7 @@ mod tests {
         state.apply(Event::SetOpened {
             request: RequestId(5),
             entries: Vec::new(),
+            folders: Vec::new(),
             set,
             names: Vec::new(),
         });

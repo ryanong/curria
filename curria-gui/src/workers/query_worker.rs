@@ -14,7 +14,7 @@ use curria::{
 };
 
 use crate::state::RankingKey;
-use curria::sets::{Set, SetId};
+use curria::sets::{FolderId, Set, SetId};
 
 use super::events::{Event, RequestId};
 use crate::state::ImportDecisions;
@@ -169,10 +169,15 @@ pub enum QueryCommand {
         request: RequestId,
         set: SetId,
     },
-    /// Start a set and open it.
+    /// Start a set in a folder, or outside any, and open it.
     CreateSet {
         request: RequestId,
         name: String,
+        folder: Option<FolderId>,
+    },
+    ArrangeSets {
+        request: RequestId,
+        change: FolderChange,
     },
     /// Delete a set and open the latest one left, or a new one.
     DeleteSet {
@@ -188,7 +193,7 @@ pub enum QueryCommand {
     /// Copy a set and open the copy.
     DuplicateSet {
         request: RequestId,
-        set: Set,
+        set: SetId,
     },
     /// Store the set as it now is.
     SaveSet {
@@ -212,6 +217,34 @@ pub enum QueryCommand {
     SongDetails {
         request: RequestId,
         track: TrackId,
+    },
+}
+
+/// What the user does to the folders sets are kept in.
+#[derive(Debug, Clone, PartialEq)]
+pub enum FolderChange {
+    Create {
+        name: String,
+        parent: Option<FolderId>,
+    },
+    Rename {
+        folder: FolderId,
+        name: String,
+    },
+    Expand {
+        folder: FolderId,
+        is_expanded: bool,
+    },
+    MoveFolder {
+        folder: FolderId,
+        into: Option<FolderId>,
+    },
+    MoveSet {
+        set: SetId,
+        into: Option<FolderId>,
+    },
+    Delete {
+        folder: FolderId,
     },
 }
 
@@ -549,8 +582,21 @@ impl Answerer {
             QueryCommand::OpenSet { request, set } => {
                 self.sets_with(request, library.sets().open(set))
             }
-            QueryCommand::CreateSet { request, name } => {
-                self.sets_with(request, library.create_set(&name))
+            QueryCommand::CreateSet {
+                request,
+                name,
+                folder,
+            } => self.sets_with(request, library.create_set(&name, folder)),
+            QueryCommand::ArrangeSets { request, change } => {
+                let arranged = arrange_sets(library, change)
+                    .and_then(|()| Ok((library.sets().list()?, library.set_folders().list()?)));
+                reply(request, arranged, |(entries, folders)| {
+                    Event::SetsArranged {
+                        request,
+                        entries,
+                        folders,
+                    }
+                })
             }
             QueryCommand::RankNextSongs { request, set, key } => {
                 let ranked = library.rank_next_songs(&set, key.selected, key.mode());
@@ -561,7 +607,9 @@ impl Answerer {
                 })
             }
             QueryCommand::DuplicateSet { request, set } => {
-                self.sets_with(request, library.duplicate_set(&set))
+                let original = library.sets().open(set);
+                let copy = original.and_then(|original| library.duplicate_set(&original));
+                self.sets_with(request, copy)
             }
             QueryCommand::DeleteSet { request, set } => {
                 let left = library.sets().delete(set).and_then(|()| self.latest_set());
@@ -599,11 +647,13 @@ impl Answerer {
     fn sets_with(&self, request: RequestId, open: Result<Set>) -> Event {
         let listed = open.and_then(|set| {
             let names = self.song_names(&set)?;
-            Ok((self.library.sets().list()?, set, names))
+            let folders = self.library.set_folders().list()?;
+            Ok((self.library.sets().list()?, folders, set, names))
         });
-        reply(request, listed, |(entries, set, names)| Event::SetOpened {
+        reply(request, listed, |(entries, folders, set, names)| Event::SetOpened {
             request,
             entries,
+            folders,
             set,
             names,
         })
@@ -634,7 +684,7 @@ impl Answerer {
         let sets = self.library.sets();
         match sets.list()?.last() {
             Some(entry) => sets.open(entry.id),
-            None => self.library.create_set(FIRST_SET),
+            None => self.library.create_set(FIRST_SET, None),
         }
     }
 
@@ -691,6 +741,21 @@ fn loaded(text_encoder: &mut Option<ClapTextEncoder>) -> Result<&ClapTextEncoder
         *text_encoder = Some(ClapTextEncoder::new(&detect_device()?)?);
     }
     Ok(text_encoder.as_ref().expect("text encoder was just loaded"))
+}
+
+fn arrange_sets(library: &Library, change: FolderChange) -> Result<()> {
+    let folders = library.set_folders();
+    match change {
+        FolderChange::Create { name, parent } => folders.create(&name, parent).map(drop),
+        FolderChange::Rename { folder, name } => folders.rename(folder, &name),
+        FolderChange::Expand {
+            folder,
+            is_expanded,
+        } => folders.expand(folder, is_expanded),
+        FolderChange::MoveFolder { folder, into } => folders.move_folder(folder, into),
+        FolderChange::MoveSet { set, into } => folders.move_set(set, into),
+        FolderChange::Delete { folder } => library.delete_set_folder(folder),
+    }
 }
 
 fn change_sound(library: &Library, change: SoundChange) -> Result<()> {

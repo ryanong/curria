@@ -2,7 +2,7 @@ use crate::state::SongName;
 use crate::state::RankingKey;
 use curria::catalog::TrackId;
 use curria::catalog::rewrite_genres::GenreWriteReport;
-use curria::sets::{RankedSong, Set, SetEntry};
+use curria::sets::{RankedSong, Set, SetEntry, SetFolder};
 use curria::{
     ApprovalReport, Check, ChooseHomeReport, DownloadProgress, HomePlaylistEntry, LabelOutcome,
     LibraryStanding, LibraryUpdateReport, ListedTrack, MarkOutcome, PendingGenre, PendingPlaylist,
@@ -143,6 +143,7 @@ pub enum Event {
     SetOpened {
         request: RequestId,
         entries: Vec<SetEntry>,
+        folders: Vec<SetFolder>,
         set: Set,
         /// What the catalogue calls each of the set's songs, even ones the
         /// library no longer has.
@@ -150,6 +151,12 @@ pub enum Event {
     },
     SetSaved {
         request: RequestId,
+    },
+    /// Every set and folder, after one was moved, made, named or deleted.
+    SetsArranged {
+        request: RequestId,
+        entries: Vec<SetEntry>,
+        folders: Vec<SetFolder>,
     },
     /// Vocabulary terms matching a filter, with song counts.
     SoundTerms {

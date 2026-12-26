@@ -42,7 +42,9 @@ use crate::modeling::suggest_candidates::SuggestCandidates;
 use crate::modeling::train_model::TrainModel;
 use crate::modeling::update_model::UpdateModel;
 use crate::search::search_library::SearchLibrary;
-use crate::sets::{NextMode, RankNextSongs, RankedSong, Set, SetRepository, SongPlace};
+use crate::sets::{
+    FolderId, NextMode, RankNextSongs, RankedSong, Set, SetFolders, SetRepository, SongPlace,
+};
 use crate::sound_tags::membership::{SongSound, SoundTags};
 use crate::updating::library_standing::ReviewStanding;
 use crate::updating::update_library::UpdateLibrary;
@@ -199,6 +201,11 @@ impl Library {
         SetRepository::new(self.db.conn())
     }
 
+    /// The folders those sets are kept in.
+    pub fn set_folders(&self) -> SetFolders<'_> {
+        SetFolders::new(self.db.conn())
+    }
+
     // ── Use cases ───────────────────────────────────────────────────────
 
     pub fn choose_home(&self) -> ChooseHome<'_> {
@@ -304,10 +311,12 @@ impl Library {
         self.catalog().undo_rating(track_id, label)
     }
 
-    /// Start a set with the first sections, in one transaction.
-    pub fn create_set(&self, name: &str) -> Result<Set> {
+    /// Start a set with the first sections in `folder`, or outside any
+    /// folder, in one transaction.
+    pub fn create_set(&self, name: &str, folder: Option<FolderId>) -> Result<Set> {
         let tx = self.db.transaction()?;
         let set = SetRepository::new(&tx).create(name)?;
+        SetFolders::new(&tx).move_set(set.id, folder)?;
         tx.commit()?;
         Ok(set)
     }
@@ -322,13 +331,25 @@ impl Library {
         RankNextSongs::new(&self.db).run(set, selected, mode)
     }
 
-    /// A new set named after `set`, with its sections and songs in order.
+    /// Delete a folder, moving the sets and folders in it to the one it was
+    /// in, in one transaction.
+    pub fn delete_set_folder(&self, folder: FolderId) -> Result<()> {
+        let tx = self.db.transaction()?;
+        SetFolders::new(&tx).delete(folder)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// A new set named after `set` and in its folder, with its sections and
+    /// songs in order.
     pub fn duplicate_set(&self, set: &Set) -> Result<Set> {
         let tx = self.db.transaction()?;
         let sets = SetRepository::new(&tx);
         let created = sets.create(&format!("{} copy", set.name))?;
         let copy = Set::with_sections(created.id, &created.name, set.sections().to_vec());
         sets.replace(&copy)?;
+        let folders = SetFolders::new(&tx);
+        folders.move_set(copy.id, folders.folder_of(set.id)?)?;
         tx.commit()?;
         Ok(copy)
     }
