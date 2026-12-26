@@ -27,6 +27,13 @@ pub enum HomeChange {
         title: String,
         genre: String,
     },
+    /// Give a song with no BPM in the home its measured tempo.
+    SetBpm {
+        song: TrackId,
+        /// What the song was called when the change was queued.
+        title: String,
+        bpm: u32,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]

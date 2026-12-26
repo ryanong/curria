@@ -17,6 +17,8 @@ pub mod modeling;
 pub mod search;
 pub mod sets;
 pub mod signal;
+pub mod song_identity;
+pub mod song_tempo;
 pub mod sound_tags;
 pub mod updating;
 
@@ -69,7 +71,6 @@ pub use search::names::{FoldedName, NameHit, NameSearch, NameSubject};
 pub use search::query::{ParsedQuery, Unwanted};
 pub use search::search_library::{SearchHit, SearchLibrary, SearchOutcome, SearchReport};
 pub use sound_tags::membership::{MembershipChange, SongSound, SoundSong, SoundTags, TermSummary};
-pub use catalog::watched_folders::{FolderOutcome, FolderResult, WatchedFolder};
 pub use updating::library_standing::{LibraryStanding, ReviewStanding};
 pub use updating::listen_to_songs::{ListenReport, Listener};
 pub use updating::update_library::{

@@ -15,6 +15,8 @@ use crate::catalog::unreadable_song::UnreadableSong;
 use crate::features;
 use crate::features::analyze_plan::{AnalyzePlan, PlannedAnalysis};
 use crate::features::intensity_repository::IntensityRepository;
+use crate::features::fingerprint::Fingerprint;
+use crate::features::fingerprint_repository::FingerprintRepository;
 use crate::features::repository::FeatureRepository;
 use crate::features::{AudioFeatures, INTENSITY_VERSION, IntensityCurve, analyze_file};
 use crate::infra::db::Db;
@@ -124,10 +126,15 @@ impl<'a> AnalyzeTracks<'a> {
                 for warning in &warnings {
                     progress.warn(warning);
                 }
-                if let Some(features) = features {
+                if let Some((features, fingerprint)) = features {
                     FeatureRepository::new(self.db.conn()).upsert(
                         track_id,
                         &features,
+                        features::VERSION,
+                    )?;
+                    FingerprintRepository::new(self.db.conn()).write(
+                        track_id,
+                        &fingerprint,
                         features::VERSION,
                     )?;
                 }
@@ -161,7 +168,8 @@ impl<'a> AnalyzeTracks<'a> {
 enum TrackOutcome {
     Success {
         track_id: TrackId,
-        features: Option<Box<AudioFeatures>>,
+        /// The fingerprint comes with the features, under the same version.
+        features: Option<(Box<AudioFeatures>, Fingerprint)>,
         intensity: Option<Box<IntensityCurve>>,
         warnings: Vec<String>,
     },
@@ -211,7 +219,9 @@ fn process_track(track: &PlannedAnalysis) -> TrackOutcome {
     match analyze_file(path) {
         Ok(analysis) => TrackOutcome::Success {
             track_id: source.id,
-            features: track.needs_features.then(|| Box::new(analysis.features)),
+            features: track
+                .needs_features
+                .then(|| (Box::new(analysis.features), analysis.fingerprint)),
             intensity: track.needs_intensity.then(|| Box::new(analysis.intensity)),
             warnings: analysis.warnings,
         },

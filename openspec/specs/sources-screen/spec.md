@@ -37,11 +37,15 @@ When no home library is chosen, the screen MUST say so and let the user choose o
 - **THEN** Apple Music is the home, and the next update reads it
 
 ### Requirement: Playlists that teach
-The screen MUST list the playlists that teach a tag, with the tag, and let the user add and remove them. Where the tag already has songs, the user MUST be told what will happen to them before it is done.
+The screen MUST list the playlists that teach a tag, with the tag, how many songs each has and how many joined since the last read, and let the user add and remove them. Where the tag already has songs, the user MUST be told what will happen to them before it is done.
 
 #### Scenario: Add a teaching playlist
 - **WHEN** the user chooses a home playlist to teach STILL
-- **THEN** it is listed as teaching STILL
+- **THEN** it is listed as teaching STILL with its song count
+
+#### Scenario: Songs added in the DJ app
+- **WHEN** three songs were added to the Flowing playlist since the last read
+- **THEN** its row says 3 added since last read
 
 ### Requirement: Changes waiting for the home
 The screen MUST list every change waiting to be written to the home library, each with what it does, and let the user skip any of them and write the rest with one action. A playlist sent from a set MUST name the songs left out. Writing MUST be refused with a reason while the DJ app is open.
@@ -85,3 +89,14 @@ While an update runs, its progress MUST show roughly how much time the current s
 #### Scenario: Just started
 - **WHEN** a step has only just begun
 - **THEN** no time left is shown
+
+### Requirement: Home library details when idle
+When no update is running and no change waits for approval, the screen's side panel MUST show the home library's location, when it was last read, what that read found, how many songs wait to be written back and anything blocking writes, with actions to update, review the new songs, change the home library and import again. While an update runs or changes wait, the panel MUST show the update steps and the changes waiting.
+
+#### Scenario: Idle
+- **WHEN** the user opens Sources with nothing running and nothing waiting
+- **THEN** the panel shows the home library's details and Update now
+
+#### Scenario: Changes waiting
+- **WHEN** a playlist from a set waits for approval
+- **THEN** the panel lists it under Waiting for your OK

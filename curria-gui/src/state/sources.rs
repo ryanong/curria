@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use curria::{
     ChangeId, ChooseHomeReport, ExistingExamples, HomeLocation, HomePlaylistEntry, LibraryStanding,
-    LibraryUpdateReport, MarkOutcome, UnreadableReason, UnreadableSong, WatchedFolder,
+    LibraryUpdateReport, MarkOutcome, UnreadableReason, UnreadableSong,
 };
 
 use super::approvals::{Approvals, describe_approval};
@@ -103,12 +103,6 @@ impl Sources {
         Some(tilde(&path.to_string_lossy()))
     }
 
-    pub fn watched_folders(&self) -> &[WatchedFolder] {
-        self.standing
-            .as_ref()
-            .map_or(&[], |standing| standing.watched_folders.as_slice())
-    }
-
     /// The side panel shows the update while it runs or changes wait for
     /// an OK, and the home library's details otherwise.
     pub fn shows_update(&self, job: Option<&RunningJob>) -> bool {
@@ -137,6 +131,17 @@ impl Sources {
     }
 
     /// Each song the last update could not read, with why.
+    /// New songs that may be another version of a hidden one.
+    pub fn unclear_matches(&self) -> Vec<String> {
+        self.standing.as_ref().map_or(Vec::new(), |standing| {
+            standing
+                .unclear_matches
+                .iter()
+                .map(|pair| format!("{} may be another version of {}, kept apart", pair.new, pair.hidden))
+                .collect()
+        })
+    }
+
     pub fn unreadable(&self) -> Vec<String> {
         let home = self.home_name();
         self.unreadable
@@ -243,26 +248,6 @@ impl LibraryState {
 
     pub fn stop_changing_home(&mut self) {
         self.sources.changing_home = false;
-    }
-
-    // ── Watched folders ─────────────────────────────────────────────────
-
-    pub fn watch_folder(&mut self, path: PathBuf) {
-        let request = self.take_request_id();
-        self.queries
-            .send(QueryCommand::WatchFolder { request, path });
-    }
-
-    pub fn unwatch_folder(&mut self, path: String) {
-        let request = self.take_request_id();
-        self.queries
-            .send(QueryCommand::UnwatchFolder { request, path });
-    }
-
-    /// Read a folder as soon as it is watched.
-    pub(super) fn folder_watched(&mut self) {
-        self.refresh_sources();
-        self.update_library();
     }
 
     fn choose_home(&mut self, home: ChosenHome) {

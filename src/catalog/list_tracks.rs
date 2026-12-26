@@ -10,6 +10,7 @@ use crate::features::intensity_repository::IntensityRepository;
 use crate::features::repository::FeatureRepository;
 use crate::infra::db::Db;
 use crate::modeling::scores::{LabelScore, ScoreRepository};
+use crate::song_tempo::{ShownTempo, TempoRepository};
 
 /// The order tracks are listed in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,6 +45,8 @@ pub struct ListedTrack {
     pub intensity: Option<IntensityCurve>,
     /// Its key on the Camelot wheel, where the analysis is confident of it.
     pub camelot: Option<String>,
+    /// The BPM to show: the file's, or a measured one.
+    pub tempo: Option<ShownTempo>,
 }
 
 impl ListedTrack {
@@ -90,6 +93,7 @@ impl<'a> ListTracks<'a> {
         let ids: Vec<_> = tracks.iter().map(Track::id).collect();
         let mut curves = IntensityRepository::new(self.db.conn()).for_tracks(&ids)?;
         let mut camelots = FeatureRepository::new(self.db.conn()).camelot_keys()?;
+        let measured = TempoRepository::new(self.db.conn()).all()?;
 
         tracks
             .into_iter()
@@ -98,12 +102,14 @@ impl<'a> ListTracks<'a> {
                 let scores = scores.latest_for(track.id())?;
                 let intensity = curves.remove(&track.id());
                 let camelot = camelots.remove(&track.id());
+                let tempo = ShownTempo::of(track.tags.bpm, measured.get(&track.id()));
                 Ok(ListedTrack {
                     track,
                     labels,
                     scores,
                     intensity,
                     camelot,
+                    tempo,
                 })
             })
             .collect()

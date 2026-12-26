@@ -8,7 +8,6 @@ use anyhow::Result;
 use crate::catalog::home::HomeRepository;
 use crate::catalog::sync_library::{SyncLibrary, SyncReport};
 use crate::catalog::unreadable_song::UnreadableSong;
-use crate::catalog::watched_folders::WatchedFolders;
 use crate::embedding::encoder::detect_device;
 use crate::embedding::model_files;
 use crate::infra::db::Db;
@@ -17,6 +16,8 @@ use crate::modeling::classify_tracks::{ClassifyOptions, ClassifyReport, Classify
 use crate::modeling::errors::TrainingError;
 use crate::modeling::readiness::ReadinessBar;
 use crate::modeling::train_model::{TrainModel, TrainOptions, TrainOutcome};
+use crate::song_identity::{MatchReport, MatchSongs};
+use crate::song_tempo::MeasureTempo;
 use crate::sound_tags::membership::{MembershipChange, SoundTags};
 use crate::updating::listen_to_songs::{ListenReport, ListenToSongs, Listener};
 use crate::updating::pending_steps::PendingSteps;
@@ -49,6 +50,8 @@ pub struct LibraryUpdateReport {
     pub listened: Option<ListenReport>,
     /// Sound tags that new songs joined once heard.
     pub sound_tag_changes: Vec<MembershipChange>,
+    /// Hidden songs recognised among the new ones once these were heard.
+    pub matched: Option<MatchReport>,
     pub learned: Option<TrainOutcome>,
     pub suggested: Option<ClassifyReport>,
     pub cancelled: bool,
@@ -107,12 +110,8 @@ impl<'a> UpdateLibrary<'a> {
         }
     }
 
-    /// A home, a watched folder, or songs from a folder now unwatched.
     fn has_sources(&self) -> Result<bool> {
-        let folders = WatchedFolders::new(self.db.conn());
-        Ok(HomeRepository::new(self.db.conn()).home()?.is_some()
-            || !folders.paths()?.is_empty()
-            || folders.any_present()?)
+        Ok(HomeRepository::new(self.db.conn()).home()?.is_some())
     }
 
     fn take(
@@ -128,10 +127,13 @@ impl<'a> UpdateLibrary<'a> {
                     .unreadable
                     .extend(read.skipped.iter().map(UnreadableSong::from));
                 report.read = Some(read);
+                MeasureTempo::new(self.db).run()?;
             }
             UpdateStep::Listen => {
                 report.listened = Some(self.listen(progress, report)?);
+                report.matched = Some(MatchSongs::new(self.db).run()?);
                 report.sound_tag_changes = SoundTags::new(self.db).refresh()?;
+                MeasureTempo::new(self.db).run()?;
             }
             UpdateStep::Learn => report.learned = self.learn(progress)?,
             UpdateStep::Suggest => report.suggested = Some(self.suggest()?),

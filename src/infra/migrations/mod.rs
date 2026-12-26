@@ -23,6 +23,14 @@ pub(crate) mod helpers;
 
 #[path = "202612251900_create_reanalysis_requests_table.rs"]
 mod create_reanalysis_requests_table;
+#[path = "202612252100_create_measured_tempo_tables.rs"]
+mod create_measured_tempo_tables;
+#[path = "202612252300_create_fingerprints_table.rs"]
+mod create_fingerprints_table;
+#[path = "202612252330_drop_watched_folders.rs"]
+mod drop_watched_folders;
+#[path = "202612260000_create_song_matching_tables.rs"]
+mod create_song_matching_tables;
 
 type Run = fn(&Connection, &mut Vec<String>) -> Result<()>;
 
@@ -34,11 +42,33 @@ pub struct Migration {
 
 /// Migrations added since the squash, in version order. A new library gets
 /// them from `schema.sql`; an existing one runs those it has not recorded.
-pub const MIGRATIONS: &[Migration] = &[Migration {
-    version: 202612251900,
-    name: "create_reanalysis_requests_table",
-    run: create_reanalysis_requests_table::run,
-}];
+pub const MIGRATIONS: &[Migration] = &[
+    Migration {
+        version: 202612251900,
+        name: "create_reanalysis_requests_table",
+        run: create_reanalysis_requests_table::run,
+    },
+    Migration {
+        version: 202612252100,
+        name: "create_measured_tempo_tables",
+        run: create_measured_tempo_tables::run,
+    },
+    Migration {
+        version: 202612252300,
+        name: "create_fingerprints_table",
+        run: create_fingerprints_table::run,
+    },
+    Migration {
+        version: 202612252330,
+        name: "drop_watched_folders",
+        run: drop_watched_folders::run,
+    },
+    Migration {
+        version: 202612260000,
+        name: "create_song_matching_tables",
+        run: create_song_matching_tables::run,
+    },
+];
 
 /// The migrations folded into `schema.sql` when the history was squashed. A
 /// library that recorded all of them is at the squash point.

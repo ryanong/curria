@@ -11,6 +11,8 @@ pub mod analyze_tracks;
 pub(crate) mod articulation;
 pub mod audio_features;
 pub(crate) mod dynamics;
+pub mod fingerprint;
+pub mod fingerprint_repository;
 pub mod frames;
 mod harmonic_percussive;
 pub mod intensity;
@@ -64,4 +66,5 @@ pub use pass::analyze_file;
 /// - `2` — added `decay_time` and `timbre_jitter`, the two stillness measures
 ///   that survived the probe in D16
 /// - `3` — flatness and onset flux take a faster, approximate logarithm
-pub const VERSION: i64 = 3;
+/// - `4` — the pass also takes an audio fingerprint of each song
+pub const VERSION: i64 = 4;

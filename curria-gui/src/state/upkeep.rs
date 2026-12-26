@@ -7,6 +7,7 @@ use curria::backups::Backup;
 use curria::infra::config_file::ConfigFile;
 use curria::infra::readiness_setting::ReadinessSetting;
 
+use super::counts::counted;
 use super::settings::{Confirming, Redo, Settings, SettingsFacts};
 use super::{Area, Learning, LibraryState, job_name};
 use crate::playback::OutputInUse;
@@ -109,6 +110,21 @@ impl LibraryState {
 
     pub fn back_up_library(&mut self) {
         self.start_job(JobKind::BackUp);
+    }
+
+    /// Queue the measured BPMs; they wait in Sources for approval.
+    pub fn queue_bpm_writes(&mut self) {
+        let request = self.take_request_id();
+        self.queries.send(QueryCommand::QueueBpmWrites { request });
+    }
+
+    pub(super) fn bpm_writes_queued(&mut self, songs: usize) {
+        self.inform(format!(
+            "{} wait in Sources for your approval.",
+            counted(songs, "BPM")
+        ));
+        self.read_settings();
+        self.refresh_sources();
     }
 
     /// Ask the user to confirm `action`, unless something running rules it out.

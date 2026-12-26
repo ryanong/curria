@@ -13,6 +13,7 @@ use crate::catalog::waiting_changes::{ChangeId, HomeChange, WaitingChange, Waiti
 use crate::catalog::write_to_home::{check_takes_tracks, split_by_presence};
 use crate::catalog::{CatalogRepository, TrackId};
 use crate::infra::db::Db;
+use crate::song_tempo::TempoRepository;
 
 /// What approving did.
 #[derive(Debug, Clone, Default)]
@@ -122,6 +123,9 @@ impl<'a> ApproveChanges<'a> {
     ) -> Result<()> {
         match write_change(home, &change.waiting.change, &change.tracks) {
             Ok(()) => {
+                if let HomeChange::SetBpm { song, bpm, .. } = &change.waiting.change {
+                    TempoRepository::new(self.db.conn()).record_written(*song, *bpm as f64)?;
+                }
                 WaitingChanges::new(self.db).discard(change.waiting.id)?;
                 report.written.push(WrittenChange {
                     change: change.waiting.change,
@@ -158,10 +162,14 @@ impl<'a> ApproveChanges<'a> {
                 songs
             }
             HomeChange::SetGenre { song, .. } => std::slice::from_ref(song),
+            HomeChange::SetBpm { song, .. } => std::slice::from_ref(song),
         };
         let (tracks, left_out) = self.find_in_home(songs, snapshot)?;
         if tracks.is_empty() && !songs.is_empty() {
             bail!("None of its songs are in your music library");
+        }
+        if let HomeChange::SetBpm { .. } = change {
+            check_has_no_bpm(snapshot, &tracks)?;
         }
         Ok((tracks, left_out))
     }
@@ -240,6 +248,19 @@ fn check_still_there(snapshot: &HomeSnapshot, playlist: &HomePlaylistId, name: &
     Ok(())
 }
 
+/// A song that gained a BPM since the change was queued is left alone.
+fn check_has_no_bpm(snapshot: &HomeSnapshot, tracks: &[HomeTrackId]) -> Result<()> {
+    let existing = snapshot
+        .tracks
+        .iter()
+        .filter(|track| tracks.contains(&track.id))
+        .find_map(|track| track.metadata.bpm.filter(|bpm| *bpm > 0.0));
+    if let Some(bpm) = existing {
+        bail!("It already has {bpm:.0} BPM in your music library");
+    }
+    Ok(())
+}
+
 fn write_change(
     home: &mut dyn HomeLibrary,
     change: &HomeChange,
@@ -253,6 +274,11 @@ fn write_change(
         HomeChange::SetGenre { genre, .. } => {
             for track in tracks {
                 home.set_genre(track, genre)?;
+            }
+        }
+        HomeChange::SetBpm { bpm, .. } => {
+            for track in tracks {
+                home.set_bpm(track, *bpm)?;
             }
         }
     }

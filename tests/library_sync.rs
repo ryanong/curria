@@ -998,7 +998,7 @@ fn sync_without_a_home_fails_and_changes_nothing() {
         result
             .unwrap_err()
             .to_string()
-            .contains("No home library or folder")
+            .contains("No home library yet")
     );
     assert!(library.catalog().tracks().unwrap().is_empty());
 }

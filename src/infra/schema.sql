@@ -49,6 +49,13 @@ CREATE TABLE embeddings (
                 PRIMARY KEY (track_id, chunk_index)
             );
 
+CREATE TABLE fingerprints (
+                track_id         INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
+                -- Chromaprint items, little-endian u32s.
+                fingerprint      BLOB NOT NULL,
+                analyzer_version INTEGER NOT NULL
+            );
+
 CREATE TABLE home (
                 id        INTEGER PRIMARY KEY CHECK(id = 1),
                 kind      TEXT NOT NULL,
@@ -97,6 +104,18 @@ CREATE TABLE label_scores (
                 provisional INTEGER NOT NULL DEFAULT 0,
                 scored_at   TEXT NOT NULL DEFAULT (datetime('now')),
                 PRIMARY KEY (track_id, label, model_id)
+            );
+
+CREATE TABLE match_checked (
+                track_id INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE
+            );
+
+CREATE TABLE measured_tempo (
+                track_id INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
+                -- NULL when the grade is 'none'.
+                bpm      REAL,
+                grade    TEXT NOT NULL CHECK (grade IN ('sure', 'estimate', 'none')),
+                version  INTEGER NOT NULL
             );
 
 CREATE TABLE models (
@@ -188,6 +207,14 @@ CREATE TABLE sound_term_embeddings (
                 embedding BLOB NOT NULL
             );
 
+CREATE TABLE tempo_check (
+                id         INTEGER PRIMARY KEY CHECK (id = 1),
+                songs      INTEGER NOT NULL,
+                agreeing   INTEGER NOT NULL,
+                version    INTEGER NOT NULL,
+                checked_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+
 CREATE TABLE tempo_reference (
                 track_id     INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
                 -- `TBPM` and friends, as imported into `tracks.bpm`. Written as
@@ -245,6 +272,12 @@ CREATE TABLE training_playlists (
                 linked_at        TEXT NOT NULL DEFAULT (datetime('now'))
             , joined_at_last_read INTEGER NOT NULL DEFAULT 0);
 
+CREATE TABLE unclear_matches (
+                hidden_id INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+                new_id    INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+                PRIMARY KEY (hidden_id, new_id)
+            );
+
 CREATE TABLE waiting_changes (
                 id             INTEGER PRIMARY KEY AUTOINCREMENT,
                 change         TEXT NOT NULL,  -- JSON: HomeChange
@@ -253,10 +286,10 @@ CREATE TABLE waiting_changes (
                 queued_at      TEXT NOT NULL DEFAULT (datetime('now'))
             );
 
-CREATE TABLE watched_folders (
-                id       INTEGER PRIMARY KEY,
-                path     TEXT NOT NULL UNIQUE,
-                added_at TEXT NOT NULL DEFAULT (datetime('now'))
+CREATE TABLE written_bpms (
+                track_id   INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
+                bpm        REAL NOT NULL,
+                written_at TEXT NOT NULL DEFAULT (datetime('now'))
             );
 
 CREATE INDEX idx_audio_features_bpm

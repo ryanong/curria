@@ -373,6 +373,16 @@ mod tests {
     }
 
     #[test]
+    fn a_song_hidden_from_the_home_is_not_found() {
+        let library = Library::in_memory().unwrap();
+        let shown = add_track(&library, "shown", &[[1.0, 0.0, 0.0, 0.0]]);
+        add_track(&library, "hidden", &[[1.0, 0.0, 0.0, 0.0]]);
+        library.catalog().mark_absent_except(&[shown].into()).unwrap();
+
+        assert_eq!(ids(search(&library, "piano")), vec![shown]);
+    }
+
+    #[test]
     fn an_unwanted_sound_ranks_an_equal_match_lower_without_removing_it() {
         let library = Library::in_memory().unwrap();
         let vocal = add_track(&library, "vocal", &[[0.6, 0.8, 0.0, 0.0]]);

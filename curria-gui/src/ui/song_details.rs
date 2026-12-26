@@ -110,7 +110,7 @@ impl SongDetailsView {
                     .gap_x(px(16.))
                     .gap_y(px(12.))
                     .child(fact("Key", state.key_words(row.id, &row.key)))
-                    .child(fact("Tempo", with_unit(row.tempo(), "BPM")))
+                    .child(fact("Tempo", with_unit(row.tempo_words(), "BPM")))
                     .child(fact("Length", row.length()))
                     .child(fact(
                         "Year",

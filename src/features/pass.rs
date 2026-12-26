@@ -29,6 +29,7 @@ use anyhow::{Context, Result, bail};
 use std::path::Path;
 
 use crate::features::dynamics::DynamicsCollector;
+use crate::features::fingerprint::{Fingerprint, FingerprintCollector};
 use crate::features::frames::{ANALYSIS_SAMPLE_RATE, FrameCollector, FrameSeries};
 use crate::features::stereo::StereoCollector;
 use crate::features::tempo::Tempo;
@@ -43,6 +44,8 @@ use crate::signal::{StreamResampler, WindowedDecoder};
 pub struct Analysis {
     pub features: AudioFeatures,
     pub intensity: IntensityCurve,
+    /// Identifies the recording, whatever file it is in.
+    pub fingerprint: Fingerprint,
     /// Decode warnings raised along the way.
     pub warnings: Vec<String>,
 }
@@ -54,7 +57,7 @@ pub struct Analysis {
 /// coverage complete by construction rather than by luck of which tags a file
 /// happens to carry.
 pub fn analyze_file(path: &Path) -> Result<Analysis> {
-    let (series, stereo, dynamics, warnings) = collect(path)?;
+    let (series, stereo, dynamics, fingerprint, warnings) = collect(path)?;
     if series.frames == 0 {
         bail!("{} decoded to less than one analysis frame", path.display());
     }
@@ -63,6 +66,7 @@ pub fn analyze_file(path: &Path) -> Result<Analysis> {
     Ok(Analysis {
         intensity: intensity::estimate(&series, &split, &tempo.onsets),
         features: assemble(&series, &split, tempo, stereo.width(), dynamics),
+        fingerprint,
         warnings,
     })
 }
@@ -78,6 +82,7 @@ fn collect(
     FrameSeries,
     StereoCollector,
     crate::features::dynamics::Dynamics,
+    Fingerprint,
     Vec<String>,
 )> {
     let mut decoder = WindowedDecoder::open(path)?;
@@ -89,6 +94,7 @@ fn collect(
     let mut frames = FrameCollector::new();
     let mut dynamics = DynamicsCollector::new(ANALYSIS_SAMPLE_RATE);
     let mut stereo = StereoCollector::new();
+    let mut fingerprint = FingerprintCollector::new();
 
     // Reused across packets so a long track does not allocate per block.
     let mut mono: Vec<f32> = Vec::new();
@@ -109,17 +115,20 @@ fn collect(
         resampler.push(&mono, &mut converted)?;
         frames.push(&converted);
         dynamics.push(&converted);
+        fingerprint.push(&converted);
     }
 
     converted.clear();
     resampler.finish(&mut converted)?;
     frames.push(&converted);
     dynamics.push(&converted);
+    fingerprint.push(&converted);
 
     Ok((
         frames.finish(),
         stereo,
         dynamics.finish(),
+        fingerprint.finish(),
         decoder.take_warnings(),
     ))
 }

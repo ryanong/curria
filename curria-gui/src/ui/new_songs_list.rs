@@ -112,7 +112,7 @@ impl NewSongsList {
             .take(if self.narrow { 1 } else { 2 })
             .map(|tag| tag_chip(tag, colours.of(tag)))
             .collect();
-        let bpm = row.bpm.map(|bpm| format!("{bpm:.0}")).unwrap_or_default();
+        let bpm = row.tempo_words();
         h_flex()
             .id(("new-song", id.0 as usize))
             .w_full()

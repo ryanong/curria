@@ -1,3 +1,4 @@
+use curria::song_tempo::BpmOffer;
 use std::path::Path;
 use std::time::SystemTime;
 
@@ -178,6 +179,7 @@ impl SettingsScreen {
                     ),
             )
             .children(confirming.and_then(|action| self.render_confirming(&action, false, cx)))
+            .child(self.render_bpm_offer(&facts.bpm_offer, cx))
             .child(
                 div()
                     .pt(px(8.))
@@ -189,6 +191,37 @@ impl SettingsScreen {
             )
             .children(backups)
             .into_any_element()
+    }
+
+    /// Offer to write measured BPMs to Music, or say why it cannot.
+    fn render_bpm_offer(&self, offer: &BpmOffer, cx: &mut Context<Self>) -> AnyElement {
+        match offer {
+            BpmOffer::Ready { songs: 0 } => {
+                muted("Every song with a sure measured BPM has one in Music.").into_any_element()
+            }
+            BpmOffer::Ready { songs } => h_flex()
+                .gap(px(10.))
+                .items_center()
+                .flex_wrap()
+                .child(
+                    outlined_button("write-bpms", "Write measured BPMs to Music…", cx).on_click(
+                        cx.listener(|this, _, _, cx| {
+                            this.change(cx, LibraryState::queue_bpm_writes)
+                        }),
+                    ),
+                )
+                .child(muted(format!(
+                    "{} get a BPM once you approve them in Sources.",
+                    counted(*songs, "song")
+                )))
+                .into_any_element(),
+            BpmOffer::HomeCannot => {
+                muted("Measured BPMs can only be written to Music.").into_any_element()
+            }
+            BpmOffer::NotReliable => {
+                muted("Measured BPMs are not yet reliable enough to write.").into_any_element()
+            }
+        }
     }
 
     fn render_backup(&self, index: usize, backup: &Backup, cx: &mut Context<Self>) -> AnyElement {

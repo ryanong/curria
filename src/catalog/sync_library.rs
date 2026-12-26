@@ -13,7 +13,6 @@ use crate::catalog::home_genre_changes::queue_home_genre_changes;
 use crate::catalog::repository::SyncOutcome;
 use crate::catalog::rewrite_genres::{GenreWriteReport, RewriteGenres};
 use crate::catalog::training_playlists::{TrainingPlaylistChange, reconcile_all};
-use crate::catalog::watched_folders::{FolderRead, FolderResult, WatchedFolders, read_folders};
 use crate::infra::db::Db;
 
 /// What a sync did.
@@ -36,8 +35,6 @@ pub struct SyncReport {
     pub genre_changes_waiting: usize,
     /// Queued file genres written, or failed again, after the catalog synced.
     pub genre_writes: GenreWriteReport,
-    /// One entry per watched folder.
-    pub folders: Vec<FolderResult>,
 }
 
 impl SyncReport {
@@ -66,33 +63,22 @@ impl<'a> SyncLibrary<'a> {
     }
 
     pub fn run(&self) -> Result<SyncReport> {
-        let location = HomeRepository::new(self.db.conn()).home()?;
-        let watched = WatchedFolders::new(self.db.conn());
-        let folders = watched.paths()?;
-        if location.is_none() && folders.is_empty() && !watched.any_present()? {
-            return Err(anyhow!(
-                "No home library or folder yet. Add one before syncing."
-            ));
-        }
-        let snapshot = match location {
-            Some(location) => location.open()?.read()?,
-            None => HomeSnapshot::default(),
-        };
-        let folder_reads = read_folders(&folders, &snapshot);
-        let mut report = self.apply(&snapshot, &folder_reads)?;
+        let location = HomeRepository::new(self.db.conn())
+            .home()?
+            .ok_or_else(|| anyhow!("No home library yet. Choose one before syncing."))?;
+        let snapshot = location.open()?.read()?;
+        let mut report = self.apply(&snapshot)?;
         report.genre_writes = RewriteGenres::new(self.db).retry_queued()?;
         Ok(report)
     }
 
-    /// Bring the catalog in step with `snapshot` and the watched folders, in
-    /// one transaction.
-    fn apply(&self, snapshot: &HomeSnapshot, folder_reads: &[FolderRead]) -> Result<SyncReport> {
+    /// Bring the catalog in step with `snapshot`, in one transaction.
+    fn apply(&self, snapshot: &HomeSnapshot) -> Result<SyncReport> {
         let tx = self.db.write_transaction()?;
         let catalog = CatalogRepository::new(&tx);
         let mut report = SyncReport {
             skipped: snapshot.skipped.clone(),
             playlists_read: snapshot.playlists.len(),
-            folders: folder_reads.iter().map(FolderRead::result).collect(),
             ..Default::default()
         };
 
@@ -106,8 +92,7 @@ impl<'a> SyncLibrary<'a> {
             }
             catalog_ids.insert(track.id.clone(), synced.id);
         }
-        let mut seen: HashSet<_> = catalog_ids.values().copied().collect();
-        self.sync_folders(&tx, &catalog, folder_reads, &mut report, &mut seen)?;
+        let seen: HashSet<_> = catalog_ids.values().copied().collect();
         report.marked_absent = catalog.mark_absent_except(&seen)?;
         report.training = reconcile_all(&tx, snapshot, &catalog_ids)?;
         let genres = snapshot.tracks.iter().filter_map(|track| {
@@ -121,33 +106,5 @@ impl<'a> SyncLibrary<'a> {
         tx.commit()?;
         Ok(report)
     }
-
-    /// Record each folder's tracks. A folder that could not be read keeps
-    /// its songs as they were.
-    fn sync_folders(
-        &self,
-        conn: &rusqlite::Connection,
-        catalog: &CatalogRepository,
-        folder_reads: &[FolderRead],
-        report: &mut SyncReport,
-        seen: &mut HashSet<crate::catalog::TrackId>,
-    ) -> Result<()> {
-        let folders = WatchedFolders::new(conn);
-        for read in folder_reads {
-            let Some(tracks) = &read.tracks else {
-                seen.extend(folders.present_tracks(&read.path)?);
-                continue;
-            };
-            for track in tracks {
-                let synced = catalog.sync_track(&track.id.0, &track.metadata)?;
-                match synced.outcome {
-                    SyncOutcome::Added => report.added += 1,
-                    SyncOutcome::Matched => report.updated += 1,
-                    SyncOutcome::Restored => report.restored += 1,
-                }
-                seen.insert(synced.id);
-            }
-        }
-        Ok(())
-    }
 }
+

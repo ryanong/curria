@@ -41,7 +41,6 @@ mod teach_screen;
 mod teaching_playlists;
 mod toolbar;
 mod waiting_changes;
-mod watched_folders_list;
 mod welcome;
 mod words;
 

@@ -13,6 +13,19 @@ use gpui_kit::{
     App, AppContext as _, Bounds, Entity, WeakEntity, WindowBounds, WindowOptions, px, size,
 };
 
+/// Hidden songs' results from older versions are deleted without holding
+/// up the window. A failure only leaves them for the next launch.
+fn clean_hidden_results_in_background(library: Library) {
+    std::thread::Builder::new()
+        .name("curria-clean-hidden".into())
+        .spawn(move || {
+            if let Err(error) = library.clean_hidden_results().run() {
+                eprintln!("Could not clean up hidden songs' old results: {error:#}");
+            }
+        })
+        .expect("failed to spawn the cleanup");
+}
+
 /// `curria-gui [DB]`: open the library at DB, or the default library.
 fn main() -> Result<()> {
     let paths = Paths::resolve(std::env::args_os().nth(1).map(PathBuf::from), None)?;
@@ -25,6 +38,7 @@ fn main() -> Result<()> {
         UpdateTiming::default(),
     );
     let genre_writes = GenreWriteWorker::spawn(Library::open(&paths)?, events.clone());
+    clean_hidden_results_in_background(Library::open(&paths)?);
     let chosen_output = curria::infra::config::load(&paths.config)?.sound.output;
     let playback = PlaybackWorker::spawn(events.clone(), chosen_output);
     let model_files = ModelDownloadWorker::spawn(events);

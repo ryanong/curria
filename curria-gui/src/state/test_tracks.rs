@@ -30,6 +30,7 @@ pub fn listed(id: i64, labels: &[&str]) -> ListedTrack {
         scores: HashMap::new(),
         intensity: None,
         camelot: None,
+        tempo: None,
     }
 }
 

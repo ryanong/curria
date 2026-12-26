@@ -628,8 +628,6 @@ impl LibraryState {
                 blocked_by,
             } => self.changes_listed(request, changes, blocked_by),
             Event::HomeChosen { report, .. } => self.home_chosen(&report),
-            Event::FolderWatched { .. } => self.folder_watched(),
-            Event::FolderUnwatched { .. } => self.refresh_sources(),
             Event::SetSent { name, .. } => self.set_sent(&name),
             Event::SetOpened {
                 request,
@@ -649,6 +647,7 @@ impl LibraryState {
             Event::SongDetails { request, details } => self.song_details_arrived(request, details),
             Event::SettingsRead { request, facts } => self.settings_read(request, facts),
             Event::RedoRequested { .. } => self.update_library(),
+            Event::BpmWritesQueued { songs, .. } => self.bpm_writes_queued(songs),
             Event::Error { request, error } => self.query_failed(request, error),
             Event::TagRenamed { from, to, .. } => self.tag_renamed(&from, to),
             Event::TagDeleted { tag, songs, .. } => self.tag_deleted(&tag, songs),
@@ -1102,20 +1101,20 @@ mod tests {
     }
 
     #[test]
-    fn analyzing_again_estimates_a_second_a_song() {
+    fn analyzing_again_estimates_about_a_tenth_of_a_second_a_song() {
         let mut state = state();
 
         state.ask_to(Confirming::AnalyzeAgain { songs: 600 });
 
         let estimate = state.settings().confirming().and_then(Confirming::estimate);
-        assert_eq!(estimate, Some(std::time::Duration::from_secs(600)));
+        assert_eq!(estimate, Some(std::time::Duration::from_secs(66)));
     }
 
     #[test]
-    fn listening_again_estimates_ten_seconds_a_song() {
+    fn listening_again_estimates_a_second_a_song() {
         let estimate = Confirming::ListenAgain { songs: 600 }.estimate();
 
-        assert_eq!(estimate, Some(std::time::Duration::from_secs(6000)));
+        assert_eq!(estimate, Some(std::time::Duration::from_secs(600)));
     }
 
     #[test]
@@ -1128,6 +1127,16 @@ mod tests {
         state.apply(Event::RedoRequested { request: RequestId(1) });
 
         assert_eq!(state.running_job().map(|job| &job.kind), Some(&JobKind::Update));
+    }
+
+    #[test]
+    fn queued_bpms_are_said_to_wait_in_sources() {
+        let mut state = state();
+
+        state.apply(Event::BpmWritesQueued { request: RequestId(1), songs: 322 });
+
+        let notices = state.take_notices();
+        assert_eq!(notices, vec![Notice::Info("322 BPMs wait in Sources for your approval.".into())]);
     }
 
     #[test]

@@ -55,6 +55,18 @@ function run(argv) {
   music.libraryPlaylists[0].tracks.whose({persistentID: trackId})[0].genre = genre;
 }"#;
 
+/// Sets the BPM only while the track has none, and says so otherwise.
+const SET_BPM: &str = r#"
+function run(argv) {
+  const music = Application("Music");
+  const [trackId, bpm] = argv;
+  const track = music.libraryPlaylists[0].tracks.whose({persistentID: trackId})[0];
+  const had = track.bpm();
+  if (had !== 0) return String(had);
+  track.bpm = Number(bpm);
+  return "";
+}"#;
+
 #[derive(Deserialize)]
 struct AddOutcome {
     added: usize,
@@ -160,6 +172,14 @@ impl HomeLibrary for AppleMusicHome {
 
     fn set_genre(&mut self, track: &HomeTrackId, genre: &str) -> Result<()> {
         jxa::run(SET_GENRE, &[&track.0, genre]).map(drop)
+    }
+
+    fn set_bpm(&mut self, track: &HomeTrackId, bpm: u32) -> Result<()> {
+        let had = jxa::run(SET_BPM, &[&track.0, &bpm.to_string()])?;
+        if !had.trim().is_empty() {
+            anyhow::bail!("It already has {} BPM in Music", had.trim());
+        }
+        Ok(())
     }
 }
 

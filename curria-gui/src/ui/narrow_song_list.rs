@@ -242,5 +242,5 @@ fn cell(width: f32, words: String, ink: look::Rgb) -> impl IntoElement {
 }
 
 fn bpm_words(row: &TrackRow) -> String {
-    row.bpm.map(|bpm| format!("{bpm:.0}")).unwrap_or_default()
+    row.tempo_words()
 }

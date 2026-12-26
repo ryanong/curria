@@ -127,12 +127,6 @@ pub enum Event {
         request: RequestId,
         report: ChooseHomeReport,
     },
-    FolderWatched {
-        request: RequestId,
-    },
-    FolderUnwatched {
-        request: RequestId,
-    },
     /// The set waits in Sources to be approved.
     SetSent {
         request: RequestId,
@@ -201,6 +195,11 @@ pub enum Event {
     SettingsRead {
         request: RequestId,
         facts: SettingsFacts,
+    },
+    /// This many BPM changes now wait for approval.
+    BpmWritesQueued {
+        request: RequestId,
+        songs: usize,
     },
     /// A request to measure every song again is recorded.
     RedoRequested {

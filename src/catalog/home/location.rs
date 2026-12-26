@@ -45,6 +45,11 @@ const TRAKTOR_FOLDER_PREFIX: &str = "Traktor ";
 const TRAKTOR_COLLECTION: &str = "collection.nml";
 
 impl HomeLocation {
+    /// Whether curria can give a song a BPM in this home.
+    pub fn takes_bpm(&self) -> bool {
+        matches!(self, Self::AppleMusic { .. })
+    }
+
     /// The Rekordbox library installed on this computer.
     pub fn installed_rekordbox() -> Result<Self> {
         Self::rekordbox_at(installed_master_db()?)

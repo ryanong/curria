@@ -450,7 +450,7 @@ impl TableDelegate for SongList {
                 .text_size(px(look::size::SMALL))
                 .text_color(rgb(TEXT_SOFT))
                 .child(self.state.read(cx).key_words(row.id, &row.key)),
-            Place::Tempo => cell.text_color(rgb(TEXT_SOFT)).child(row.tempo()),
+            Place::Tempo => cell.text_color(rgb(TEXT_SOFT)).child(row.tempo_words()),
             Place::Length => cell.text_color(rgb(TEXT_SOFT)).child(row.length()),
             Place::Set => cell.child(self.set_button(row, cx)),
         }

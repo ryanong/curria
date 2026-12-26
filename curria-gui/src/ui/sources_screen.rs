@@ -13,7 +13,6 @@ use crate::ui::controls::{filled_button, plain_button};
 use crate::ui::job_bar::{JobBar, list_of_warnings};
 use crate::ui::teaching_playlists::TeachingPlaylists;
 use crate::ui::waiting_changes::WaitingChangesPanel;
-use crate::ui::watched_folders_list::WatchedFoldersList;
 use crate::ui::words::headline;
 
 /// One update for everything, and what curria reads from and writes to the
@@ -24,9 +23,9 @@ pub struct SourcesScreen {
     choose_home: Entity<ChooseHomePanel>,
     waiting_changes: Entity<WaitingChangesPanel>,
     teaching_playlists: Entity<TeachingPlaylists>,
-    watched_folders: Entity<WatchedFoldersList>,
     warnings_open: bool,
     unreadable_open: bool,
+    unclear_open: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -46,10 +45,10 @@ impl SourcesScreen {
             choose_home: cx.new(|cx| ChooseHomePanel::new(state.clone(), cx)),
             waiting_changes: cx.new(|cx| WaitingChangesPanel::new(state.clone(), cx)),
             teaching_playlists: cx.new(|cx| TeachingPlaylists::new(state.clone(), cx)),
-            watched_folders: cx.new(|cx| WatchedFoldersList::new(state.clone(), cx)),
             state,
             warnings_open: false,
             unreadable_open: false,
+            unclear_open: false,
             _subscriptions: subscriptions,
         }
     }
@@ -111,26 +110,24 @@ impl SourcesScreen {
                     })
                 }))
         });
-        let folders = (!changing).then(|| div().mt(px(32.)).child(self.watched_folders.clone()));
         v_flex()
             .items_start()
             .children(note)
             .child(self.choose_home.clone())
             .children(cancel)
-            .children(folders)
     }
 
-    /// The home library's card, the folders watched beside it, the
-    /// playlists that teach and what could not be read.
+    /// The home library's card, the playlists that teach and what could not
+    /// be read.
     fn render_home(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let has_home = self.has_home(cx);
         v_flex()
             .gap(px(12.))
             .children(has_home.then(|| section_title("Home library".into())))
             .children(has_home.then(|| self.render_home_card(cx)))
-            .child(div().mt(px(12.)).child(self.watched_folders.clone()))
             .children(has_home.then(|| div().mt(px(32.)).child(self.teaching_playlists.clone())))
             .children(self.render_unreadable(cx))
+            .children(self.render_unclear_matches(cx))
     }
 
     /// `R  Rekordbox  1,011 songs · read 2026-12-20   12 new`.
@@ -284,8 +281,7 @@ impl SourcesScreen {
         let words = state.sources().headline(job);
         let failure = state.sources().failure().map(str::to_string);
         let has_home = self.has_home(cx);
-        let has_sources = has_home || !state.sources().watched_folders().is_empty();
-        let action = (job.is_none() && has_sources).then(|| self.render_update_button(cx));
+        let action = (job.is_none() && has_home).then(|| self.render_update_button(cx));
         v_flex()
             .flex_grow(1.)
             .flex_shrink(1.)
@@ -307,7 +303,7 @@ impl SourcesScreen {
                     )
                     .children(failure.map(|reason| div().mt(px(8.)).child(reason))),
             )
-            .children(has_sources.then(|| self.render_steps(cx)))
+            .children(has_home.then(|| self.render_steps(cx)))
             .children(action)
             .children(self.render_past_warnings(cx))
             .children(has_home.then(|| self.waiting_changes.clone()))
@@ -332,6 +328,27 @@ impl SourcesScreen {
                 .items_start()
                 .child(button)
                 .children(self.unreadable_open.then(|| list_of_warnings(&songs))),
+        )
+    }
+
+    fn render_unclear_matches(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+        let pairs = self.state.read(cx).sources().unclear_matches();
+        if pairs.is_empty() {
+            return None;
+        }
+        let words = format!("{} may be another version of a song you had", counted(pairs.len(), "new song"));
+        let button = plain_button("unclear-matches", words, TEXT_MUTED, cx)
+            .px_0()
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.unclear_open = !this.unclear_open;
+                cx.notify();
+            }));
+        Some(
+            v_flex()
+                .mt(px(12.))
+                .items_start()
+                .child(button)
+                .children(self.unclear_open.then(|| list_of_warnings(&pairs))),
         )
     }
 

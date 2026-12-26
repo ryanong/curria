@@ -355,7 +355,7 @@ impl SetPanel {
             .row
             .as_ref()
             .map(|row| {
-                let bpm = row.bpm.map(|bpm| format!("{bpm:.0}")).unwrap_or_default();
+                let bpm = row.tempo_words();
                 (bpm, row.key.clone(), row.length())
             })
             .unwrap_or_default();

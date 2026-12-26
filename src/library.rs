@@ -22,7 +22,6 @@ use crate::catalog::rewrite_genres::RewriteGenres;
 use crate::catalog::sync_library::SyncLibrary;
 use crate::catalog::unmark_training_playlist::UnmarkTrainingPlaylist;
 use crate::catalog::waiting_changes::{ChangeId, HomeChange, WaitingChanges};
-use crate::catalog::watched_folders::WatchedFolders;
 use crate::catalog::write_to_home::WriteToHome;
 use crate::catalog::{CatalogRepository, Fit, TrackId};
 use crate::embedding::ingest_tracks::IngestTracks;
@@ -168,6 +167,20 @@ impl Library {
         FeatureRepository::new(self.db.conn())
     }
 
+    /// Measured tempos, the check that unlocks writing them, and the BPMs
+    /// curria wrote.
+    pub fn tempos(&self) -> crate::song_tempo::TempoRepository<'_> {
+        crate::song_tempo::TempoRepository::new(self.db.conn())
+    }
+
+    pub fn queue_bpm_writes(&self) -> crate::song_tempo::QueueBpmWrites<'_> {
+        crate::song_tempo::QueueBpmWrites::new(self.db())
+    }
+
+    pub fn measure_tempo(&self) -> crate::song_tempo::MeasureTempo<'_> {
+        crate::song_tempo::MeasureTempo::new(self.db())
+    }
+
     /// Each track's intensity over its length, for showing and comparing songs.
     pub fn intensity(&self) -> IntensityRepository<'_> {
         IntensityRepository::new(self.db.conn())
@@ -210,10 +223,6 @@ impl Library {
         ImportReview::new(&self.db)
     }
 
-    /// Folders read alongside the home library.
-    pub fn watched_folders(&self) -> WatchedFolders<'_> {
-        WatchedFolders::new(self.db.conn())
-    }
 
     pub fn sync(&self) -> SyncLibrary<'_> {
         SyncLibrary::new(&self.db)
@@ -250,6 +259,16 @@ impl Library {
 
     pub fn ingest(&self) -> IngestTracks<'_> {
         IngestTracks::new(&self.db)
+    }
+
+    /// Delete hidden songs' results older than the current versions.
+    pub fn clean_hidden_results(&self) -> crate::song_identity::CleanHiddenResults<'_> {
+        crate::song_identity::CleanHiddenResults::new(&self.db)
+    }
+
+    /// Recognise hidden songs among new ones.
+    pub fn match_songs(&self) -> crate::song_identity::MatchSongs<'_> {
+        crate::song_identity::MatchSongs::new(&self.db)
     }
 
     pub fn analyze(&self) -> AnalyzeTracks<'_> {

@@ -83,7 +83,7 @@ impl CompareBar {
 /// `Kora Dawn · 8A · 122 BPM`.
 fn song_line(song: &ListedTrack) -> String {
     let key = song.camelot.clone();
-    let bpm = song.track.tags.bpm.map(|bpm| format!("{bpm:.0} BPM"));
+    let bpm = song.tempo.map(|tempo| format!("{} BPM", tempo.words()));
     std::iter::once(song.track.display_title().to_string())
         .chain(key)
         .chain(bpm)

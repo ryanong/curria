@@ -1,4 +1,5 @@
 use curria::ListedTrack;
+use curria::song_tempo::ShownTempo;
 use curria::catalog::{Label, TrackId};
 
 pub const SHAPE_PARTS: usize = curria::features::INTENSITY_PARTS;
@@ -13,7 +14,7 @@ pub struct TrackRow {
     pub suggestion: Option<Suggestion>,
     pub intensity: Option<[f32; SHAPE_PARTS]>,
     pub key: String,
-    pub bpm: Option<f64>,
+    pub tempo: Option<ShownTempo>,
     pub duration_secs: Option<f64>,
 }
 
@@ -54,7 +55,7 @@ impl TrackRow {
                 .clone()
                 .or_else(|| listed.track.tags.key.clone())
                 .unwrap_or_default(),
-            bpm: listed.track.tags.bpm,
+            tempo: listed.tempo,
             duration_secs: listed.track.source.duration_secs,
         }
     }
@@ -64,11 +65,13 @@ impl TrackRow {
             .map(|parts| parts.iter().sum::<f32>() / SHAPE_PARTS as f32)
     }
 
-    /// "124", or nothing when the tempo is unknown.
-    pub fn tempo(&self) -> String {
-        self.bpm
-            .map(|bpm| format!("{}", bpm.round()))
-            .unwrap_or_default()
+    /// "124", "~84" when measured, or nothing when the tempo is unknown.
+    pub fn tempo_words(&self) -> String {
+        self.tempo.map(|tempo| tempo.words()).unwrap_or_default()
+    }
+
+    pub fn bpm(&self) -> Option<f64> {
+        self.tempo.map(|tempo| tempo.bpm)
     }
 
     /// The two tags a table row has room for: the song's own, those it fully

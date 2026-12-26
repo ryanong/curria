@@ -178,6 +178,12 @@ pub trait HomeLibrary {
     fn set_genre(&mut self, _track: &HomeTrackId, _genre: &str) -> Result<()> {
         anyhow::bail!("This music library keeps no genres of its own")
     }
+
+    /// Give `track` a BPM. Only homes that can take one, see
+    /// [`HomeLocation::takes_bpm`].
+    fn set_bpm(&mut self, _track: &HomeTrackId, _bpm: u32) -> Result<()> {
+        anyhow::bail!("curria cannot give songs a BPM in this music library")
+    }
 }
 
 /// A write that failed before all of a playlist's songs were in it.

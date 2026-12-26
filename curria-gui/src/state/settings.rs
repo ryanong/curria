@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use curria::backups::Backup;
 use curria::infra::config::{self, Config};
+use curria::song_tempo::BpmOffer;
 
 use crate::playback::OutputInUse;
 use crate::workers::RequestId;
@@ -18,6 +19,8 @@ pub struct SettingsFacts {
     /// Newest first.
     pub backups: Vec<Backup>,
     pub model_bytes: u64,
+    /// Whether measured BPMs can be offered to the home, and for how many.
+    pub bpm_offer: BpmOffer,
 }
 
 /// An action Settings asks the user to confirm before it runs.
@@ -32,10 +35,12 @@ pub enum Confirming {
     ListenAgain { songs: usize },
 }
 
-/// Rough cost of measuring one song again.
-const ANALYSIS_PER_SONG: Duration = Duration::from_secs(1);
-/// Rough cost of listening to one song again with both models.
-const LISTENING_PER_SONG: Duration = Duration::from_secs(10);
+/// Rough cost of measuring one song again: 1,011 songs took 107 s on a
+/// 10-core Mac.
+const ANALYSIS_PER_SONG: Duration = Duration::from_millis(110);
+/// Rough cost of listening to one song again with both models: about one
+/// song a second on the same Mac.
+const LISTENING_PER_SONG: Duration = Duration::from_secs(1);
 
 impl Confirming {
     /// Roughly how long the action takes, for those that take a while.
@@ -144,6 +149,7 @@ mod tests {
             library_bytes: 1,
             backups: Vec::new(),
             model_bytes: 0,
+            bpm_offer: BpmOffer::HomeCannot,
         };
 
         settings.receive(RequestId(1), facts);

@@ -37,7 +37,7 @@ impl TrackColumn {
                 .overall_intensity()
                 .partial_cmp(&b.overall_intensity())
                 .unwrap_or(Ordering::Equal),
-            Self::Tempo => a.bpm.partial_cmp(&b.bpm).unwrap_or(Ordering::Equal),
+            Self::Tempo => a.bpm().partial_cmp(&b.bpm()).unwrap_or(Ordering::Equal),
             Self::Length => a
                 .duration_secs
                 .partial_cmp(&b.duration_secs)
@@ -108,6 +108,7 @@ impl Sorting {
 mod tests {
     use super::*;
     use crate::state::test_tracks::listed;
+    use curria::song_tempo::ShownTempo;
 
     #[test]
     fn songs_with_no_length_sort_before_those_with_one() {
@@ -123,9 +124,9 @@ mod tests {
     #[test]
     fn songs_sort_by_tempo_as_numbers() {
         let mut slow = listed(1, &[]);
-        slow.track.tags.bpm = Some(90.0);
+        slow.tempo = ShownTempo::of(Some(90.0), None);
         let mut fast = listed(2, &[]);
-        fast.track.tags.bpm = Some(124.0);
+        fast.tempo = ShownTempo::of(Some(124.0), None);
 
         let order = TrackColumn::Tempo.compare(&TrackRow::of(&slow), &TrackRow::of(&fast));
 

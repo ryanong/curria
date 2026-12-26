@@ -74,15 +74,22 @@ impl Approvals {
     }
 
     /// The waiting changes as the user sees them: one row per playlist
-    /// change, and one row for every genre change together.
+    /// change, one row for every genre change together, and one for every
+    /// BPM change together.
     pub fn rows(&self) -> Vec<ChangeRow> {
         let (genres, others): (Vec<_>, Vec<_>) = self
             .changes
             .iter()
             .partition(|change| matches!(change.change, HomeChange::SetGenre { .. }));
+        let (bpms, others): (Vec<_>, Vec<_>) = others
+            .into_iter()
+            .partition(|change| matches!(change.change, HomeChange::SetBpm { .. }));
         let mut rows: Vec<_> = others.into_iter().map(ChangeRow::single).collect();
         if !genres.is_empty() {
-            rows.push(ChangeRow::genres(&genres));
+            rows.push(ChangeRow::grouped(&genres, "Genre field"));
+        }
+        if !bpms.is_empty() {
+            rows.push(ChangeRow::grouped(&bpms, "BPM"));
         }
         rows
     }
@@ -117,17 +124,20 @@ impl ChangeRow {
         }
     }
 
-    fn genres(changes: &[&WaitingChange]) -> Self {
+    /// Song changes of one kind, as `{field} on N songs`.
+    fn grouped(changes: &[&WaitingChange], field: &str) -> Self {
         let titles: Vec<&str> = changes
             .iter()
             .filter_map(|change| match &change.change {
-                HomeChange::SetGenre { title, .. } => Some(title.as_str()),
+                HomeChange::SetGenre { title, .. } | HomeChange::SetBpm { title, .. } => {
+                    Some(title.as_str())
+                }
                 _ => None,
             })
             .collect();
         Self {
             changes: changes.iter().map(|change| change.id).collect(),
-            words: format!("Genre field on {}", songs(changes.len())),
+            words: format!("{field} on {}", songs(changes.len())),
             detail: Some(name_some(&titles)),
             problem: changes.iter().find_map(|change| change.problem.clone()),
             partly_written: false,
@@ -161,16 +171,23 @@ pub fn describe_change(change: &HomeChange) -> String {
         HomeChange::SetGenre { title, genre, .. } => {
             format!("Set the genre of {title} to {genre}")
         }
+        HomeChange::SetBpm { title, bpm, .. } => format!("Give {title} {bpm} BPM"),
     }
 }
 
 /// What the user is told once the changes they approved were tried.
 pub fn describe_approval(report: &ApprovalReport) -> Vec<Notice> {
-    let mut notices: Vec<_> = report
+    let (bpms, others): (Vec<_>, Vec<_>) = report
         .written
         .iter()
+        .partition(|written| matches!(written.change, HomeChange::SetBpm { .. }));
+    let mut notices: Vec<_> = others
+        .into_iter()
         .map(|written| Notice::Info(describe_written(written)))
         .collect();
+    if !bpms.is_empty() {
+        notices.push(Notice::Info(format!("Gave {} a BPM", songs(bpms.len()))));
+    }
     if let Some(backup) = report
         .backup
         .as_ref()
@@ -198,6 +215,7 @@ fn describe_written(written: &WrittenChange) -> String {
             super::songs(songs.len() - written.left_out.len())
         ),
         HomeChange::SetGenre { title, .. } => format!("Set the genre of {title}"),
+        HomeChange::SetBpm { title, bpm, .. } => format!("Gave {title} {bpm} BPM"),
     };
     if written.left_out.is_empty() {
         return done;

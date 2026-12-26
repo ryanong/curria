@@ -209,6 +209,15 @@ impl<'a> CatalogRepository<'a> {
 
     /// Mark every present track not in `seen` as absent from the home,
     /// returning how many were.
+    /// Whether the home held the song at the last sync.
+    pub fn is_present(&self, track_id: TrackId) -> Result<bool> {
+        Ok(self.conn.query_row(
+            "SELECT present_in_home = 1 FROM tracks WHERE id = ?1",
+            [track_id],
+            |row| row.get(0),
+        )?)
+    }
+
     pub fn mark_absent_except(&self, seen: &std::collections::HashSet<TrackId>) -> Result<usize> {
         let mut stmt = self
             .conn

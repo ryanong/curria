@@ -96,6 +96,10 @@ pub enum QueryCommand {
     ReadSettings {
         request: RequestId,
     },
+    /// Queue a BPM change for each song with a sure measured tempo.
+    QueueBpmWrites {
+        request: RequestId,
+    },
     /// Ask the updates to measure every song again.
     RequestRedo {
         request: RequestId,
@@ -151,15 +155,6 @@ pub enum QueryCommand {
     ChooseHome {
         request: RequestId,
         home: ChosenHome,
-    },
-    /// Read this folder alongside the home from now on.
-    WatchFolder {
-        request: RequestId,
-        path: std::path::PathBuf,
-    },
-    UnwatchFolder {
-        request: RequestId,
-        path: String,
     },
     /// The set the user built last, or a new one when there is none.
     OpenLatestSet {
@@ -432,6 +427,11 @@ impl Answerer {
                     Event::SettingsRead { request, facts }
                 })
             }
+            QueryCommand::QueueBpmWrites { request } => {
+                reply(request, library.queue_bpm_writes().run(), |songs| {
+                    Event::BpmWritesQueued { request, songs }
+                })
+            }
             QueryCommand::RequestRedo { request, redo } => {
                 let recorded = match redo {
                     Redo::Analysis => library.request_analysis_again(),
@@ -539,16 +539,6 @@ impl Answerer {
                     .and_then(|location| library.choose_home().run(&location)),
                 |report| Event::HomeChosen { request, report },
             ),
-            QueryCommand::WatchFolder { request, path } => {
-                reply(request, library.watched_folders().add(&path), |_| {
-                    Event::FolderWatched { request }
-                })
-            }
-            QueryCommand::UnwatchFolder { request, path } => {
-                reply(request, library.watched_folders().remove(&path), |_| {
-                    Event::FolderUnwatched { request }
-                })
-            }
             QueryCommand::OpenLatestSet { request } => self.sets_with(request, self.latest_set()),
             QueryCommand::SendSet { request, set } => {
                 reply(request, library.send_set(&set), |_| Event::SetSent {
@@ -728,6 +718,7 @@ fn settings_facts(library: &Library) -> Result<SettingsFacts> {
         library_bytes: files.size_bytes(),
         backups: files.backups().list()?,
         model_bytes: curria::model_files_size()?,
+        bpm_offer: library.queue_bpm_writes().offer()?,
     })
 }
 
