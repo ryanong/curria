@@ -28,7 +28,7 @@
 - [x] 5.1 Add `HomeChange::SetBpm` with its waiting-change description, and refusal on homes other than Apple Music, and verify with tests
 - [x] 5.2 Set a track's BPM in the Apple Music home through JXA only when it is still 0, record it in `written_bpms`, and verify with an `#[ignore]` test that writes to Music
 - [x] 5.3 Add "Write measured BPMs to Music…" to Settings' Library section, with its count, no duplicate queuing and the reason when unavailable, and verify with tests and the `settings` screenshot
-- [ ] 5.4 Approve a few BPM changes on the real library, then sync and verify they show unmarked and are left out of the check
+- [x] 5.4 Approve a few BPM changes on the real library, then sync and verify they show unmarked and are left out of the check
 
 ## 6. Integration
 
