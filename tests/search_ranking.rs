@@ -25,15 +25,15 @@ fn test_cosine_similarity() {
     // Identical vectors should have similarity 1.0
     let a = vec![1.0, 0.0, 0.0];
     let b = vec![1.0, 0.0, 0.0];
-    assert!((curria::embedding::encoder::cosine_similarity(&a, &b) - 1.0).abs() < 1e-6);
+    assert!((curria::embedding::vectors::cosine_similarity(&a, &b) - 1.0).abs() < 1e-6);
 
     // Orthogonal vectors should have similarity 0.0
     let c = vec![0.0, 1.0, 0.0];
-    assert!((curria::embedding::encoder::cosine_similarity(&a, &c)).abs() < 1e-6);
+    assert!((curria::embedding::vectors::cosine_similarity(&a, &c)).abs() < 1e-6);
 
     // Opposite vectors should have similarity -1.0
     let d = vec![-1.0, 0.0, 0.0];
-    assert!((curria::embedding::encoder::cosine_similarity(&a, &d) + 1.0).abs() < 1e-6);
+    assert!((curria::embedding::vectors::cosine_similarity(&a, &d) + 1.0).abs() < 1e-6);
 }
 
 #[test]

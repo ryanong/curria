@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use candle_core::Device;
 use curria::catalog::{TrackId, TrackMetadata};
-use curria::embedding::encoder::cosine_similarity;
+use curria::embedding::vectors::cosine_similarity;
 use curria::embedding::ingest_tracks::{ComputedEmbeddings, record_embeddings};
 use curria::embedding::muq::MUQ_EMBEDDING_DIM;
 use curria::embedding::muq_repository::MuqEmbedding;

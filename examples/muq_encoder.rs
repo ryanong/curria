@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use curria::Library;
 use curria::catalog::AudioSource;
-use curria::embedding::encoder::cosine_similarity;
+use curria::embedding::vectors::cosine_similarity;
 use curria::embedding::muq::{Accelerator, MuqEncoder, to_muq_rate};
 use curria::lab::muq_model_dir;
 use curria::signal::extract_chunks_from_file;

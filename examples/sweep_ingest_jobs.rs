@@ -35,7 +35,7 @@ use std::time::Instant;
 use anyhow::{Context, Result};
 use curria::Library;
 use curria::catalog::AudioSource;
-use curria::catalog::dedup::compute_file_hash;
+use curria::catalog::file_hash::compute_file_hash;
 use curria::embedding::encoder::{ClapAudioEncoder, detect_device};
 use curria::signal::extract_chunks_from_file;
 

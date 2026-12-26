@@ -60,7 +60,7 @@ use std::path::Path;
 
 use curria::Library;
 use curria::catalog::Example;
-use curria::catalog::dedup::SongKey;
+use curria::catalog::song_key::SongKey;
 use curria::embedding::encoder::{EMBEDDING_DIM, detect_device};
 use curria::embedding::repository::ChunkEmbedding;
 use curria::lab::StderrProgress;

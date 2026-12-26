@@ -5,7 +5,7 @@ use anyhow::Result;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use crate::catalog::dedup::SongKey;
+use crate::catalog::song_key::SongKey;
 use crate::catalog::genre_rewrite::rewrite_genre;
 use crate::catalog::genre_write_queue::GenreWriteQueue;
 use crate::catalog::home::file_genre::{read_file_genre, write_file_genre};

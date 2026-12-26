@@ -139,7 +139,7 @@ fn main() -> Result<()> {
         let path = Path::new(&track.path);
 
         measure(&mut totals.hash, || {
-            curria::catalog::dedup::compute_file_hash(path)
+            curria::catalog::file_hash::compute_file_hash(path)
         })?;
 
         // The decode phase now yields chunks directly: only the spans that

@@ -14,7 +14,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{SyncSender, sync_channel};
 
-use crate::catalog::dedup::compute_file_hash;
+use crate::catalog::file_hash::compute_file_hash;
 use crate::catalog::unreadable_song::UnreadableSong;
 use crate::catalog::{CatalogRepository, TrackId};
 use crate::embedding;

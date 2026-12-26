@@ -13,7 +13,7 @@ use candle_core::{Device, Tensor};
 use std::collections::HashMap;
 
 use crate::catalog::Example;
-use crate::catalog::dedup::SongKey;
+use crate::catalog::song_key::SongKey;
 use crate::features::AudioFeatures;
 use crate::infra::progress::Progress;
 use crate::modeling::classifier::{MultiLabelClassifier, TrainingTargets};

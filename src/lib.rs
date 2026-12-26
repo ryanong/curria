@@ -5,6 +5,7 @@
 //! the domain types those reports carry. The desktop app is the main client.
 
 pub mod backups;
+pub mod browsing;
 pub mod catalog;
 pub mod embedding;
 pub mod features;
@@ -21,12 +22,13 @@ pub mod song_tempo;
 pub mod sound_tags;
 pub mod updating;
 
-pub use library::{Library, SongDetails};
+pub use library::Library;
 
 pub use infra::config::Config;
 pub use infra::paths::Paths;
 pub use infra::progress::{NoProgress, Progress};
 
+pub use browsing::{ListTracks, ListedTrack, SongDetails, TrackOrder};
 pub use catalog::approve_changes::{ApprovalReport, ApproveChanges, WrittenChange};
 pub use catalog::choose_home::{ChooseHome, ChooseHomeReport};
 pub use catalog::home::{
@@ -36,7 +38,6 @@ pub use catalog::home::{
 pub use catalog::import_review::{PendingGenre, PendingPlaylist};
 pub use catalog::label_track::{LabelOutcome, LabelTrack};
 pub use catalog::list_home_playlists::{HomePlaylistEntry, ListHomePlaylists};
-pub use catalog::list_tracks::{ListTracks, ListedTrack, TrackOrder};
 pub use catalog::mark_training_playlist::{ExistingExamples, MarkOutcome, MarkTrainingPlaylist};
 pub use catalog::playlist_reviews::PlaylistChoice;
 pub use catalog::playlists_from_folders::{FolderPlaylist, PlaylistsFromFolders};

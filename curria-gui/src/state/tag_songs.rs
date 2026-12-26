@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 
 use curria::ListedTrack;
-use curria::catalog::dedup::SongKey;
+use curria::catalog::song_key::SongKey;
 use curria::catalog::{Label, TrackId};
 
 use super::Answer;

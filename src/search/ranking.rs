@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use crate::catalog::{Track, TrackId};
-use crate::embedding::encoder::cosine_similarity;
+use crate::embedding::vectors::cosine_similarity;
 use crate::embedding::repository::TrackChunkEmbedding;
 use crate::search::SearchResult;
 

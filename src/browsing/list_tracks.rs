@@ -23,18 +23,6 @@ pub enum TrackOrder {
     Bpm,
 }
 
-impl TrackOrder {
-    /// Parse a sort field name; anything unrecognised keeps import order.
-    pub fn parse(field: Option<&str>) -> Self {
-        match field {
-            Some("title") => Self::Title,
-            Some("artist") => Self::Artist,
-            Some("bpm") => Self::Bpm,
-            _ => Self::Id,
-        }
-    }
-}
-
 /// One listed track, every label row it has, and its latest score per label.
 #[derive(Debug, Clone)]
 pub struct ListedTrack {

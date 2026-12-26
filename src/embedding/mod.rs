@@ -9,6 +9,7 @@ pub(crate) mod model_files;
 pub mod muq;
 pub mod muq_repository;
 pub mod repository;
+pub mod vectors;
 
 /// The analyzer version, recorded on every stored CLAP embedding.
 ///
@@ -28,7 +29,8 @@ pub mod repository;
 /// - how a chunk's samples are obtained: decoding strategy, the resampler, or
 ///   its pinned quality parameters (`RESAMPLER_*` and `RESAMPLE_MARGIN_SECS`
 ///   in [`crate::signal`])
-/// - the mel front-end in [`mel`]
+/// - the mel front-end in [`mel`], or the transform under it in
+///   [`crate::signal::stft`]
 /// - the audio encoder or its weights in [`encoder`]
 ///
 /// MuQ embeds the same windows, so every rule above except the last two —

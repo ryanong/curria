@@ -5,6 +5,7 @@ use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 
 use crate::backups::LibraryFiles;
+use crate::browsing::{ListTracks, SongDetails};
 use crate::catalog::approve_changes::ApproveChanges;
 use crate::catalog::choose_home::ChooseHome;
 use crate::catalog::delete_tag::DeleteTag;
@@ -13,7 +14,6 @@ use crate::catalog::ignored_genres::IgnoredGenres;
 use crate::catalog::import_review::ImportReview;
 use crate::catalog::label_track::LabelTrack;
 use crate::catalog::list_home_playlists::ListHomePlaylists;
-use crate::catalog::list_tracks::ListTracks;
 use crate::catalog::mark_training_playlist::MarkTrainingPlaylist;
 use crate::catalog::playlists_from_folders::PlaylistsFromFolders;
 use crate::catalog::rename_tag::RenameTag;
@@ -42,9 +42,9 @@ use crate::modeling::train_model::TrainModel;
 use crate::modeling::update_model::UpdateModel;
 use crate::search::search_library::SearchLibrary;
 use crate::sets::{
-    FolderId, NextMode, RankNextSongs, RankedSong, Set, SetFolders, SetRepository, SongPlace,
+    FolderId, NextMode, RankNextSongs, RankedSong, Set, SetFolders, SetRepository,
 };
-use crate::sound_tags::membership::{SongSound, SoundTags};
+use crate::sound_tags::membership::SoundTags;
 use crate::updating::library_standing::ReviewStanding;
 use crate::updating::update_library::UpdateLibrary;
 
@@ -52,17 +52,6 @@ use crate::updating::update_library::UpdateLibrary;
 ///
 /// Holds a single SQLite connection, so it is `Send` but not `Sync`: share it
 /// across threads by moving it, not by reference.
-/// What the song details panel shows beyond the song's own row.
-#[derive(Debug, Clone, PartialEq)]
-pub struct SongDetails {
-    pub track_id: TrackId,
-    /// When it joined the library, as SQLite wrote it (UTC).
-    pub added_at: String,
-    /// Every saved sound tag, most alike first.
-    pub sounds: Vec<SongSound>,
-    pub sets: Vec<SongPlace>,
-}
-
 pub struct Library {
     db: Db,
     config: Config,

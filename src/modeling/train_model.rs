@@ -8,9 +8,8 @@ use rusqlite::Connection;
 use std::collections::BTreeSet;
 
 use crate::catalog::{CatalogRepository, Example};
-use crate::embedding::encoder::{
-    ClapTextEncoder, cosine_similarity, describe_device, detect_device,
-};
+use crate::embedding::encoder::{ClapTextEncoder, describe_device, detect_device};
+use crate::embedding::vectors::cosine_similarity;
 use crate::features::AudioFeatures;
 use crate::infra::db::Db;
 use crate::infra::progress::Progress;

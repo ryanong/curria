@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 
 use anyhow::{Result, bail};
 
-use crate::catalog::dedup::SongKey;
+use crate::catalog::song_key::SongKey;
 use crate::catalog::{CatalogRepository, TrackId};
 use crate::embedding::repository::EmbeddingRepository;
 use crate::infra::db::Db;

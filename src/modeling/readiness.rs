@@ -29,7 +29,7 @@ use candle_core::Device;
 use serde::{Deserialize, Serialize};
 
 use crate::catalog::TrackId;
-use crate::embedding::encoder::{centroid, cosine_similarity};
+use crate::embedding::vectors::{centroid, cosine_similarity};
 use crate::infra::config::ReadinessConfig;
 use crate::infra::progress::Progress;
 use crate::modeling::evaluation::{
@@ -904,7 +904,7 @@ pub fn audit_accuracy(
 mod tests {
     use super::*;
     use crate::catalog::Example;
-    use crate::catalog::dedup::SongKey;
+    use crate::catalog::song_key::SongKey;
 
     #[test]
     fn empty_config_uses_the_default_bar() {

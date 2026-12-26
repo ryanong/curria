@@ -8,7 +8,7 @@ use crate::catalog::AudioSource;
 use crate::catalog::TrackId;
 use crate::catalog::repository::{AUDIO_SOURCE_COLUMNS, PRESENT_IN_HOME, row_to_audio_source};
 use crate::infra::reanalysis_requests::LISTENING_REQUESTED;
-use crate::embedding::encoder::{homogeneity, mean_embedding};
+use crate::embedding::vectors::{homogeneity, mean_embedding};
 
 /// One chunk embedding belonging to a track.
 #[derive(Debug, Clone)]

@@ -1,11 +1,9 @@
-use anyhow::Result;
-use sha2::{Digest, Sha256};
-use std::path::Path;
+//! Recognising copies of one song by their title and artist.
 
 use crate::catalog::Track;
 
-/// Which song a track is a recording of: its title and artist as
-/// deduplication compares them, or the track itself when it carries neither.
+/// Which song a track is a recording of: its title and artist,
+/// ignoring case and punctuation, or the track itself when it carries neither.
 /// Copies of one song share a key.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct SongKey(String);
@@ -28,15 +26,6 @@ impl From<String> for SongKey {
     fn from(key: String) -> Self {
         Self(key)
     }
-}
-
-/// Compute SHA256 hash of a file.
-pub fn compute_file_hash(path: &Path) -> Result<String> {
-    let data = std::fs::read(path)?;
-    let mut hasher = Sha256::new();
-    hasher.update(&data);
-    let result = hasher.finalize();
-    Ok(result.iter().map(|b| format!("{:02x}", b)).collect())
 }
 
 fn metadata_key(track: &Track) -> String {

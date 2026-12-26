@@ -10,7 +10,7 @@ use anyhow::{Result, anyhow, bail};
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use std::collections::{BTreeMap, HashMap};
 
-use crate::catalog::dedup::SongKey;
+use crate::catalog::song_key::SongKey;
 use crate::catalog::genre_write_queue::GenreWriteQueue;
 use crate::catalog::labels::{EventSource, Example, Fit, Label, LabelExamples, Provenance};
 use crate::catalog::tag_names::TagNames;

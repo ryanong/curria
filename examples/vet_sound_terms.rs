@@ -24,7 +24,8 @@ use std::path::PathBuf;
 use anyhow::{Context, Result, bail};
 
 use curria::catalog::TrackId;
-use curria::embedding::encoder::{ClapTextEncoder, cosine_similarity, detect_device};
+use curria::embedding::encoder::{ClapTextEncoder, detect_device};
+use curria::embedding::vectors::cosine_similarity;
 use curria::sound_tags::vocabulary::Vocabulary;
 use curria::{Config, Library};
 

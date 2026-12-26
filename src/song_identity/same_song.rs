@@ -1,7 +1,7 @@
 //! Whether two tracks are the same song: the same recording, at the same
 //! length, that sounds the same.
 
-use crate::embedding::encoder::cosine_similarity;
+use crate::embedding::vectors::cosine_similarity;
 use crate::features::fingerprint::Fingerprint;
 
 /// Most seconds two copies may differ by; more is an edit or another mix.

@@ -1,3 +1,5 @@
+pub mod stft;
+
 use anyhow::{Context, Result, bail, ensure};
 use audioadapter_buffers::direct::InterleavedSlice;
 use rubato::{Fft, FixedSync, Indexing, Resampler, WindowFunction};
