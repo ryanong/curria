@@ -12,7 +12,7 @@
 //!    work and then runs ONNX. Inference is therefore reported as
 //!    `encode - mel`.
 //!
-//! Phases 2 and 3 call exactly what `curria ingest` calls, so the split is a
+//! Phases 2 and 3 call exactly what ingest calls, so the split is a
 //! property of the pipeline rather than of this harness. Only `mel` is paid
 //! twice, which the report repeats as a caveat.
 //!

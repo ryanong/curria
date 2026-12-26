@@ -1,0 +1,141 @@
+# Spec Delta
+
+## MODIFIED Requirements
+
+### Requirement: Natural language query search
+Search MUST accept a free-text natural language query, encode it using the CLAP text encoder, and return ranked results by cosine similarity against stored audio embeddings. Ranking MUST default to cosine similarity against the track-level mean embedding. An option to match sections MUST rank instead by the maximum cosine similarity across a track's individual chunk embeddings.
+
+#### Scenario: Semantic search query
+- **WHEN** "flowing ethereal piano with no vocals" is searched for
+- **THEN** the top-N most semantically similar tracks are returned, ranked by cosine similarity against their mean embeddings, each with its score
+
+#### Scenario: Section-level match
+- **WHEN** "tribal drum breakdown" is searched for by section
+- **THEN** tracks are ranked by the highest similarity achieved by any single chunk, and the `offset_secs` of the best-matching chunk is returned with each result
+
+### Requirement: Configurable result count
+Search MUST accept a limit on how many results are returned.
+
+#### Scenario: Custom result count
+- **WHEN** "dark techno" is searched for with a limit of 25
+- **THEN** up to 25 results are returned
+
+### Requirement: Label filter
+Search MUST accept a label that restricts results to tracks that belong to a label, fully or partly: tracks whose row for the label has fit ≥ 3, or is a `suggested` row with no fit. Rows with fit ≤ 2 MUST NOT match. Results MUST show which tracks belong only partly. When the label names a sound tag, ignoring case, results MUST be restricted to the tracks that have that sound tag.
+
+#### Scenario: Search within label
+- **WHEN** "sparse and meditative" is searched for within stillness
+- **THEN** only tracks with a stillness fit of 3, 4 or 5, or an unrated stillness suggestion, are searched, ranked by cosine similarity to the query
+
+#### Scenario: Partly shown as partly
+- **WHEN** a track with stillness fit 3 is in the results of a search within stillness
+- **THEN** it is shown as partly stillness
+
+#### Scenario: Rejected track excluded
+- **WHEN** a track's stillness row has fit 1 and "quiet" is searched for within stillness
+- **THEN** the track is not in the results
+
+#### Scenario: Search within a sound tag
+- **WHEN** "tribal drums" is a saved sound tag and "warm and slow" is searched for within it
+- **THEN** only tracks that have the tribal drums sound tag are searched
+
+### Requirement: Metadata filter
+Search MUST accept optional filters over computed audio features: tempo (a BPM range), Camelot key, least dynamics, and whether there is a pulse. Filters MUST operate on computed values rather than tag-derived values, so that filter semantics are uniform across every track in the library. Tracks whose relevant computed feature is undefined MUST be excluded from results for that filter rather than matched against a substituted value.
+
+#### Scenario: BPM-filtered search
+- **WHEN** "energetic driving" is searched for between 120 and 135 BPM
+- **THEN** every track in the library is considered using its computed tempo, not only tracks that carry a BPM tag
+
+#### Scenario: Pulseless tracks excluded from tempo filters
+- **WHEN** a tempo filter is applied to a library containing tracks with no detectable pulse
+- **THEN** those tracks are excluded from the filtered results and are not matched against a fabricated tempo
+
+#### Scenario: Harmonic mixing filter
+- **WHEN** "warm melodic" is searched for in Camelot key 8A
+- **THEN** only tracks whose computed key maps to that Camelot value are returned
+
+#### Scenario: Pulse presence filter
+- **WHEN** "sparse texture" is searched for among tracks without a pulse
+- **THEN** only tracks with low `beat_confidence` are returned
+
+### Requirement: All-embeddings in-memory search
+For the 10k-track scale, cosine similarity MUST be computed in-memory by loading embeddings from SQLite at query time. Mean-pool ranking MUST load only track-level mean embeddings. Section-level ranking MUST load per-chunk embeddings. No external vector database is required.
+
+#### Scenario: Sub-second search latency
+- **WHEN** a search query is run against a 10k-track library
+- **THEN** results are returned in under 1 second on modern hardware
+
+#### Scenario: Section search latency
+- **WHEN** a search by section is run against a 10k-track library with up to 16 chunks per track
+- **THEN** results are returned in under 2 seconds on modern hardware
+
+### Requirement: Unwanted terms in a query
+A query MUST accept unwanted terms, each a word or double-quoted phrase directly preceded by a minus, where the minus is at the start of the query or follows whitespace. Unwanted terms MUST NOT be part of the text encoded for the wanted words. A minus anywhere else MUST be treated as ordinary text. A query without unwanted terms MUST produce the same ranking and scores as before this requirement.
+
+#### Scenario: Unwanted word
+- **WHEN** the query is `flowing and ethereal -vocals`
+- **THEN** the wanted text is "flowing and ethereal" and "vocals" is unwanted
+
+#### Scenario: Unwanted phrase
+- **WHEN** the query is `warm piano -"male voice"`
+- **THEN** "male voice" is one unwanted term
+
+#### Scenario: Hyphenated word
+- **WHEN** the query is `lo-fi beats`
+- **THEN** it has no unwanted terms and is encoded as written
+
+#### Scenario: Query starts with an unwanted term
+- **WHEN** the query is `-vocals flowing` with a limit of 5
+- **THEN** "vocals" is unwanted, and the limit still applies
+
+### Requirement: Unwanted sounds rank lower
+An unwanted term that is not a tag name MUST lower the rank of tracks in proportion to their similarity to it, relative to the rest of the library. It MUST NOT remove tracks from the results. Its strength MUST NOT depend on the other filters in use. When matching sections, similarity to the unwanted term MUST be judged on the whole track. The displayed score MUST remain the similarity to the wanted words.
+
+#### Scenario: Similar match with an unwanted sound
+- **WHEN** two tracks match the wanted words equally and one is more similar to the unwanted term
+- **THEN** that track ranks below the other
+
+#### Scenario: Filters do not change the strength
+- **WHEN** the same query with an unwanted sound is run with and without a filter
+- **THEN** the tracks in both results appear in the same relative order
+
+#### Scenario: Only unwanted sounds
+- **WHEN** the query is `-vocals`
+- **THEN** tracks are ordered from least to most similar to "vocals", with no similarity score displayed
+
+### Requirement: Unwanted tags are excluded
+An unwanted term that equals a tag name, ignoring case, MUST exclude every track whose fit for that tag is 4 or 5. Tracks with only an unrated suggestion for the tag MUST stay. An unwanted term that equals a saved sound tag's name, ignoring case, MUST exclude every track that has that sound tag. A query whose only terms are unwanted tags MUST fail with a message asking for a description of the wanted sound.
+
+#### Scenario: Exclude a tag
+- **WHEN** the query is `slow warm piano -still` and the library has a STILL tag
+- **THEN** no track with a STILL fit of 4 or 5 is in the results
+
+#### Scenario: Suggestion does not exclude
+- **WHEN** a track has only an unrated STILL suggestion
+- **THEN** it can still appear in the results
+
+#### Scenario: Nothing to rank by
+- **WHEN** the query is `-STILL`
+- **THEN** search fails and asks for a description of the wanted sound
+
+#### Scenario: Exclude a sound tag
+- **WHEN** "tribal drums" is a saved sound tag and the query is `deep and warm -"tribal drums"`
+- **THEN** no track with the tribal drums sound tag is in the results
+
+#### Scenario: Unsaved vocabulary term stays a sound
+- **WHEN** "piano" is in the vocabulary but not saved as a sound tag, and the query contains `-piano`
+- **THEN** tracks like piano rank lower and none are removed
+
+## REMOVED Requirements
+
+### Requirement: Search result display
+**Reason**: It describes the table the command-line client printed.
+**Migration**: The desktop app shows results in its own song list.
+
+### Requirement: Homogeneity exposed in results
+**Reason**: Only the command-line client displayed it.
+**Migration**: None. The score is still stored.
+
+### Requirement: Grounded match explanations
+**Reason**: Only the command-line client displayed explanations.
+**Migration**: None.

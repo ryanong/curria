@@ -128,7 +128,7 @@ fn training_aborts_when_a_labeled_track_lacks_a_muq_embedding() {
     let error = training_error(&library);
 
     assert!(is_missing_one_embedding(&error), "{error:?}");
-    assert!(error.to_string().contains("curria ingest"));
+    assert!(error.to_string().contains("listened to first"));
 }
 
 #[test]
@@ -167,7 +167,7 @@ fn training_aborts_when_a_labeled_track_has_stale_features() {
         matches!(error, TrainingError::MissingFeatures { count: 1, .. }),
         "{error:?}"
     );
-    assert!(error.to_string().contains("curria analyze"));
+    assert!(error.to_string().contains("analyzed first"));
 }
 
 #[test]
@@ -244,7 +244,7 @@ fn a_clap_only_model_is_refused_with_what_to_do_about_it() {
         matches!(&error, ModelError::IncompatibleLayout { stored: Some(l), .. } if l == "embedding:512"),
         "{error:?}"
     );
-    assert!(error.to_string().contains("curria train"), "{error}");
+    assert!(error.to_string().contains("trained again"), "{error}");
     assert!(library.scores().latest_for(track).unwrap().is_empty());
     assert!(library.catalog().labels_for(track).unwrap().is_empty());
 }

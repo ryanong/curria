@@ -6,14 +6,14 @@ use thiserror::Error;
 /// Why a stored model cannot be used.
 #[derive(Debug, Error)]
 pub enum ModelError {
-    #[error("No trained model found. Run 'curria train' first.")]
+    #[error("No trained model found. Train one first.")]
     NotFound,
 
     /// The model's weights were fit to embeddings from a different analyzer.
     /// `stored` is `None` for a model saved before analyzer versions existed.
     #[error(
         "The stored model was trained under analyzer version {} but this build uses {current}. \
-         Re-run 'curria ingest' then 'curria train'.",
+         The songs must be listened to again and the model trained again.",
         describe_version(*.stored)
     )]
     IncompatibleAnalyzer { stored: Option<i64>, current: i64 },
@@ -21,7 +21,7 @@ pub enum ModelError {
     /// The model's weights expect a different feature-vector layout.
     #[error(
         "The stored model is out of date: it was trained under feature layout {} but this \
-         build produces {current}. Run 'curria train' again.",
+         build produces {current}. It must be trained again.",
         stored.as_deref().unwrap_or("unknown (not recorded)")
     )]
     IncompatibleLayout {
@@ -37,21 +37,19 @@ pub enum ModelError {
 /// Why a model could not be trained.
 #[derive(Debug, Error)]
 pub enum TrainingError {
-    #[error(
-        "No labeled tracks found. Label tracks using folder structure, CSV, or `curria label`."
-    )]
+    #[error("No labeled tracks found. Label some tracks first.")]
     NoLabeledTracks,
 
     /// Training on the rest would silently drop examples the user labeled.
     #[error(
         "{count} labeled tracks lack a current CLAP or MuQ embedding, including {example}. \
-         Run 'curria ingest' first."
+         They must be listened to first."
     )]
     MissingEmbeddings { count: usize, example: String },
 
     #[error(
         "{count} labeled tracks lack current audio features, including {example}. \
-         Run 'curria analyze' first."
+         They must be analyzed first."
     )]
     MissingFeatures { count: usize, example: String },
 

@@ -1,5 +1,5 @@
 [workspace]
-# The GUI lives in its own package so `cargo build` of the CLI never compiles
+# The GUI lives in its own package so `cargo build` of the library never compiles
 # the GUI toolkit; the root package stays the default member.
 members = [".", "curria-gui"]
 default-members = ["."]
@@ -47,7 +47,6 @@ coreml = ["ort/coreml"]
 lab = []
 
 [dependencies]
-clap = { version = "4.6", features = ["derive"] }
 candle-core = "0.11"
 candle-nn = "0.11"
 # With the TLS `ort` already builds it with, so it adds next to nothing.
@@ -68,7 +67,6 @@ serde_json = "1"
 toml = "1.2"
 # Changing one value in config.toml while keeping the user's comments.
 toml_edit = "0.25"
-indicatif = "0.18"
 anyhow = "1"
 thiserror = "2"
 sha2 = "0.11"

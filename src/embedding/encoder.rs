@@ -133,7 +133,7 @@ fn commit_session(path: &PathBuf, use_coreml: bool, notes: &mut Vec<String>) -> 
 /// Measured off by default (task 4.2): ORT's idle intra-op threads spin
 /// instead of sleeping, which is faster when inference is continuous but burns
 /// CPU during the decode phase that precedes every chunk. Under concurrency
-/// that is decisive — at `--jobs 2` on a 10-core Apple Silicon machine,
+/// that is decisive — with two workers on a 10-core Apple Silicon machine,
 /// spinning measured **2.37 tracks/s against 4.95 with it disabled**, because
 /// the spinning sessions heat the SoC into thermal throttling that the
 /// compute it is supposedly hiding never pays for. `CURRIA_ALLOW_SPIN` restores
@@ -226,7 +226,7 @@ fn with_coreml(
 /// oversubscribed.
 ///
 /// This is the pool size **per worker session**: each ingest worker owns its
-/// own CLAP sessions (see [`ClapAudioEncoder`]), so at `--jobs 2` the process
+/// own CLAP sessions (see [`ClapAudioEncoder`]), so with two workers the process
 /// runs two 8-thread pools side by side. The joint (workers, threads) sweep at
 /// task 4.1 measured that `threads = 8` stays best even while another worker's
 /// sessions run concurrently — halving it to 4 lost more from reduced
@@ -250,7 +250,7 @@ pub(super) fn onnx_threads() -> usize {
         })
 }
 
-/// Default number of concurrent ingest workers (`--jobs` when it is omitted).
+/// Default number of concurrent ingest workers (when a client names none).
 ///
 /// Derived from the machine rather than hardcoded, as the spec requires: one
 /// worker per [`MAX_ONNX_THREADS`] cores, rounded up. Each worker owns a CLAP
@@ -259,7 +259,7 @@ pub(super) fn onnx_threads() -> usize {
 /// produced the task 1.3/4.1 tables — while scaling down to 1 on a machine
 /// small enough that a second 8-thread session would oversubscribe it. It also
 /// never exceeds the core count, so the default stays predictable and bounded
-/// regardless of hardware. `--jobs` overrides it, and `--jobs 1` remains the
+/// regardless of hardware. A client can override it, and one worker remains the
 /// serial fallback.
 pub fn default_ingest_jobs() -> usize {
     std::thread::available_parallelism()
@@ -363,7 +363,7 @@ impl ClapAudioEncoder {
     ///
     /// This is the only encoding entry point: the track-level mean is derived
     /// from these per-chunk vectors by the caller, never computed here, so the
-    /// chunk embeddings that `--match-section` needs are always retained.
+    /// chunk embeddings that section matching needs are always retained.
     ///
     /// Generic over the chunk container so callers may pass whatever they
     /// already hold — `Vec<f32>`, `&[f32]`, or a slice into a larger decode.

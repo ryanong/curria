@@ -2,11 +2,10 @@
 //!
 //! A client opens a [`Library`] and drives it through the use cases below,
 //! each returning a report rather than printing. The context modules hold
-//! the domain types those reports carry; the CLI in [`cli`] is one client.
+//! the domain types those reports carry. The desktop app is the main client.
 
 pub mod backups;
 pub mod catalog;
-pub mod cli;
 pub mod embedding;
 pub mod features;
 pub mod infra;
@@ -30,7 +29,6 @@ pub use infra::progress::{NoProgress, Progress};
 
 pub use catalog::approve_changes::{ApprovalReport, ApproveChanges, WrittenChange};
 pub use catalog::choose_home::{ChooseHome, ChooseHomeReport};
-pub use catalog::find_duplicates::{DuplicateReport, FindDuplicates};
 pub use catalog::home::{
     HomeLocation, HomePlaylistId, HomeTrackId, PlaylistKind, ReadCounts, TrainingPlaylist,
     WriteReadiness,

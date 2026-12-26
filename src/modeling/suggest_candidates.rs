@@ -79,8 +79,8 @@ impl<'a> SuggestCandidates<'a> {
         }
         if labeled_embeddings.is_empty() {
             bail!(
-                "No labeled examples of '{label}' have embeddings. Label some tracks (or run \
-                 'curria ingest' on them) first."
+                "No songs tagged '{label}' have been listened to yet. Tag some songs, or update \
+                 the library, first."
             );
         }
 

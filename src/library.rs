@@ -8,7 +8,6 @@ use crate::backups::LibraryFiles;
 use crate::catalog::approve_changes::ApproveChanges;
 use crate::catalog::choose_home::ChooseHome;
 use crate::catalog::delete_tag::DeleteTag;
-use crate::catalog::find_duplicates::FindDuplicates;
 use crate::catalog::home::HomeRepository;
 use crate::catalog::ignored_genres::IgnoredGenres;
 use crate::catalog::import_review::ImportReview;
@@ -404,9 +403,5 @@ impl Library {
 
     pub fn list_tracks(&self) -> ListTracks<'_> {
         ListTracks::new(&self.db)
-    }
-
-    pub fn find_duplicates(&self) -> FindDuplicates<'_> {
-        FindDuplicates::new(&self.db)
     }
 }

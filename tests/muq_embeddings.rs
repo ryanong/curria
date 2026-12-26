@@ -337,24 +337,6 @@ fn padded(values: &[f32], length: usize) -> Vec<f32> {
 }
 
 #[test]
-fn duplicates_are_the_same_with_and_without_muq_embeddings() {
-    let (library, tracks) = library_where_clap_pairs_the_first_two();
-    let duplicates = || {
-        let groups = library.find_duplicates().run(0.97).unwrap().groups;
-        groups
-            .into_iter()
-            .map(|group| group.track_ids)
-            .collect::<Vec<_>>()
-    };
-    let without_muq = duplicates();
-
-    add_contradicting_muq(&library, &tracks);
-
-    assert_eq!(duplicates(), without_muq);
-    assert_eq!(without_muq, vec![vec![tracks[0], tracks[1]]]);
-}
-
-#[test]
 fn suggested_candidates_are_the_same_with_and_without_muq_embeddings() {
     let (library, tracks) = library_where_clap_pairs_the_first_two();
     library.catalog().seed(tracks[0], "STILL").unwrap();

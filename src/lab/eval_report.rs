@@ -1,4 +1,4 @@
-//! Renderings shared by more than one command, or by the research harnesses.
+//! Prints an evaluation report for the research harnesses.
 
 use crate::modeling::evaluation::EvalReport;
 

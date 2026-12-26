@@ -1555,165 +1555,6 @@ fn test_search_filters() {
     assert!(!fast_ids.contains(&id3));
 }
 
-// ── 10.4: Deduplication tests ───────────────────────────────────────────
-
-#[test]
-fn test_dedup_hash_duplicates() {
-    let library = test_library();
-
-    let id1 = library
-        .catalog()
-        .upsert_track(&sample_metadata("/music/copy1.mp3"))
-        .unwrap();
-    let id2 = library
-        .catalog()
-        .upsert_track(&sample_metadata("/music/copy2.mp3"))
-        .unwrap();
-    let id3 = library
-        .catalog()
-        .upsert_track(&sample_metadata("/music/unique.mp3"))
-        .unwrap();
-
-    // Set same hash for copy1 and copy2
-    library.catalog().record_file_hash(id1, "abc123").unwrap();
-    library.catalog().record_file_hash(id2, "abc123").unwrap();
-    library.catalog().record_file_hash(id3, "xyz789").unwrap();
-
-    let tracks = library.catalog().tracks().unwrap();
-    let groups = curria::catalog::dedup::find_hash_duplicates(&tracks);
-
-    assert_eq!(groups.len(), 1);
-    assert_eq!(groups[0].track_ids.len(), 2);
-    assert!(groups[0].track_ids.contains(&id1));
-    assert!(groups[0].track_ids.contains(&id2));
-    assert_eq!(
-        groups[0].method,
-        curria::catalog::dedup::DedupMethod::FileHash
-    );
-}
-
-#[test]
-fn test_dedup_metadata_duplicates() {
-    let library = test_library();
-
-    let mut meta1 = sample_metadata("/music/v1.mp3");
-    meta1.title = Some("My Song".to_string());
-    meta1.artist = Some("DJ Test".to_string());
-
-    let mut meta2 = sample_metadata("/music/v2.mp3");
-    meta2.title = Some("my song".to_string()); // different case
-    meta2.artist = Some("dj test".to_string()); // different case
-
-    let mut meta3 = sample_metadata("/music/other.mp3");
-    meta3.title = Some("Other Song".to_string());
-    meta3.artist = Some("Other Artist".to_string());
-
-    let id1 = library.catalog().upsert_track(&meta1).unwrap();
-    let id2 = library.catalog().upsert_track(&meta2).unwrap();
-    let _id3 = library.catalog().upsert_track(&meta3).unwrap();
-
-    let tracks = library.catalog().tracks().unwrap();
-    let groups = curria::catalog::dedup::find_metadata_duplicates(&tracks);
-
-    assert_eq!(groups.len(), 1);
-    assert!(groups[0].track_ids.contains(&id1));
-    assert!(groups[0].track_ids.contains(&id2));
-    assert_eq!(
-        groups[0].method,
-        curria::catalog::dedup::DedupMethod::Metadata
-    );
-}
-
-#[test]
-fn test_dedup_embedding_similarity() {
-    // Create nearly identical embeddings
-    let mut emb1 = vec![0.0f32; 512];
-    emb1[0] = 1.0;
-    emb1[1] = 0.01;
-
-    let mut emb2 = vec![0.0f32; 512];
-    emb2[0] = 1.0;
-    emb2[1] = 0.02; // very similar to emb1
-
-    let mut emb3 = vec![0.0f32; 512];
-    emb3[0] = 0.0;
-    emb3[1] = 1.0; // very different
-
-    let embeddings = vec![(TrackId(1), emb1), (TrackId(2), emb2), (TrackId(3), emb3)];
-
-    let groups = curria::catalog::dedup::find_embedding_duplicates(&embeddings, 0.97);
-
-    // emb1 and emb2 should be grouped as near-duplicates
-    assert_eq!(groups.len(), 1);
-    assert!(groups[0].track_ids.contains(&TrackId(1)));
-    assert!(groups[0].track_ids.contains(&TrackId(2)));
-    assert!(!groups[0].track_ids.contains(&TrackId(3)));
-    assert_eq!(
-        groups[0].method,
-        curria::catalog::dedup::DedupMethod::EmbeddingSimilarity
-    );
-}
-
-#[test]
-fn test_dedup_no_duplicates() {
-    let library = test_library();
-
-    let mut meta1 = sample_metadata("/music/a.mp3");
-    meta1.title = Some("Unique Song A".to_string());
-    meta1.artist = Some("Artist A".to_string());
-    library.catalog().upsert_track(&meta1).unwrap();
-
-    let mut meta2 = sample_metadata("/music/b.mp3");
-    meta2.title = Some("Unique Song B".to_string());
-    meta2.artist = Some("Artist B".to_string());
-    library.catalog().upsert_track(&meta2).unwrap();
-
-    let tracks = library.catalog().tracks().unwrap();
-
-    let hash_groups = curria::catalog::dedup::find_hash_duplicates(&tracks);
-    assert!(hash_groups.is_empty());
-
-    let meta_groups = curria::catalog::dedup::find_metadata_duplicates(&tracks);
-    assert!(meta_groups.is_empty());
-}
-
-#[test]
-fn test_dedup_merge_groups() {
-    let groups = vec![
-        curria::catalog::dedup::DuplicateGroup {
-            method: curria::catalog::dedup::DedupMethod::EmbeddingSimilarity,
-            track_ids: vec![TrackId(1), TrackId(2)],
-            similarity: Some(0.98),
-        },
-        curria::catalog::dedup::DuplicateGroup {
-            method: curria::catalog::dedup::DedupMethod::FileHash,
-            track_ids: vec![TrackId(3), TrackId(4)],
-            similarity: Some(1.0),
-        },
-        curria::catalog::dedup::DuplicateGroup {
-            method: curria::catalog::dedup::DedupMethod::Metadata,
-            track_ids: vec![TrackId(5), TrackId(6)],
-            similarity: None,
-        },
-    ];
-
-    let merged = curria::catalog::dedup::merge_duplicate_groups(groups);
-    assert_eq!(merged.len(), 3);
-    // Should be sorted: FileHash first, then Metadata, then Embedding
-    assert_eq!(
-        merged[0].method,
-        curria::catalog::dedup::DedupMethod::FileHash
-    );
-    assert_eq!(
-        merged[1].method,
-        curria::catalog::dedup::DedupMethod::Metadata
-    );
-    assert_eq!(
-        merged[2].method,
-        curria::catalog::dedup::DedupMethod::EmbeddingSimilarity
-    );
-}
-
 // ── Audio module tests ──────────────────────────────────────────────────
 
 #[test]
@@ -1792,13 +1633,6 @@ fn test_audio_chunk_offsets_stay_inside_the_sampling_span() {
     for pair in offsets.windows(2) {
         assert!(pair[1] > pair[0]);
     }
-}
-
-#[test]
-fn test_audio_format_offset_is_human_readable() {
-    assert_eq!(curria::signal::format_offset(0.0), "0:00");
-    assert_eq!(curria::signal::format_offset(65.0), "1:05");
-    assert_eq!(curria::signal::format_offset(3725.0), "62:05");
 }
 
 #[test]
@@ -2220,8 +2054,8 @@ fn ingest_fingerprint(library: &Library) -> Vec<u8> {
     out
 }
 
-/// The bit-identity gate (D8): the same library ingested at `--jobs 1` and
-/// `--jobs 4` must library identical bytes — every chunk embedding, offset,
+/// The bit-identity gate (D8): the same library ingested with one worker and
+/// with four must library identical bytes — every chunk embedding, offset,
 /// index, track-level mean and homogeneity score. A chunk is a pure function
 /// of `(track, offset)` and no worker shares an encoder, so any difference
 /// indicates a real defect (e.g. shared mutable scratch).
@@ -2290,7 +2124,7 @@ fn test_ingest_bit_identical_across_worker_counts() {
     );
     assert_eq!(
         fingerprints[0], fingerprints[1],
-        "ingest must be bit-identical at --jobs 1 and --jobs 4"
+        "ingest must be bit-identical with one worker and with four"
     );
 }
 

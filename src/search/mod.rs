@@ -3,11 +3,8 @@ pub mod query;
 pub mod ranking;
 pub mod search_library;
 
-use anyhow::Context;
-
 use crate::catalog::Track;
 use crate::features::AudioFeatures;
-use crate::features::audio_features::key_name;
 
 /// A search result containing a track and its similarity to the wanted words.
 #[derive(Debug)]
@@ -31,7 +28,7 @@ pub enum RankMode {
     MaxPool,
 }
 
-/// A tempo filter target, parsed from `--tempo`.
+/// A tempo filter target.
 ///
 /// Either a range `MIN-MAX` or a single value meaning ±2% of that value — the
 /// same tolerance the tempo estimator was validated under (D14), so a filter
@@ -40,41 +37,6 @@ pub enum RankMode {
 pub struct TempoRange {
     pub min_bpm: f64,
     pub max_bpm: f64,
-}
-
-/// Parse a `--tempo` argument into a range.
-///
-/// `"120-135"` becomes an inclusive band; `"128"` becomes `[125.4, 130.6]`
-/// (±2%). A malformed value is an error, not a silently empty filter.
-pub fn parse_tempo_range(spec: &str) -> anyhow::Result<TempoRange> {
-    let spec = spec.trim();
-    if spec.is_empty() {
-        anyhow::bail!("--tempo requires a BPM value or a MIN-MAX range");
-    }
-    if let Some((min, max)) = spec.split_once('-') {
-        let min: f64 = min.trim().parse().context("invalid --tempo minimum")?;
-        let max: f64 = max.trim().parse().context("invalid --tempo maximum")?;
-        if min <= 0.0 {
-            anyhow::bail!("--tempo minimum must be positive");
-        }
-        if max < min {
-            anyhow::bail!("--tempo range must be MIN-MAX with MIN ≤ MAX");
-        }
-        Ok(TempoRange {
-            min_bpm: min,
-            max_bpm: max,
-        })
-    } else {
-        let bpm: f64 = spec.parse().context("invalid --tempo value")?;
-        if bpm <= 0.0 {
-            anyhow::bail!("--tempo must be positive");
-        }
-        let tolerance = bpm * 0.02;
-        Ok(TempoRange {
-            min_bpm: bpm - tolerance,
-            max_bpm: bpm + tolerance,
-        })
-    }
 }
 
 /// Filter tracks by metadata criteria.
@@ -185,36 +147,4 @@ impl SearchFilters {
 
         true
     }
-}
-
-/// A human-readable description of a track's salient computed features, for
-/// grounded match explanations.
-///
-/// Undefined features are omitted rather than reported with a substituted
-/// value: a pulseless track contributes no tempo, and one with no confident
-/// key contributes no key. What remains is the measurable description of the
-/// track that a ranking score alone would hide.
-pub fn explain_track(f: &AudioFeatures) -> String {
-    let mut parts: Vec<String> = Vec::new();
-
-    if f.has_pulse() {
-        if let Some(bpm) = f.primary_tempo() {
-            parts.push(format!("{bpm:.0} BPM"));
-        }
-    } else {
-        parts.push("no pulse".to_string());
-    }
-
-    parts.push(format!("onset {:.1}/s", f.onset_rate));
-
-    if let Some(camelot) = f.camelot()
-        && let Some((tonic, major)) = f.overall_key()
-    {
-        parts.push(format!("{camelot} ({})", key_name(tonic, major)));
-    }
-
-    parts.push(format!("dyn range {:.1} dB", f.dynamic_range));
-    parts.push(format!("{:.0}% harmonic", f.hpss_ratio * 100.0));
-
-    parts.join(" · ")
 }

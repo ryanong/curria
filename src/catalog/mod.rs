@@ -5,7 +5,6 @@ pub mod approve_changes;
 pub mod choose_home;
 pub mod dedup;
 pub mod delete_tag;
-pub mod find_duplicates;
 pub mod genre_labels;
 pub mod genre_rewrite;
 pub mod genre_tokens;

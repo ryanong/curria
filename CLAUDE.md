@@ -2,7 +2,7 @@
 
 ## Layout
 - `src/`: the `curria` library. `curria-gui/`: the GPUI app (gpui_kit).
-- The CLI is deprecated: build features in the library and the GUI only.
+- There is no command-line client: build features in the library and the GUI.
 - Feature changes (anything the user can see or do) go through OpenSpec (`openspec/changes/`). Backend-only work such as performance, refactors and build settings does not need one. Tick a task only when it is fully done.
 
 ## Building and testing

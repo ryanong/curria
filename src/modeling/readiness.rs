@@ -41,7 +41,7 @@ use crate::modeling::featurization::FeatureGroup;
 /// Default learning-curve schedule, as fractions of the label's example count.
 ///
 /// Five points from an eighth of the examples up to all of them. More points
-/// would resolve the knee better; these keep a `curria train` readiness pass
+/// would resolve the knee better; these keep a full readiness pass
 /// bounded while still distinguishing "climbing" from "flat".
 pub const DEFAULT_SCHEDULE_FRACTIONS: &[f64] = &[0.125, 0.25, 0.5, 0.75, 1.0];
 

@@ -439,3 +439,15 @@ fn positive_assignments(
         .map(|(source, examples)| (source.path, examples.positives))
         .collect())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn training_defaults_to_settings_that_fit_the_head() {
+        let options = TrainOptions::default();
+
+        assert_eq!((options.epochs, options.learning_rate), (500, 0.01));
+    }
+}

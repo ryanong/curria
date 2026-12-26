@@ -34,8 +34,8 @@ pub mod repository;
 /// MuQ embeds the same windows, so every rule above except the last two —
 /// CLAP's own front end and encoder — also requires bumping [`MUQ_VERSION`].
 ///
-/// Bumping it makes `curria ingest` recompute every affected track without a
-/// flag, and makes models trained against older vectors be rejected rather
+/// Bumping it makes ingest recompute every affected track without being
+/// asked, and makes models trained against older vectors be rejected rather
 /// than loaded against an incompatible feature space.
 ///
 /// History:
@@ -67,7 +67,7 @@ pub const VERSION: i64 = 4;
 /// - the model file written by `scripts/export_muq.py`: its weights, its layers
 ///   or its front end
 ///
-/// Bumping it makes `curria ingest` recompute every MuQ embedding and no CLAP
+/// Bumping it makes ingest recompute every MuQ embedding and no CLAP
 /// embedding. It is part of the classifier's feature layout, so models trained
 /// on the older vectors are refused.
 pub const MUQ_VERSION: i64 = 1;

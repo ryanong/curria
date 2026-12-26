@@ -19,7 +19,7 @@ cargo run -p curria-gui -- path.db # another library
 - **Rust 1.99.1**, pinned in the repository's `rust-toolchain.toml`. GPUI's
   macOS backend uses APIs newer than earlier toolchains offer, and rustup
   installs the pinned version on first build.
-- `cargo build` at the repository root builds only the CLI. The GUI and GPUI
+- `cargo build` at the repository root builds only the library. The GUI and GPUI
   compile only with `-p curria-gui` or `--workspace`.
 
 ## Layout

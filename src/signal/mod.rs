@@ -833,12 +833,6 @@ fn fit_chunk(window: &[f32], src_rate: u32, lead_frames: usize) -> Result<Vec<f3
     Ok(samples)
 }
 
-/// Format a chunk offset in seconds as `m:ss`.
-pub fn format_offset(offset_secs: f64) -> String {
-    let total = offset_secs.max(0.0).round() as u64;
-    format!("{}:{:02}", total / 60, total % 60)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

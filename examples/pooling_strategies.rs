@@ -706,7 +706,7 @@ fn gap(
 
 /// Check the local model reproduces the production evaluator on a 512-d
 /// strategy, so `concat-*` results measured here stay comparable to the
-/// numbers `curria train` reports.
+/// numbers training reports.
 fn calibrate(
     tracks: &[Track],
     label_names: &[String],

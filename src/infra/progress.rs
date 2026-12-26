@@ -2,8 +2,8 @@
 //! caller wants them to stop.
 //!
 //! The library never writes to the terminal. A use case reports through the
-//! [`Progress`] it is handed; the CLI renders that as a progress bar and
-//! stderr lines, a GUI as whatever it likes, and tests pass [`NoProgress`].
+//! [`Progress`] it is handed; the app renders that as it likes,
+//! and tests pass [`NoProgress`].
 
 /// Receives progress from a long-running operation. Every method defaults to
 /// doing nothing, so an implementation overrides only what it shows.

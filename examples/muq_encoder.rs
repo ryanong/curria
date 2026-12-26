@@ -19,7 +19,7 @@ use curria::Library;
 use curria::catalog::AudioSource;
 use curria::embedding::encoder::cosine_similarity;
 use curria::embedding::muq::{Accelerator, MuqEncoder, to_muq_rate};
-use curria::infra::paths::muq_model_path;
+use curria::lab::muq_model_dir;
 use curria::signal::extract_chunks_from_file;
 
 const DEFAULT_LIMIT: usize = 20;
@@ -35,7 +35,7 @@ struct Candidate {
 impl Candidate {
     fn load(name: &'static str, accelerator: Accelerator) -> Result<Self> {
         let start = Instant::now();
-        let encoder = MuqEncoder::load(&muq_model_path()?, accelerator)?;
+        let encoder = MuqEncoder::load(&muq_model_dir()?, accelerator)?;
         println!(
             "{name}: loaded in {:.1} s {:?}",
             start.elapsed().as_secs_f64(),
