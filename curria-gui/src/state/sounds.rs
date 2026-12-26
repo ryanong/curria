@@ -4,8 +4,8 @@
 use curria::catalog::TrackId;
 use curria::{SoundSong, TermSummary};
 
-use super::SongOrder;
-use crate::workers::RequestId;
+use super::{LibraryState, SongOrder};
+use crate::workers::{QueryCommand, RequestId, SoundChange};
 
 /// The group saved sound tags are listed under, above the vocabulary's own.
 pub const SAVED_GROUP: &str = "Your sound tags";
@@ -151,6 +151,62 @@ impl Sounds {
 
     pub fn fail(&mut self) {
         self.songs_request = None;
+    }
+}
+
+impl LibraryState {
+    pub fn sounds(&self) -> &Sounds {
+        &self.sounds
+    }
+
+    /// List the vocabulary's terms containing `filter`, with song counts.
+    pub fn filter_sounds(&mut self, filter: String) {
+        let request = self.take_request_id();
+        self.sounds.awaiting_terms(request, filter.clone());
+        self.queries
+            .send(QueryCommand::SoundTerms { request, filter });
+    }
+
+    /// Show a term's songs, most alike first.
+    pub fn open_sound(&mut self, term: String) {
+        let request = self.take_request_id();
+        self.sounds.open(request, term.clone());
+        self.queries
+            .send(QueryCommand::SoundSongs { request, term });
+    }
+
+    pub fn save_open_sound(&mut self) {
+        self.change_open_sound(|term| SoundChange::Save { term });
+    }
+
+    pub fn remove_open_sound(&mut self) {
+        self.change_open_sound(|term| SoundChange::Remove { term });
+    }
+
+    /// Switch the open sound tag on or off for one song, for good.
+    pub fn switch_sound(&mut self, track: TrackId, is_on: bool) {
+        self.sounds.switched(track, is_on);
+        self.change_open_sound(|term| SoundChange::Switch { term, track, is_on });
+    }
+
+    fn change_open_sound(&mut self, change: impl FnOnce(String) -> SoundChange) {
+        let Some(term) = self.sounds.opened().map(str::to_string) else {
+            return;
+        };
+        let request = self.take_request_id();
+        self.queries.send(QueryCommand::ChangeSound {
+            request,
+            change: change(term),
+        });
+    }
+
+    pub(super) fn sound_changed(&mut self) {
+        self.genre_writes.write_queued();
+        self.refresh_selected_details();
+        self.filter_sounds(self.sounds.filter().to_string());
+        if let Some(term) = self.sounds.opened().map(str::to_string) {
+            self.open_sound(term);
+        }
     }
 }
 
