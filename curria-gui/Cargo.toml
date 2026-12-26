@@ -12,7 +12,7 @@ anyhow = "1"
 flume = "0.12"
 # Pinned exactly: GPUI is pre-1.0 and breaks between releases.
 # gpui-kit pins its own GPUI, so this one pin fixes both.
-gpui-kit = "=1.0.0"
+gpui-kit = "=1.1.0"
 
 # Ends the process without running exit handlers.
 libc = "0.2"
@@ -52,4 +52,4 @@ harness = false
 
 [dev-dependencies]
 # The offscreen renderer, for examples/screenshot.rs.
-gpui-kit = { version = "=1.0.0", features = ["test-support"] }
+gpui-kit = { version = "=1.1.0", features = ["test-support"] }

@@ -76,7 +76,7 @@ audioadapter-buffers = "5.2.0"
 rayon = "1.12.0"
 # Traktor's collection.nml: event-level, so the playlist tree can be spliced
 # without touching the bytes around it.
-quick-xml = { version = "0.42.0", optional = true }
+quick-xml = { version = "0.43.0", optional = true }
 # Only to see whether Traktor is running before writing its collection.
 sysinfo = { version = "0.40.5", optional = true, default-features = false, features = ["system"] }
 uuid = { version = "1.29.3", features = ["v4"], optional = true }
