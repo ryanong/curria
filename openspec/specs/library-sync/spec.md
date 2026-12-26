@@ -29,7 +29,7 @@ A Curria library MUST have at most one home library, chosen by the user and stor
 - **THEN** the new home replaces the old one, the next sync re-resolves every track against the new home, and songs it does not hold are hidden
 
 ### Requirement: Curria never manages audio files
-Curria MUST NOT create, move, rename, copy or delete audio files in the home. Every write to the home MUST be one of the narrow playlist writes defined by the home adapter contract, or a rewrite of an audio file's genre tag as defined by genre tags. A genre rewrite MUST change no other tag and no audio data.
+Curria MUST NOT create, move, rename, copy or delete audio files in the home. Every write to the home MUST be one of the narrow playlist writes defined by the home adapter contract, a rewrite of an audio file's genre tag as defined by genre tags, or setting the BPM of a song that has none, once approved. A genre rewrite MUST change no other tag and no audio data. A BPM write MUST change only the BPM.
 
 #### Scenario: Approving a track into a playlist
 - **WHEN** a track is added to a playlist through Curria
@@ -38,6 +38,10 @@ Curria MUST NOT create, move, rename, copy or delete audio files in the home. Ev
 #### Scenario: Genre rewrite
 - **WHEN** a song gains a tag and its file's genre tag is rewritten
 - **THEN** the file keeps its path, name, audio and every other tag
+
+#### Scenario: BPM write
+- **WHEN** an approved BPM is written to a song
+- **THEN** the song keeps its path, name, audio, genre and every other field
 
 ### Requirement: Home adapter contract
 Every home kind MUST provide the same operations: read all tracks with their metadata and native home IDs, read the playlist tree (playlists and playlist folders with their parent and kind), add a track to a playlist, create a playlist or playlist folder under a parent, and report write readiness. A home kind that cannot support a write operation MUST report it as unsupported rather than fail partway.
@@ -281,3 +285,18 @@ At startup, the app MUST start a background job that deletes the analysis, inten
 #### Scenario: Results still current
 - **WHEN** a hidden track's embeddings are at the current listening version
 - **THEN** the job keeps them
+
+### Requirement: Measured BPM written to the home on approval
+A client MUST be able to queue, for each song whose measured tempo is sure and that has no BPM in the home, a change that gives the song that BPM. Queuing MUST NOT write anything. Approving MUST set the BPM in the home, as a whole number, only if the song still has no BPM there; a song that has gained one MUST be left alone and reported. The Apple Music home MUST support this write. Other home kinds MUST report it as unsupported.
+
+#### Scenario: Approved
+- **WHEN** a change giving Train 84 BPM is approved and Train has no BPM in Music
+- **THEN** Train has 84 BPM in Music
+
+#### Scenario: Song gained a BPM meanwhile
+- **WHEN** a change giving Train 84 BPM is approved but Train now has 85 BPM in Music
+- **THEN** Train keeps 85 and the change is reported as not written
+
+#### Scenario: Unsupported home
+- **WHEN** the home is a Traktor collection
+- **THEN** no BPM change is queued and the user is told the home cannot take BPMs
