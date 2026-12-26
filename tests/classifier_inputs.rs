@@ -107,8 +107,8 @@ fn library_with_an_incomplete_labeled_track() -> (Library, TrackId) {
     let library = Library::in_memory().unwrap();
     let complete = complete_track(&library, "/music/complete.mp3");
     let incomplete = add_track(&library, "/music/incomplete.mp3");
-    library.catalog().seed(complete, "STILL").unwrap();
-    library.catalog().seed(incomplete, "STILL").unwrap();
+    library.labels().seed(complete, "STILL").unwrap();
+    library.labels().seed(incomplete, "STILL").unwrap();
     (library, incomplete)
 }
 
@@ -175,8 +175,8 @@ fn training_runs_before_any_track_has_an_intensity_curve() {
     let library = Library::in_memory().unwrap();
     let still = complete_track(&library, "/music/still.mp3");
     let flowing = complete_track(&library, "/music/flowing.mp3");
-    library.catalog().seed(still, "STILL").unwrap();
-    library.catalog().seed(flowing, "FLOWING").unwrap();
+    library.labels().seed(still, "STILL").unwrap();
+    library.labels().seed(flowing, "FLOWING").unwrap();
 
     let outcome = library.train().run(&TrainOptions::default(), &NoProgress);
 
@@ -246,7 +246,7 @@ fn a_clap_only_model_is_refused_with_what_to_do_about_it() {
     );
     assert!(error.to_string().contains("trained again"), "{error}");
     assert!(library.scores().latest_for(track).unwrap().is_empty());
-    assert!(library.catalog().labels_for(track).unwrap().is_empty());
+    assert!(library.labels().labels_for(track).unwrap().is_empty());
 }
 
 #[test]

@@ -339,7 +339,7 @@ fn padded(values: &[f32], length: usize) -> Vec<f32> {
 #[test]
 fn suggested_candidates_are_the_same_with_and_without_muq_embeddings() {
     let (library, tracks) = library_where_clap_pairs_the_first_two();
-    library.catalog().seed(tracks[0], "STILL").unwrap();
+    library.labels().seed(tracks[0], "STILL").unwrap();
     let candidates = || {
         library
             .suggest_candidates()

@@ -643,7 +643,7 @@ fn run_holdout_comparison(
 /// order so the split is reproducible across runs.
 fn load_samples(library: &Library) -> Result<(Vec<EvalSample>, Vec<String>, Vec<String>)> {
     let mut labeled = library
-        .catalog()
+        .labels()
         .training_set(None)?
         .into_iter()
         .filter(|(_, examples)| !examples.positives.is_empty())

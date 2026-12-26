@@ -58,7 +58,7 @@ impl App {
 
     fn suggest(&self, song: &str) {
         let track = self.track(song);
-        open(&self.path).catalog().suggest(track, TAG).unwrap();
+        open(&self.path).labels().suggest(track, TAG).unwrap();
     }
 
     fn is_open(&self, song: &str) -> bool {
@@ -75,7 +75,7 @@ impl App {
     fn saved(&mut self, song: &str) -> Vec<(String, Option<u8>)> {
         self.state.refresh_playlists();
         self.until(|state| state.playlists().unavailable().is_some());
-        let labels = open(&self.path).catalog().labels_for(self.track(song));
+        let labels = open(&self.path).labels().labels_for(self.track(song));
         let labels = labels.unwrap().into_iter();
         labels
             .map(|label| (label.name, label.fit.map(|fit| fit.value())))
@@ -150,7 +150,7 @@ fn the_open_song_stays_as_it_is_when_suggestions_change_underneath() {
     for song in ["older", "newer"] {
         let track = app.track(song);
         library
-            .catalog()
+            .labels()
             .withdraw_unrated_suggestion(track, TAG)
             .unwrap();
     }

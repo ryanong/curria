@@ -159,7 +159,7 @@ fn up_to_date_library() -> Library {
         let track = add_song(&library, &format!("tagged {i}"));
         hear(&library, track);
         library
-            .catalog()
+            .labels()
             .seed(track, ["STILL", "FLOWING"][i % 2])
             .unwrap();
     }

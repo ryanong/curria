@@ -200,7 +200,7 @@ fn held_out_log_loss(probs: &[Vec<f32>], test: &[&EvalSample]) -> f64 {
 /// so each seed's split is reproducible.
 fn load_samples(library: &Library) -> Result<(Vec<EvalSample>, Vec<String>)> {
     let mut labeled: Vec<_> = library
-        .catalog()
+        .labels()
         .training_set(None)?
         .into_iter()
         .filter(|(_, examples)| !examples.positives.is_empty())

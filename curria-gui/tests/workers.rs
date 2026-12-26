@@ -169,7 +169,7 @@ fn tagged_library(name: &str) -> PathBuf {
     for i in 0..20 {
         let track = add_complete_song(&library, &format!("song {i}"), i % 2);
         library
-            .catalog()
+            .labels()
             .seed(track, ["STILL", "FLOWING"][i % 2])
             .unwrap();
     }
@@ -283,7 +283,7 @@ fn a_rating_during_an_update_restarts_it_with_that_rating() {
 
     let late = add_complete_song(&library, "late", 0);
     library
-        .catalog()
+        .labels()
         .assign(late, "STILL", Fit::new(5).unwrap())
         .unwrap();
     worker.send(UpdateSignal::Rated);
@@ -313,7 +313,7 @@ fn a_failed_update_is_reported_and_leaves_the_previous_model_in_use() {
     };
     let not_ingested = library.catalog().upsert_track(&metadata).unwrap();
     library
-        .catalog()
+        .labels()
         .assign(not_ingested, "STILL", Fit::new(5).unwrap())
         .unwrap();
     worker.send(UpdateSignal::Rated);
@@ -328,7 +328,7 @@ fn a_failed_update_is_reported_and_leaves_the_previous_model_in_use() {
         Some(report.trained.model_id)
     );
     assert_eq!(
-        library.catalog().labels_for(not_ingested).unwrap()[0].fit,
+        library.labels().labels_for(not_ingested).unwrap()[0].fit,
         Some(Fit::new(5).unwrap())
     );
 }
@@ -377,7 +377,7 @@ fn an_answer_to_a_suggestion_can_be_undone_and_the_question_is_asked_again() {
         .track_id_at("/music/a.mp3")
         .unwrap()
         .unwrap();
-    library.catalog().suggest(track, "STILL").unwrap();
+    library.labels().suggest(track, "STILL").unwrap();
     let worker = QueryWorker::spawn(library, sender);
 
     worker.send(QueryCommand::Label {

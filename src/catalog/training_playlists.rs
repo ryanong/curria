@@ -8,8 +8,8 @@ use std::collections::{BTreeSet, HashMap};
 use crate::catalog::home::{
     HomePlaylistId, HomeRepository, HomeSnapshot, HomeTrackId, TrainingPlaylist,
 };
-use crate::catalog::repository::Membership;
-use crate::catalog::{CatalogRepository, TrackId};
+use crate::catalog::label_repository::Membership;
+use crate::catalog::{LabelRepository, TrackId};
 
 /// How one training playlist's label changed in a sync.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -66,7 +66,7 @@ pub fn withdraw_membership(
     let mut withdrawn = 0;
     for member in homes.synced_members(playlist)? {
         if let Some(track_id) = catalog_track(conn, &member)? {
-            withdrawn += CatalogRepository::new(conn).withdraw_positive(track_id, label)? as usize;
+            withdrawn += LabelRepository::new(conn).withdraw_positive(track_id, label)? as usize;
         }
     }
     homes.replace_synced_members(playlist, &BTreeSet::new())?;
@@ -80,7 +80,7 @@ fn reconcile(
     catalog_ids: &HashMap<HomeTrackId, TrackId>,
 ) -> Result<TrainingPlaylistChange> {
     let homes = HomeRepository::new(conn);
-    let catalog = CatalogRepository::new(conn);
+    let labels = LabelRepository::new(conn);
     let label = &training.label;
     let previous = homes.synced_members(&training.playlist)?;
     let current: BTreeSet<HomeTrackId> = members
@@ -94,7 +94,7 @@ fn reconcile(
     };
 
     for member in &current {
-        if catalog.hold_membership(catalog_ids[member], label)? == Membership::Conflict {
+        if labels.hold_membership(catalog_ids[member], label)? == Membership::Conflict {
             change.conflicts.push(catalog_ids[member]);
         }
     }
@@ -106,7 +106,7 @@ fn reconcile(
     for gone in previous.difference(&current) {
         match catalog_ids.get(gone) {
             Some(&track_id) => {
-                catalog.withdraw_positive(track_id, label)?;
+                labels.withdraw_positive(track_id, label)?;
                 change.left += 1;
             }
             None => {

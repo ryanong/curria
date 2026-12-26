@@ -4,7 +4,7 @@
 use anyhow::Result;
 use std::collections::HashMap;
 
-use crate::catalog::{CatalogRepository, Label, Track};
+use crate::catalog::{CatalogRepository, Label, LabelRepository, Track};
 use crate::features::intensity::IntensityCurve;
 use crate::features::intensity_repository::IntensityRepository;
 use crate::features::repository::FeatureRepository;
@@ -76,7 +76,7 @@ impl<'a> ListTracks<'a> {
     }
 
     fn with_details(&self, tracks: Vec<Track>) -> Result<Vec<ListedTrack>> {
-        let catalog = CatalogRepository::new(self.db.conn());
+        let label_repository = LabelRepository::new(self.db.conn());
         let scores = ScoreRepository::new(self.db.conn());
         let ids: Vec<_> = tracks.iter().map(Track::id).collect();
         let mut curves = IntensityRepository::new(self.db.conn()).for_tracks(&ids)?;
@@ -86,7 +86,7 @@ impl<'a> ListTracks<'a> {
         tracks
             .into_iter()
             .map(|track| {
-                let labels = catalog.labels_for(track.id())?;
+                let labels = label_repository.labels_for(track.id())?;
                 let scores = scores.latest_for(track.id())?;
                 let intensity = curves.remove(&track.id());
                 let camelot = camelots.remove(&track.id());

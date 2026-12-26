@@ -11,7 +11,7 @@ use crate::catalog::genre_write_queue::GenreWriteQueue;
 use crate::catalog::home::file_genre::{read_file_genre, write_file_genre};
 use crate::catalog::ignored_genres::IgnoredGenres;
 use crate::catalog::labels::Example;
-use crate::catalog::{CatalogRepository, Track, TrackId};
+use crate::catalog::{CatalogRepository, LabelRepository, Track, TrackId};
 use crate::infra::db::Db;
 use crate::sound_tags::repository::SoundTagRepository;
 
@@ -91,7 +91,7 @@ impl<'a> RewriteGenres<'a> {
     /// song loses it too, except one the user also ignores as a genre.
     fn tags_write_back_owns(&self) -> Result<Vec<String>> {
         let ignored = IgnoredGenres::new(self.db.conn());
-        let mut tags = CatalogRepository::new(self.db.conn()).labels_ever_held()?;
+        let mut tags = LabelRepository::new(self.db.conn()).labels_ever_held()?;
         tags.extend(SoundTagRepository::new(self.db.conn()).saved()?);
         let mut owned = Vec::new();
         for tag in tags {
@@ -117,7 +117,7 @@ impl<'a> RewriteGenres<'a> {
     }
 
     fn tags_of_copy(&self, track_id: TrackId) -> Result<Vec<String>> {
-        let mut tags: Vec<String> = CatalogRepository::new(self.db.conn())
+        let mut tags: Vec<String> = LabelRepository::new(self.db.conn())
             .labels_for(track_id)?
             .into_iter()
             .filter(|label| label.fit.map(|fit| fit.role()) == Some(Example::Positive))

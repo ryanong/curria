@@ -3,7 +3,7 @@
 
 use anyhow::{Result, bail};
 
-use crate::catalog::CatalogRepository;
+use crate::catalog::LabelRepository;
 use crate::catalog::genre_tokens;
 use crate::catalog::genre_write_queue::GenreWriteQueue;
 use crate::catalog::tag_names::TagNames;
@@ -43,7 +43,7 @@ impl<'a> RenameTag<'a> {
         if to.is_empty() {
             bail!("Type a name first.");
         }
-        let tags = CatalogRepository::new(conn).labels_in_creation_order()?;
+        let tags = LabelRepository::new(conn).labels_in_creation_order()?;
         if !tags.iter().any(|tag| tag == from) {
             bail!("There is no tag called {from}.");
         }

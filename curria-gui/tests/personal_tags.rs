@@ -106,7 +106,7 @@ impl App {
             .unwrap()
             .unwrap();
         let saved = || {
-            let labels = library.catalog().labels_for(track).unwrap();
+            let labels = library.labels().labels_for(track).unwrap();
             labels
                 .iter()
                 .find(|label| label.name == TAG)

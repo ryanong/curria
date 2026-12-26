@@ -13,6 +13,7 @@ pub mod home;
 pub mod home_genre_changes;
 pub mod ignored_genres;
 pub mod import_review;
+pub mod label_repository;
 pub mod label_track;
 pub mod labels;
 pub mod list_home_playlists;
@@ -34,6 +35,7 @@ pub mod unreadable_song;
 pub mod waiting_changes;
 pub mod write_to_home;
 
+pub use label_repository::LabelRepository;
 pub use labels::{Example, Fit, Label, LabelExamples, Provenance};
 pub use repository::CatalogRepository;
 pub use track::{AudioSource, Track, TrackId, TrackTags};

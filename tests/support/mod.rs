@@ -113,7 +113,7 @@ pub fn fit(value: u8) -> Fit {
 /// A track's label rows as sorted `(label, provenance, fit)` triples.
 pub fn labels_of(library: &Library, track_id: TrackId) -> Vec<(String, Provenance, Option<u8>)> {
     library
-        .catalog()
+        .labels()
         .labels_for(track_id)
         .unwrap()
         .into_iter()

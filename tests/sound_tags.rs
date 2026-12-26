@@ -118,7 +118,7 @@ fn a_name_taken_by_a_personal_tag_is_not_saved() {
     let library = Library::in_memory().unwrap();
     let song = add_song(&library, "keys", [0.0, 1.0, 0.0]);
     library
-        .catalog()
+        .labels()
         .assign(song, "Piano", Fit::ASSIGNED)
         .unwrap();
     let sound_tags = sound_tags(&library);
@@ -135,12 +135,12 @@ fn a_sound_tag_is_never_a_training_example() {
     add_song(&library, "drummed", [1.0, 0.0, 0.0]);
     sound_tags(&library).save("tribal drums").unwrap();
 
-    let training_set = library.catalog().training_set(None).unwrap();
+    let training_set = library.labels().training_set(None).unwrap();
 
     assert!(training_set.is_empty());
     assert!(
         library
-            .catalog()
+            .labels()
             .labels_in_creation_order()
             .unwrap()
             .is_empty()
@@ -295,7 +295,7 @@ fn a_personal_tag_cannot_take_a_sound_tags_name() {
     sound_tags(&library).save("tribal drums").unwrap();
 
     let error = library
-        .catalog()
+        .labels()
         .assign(song, "Tribal Drums", Fit::ASSIGNED)
         .unwrap_err();
 

@@ -11,7 +11,7 @@ use crate::catalog::home::{
 use crate::catalog::ignored_genres::IgnoredGenres;
 use crate::catalog::playlist_guess::{PlaylistFacts, guess};
 use crate::catalog::playlist_reviews::{PlaylistChoice, PlaylistReviews};
-use crate::catalog::{CatalogRepository, TrackId};
+use crate::catalog::{CatalogRepository, LabelRepository, TrackId};
 use crate::infra::db::Db;
 use crate::sets::SetRepository;
 use crate::sets::set::{Section, Set};
@@ -51,8 +51,9 @@ impl<'a> ImportReview<'a> {
     pub fn pending_genres(&self) -> Result<Vec<PendingGenre>> {
         let conn = self.db.conn();
         let catalog = CatalogRepository::new(conn);
+        let labels = LabelRepository::new(conn);
         let ignored = IgnoredGenres::new(conn);
-        let tags: HashSet<String> = tag_keys(&catalog)?;
+        let tags: HashSet<String> = tag_keys(&labels)?;
         let mut by_key: HashMap<String, PendingGenre> = HashMap::new();
         for track in catalog.tracks()? {
             let genre = track.tags.genre.as_deref().unwrap_or_default();
@@ -211,25 +212,25 @@ impl<'a> ImportReview<'a> {
         name: &str,
         songs: &[TrackId],
     ) -> Result<String> {
-        let catalog = CatalogRepository::new(conn);
-        let tag = existing_tag(&catalog, name)?.unwrap_or_else(|| new_tag_name(name));
+        let labels = LabelRepository::new(conn);
+        let tag = existing_tag(&labels, name)?.unwrap_or_else(|| new_tag_name(name));
         for &song in songs {
-            catalog.hold_membership(song, &tag)?;
+            labels.hold_membership(song, &tag)?;
         }
         Ok(tag)
     }
 }
 
-fn tag_keys(catalog: &CatalogRepository) -> Result<HashSet<String>> {
-    Ok(catalog
+fn tag_keys(labels: &LabelRepository) -> Result<HashSet<String>> {
+    Ok(labels
         .labels_in_creation_order()?
         .iter()
         .map(|tag| genre_tokens::key(tag))
         .collect())
 }
 
-fn existing_tag(catalog: &CatalogRepository, name: &str) -> Result<Option<String>> {
-    Ok(catalog
+fn existing_tag(labels: &LabelRepository, name: &str) -> Result<Option<String>> {
+    Ok(labels
         .labels_in_creation_order()?
         .into_iter()
         .find(|tag| genre_tokens::same(tag, name)))

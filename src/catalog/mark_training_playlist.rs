@@ -8,7 +8,7 @@ use crate::catalog::home::{
 };
 use crate::catalog::waiting_changes::{HomeChange, WaitingChanges};
 use crate::catalog::write_to_home::{PlaylistWrite, apply};
-use crate::catalog::{CatalogRepository, TrackId};
+use crate::catalog::{CatalogRepository, LabelRepository, TrackId};
 use crate::infra::db::Db;
 
 /// What to do with a label's positive examples outside the playlist, when the
@@ -104,8 +104,9 @@ impl<'a> MarkTrainingPlaylist<'a> {
 
     fn positives_outside(&self, label: &str, members: &[HomeTrackId]) -> Result<Vec<TrackId>> {
         let catalog = CatalogRepository::new(self.db.conn());
+        let labels = LabelRepository::new(self.db.conn());
         let mut outside = Vec::new();
-        for track_id in catalog.positive_tracks(label)? {
+        for track_id in labels.positive_tracks(label)? {
             let home_id = catalog.home_track_id(track_id)?.map(HomeTrackId);
             if !home_id.is_some_and(|id| members.contains(&id)) {
                 outside.push(track_id);
@@ -117,7 +118,7 @@ impl<'a> MarkTrainingPlaylist<'a> {
     fn withdraw(&self, label: &str, tracks: &[TrackId]) -> Result<()> {
         let tx = self.db.transaction()?;
         for &track_id in tracks {
-            CatalogRepository::new(&tx).withdraw_positive(track_id, label)?;
+            LabelRepository::new(&tx).withdraw_positive(track_id, label)?;
         }
         Ok(tx.commit()?)
     }

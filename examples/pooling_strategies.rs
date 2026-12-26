@@ -472,7 +472,7 @@ fn mean_chunks_used(tracks: &[Track], strategy: &Strategy) -> f64 {
 /// Labeled tracks that have chunk embeddings, in a fixed order.
 fn load_tracks(library: &Library) -> Result<(Vec<Track>, Vec<String>)> {
     let labeled = library
-        .catalog()
+        .labels()
         .training_set(None)?
         .into_iter()
         .filter(|(_, examples)| !examples.positives.is_empty())

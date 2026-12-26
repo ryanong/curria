@@ -121,9 +121,9 @@ fn suggestion_candidates_exclude_tracks_rated_for_the_label_either_way() {
         .catalog()
         .upsert_track(&sample_metadata("/music/rejected.mp3"))
         .unwrap();
-    library.catalog().assign(liked, "LYRICAL", fit(5)).unwrap();
+    library.labels().assign(liked, "LYRICAL", fit(5)).unwrap();
     library
-        .catalog()
+        .labels()
         .assign(rejected, "LYRICAL", fit(1))
         .unwrap();
 
@@ -139,7 +139,7 @@ fn suggestion_candidates_include_tracks_labeled_only_with_other_labels() {
         .catalog()
         .upsert_track(&sample_metadata("/music/flowing.mp3"))
         .unwrap();
-    library.catalog().seed(flowing, "FLOWING").unwrap();
+    library.labels().seed(flowing, "FLOWING").unwrap();
 
     let candidates = library.catalog().tracks_without_fit("LYRICAL").unwrap();
 
@@ -153,7 +153,7 @@ fn suggestion_candidates_include_tracks_with_an_unrated_suggestion() {
         .catalog()
         .upsert_track(&sample_metadata("/music/guessed.mp3"))
         .unwrap();
-    library.catalog().suggest(guessed, "LYRICAL").unwrap();
+    library.labels().suggest(guessed, "LYRICAL").unwrap();
 
     let candidates = library.catalog().tracks_without_fit("LYRICAL").unwrap();
 
@@ -164,7 +164,7 @@ fn suggestion_candidates_include_tracks_with_an_unrated_suggestion() {
 fn classify_suggests_other_labels_for_a_labeled_track() {
     let library = test_library();
     let flowing = embedded_track(&library, "/music/flowing.mp3");
-    library.catalog().seed(flowing, "FLOWING").unwrap();
+    library.labels().seed(flowing, "FLOWING").unwrap();
     save_model_predicting_every_label(&library, &["FLOWING", "LYRICAL"]);
 
     classify(&library, false);
@@ -182,7 +182,7 @@ fn classify_suggests_other_labels_for_a_labeled_track() {
 fn classify_does_not_resuggest_a_rejected_label() {
     let library = test_library();
     let track = embedded_track(&library, "/music/track.mp3");
-    library.catalog().assign(track, "LYRICAL", fit(1)).unwrap();
+    library.labels().assign(track, "LYRICAL", fit(1)).unwrap();
     save_model_predicting_every_label(&library, &["LYRICAL"]);
 
     classify(&library, false);
@@ -273,9 +273,9 @@ fn classify_a_second_time_leaves_first_run_rows_unchanged() {
 fn classify_all_withdraws_unrated_suggestions_below_threshold_but_keeps_rated_ones() {
     let library = test_library();
     let track = embedded_track(&library, "/music/track.mp3");
-    library.catalog().suggest(track, "FLOWING").unwrap();
-    library.catalog().suggest(track, "STILL").unwrap();
-    library.catalog().rate(track, "STILL", fit(5)).unwrap();
+    library.labels().suggest(track, "FLOWING").unwrap();
+    library.labels().suggest(track, "STILL").unwrap();
+    library.labels().rate(track, "STILL", fit(5)).unwrap();
     save_model_predicting_every_label(&library, &["FLOWING", "STILL"]);
 
     classify_at_threshold(&library, 0.9, true);
@@ -316,11 +316,11 @@ fn test_end_to_end_import_label_classify_workflow() {
     );
 
     // 3. Seed labels on some tracks
-    library.catalog().seed(tracks[0].id(), "house").unwrap();
-    library.catalog().seed(tracks[1].id(), "house").unwrap();
-    library.catalog().seed(tracks[2].id(), "techno").unwrap();
+    library.labels().seed(tracks[0].id(), "house").unwrap();
+    library.labels().seed(tracks[1].id(), "house").unwrap();
+    library.labels().seed(tracks[2].id(), "techno").unwrap();
 
-    let labeled = library.catalog().training_set(None).unwrap();
+    let labeled = library.labels().training_set(None).unwrap();
     assert_eq!(labeled.len(), 3);
 
     // 4. Save a model
@@ -335,8 +335,8 @@ fn test_end_to_end_import_label_classify_workflow() {
     assert_eq!(model.analyzer_version, embedding::VERSION);
 
     // 6. Store suggestions
-    library.catalog().suggest(tracks[3].id(), "house").unwrap();
-    library.catalog().suggest(tracks[4].id(), "techno").unwrap();
+    library.labels().suggest(tracks[3].id(), "house").unwrap();
+    library.labels().suggest(tracks[4].id(), "techno").unwrap();
 
     // 7. Verify filtering
     let house_tracks = library.catalog().tracks_with_label("house").unwrap();
@@ -344,10 +344,10 @@ fn test_end_to_end_import_label_classify_workflow() {
 
     // 8. Withdraw an unrated suggestion
     library
-        .catalog()
+        .labels()
         .withdraw_unrated_suggestion(tracks[3].id(), "house")
         .unwrap();
-    let labels = library.catalog().labels_for(tracks[3].id()).unwrap();
+    let labels = library.labels().labels_for(tracks[3].id()).unwrap();
     assert!(labels.is_empty());
 }
 
@@ -370,7 +370,7 @@ fn test_richer_tags_do_not_change_classification() {
         id,
         &[(0.0, embedding.clone()), (45.0, embedding.clone())],
     );
-    library.catalog().suggest(id, "house").unwrap();
+    library.labels().suggest(id, "house").unwrap();
 
     let before_features = {
         let standardizer = curria::modeling::featurization::FeatureStandardizer::fit(&[], &[]);
@@ -381,7 +381,7 @@ fn test_richer_tags_do_not_change_classification() {
             &standardizer,
         )
     };
-    let before_labels = library.catalog().labels_for(id).unwrap();
+    let before_labels = library.labels().labels_for(id).unwrap();
 
     // Re-import with a full tag set, without re-ingesting audio.
     sparse.artist = Some("DJ Test".to_string());
@@ -413,6 +413,6 @@ fn test_richer_tags_do_not_change_classification() {
         "feature vectors must be unaffected by tag changes"
     );
 
-    let after_labels = library.catalog().labels_for(id).unwrap();
+    let after_labels = library.labels().labels_for(id).unwrap();
     assert_eq!(before_labels, after_labels);
 }

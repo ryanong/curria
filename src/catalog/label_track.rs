@@ -3,7 +3,7 @@
 
 use anyhow::{Result, anyhow};
 
-use crate::catalog::{CatalogRepository, Fit, TrackId};
+use crate::catalog::{CatalogRepository, Fit, LabelRepository, TrackId};
 use crate::infra::db::Db;
 
 /// What labeling a track did.
@@ -28,19 +28,17 @@ impl<'a> LabelTrack<'a> {
     pub fn run(&self, path: &str, label: &str, fit: Option<u8>) -> Result<LabelOutcome> {
         let fit = fit.map(Fit::new).transpose()?.unwrap_or(Fit::ASSIGNED);
         let catalog = CatalogRepository::new(self.db.conn());
+        let labels = LabelRepository::new(self.db.conn());
         let track_id = catalog
             .track_id_at(path)?
             .ok_or_else(|| anyhow!("No track in the library at '{path}'"))?;
 
-        let has_row = catalog
-            .labels_for(track_id)?
-            .iter()
-            .any(|l| l.name == label);
+        let has_row = labels.labels_for(track_id)?.iter().any(|l| l.name == label);
         if has_row {
-            catalog.rate(track_id, label, fit)?;
+            labels.rate(track_id, label, fit)?;
             Ok(LabelOutcome::Rated { track_id, fit })
         } else {
-            catalog.assign(track_id, label, fit)?;
+            labels.assign(track_id, label, fit)?;
             Ok(LabelOutcome::Assigned { track_id, fit })
         }
     }

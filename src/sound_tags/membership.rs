@@ -6,7 +6,7 @@ use anyhow::{Result, anyhow, bail};
 
 use crate::catalog::genre_write_queue::GenreWriteQueue;
 use crate::catalog::tag_names::TagNames;
-use crate::catalog::{CatalogRepository, TrackId};
+use crate::catalog::{CatalogRepository, LabelRepository, TrackId};
 use crate::embedding::repository::EmbeddingRepository;
 use crate::infra::db::Db;
 use crate::search::ranking::whole_track_similarities;
@@ -297,7 +297,7 @@ impl<'a> SoundTags<'a> {
     }
 
     fn reject_personal_tag_named(&self, term: &str) -> Result<()> {
-        let personal = CatalogRepository::new(self.db.conn()).labels_in_creation_order()?;
+        let personal = LabelRepository::new(self.db.conn()).labels_in_creation_order()?;
         if let Some(name) = personal.iter().find(|name| name.eq_ignore_ascii_case(term)) {
             bail!("The name \"{name}\" is taken by a personal tag");
         }

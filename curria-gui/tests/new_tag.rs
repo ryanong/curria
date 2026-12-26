@@ -75,14 +75,14 @@ impl App {
     }
 
     fn fit_of(&self, song: &str, tag: &str) -> Option<u8> {
-        let labels = open(&self.path).catalog().labels_for(self.track(song));
+        let labels = open(&self.path).labels().labels_for(self.track(song));
         let label = labels.unwrap().into_iter().find(|label| label.name == tag);
         label?.fit.map(Fit::value)
     }
 
     fn tags(&self) -> Vec<String> {
         open(&self.path)
-            .catalog()
+            .labels()
             .labels_in_creation_order()
             .unwrap()
     }

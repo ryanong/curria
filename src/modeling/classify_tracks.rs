@@ -8,7 +8,7 @@ use rusqlite::Connection;
 use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
 
-use crate::catalog::{CatalogRepository, TrackId};
+use crate::catalog::{CatalogRepository, LabelRepository, TrackId};
 use crate::embedding::encoder::EMBEDDING_DIM;
 use crate::infra::db::Db;
 use crate::modeling::errors::ModelError;
@@ -145,6 +145,7 @@ pub(crate) fn classify(
     };
 
     let catalog = CatalogRepository::new(conn);
+    let labels = LabelRepository::new(conn);
     let inputs = TrackInputReader::new(conn)?;
     let scores = ScoreRepository::new(conn);
     let tracks = catalog.audio_sources()?;
@@ -195,11 +196,11 @@ pub(crate) fn classify(
             let clears = (confidence as f64) >= model.threshold_for(index, options.threshold);
             if !clears {
                 if options.reclassify_all {
-                    catalog.withdraw_unrated_suggestion(track.id, label)?;
+                    labels.withdraw_unrated_suggestion(track.id, label)?;
                 }
                 continue;
             }
-            if !catalog.suggest(track.id, label)? {
+            if !labels.suggest(track.id, label)? {
                 continue;
             }
             *report.label_counts.entry(label.clone()).or_default() += 1;

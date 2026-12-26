@@ -37,7 +37,7 @@ fn add_song(library: &Library, file: &Path, title: &str) -> TrackId {
 
 fn fully(library: &Library, song: TrackId, tag: &str) {
     library
-        .catalog()
+        .labels()
         .assign(song, tag, Fit::new(5).unwrap())
         .unwrap();
 }
@@ -63,7 +63,7 @@ fn a_tag_removed_leaves_the_file_genre() {
     let file = song_file("removed", "Deep House; flowing");
     let song = add_song(&library, &file, "Removed");
     fully(&library, song, "FLOWING");
-    library.catalog().undo_rating(song, "FLOWING").unwrap();
+    library.labels().undo_rating(song, "FLOWING").unwrap();
     let other = add_song(&library, &song_file("other", ""), "Other");
     fully(&library, other, "FLOWING");
 
@@ -108,7 +108,7 @@ fn undoing_a_tag_restores_the_file_genre() {
     fully(&library, song, "FLOWING");
     library.rewrite_genres().run_queued().unwrap();
 
-    library.catalog().undo_rating(song, "FLOWING").unwrap();
+    library.labels().undo_rating(song, "FLOWING").unwrap();
     library.rewrite_genres().run_queued().unwrap();
 
     assert_eq!(read_file_genre(&file).as_deref(), Some("House"));
@@ -150,7 +150,7 @@ fn a_failed_write_is_tried_again_on_the_next_sync() {
 // ── Renaming and deleting a tag ─────────────────────────────────────────
 
 fn tags_of(library: &Library, song: TrackId) -> Vec<String> {
-    let labels = library.catalog().labels_for(song).unwrap();
+    let labels = library.labels().labels_for(song).unwrap();
     labels.into_iter().map(|label| label.name).collect()
 }
 
@@ -215,7 +215,7 @@ fn a_deleted_tag_is_not_suggested_again() {
     fully(&library, song, "CHAOS");
     library.delete_tag().run("CHAOS").unwrap();
 
-    let suggested = library.catalog().suggest(song, "CHAOS").unwrap();
+    let suggested = library.labels().suggest(song, "CHAOS").unwrap();
 
     assert!(!suggested);
 }

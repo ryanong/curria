@@ -354,7 +354,7 @@ fn a_change_approved_with_no_home_chosen_stays() {
 fn songs_a_tag_already_has_wait_to_be_added_to_its_playlist() {
     let (root, library) = library_at_home("teach");
     let tagged = songs(&library, &["b"]);
-    library.catalog().seed(tagged[0], "STILL").unwrap();
+    library.labels().seed(tagged[0], "STILL").unwrap();
 
     let outcome = library
         .mark_training_playlist()

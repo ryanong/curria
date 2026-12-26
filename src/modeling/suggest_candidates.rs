@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 use anyhow::{Result, bail};
 
 use crate::catalog::song_key::SongKey;
-use crate::catalog::{CatalogRepository, TrackId};
+use crate::catalog::{CatalogRepository, LabelRepository, TrackId};
 use crate::embedding::repository::EmbeddingRepository;
 use crate::embedding::vectors::{centroid, cosine_similarity};
 use crate::infra::db::Db;
@@ -66,10 +66,11 @@ impl<'a> SuggestCandidates<'a> {
 
     fn rank_all(&self, label: &str) -> Result<Suggestions> {
         let catalog = CatalogRepository::new(self.db.conn());
+        let labels = LabelRepository::new(self.db.conn());
         let embeddings = EmbeddingRepository::new(self.db.conn());
 
         let mut labeled_embeddings = Vec::new();
-        for (source, examples) in catalog.training_set(None)? {
+        for (source, examples) in labels.training_set(None)? {
             if !examples.positives.iter().any(|l| l == label) {
                 continue;
             }
@@ -173,7 +174,7 @@ mod tests {
 
     fn rate(library: &Library, track: TrackId, fit: u8) {
         library
-            .catalog()
+            .labels()
             .assign(track, "STILL", Fit::new(fit).unwrap())
             .unwrap();
     }

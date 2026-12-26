@@ -112,7 +112,7 @@ fn a_restored_track_comes_back_with_its_labels() {
     let library = library_at_home(&root);
     library.sync().run().unwrap();
     let id = catalog_id(&library, "a.mp3");
-    library.catalog().assign(id, "flow", fit(5)).unwrap();
+    library.labels().assign(id, "flow", fit(5)).unwrap();
     std::fs::remove_file(root.join("Music/a.mp3")).unwrap();
     library.sync().run().unwrap();
     write_file(&root.join("Music/a.mp3"), "");
@@ -158,7 +158,7 @@ fn choosing_a_different_home_unlinks_training_playlists_but_keeps_labels() {
     assert_eq!(report.unlinked_labels, vec!["flow".to_string()]);
     assert!(library.homes().training_playlists().unwrap().is_empty());
     assert_eq!(
-        library.catalog().labels_for(TrackId(1)).unwrap()[0].fit,
+        library.labels().labels_for(TrackId(1)).unwrap()[0].fit,
         Some(fit(4))
     );
 }
@@ -171,10 +171,7 @@ fn a_genre_token_naming_a_tag_gives_a_confirmed_label() {
     let library = library_at_home(&root);
     library.sync().run().unwrap();
     let example = catalog_id(&library, "example.mp3");
-    library
-        .catalog()
-        .assign(example, "FLOWING", fit(5))
-        .unwrap();
+    library.labels().assign(example, "FLOWING", fit(5)).unwrap();
 
     library.sync().run().unwrap();
 
@@ -193,7 +190,7 @@ fn an_ignored_genre_token_gives_no_label() {
     library.sync().run().unwrap();
     let example = catalog_id(&library, "example.mp3");
     library
-        .catalog()
+        .labels()
         .assign(example, "Electronic", fit(5))
         .unwrap();
     library.ignored_genres().ignore("Electronic").unwrap();

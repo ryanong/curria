@@ -7,8 +7,8 @@ use std::collections::HashMap;
 
 use crate::catalog::genre_tokens;
 use crate::catalog::ignored_genres::IgnoredGenres;
-use crate::catalog::repository::Membership;
-use crate::catalog::{CatalogRepository, TrackId};
+use crate::catalog::label_repository::Membership;
+use crate::catalog::{LabelRepository, TrackId};
 
 /// Confirm the labels that `genres` name, by track. Returns how many labels
 /// were added or raised.
@@ -16,9 +16,9 @@ pub fn confirm_genre_labels<'g>(
     conn: &Connection,
     genres: impl IntoIterator<Item = (TrackId, &'g str)>,
 ) -> Result<usize> {
-    let catalog = CatalogRepository::new(conn);
+    let labels = LabelRepository::new(conn);
     let ignored = IgnoredGenres::new(conn);
-    let tags: HashMap<String, String> = catalog
+    let tags: HashMap<String, String> = labels
         .labels_in_creation_order()?
         .into_iter()
         .map(|tag| (genre_tokens::key(&tag), tag))
@@ -32,7 +32,7 @@ pub fn confirm_genre_labels<'g>(
             if ignored.is_ignored(&token)? {
                 continue;
             }
-            match catalog.hold_membership(track, tag)? {
+            match labels.hold_membership(track, tag)? {
                 Membership::Seeded | Membership::Raised => confirmed += 1,
                 Membership::Kept | Membership::Conflict => {}
             }

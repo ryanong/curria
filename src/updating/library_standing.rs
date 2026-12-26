@@ -4,8 +4,8 @@
 use anyhow::Result;
 use rusqlite::Connection;
 
-use crate::catalog::CatalogRepository;
 use crate::catalog::home::{HomeLocation, HomeRepository, ReadCounts, TrainingPlaylist};
+use crate::catalog::{CatalogRepository, LabelRepository};
 use crate::embedding::model_files;
 use crate::infra::db::Db;
 use crate::updating::listen_to_songs::{ListenToSongs, Listener};
@@ -62,6 +62,7 @@ impl<'a> ReviewStanding<'a> {
     pub fn run(&self) -> Result<LibraryStanding> {
         let conn = self.db.conn();
         let catalog = CatalogRepository::new(conn);
+        let labels = LabelRepository::new(conn);
         let homes = HomeRepository::new(conn);
         let pending = PendingSteps::new(self.db);
         let waiting = ListenToSongs::new(self.db).waiting()?;
@@ -84,10 +85,10 @@ impl<'a> ReviewStanding<'a> {
                  UNION ALL SELECT created_at FROM intensity_curves",
             )?,
             models_ready: model_files::all_present()?,
-            tagged_songs: catalog.training_set(None)?.len(),
+            tagged_songs: labels.training_set(None)?.len(),
             learning_is_due: pending.learning_is_due()?,
             learned_on: last_date(conn, "SELECT trained_at AS at FROM models")?,
-            suggestions: catalog.unanswered_suggestions()?,
+            suggestions: labels.unanswered_suggestions()?,
             suggesting_is_due: pending.suggesting_is_due(&waiting)?,
             suggested_on: last_date(conn, "SELECT scored_at AS at FROM label_scores")?,
             rekordbox_found: is_found(HomeLocation::installed_rekordbox()),

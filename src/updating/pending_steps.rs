@@ -4,7 +4,7 @@ use anyhow::Result;
 use candle_core::Device;
 use std::collections::BTreeSet;
 
-use crate::catalog::{CatalogRepository, TrackId};
+use crate::catalog::{LabelRepository, TrackId};
 use crate::infra::db::Db;
 use crate::modeling::assess_readiness::AssessReadiness;
 use crate::modeling::errors::ModelError;
@@ -43,7 +43,7 @@ impl<'a> PendingSteps<'a> {
     }
 
     fn has_examples(&self) -> Result<bool> {
-        Ok(CatalogRepository::new(self.db.conn())
+        Ok(LabelRepository::new(self.db.conn())
             .training_set(None)?
             .iter()
             .any(|(_, examples)| !examples.positives.is_empty()))

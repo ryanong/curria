@@ -41,7 +41,7 @@ fn heard_song(library: &Library, home_id: &str, path: &str, fixture_name: &str, 
 fn hidden_and_imported(new_clap: [f32; 2]) -> (Library, TrackId, TrackId) {
     let library = Library::in_memory().unwrap();
     let hidden = heard_song(&library, "folder:/nico/intro.m4a", "/nico/intro.m4a", "intro.m4a", [1.0, 0.0]);
-    library.catalog().assign(hidden, "flowing", Fit::new(5).unwrap()).unwrap();
+    library.labels().assign(hidden, "flowing", Fit::new(5).unwrap()).unwrap();
     let mut set = library.sets().create("Friday").unwrap();
     set.place(hidden, Place::new(0, 0)).unwrap();
     library.sets().replace(&set).unwrap();
@@ -59,7 +59,7 @@ fn an_imported_song_comes_back_with_its_tags_and_set_place() {
     assert_eq!(report.matched, 1);
     let shown: Vec<_> = library.catalog().tracks().unwrap().iter().map(|t| t.id()).collect();
     assert_eq!(shown, vec![hidden]);
-    assert_eq!(library.catalog().labels_for(hidden).unwrap()[0].name, "flowing");
+    assert_eq!(library.labels().labels_for(hidden).unwrap()[0].name, "flowing");
     let set = library.sets().list().unwrap();
     assert_eq!(library.sets().open(set[0].id).unwrap().songs().collect::<Vec<_>>(), vec![hidden]);
 }

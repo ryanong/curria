@@ -3,7 +3,7 @@
 use anyhow::Result;
 use std::collections::HashMap;
 
-use crate::catalog::CatalogRepository;
+use crate::catalog::LabelRepository;
 use crate::infra::db::Db;
 use crate::modeling::readiness::{CurveFindings, ReadinessVerdict};
 use crate::modeling::repository::ModelRepository;
@@ -39,9 +39,9 @@ impl<'a> AssessReadiness<'a> {
 
     /// Whether any rating is newer than the last full check.
     pub fn full_check_is_stale(&self) -> Result<bool> {
-        let catalog = CatalogRepository::new(self.db.conn());
+        let labels = LabelRepository::new(self.db.conn());
         let checked_at = ModelRepository::new(self.db.conn()).last_full_check_as_of()?;
-        Ok(!catalog
+        Ok(!labels
             .labels_changed_since(&checked_at.unwrap_or_default())?
             .is_empty())
     }
@@ -56,7 +56,7 @@ impl<'a> AssessReadiness<'a> {
             return Ok(ReadinessAssessment::Unmeasured { model_id });
         }
         let changed_since_training = match models.trained_as_of(model_id)? {
-            Some(at) => CatalogRepository::new(self.db.conn()).labels_changed_since(&at)?,
+            Some(at) => LabelRepository::new(self.db.conn()).labels_changed_since(&at)?,
             None => Vec::new(),
         };
         Ok(ReadinessAssessment::Measured {

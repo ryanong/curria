@@ -7,7 +7,7 @@ use candle_core::Tensor;
 use rusqlite::Connection;
 use std::collections::BTreeSet;
 
-use crate::catalog::{CatalogRepository, Example};
+use crate::catalog::{CatalogRepository, Example, LabelRepository};
 use crate::embedding::encoder::{ClapTextEncoder, describe_device, detect_device};
 use crate::embedding::vectors::cosine_similarity;
 use crate::features::AudioFeatures;
@@ -126,8 +126,8 @@ impl<'a> TrainModel<'a> {
         progress: &dyn Progress,
         follow_up: impl FnOnce(&Connection) -> Result<T>,
     ) -> Result<(TrainOutcome, T), TrainingError> {
-        let catalog = CatalogRepository::new(self.db.conn());
-        let assignments = positive_assignments(&catalog)?;
+        let labels = LabelRepository::new(self.db.conn());
+        let assignments = positive_assignments(&labels)?;
         if assignments.is_empty() {
             return Err(TrainingError::NoLabeledTracks);
         }
@@ -156,8 +156,8 @@ impl<'a> TrainModel<'a> {
             .collect();
 
         let as_of = match &options.as_of {
-            Some(at) => catalog.normalize_time(at)?,
-            None => catalog.now()?,
+            Some(at) => labels.normalize_time(at)?,
+            None => labels.now()?,
         };
         let historical = options.as_of.as_ref().map(|_| as_of.as_str());
         let samples = self.training_samples(&label_names, historical)?;
@@ -271,13 +271,14 @@ impl<'a> TrainModel<'a> {
         as_of: Option<&str>,
     ) -> Result<Vec<EvalSample>, TrainingError> {
         let catalog = CatalogRepository::new(self.db.conn());
+        let labels = LabelRepository::new(self.db.conn());
         let inputs = TrackInputReader::new(self.db.conn())?;
         let mut songs = catalog.song_keys()?;
         let mut samples = Vec::new();
         let mut without_embedding = Vec::new();
         let mut without_features = Vec::new();
 
-        for (source, examples) in catalog.training_set(as_of)? {
+        for (source, examples) in labels.training_set(as_of)? {
             if !examples.teaches_any(label_names) {
                 continue;
             }
@@ -429,9 +430,9 @@ fn zero_shot_baseline(
 /// Track path → the labels it currently holds a positive fit for: which
 /// labels exist to train, and how many examples each has.
 fn positive_assignments(
-    catalog: &CatalogRepository,
+    labels: &LabelRepository,
 ) -> Result<std::collections::HashMap<String, Vec<String>>> {
-    Ok(catalog
+    Ok(labels
         .training_set(None)?
         .into_iter()
         .filter(|(_, examples)| !examples.positives.is_empty())

@@ -23,9 +23,9 @@ fn a_seeded_label_starts_at_fit_4_unreviewed() {
         .upsert_track(&sample_metadata("/music/track1.mp3"))
         .unwrap();
 
-    library.catalog().seed(id, "house").unwrap();
+    library.labels().seed(id, "house").unwrap();
 
-    let labels = library.catalog().labels_for(id).unwrap();
+    let labels = library.labels().labels_for(id).unwrap();
     assert_eq!(labels.len(), 1);
     assert_eq!(labels[0].provenance, Provenance::Original);
     assert_eq!(labels[0].fit, Some(Fit::SEED));
@@ -39,10 +39,10 @@ fn reseeding_never_overwrites_a_rated_label() {
         .catalog()
         .upsert_track(&sample_metadata("/music/track1.mp3"))
         .unwrap();
-    library.catalog().seed(id, "LYRICAL").unwrap();
-    library.catalog().rate(id, "LYRICAL", fit(2)).unwrap();
+    library.labels().seed(id, "LYRICAL").unwrap();
+    library.labels().rate(id, "LYRICAL", fit(2)).unwrap();
 
-    let created = library.catalog().seed(id, "LYRICAL").unwrap();
+    let created = library.labels().seed(id, "LYRICAL").unwrap();
 
     assert!(!created);
     assert_eq!(
@@ -77,9 +77,9 @@ fn assigning_a_suggested_label_keeps_its_provenance() {
         .catalog()
         .upsert_track(&sample_metadata("/music/track.mp3"))
         .unwrap();
-    library.catalog().suggest(id, "LYRICAL").unwrap();
+    library.labels().suggest(id, "LYRICAL").unwrap();
 
-    library.catalog().assign(id, "LYRICAL", fit(5)).unwrap();
+    library.labels().assign(id, "LYRICAL", fit(5)).unwrap();
 
     assert_eq!(
         labels_of(&library, id),
@@ -110,11 +110,11 @@ fn confirming_an_unchanged_fit_counts_as_a_review() {
         .catalog()
         .upsert_track(&sample_metadata("/music/track.mp3"))
         .unwrap();
-    library.catalog().seed(id, "house").unwrap();
+    library.labels().seed(id, "house").unwrap();
 
-    library.catalog().rate(id, "house", fit(4)).unwrap();
+    library.labels().rate(id, "house", fit(4)).unwrap();
 
-    let labels = library.catalog().labels_for(id).unwrap();
+    let labels = library.labels().labels_for(id).unwrap();
     assert_eq!(labels[0].fit, Some(fit(4)));
     assert!(labels[0].reviewed);
 }
@@ -127,7 +127,7 @@ fn rating_a_label_the_track_does_not_have_is_an_error() {
         .upsert_track(&sample_metadata("/music/track.mp3"))
         .unwrap();
 
-    assert!(library.catalog().rate(id, "house", fit(5)).is_err());
+    assert!(library.labels().rate(id, "house", fit(5)).is_err());
 }
 
 #[test]
@@ -145,14 +145,14 @@ fn training_set_reads_fits_as_positives_partly_and_negatives() {
         .catalog()
         .upsert_track(&sample_metadata("/music/partly.mp3"))
         .unwrap();
-    library.catalog().assign(liked, "LYRICAL", fit(4)).unwrap();
+    library.labels().assign(liked, "LYRICAL", fit(4)).unwrap();
     library
-        .catalog()
+        .labels()
         .assign(rejected, "LYRICAL", fit(1))
         .unwrap();
-    library.catalog().assign(partly, "LYRICAL", fit(3)).unwrap();
+    library.labels().assign(partly, "LYRICAL", fit(3)).unwrap();
 
-    let set = library.catalog().training_set(None).unwrap();
+    let set = library.labels().training_set(None).unwrap();
 
     let examples: Vec<_> = set.iter().map(|(s, e)| (s.id, e.clone())).collect();
     assert_eq!(
@@ -190,9 +190,9 @@ fn an_unrated_suggestion_does_not_train() {
         .catalog()
         .upsert_track(&sample_metadata("/music/track.mp3"))
         .unwrap();
-    library.catalog().suggest(id, "LYRICAL").unwrap();
+    library.labels().suggest(id, "LYRICAL").unwrap();
 
-    assert!(library.catalog().training_set(None).unwrap().is_empty());
+    assert!(library.labels().training_set(None).unwrap().is_empty());
 }
 
 #[test]
@@ -202,10 +202,10 @@ fn an_unrated_suggestion_beside_a_rated_label_is_not_an_example() {
         .catalog()
         .upsert_track(&sample_metadata("/music/track.mp3"))
         .unwrap();
-    library.catalog().seed(id, "FLOWING").unwrap();
-    library.catalog().suggest(id, "STILL").unwrap();
+    library.labels().seed(id, "FLOWING").unwrap();
+    library.labels().suggest(id, "STILL").unwrap();
 
-    let set = library.catalog().training_set(None).unwrap();
+    let set = library.labels().training_set(None).unwrap();
 
     assert_eq!(set[0].1.role_for("FLOWING"), Some(Example::Positive));
     assert_eq!(set[0].1.role_for("STILL"), None);
@@ -218,8 +218,8 @@ fn training_set_as_of_a_time_leaves_out_what_was_unrated_then() {
         .catalog()
         .upsert_track(&sample_metadata("/music/track.mp3"))
         .unwrap();
-    library.catalog().seed(id, "FLOWING").unwrap();
-    library.catalog().suggest(id, "STILL").unwrap();
+    library.labels().seed(id, "FLOWING").unwrap();
+    library.labels().suggest(id, "STILL").unwrap();
     library
         .db()
         .conn()
@@ -229,10 +229,10 @@ fn training_set_as_of_a_time_leaves_out_what_was_unrated_then() {
         )
         .unwrap();
     backdate_events(&library, "2026-01-10 00:00:00");
-    library.catalog().rate(id, "STILL", fit(5)).unwrap();
+    library.labels().rate(id, "STILL", fit(5)).unwrap();
 
     let set = library
-        .catalog()
+        .labels()
         .training_set(Some("2026-03-01 00:00:00"))
         .unwrap();
 
@@ -246,12 +246,12 @@ fn training_set_as_of_a_time_uses_the_fit_held_then() {
         .catalog()
         .upsert_track(&sample_metadata("/music/track.mp3"))
         .unwrap();
-    library.catalog().seed(id, "LYRICAL").unwrap();
+    library.labels().seed(id, "LYRICAL").unwrap();
     backdate_events(&library, "2026-01-10 00:00:00");
-    library.catalog().rate(id, "LYRICAL", fit(1)).unwrap();
+    library.labels().rate(id, "LYRICAL", fit(1)).unwrap();
 
-    let as_of = library.catalog().normalize_time("2026-03-01").unwrap();
-    let set = library.catalog().training_set(Some(&as_of)).unwrap();
+    let as_of = library.labels().normalize_time("2026-03-01").unwrap();
+    let set = library.labels().training_set(Some(&as_of)).unwrap();
 
     assert_eq!(set[0].1.positives, vec!["LYRICAL".to_string()]);
 }
@@ -260,7 +260,7 @@ fn training_set_as_of_a_time_uses_the_fit_held_then() {
 fn normalize_time_rejects_an_unreadable_date() {
     let library = test_library();
 
-    assert!(library.catalog().normalize_time("last tuesday").is_err());
+    assert!(library.labels().normalize_time("last tuesday").is_err());
 }
 
 #[test]
@@ -270,7 +270,7 @@ fn undoing_an_answered_suggestion_makes_it_an_unrated_suggestion_again() {
         .catalog()
         .upsert_track(&sample_metadata("/music/track.mp3"))
         .unwrap();
-    library.catalog().suggest(id, "STILL").unwrap();
+    library.labels().suggest(id, "STILL").unwrap();
     library
         .label_track()
         .run("/music/track.mp3", "STILL", Some(5))
@@ -291,9 +291,9 @@ fn undoing_a_changed_fit_restores_the_earlier_fit() {
         .catalog()
         .upsert_track(&sample_metadata("/music/track.mp3"))
         .unwrap();
-    library.catalog().seed(id, "STILL").unwrap();
-    library.catalog().rate(id, "STILL", fit(4)).unwrap();
-    library.catalog().rate(id, "STILL", fit(1)).unwrap();
+    library.labels().seed(id, "STILL").unwrap();
+    library.labels().rate(id, "STILL", fit(4)).unwrap();
+    library.labels().rate(id, "STILL", fit(1)).unwrap();
 
     library.undo_rating(id, "STILL").unwrap();
 
@@ -327,7 +327,7 @@ fn an_undone_rating_stays_in_the_history_beside_its_withdrawal() {
         .catalog()
         .upsert_track(&sample_metadata("/music/track.mp3"))
         .unwrap();
-    library.catalog().suggest(id, "STILL").unwrap();
+    library.labels().suggest(id, "STILL").unwrap();
     library
         .label_track()
         .run("/music/track.mp3", "STILL", Some(5))
@@ -354,7 +354,7 @@ fn an_undone_rating_does_not_train() {
         .catalog()
         .upsert_track(&sample_metadata("/music/track.mp3"))
         .unwrap();
-    library.catalog().suggest(id, "STILL").unwrap();
+    library.labels().suggest(id, "STILL").unwrap();
     library
         .label_track()
         .run("/music/track.mp3", "STILL", Some(5))
@@ -362,7 +362,7 @@ fn an_undone_rating_does_not_train() {
 
     library.undo_rating(id, "STILL").unwrap();
 
-    assert!(library.catalog().training_set(None).unwrap().is_empty());
+    assert!(library.labels().training_set(None).unwrap().is_empty());
 }
 
 #[test]
@@ -372,7 +372,7 @@ fn undoing_when_nothing_was_rated_is_an_error() {
         .catalog()
         .upsert_track(&sample_metadata("/music/track.mp3"))
         .unwrap();
-    library.catalog().suggest(id, "STILL").unwrap();
+    library.labels().suggest(id, "STILL").unwrap();
 
     assert!(library.undo_rating(id, "STILL").is_err());
 }

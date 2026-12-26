@@ -412,7 +412,7 @@ impl Answerer {
                 ratings,
             } => reply(
                 request,
-                library.catalog().rate_together(track, &ratings),
+                library.labels().rate_together(track, &ratings),
                 |()| Event::RatedTogether { request, track },
             ),
             QueryCommand::UndoRatings {
@@ -421,7 +421,7 @@ impl Answerer {
                 labels,
             } => reply(
                 request,
-                library.catalog().undo_ratings(track, &labels),
+                library.labels().undo_ratings(track, &labels),
                 |()| Event::RatingsUndone { request, track },
             ),
             QueryCommand::RateTracks {
@@ -431,7 +431,7 @@ impl Answerer {
                 ratings,
             } => reply(
                 request,
-                library.catalog().rate_tracks(&label, &withdrawn, &ratings),
+                library.labels().rate_tracks(&label, &withdrawn, &ratings),
                 |()| Event::TracksRated {
                     request,
                     tracks: ratings.iter().map(|(track, _)| *track).collect(),
@@ -789,7 +789,7 @@ fn settings_facts(library: &Library) -> Result<SettingsFacts> {
 
 fn tags_and_ignored_genres(library: &Library) -> anyhow::Result<(Vec<String>, Vec<String>)> {
     Ok((
-        library.catalog().labels_in_creation_order()?,
+        library.labels().labels_in_creation_order()?,
         library.ignored_genres().all()?,
     ))
 }

@@ -64,7 +64,7 @@ fn song(library: &Library, home_id: &str) -> TrackId {
 
 fn fit_of(library: &Library, song: TrackId, tag: &str) -> Option<Fit> {
     library
-        .catalog()
+        .labels()
         .labels_for(song)
         .unwrap()
         .into_iter()
@@ -143,7 +143,7 @@ fn a_genre_and_a_playlist_with_the_same_name_become_one_tag() {
         .unwrap();
 
     assert_eq!(
-        library.catalog().labels_in_creation_order().unwrap(),
+        library.labels().labels_in_creation_order().unwrap(),
         ["DEEP"]
     );
     assert_eq!(
@@ -222,12 +222,12 @@ fn a_reviewed_library_keeps_its_genres_and_labels_through_a_tag_an_undo_and_a_sy
     let c = song(&library, "c.mp3");
 
     library
-        .catalog()
+        .labels()
         .assign(c, &tribal, Fit::new(5).unwrap())
         .unwrap();
     library.rewrite_genres().run_queued().unwrap();
     let tagged = file_genre(&root, "c.mp3");
-    library.catalog().undo_rating(c, &tribal).unwrap();
+    library.labels().undo_rating(c, &tribal).unwrap();
     library.rewrite_genres().run_queued().unwrap();
     library.sync().run().unwrap();
 

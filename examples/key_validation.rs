@@ -405,7 +405,7 @@ fn label_map(
     let mut map = HashMap::new();
     for id in tracks.keys() {
         if let Some(label) = library
-            .catalog()
+            .labels()
             .labels_for(*id)?
             .into_iter()
             .find(|l| l.is_positive())

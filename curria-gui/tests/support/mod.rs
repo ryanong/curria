@@ -101,7 +101,7 @@ pub fn library_of(name: &str, songs: &[&str]) -> PathBuf {
     let library = open(&path);
     let example = add_song(&library, "example", 0.0);
     library
-        .catalog()
+        .labels()
         .assign(example, TAG, Fit::new(5).unwrap())
         .unwrap();
     for (nth, song) in songs.iter().enumerate() {
@@ -120,7 +120,7 @@ pub fn library_suggesting(name: &str, songs: &[&str]) -> PathBuf {
             .track_id_at(&path_of(song))
             .unwrap()
             .unwrap();
-        library.catalog().suggest(track, TAG).unwrap();
+        library.labels().suggest(track, TAG).unwrap();
     }
     path
 }
@@ -136,7 +136,7 @@ pub fn library_with_yes(name: &str, songs: &[&str]) -> PathBuf {
             .unwrap()
             .unwrap();
         library
-            .catalog()
+            .labels()
             .assign(track, TAG, Fit::new(5).unwrap())
             .unwrap();
     }

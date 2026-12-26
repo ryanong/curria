@@ -159,7 +159,7 @@ fn main() -> Result<()> {
     let mut encoder = ClapAudioEncoder::new(&device)?;
 
     let mut tracks: Vec<_> = library
-        .catalog()
+        .labels()
         .training_set(None)?
         .into_iter()
         .filter(|(_, examples)| !examples.positives.is_empty())

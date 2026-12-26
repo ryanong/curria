@@ -256,7 +256,7 @@ fn a_track_written_to_a_rekordbox_training_playlist_is_seeded_on_sync() {
         .unwrap()
         .unwrap();
     assert_eq!(
-        library.catalog().labels_for(track).unwrap()[0].fit,
+        library.labels().labels_for(track).unwrap()[0].fit,
         Some(fit(4))
     );
 }

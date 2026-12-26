@@ -94,8 +94,8 @@ fn tag_songs(library: &Library) {
     for i in 0..20 {
         let still = add_song(library, &format!("calm {i}"), Sound::Calm);
         let flowing = add_song(library, &format!("driving {i}"), Sound::Driving);
-        library.catalog().seed(still, "STILL").unwrap();
-        library.catalog().seed(flowing, "FLOWING").unwrap();
+        library.labels().seed(still, "STILL").unwrap();
+        library.labels().seed(flowing, "FLOWING").unwrap();
     }
 }
 
@@ -130,7 +130,7 @@ fn model_ids(library: &Library, table: &str, column: &str) -> Vec<i64> {
 }
 
 fn label_on(library: &Library, track: TrackId, name: &str) -> Option<Option<u8>> {
-    let labels = library.catalog().labels_for(track).unwrap();
+    let labels = library.labels().labels_for(track).unwrap();
     labels
         .iter()
         .find(|label| label.name == name)
@@ -230,7 +230,7 @@ fn a_quick_verdict_is_reported_with_the_last_full_checks_findings() {
 fn an_update_withdraws_a_stale_suggestion_and_adds_the_one_that_fits() {
     let library = tagged_library();
     let driving = add_song(&library, "new", Sound::Driving);
-    library.catalog().suggest(driving, "STILL").unwrap();
+    library.labels().suggest(driving, "STILL").unwrap();
 
     update(&library);
 
@@ -243,7 +243,7 @@ fn an_update_never_changes_a_rating() {
     let library = tagged_library();
     let driving = add_song(&library, "new", Sound::Driving);
     library
-        .catalog()
+        .labels()
         .assign(driving, "STILL", Fit::new(3).unwrap())
         .unwrap();
 
@@ -258,7 +258,7 @@ fn a_cancelled_update_keeps_the_previous_model_and_its_suggestions() {
     let driving = add_song(&library, "new", Sound::Driving);
     let previous = update(&library);
     library
-        .catalog()
+        .labels()
         .assign(driving, "STILL", Fit::new(5).unwrap())
         .unwrap();
 

@@ -22,7 +22,7 @@ use crate::catalog::sync_library::SyncLibrary;
 use crate::catalog::unmark_training_playlist::UnmarkTrainingPlaylist;
 use crate::catalog::waiting_changes::{ChangeId, HomeChange, WaitingChanges};
 use crate::catalog::write_to_home::WriteToHome;
-use crate::catalog::{CatalogRepository, Fit, TrackId};
+use crate::catalog::{CatalogRepository, Fit, LabelRepository, TrackId};
 use crate::embedding::ingest_tracks::IngestTracks;
 use crate::embedding::muq_repository::MuqRepository;
 use crate::embedding::repository::EmbeddingRepository;
@@ -133,6 +133,11 @@ impl Library {
 
     pub fn catalog(&self) -> CatalogRepository<'_> {
         CatalogRepository::new(self.db.conn())
+    }
+
+    /// Ratings, suggestions and their history.
+    pub fn labels(&self) -> LabelRepository<'_> {
+        LabelRepository::new(self.db.conn())
     }
 
     /// The chosen home library and the training-playlist links.
@@ -296,7 +301,7 @@ impl Library {
 
     /// Withdraw the user's latest rating of a track's label.
     pub fn undo_rating(&self, track_id: TrackId, label: &str) -> Result<Option<Fit>> {
-        self.catalog().undo_rating(track_id, label)
+        self.labels().undo_rating(track_id, label)
     }
 
     /// Start a set with the first sections in `folder`, or outside any

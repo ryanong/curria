@@ -3,7 +3,7 @@
 use anyhow::{Result, bail};
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use crate::catalog::{CatalogRepository, Label, Track, TrackId};
+use crate::catalog::{CatalogRepository, Label, LabelRepository, Track, TrackId};
 use crate::embedding::encoder::{ClapTextEncoder, describe_device, detect_device};
 use crate::embedding::repository::EmbeddingRepository;
 use crate::features::AudioFeatures;
@@ -109,7 +109,7 @@ impl<'a> SearchLibrary<'a> {
     ) -> Result<SearchReport> {
         let query = ParsedQuery::parse(query);
         let unwanted = query.interpret_unwanted(
-            &self.catalog().labels_in_creation_order()?,
+            &self.labels().labels_in_creation_order()?,
             &self.sound_tags().saved()?,
         );
         let sounds = unwanted_sounds(&unwanted);
@@ -148,6 +148,10 @@ impl<'a> SearchLibrary<'a> {
 
     fn catalog(&self) -> CatalogRepository<'_> {
         CatalogRepository::new(self.db.conn())
+    }
+
+    fn labels(&self) -> LabelRepository<'_> {
+        LabelRepository::new(self.db.conn())
     }
 
     fn embeddings(&self) -> EmbeddingRepository<'_> {
@@ -198,7 +202,7 @@ impl<'a> SearchLibrary<'a> {
         let mut excluded = HashSet::new();
         for term in unwanted {
             match term {
-                Unwanted::Tag(name) => excluded.extend(self.catalog().positive_tracks(name)?),
+                Unwanted::Tag(name) => excluded.extend(self.labels().positive_tracks(name)?),
                 Unwanted::SoundTag(term) => excluded.extend(self.sound_tags().members(term)?),
                 Unwanted::Sound(_) => {}
             }
@@ -264,7 +268,7 @@ impl<'a> SearchLibrary<'a> {
                         .filter(|(_, members)| members.contains(&id))
                         .map(|(term, _)| term.clone())
                         .collect(),
-                    labels: belonging_labels(&self.catalog(), id)?,
+                    labels: belonging_labels(&self.labels(), id)?,
                     homogeneity: self
                         .embeddings()
                         .info(id)?
@@ -289,8 +293,8 @@ fn unwanted_sounds(unwanted: &[Unwanted]) -> Vec<&str> {
 
 /// The labels a track belongs to: fits of 3 or more and unrated suggestions,
 /// never a label the user judged it not to fit.
-fn belonging_labels(catalog: &CatalogRepository, id: TrackId) -> Result<Vec<Label>> {
-    Ok(catalog
+fn belonging_labels(labels: &LabelRepository, id: TrackId) -> Result<Vec<Label>> {
+    Ok(labels
         .labels_for(id)?
         .into_iter()
         .filter(Label::belongs)
@@ -427,7 +431,7 @@ mod tests {
         add_track(&library, "vocal", &[[0.0, 1.0, 0.0, 0.0]]);
         add_track(&library, "other", &[[0.1, 0.0, 0.0, 0.995]]);
         for id in [vocal_match, instrumental_match] {
-            library.catalog().assign(id, "KEPT", Fit::ASSIGNED).unwrap();
+            library.labels().assign(id, "KEPT", Fit::ASSIGNED).unwrap();
         }
         let filters = SearchFilters {
             label: Some("KEPT".into()),
@@ -493,18 +497,18 @@ mod tests {
         let [perfect, belongs, partly, suggested] = ["perfect", "belongs", "partly", "suggested"]
             .map(|name| add_track(&library, name, &[[1.0, 0.0, 0.0, 0.0]]));
         library
-            .catalog()
+            .labels()
             .assign(perfect, "STILL", Fit::new(5).unwrap())
             .unwrap();
         library
-            .catalog()
+            .labels()
             .assign(belongs, "STILL", Fit::new(4).unwrap())
             .unwrap();
         library
-            .catalog()
+            .labels()
             .assign(partly, "STILL", Fit::new(3).unwrap())
             .unwrap();
-        library.catalog().suggest(suggested, "STILL").unwrap();
+        library.labels().suggest(suggested, "STILL").unwrap();
 
         assert_eq!(ids(search(&library, "piano -still")), [partly, suggested]);
     }
@@ -515,11 +519,11 @@ mod tests {
         let [belongs, partly] =
             ["belongs", "partly"].map(|name| add_track(&library, name, &[[0.0, 0.0, 1.0, 0.0]]));
         library
-            .catalog()
+            .labels()
             .assign(belongs, "STILL", Fit::new(4).unwrap())
             .unwrap();
         library
-            .catalog()
+            .labels()
             .assign(partly, "STILL", Fit::new(3).unwrap())
             .unwrap();
 
@@ -533,7 +537,7 @@ mod tests {
         let library = Library::in_memory().unwrap();
         let track = add_track(&library, "still", &[[1.0, 0.0, 0.0, 0.0]]);
         library
-            .catalog()
+            .labels()
             .assign(track, "STILL", Fit::ASSIGNED)
             .unwrap();
 
@@ -583,7 +587,7 @@ mod tests {
         let library = Library::in_memory().unwrap();
         let track = add_track(&library, "still", &[[1.0, 0.0, 0.0, 0.0]]);
         library
-            .catalog()
+            .labels()
             .assign(track, "STILL", Fit::ASSIGNED)
             .unwrap();
 

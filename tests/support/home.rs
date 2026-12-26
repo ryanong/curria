@@ -63,7 +63,7 @@ pub fn catalog_id(library: &Library, home_id: &str) -> TrackId {
 
 pub fn fit_of(library: &Library, home_id: &str, label: &str) -> Option<u8> {
     let id = catalog_id(library, home_id);
-    let labels = library.catalog().labels_for(id).unwrap();
+    let labels = library.labels().labels_for(id).unwrap();
     labels
         .into_iter()
         .find(|l| l.name == label)

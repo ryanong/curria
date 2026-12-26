@@ -89,9 +89,9 @@ fn test_store_get_all_tracks_with_label_filter() {
         .catalog()
         .upsert_track(&sample_metadata("/music/rejected.mp3"))
         .unwrap();
-    library.catalog().seed(belongs, "house").unwrap();
-    library.catalog().suggest(suggested, "house").unwrap();
-    library.catalog().assign(rejected, "house", fit(1)).unwrap();
+    library.labels().seed(belongs, "house").unwrap();
+    library.labels().suggest(suggested, "house").unwrap();
+    library.labels().assign(rejected, "house", fit(1)).unwrap();
 
     let filtered: Vec<_> = library
         .catalog()
@@ -116,7 +116,7 @@ fn the_label_filter_includes_partly_tracks_but_not_rejected_ones() {
             .catalog()
             .upsert_track(&sample_metadata(path))
             .unwrap();
-        library.catalog().assign(id, "STILL", fit(value)).unwrap();
+        library.labels().assign(id, "STILL", fit(value)).unwrap();
     }
 
     let listed = library
@@ -135,7 +135,7 @@ fn test_store_remove_track_cascades() {
         .catalog()
         .upsert_track(&sample_metadata("/music/track.mp3"))
         .unwrap();
-    library.catalog().seed(id, "house").unwrap();
+    library.labels().seed(id, "house").unwrap();
     store_chunks(
         &library,
         id,
@@ -147,7 +147,7 @@ fn test_store_remove_track_cascades() {
     let tracks = library.catalog().tracks().unwrap();
     assert!(tracks.is_empty());
 
-    let labels = library.catalog().labels_for(id).unwrap();
+    let labels = library.labels().labels_for(id).unwrap();
     assert!(labels.is_empty());
 
     let emb = library.embeddings().mean_embedding(id).unwrap();

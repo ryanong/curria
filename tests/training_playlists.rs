@@ -102,7 +102,7 @@ fn a_suggestion_added_to_the_playlist_in_the_home_becomes_a_positive() {
     let (root, library) = home_with_flow("raise", &[]);
     mark(&library, "flow.m3u8");
     library
-        .catalog()
+        .labels()
         .suggest(catalog_id(&library, "a.mp3"), "flow")
         .unwrap();
     set_flow(&root, &["a"]);
@@ -118,7 +118,7 @@ fn a_members_user_rating_is_kept() {
     mark(&library, "flow.m3u8");
     library.sync().run().unwrap();
     library
-        .catalog()
+        .labels()
         .rate(catalog_id(&library, "a.mp3"), "flow", fit(5))
         .unwrap();
 
@@ -133,7 +133,7 @@ fn leaving_the_playlist_withdraws_the_positive() {
     mark(&library, "flow.m3u8");
     library.sync().run().unwrap();
     library
-        .catalog()
+        .labels()
         .rate(catalog_id(&library, "a.mp3"), "flow", fit(5))
         .unwrap();
     set_flow(&root, &["b"]);
@@ -149,7 +149,7 @@ fn a_negative_rating_outside_the_playlist_survives_sync() {
     let (_, library) = home_with_flow("negative", &["a"]);
     mark(&library, "flow.m3u8");
     library
-        .catalog()
+        .labels()
         .assign(catalog_id(&library, "b.mp3"), "flow", fit(1))
         .unwrap();
 
@@ -164,7 +164,7 @@ fn a_rejected_track_still_in_the_playlist_is_reported_as_a_conflict() {
     mark(&library, "flow.m3u8");
     library.sync().run().unwrap();
     let a = catalog_id(&library, "a.mp3");
-    library.catalog().rate(a, "flow", fit(2)).unwrap();
+    library.labels().rate(a, "flow", fit(2)).unwrap();
 
     let report = library.sync().run().unwrap();
 
@@ -215,7 +215,7 @@ fn a_training_playlist_deleted_from_the_home_is_orphaned() {
 fn linking_a_label_with_examples_outside_the_playlist_asks_first() {
     let (_, library) = home_with_flow("needs-decision", &["a"]);
     let b = catalog_id(&library, "b.mp3");
-    library.catalog().seed(b, "flow").unwrap();
+    library.labels().seed(b, "flow").unwrap();
 
     let outcome = mark(&library, "flow.m3u8");
 
@@ -233,7 +233,7 @@ fn linking_a_label_with_examples_outside_the_playlist_asks_first() {
 fn choosing_to_add_existing_examples_writes_them_to_the_playlist() {
     let (root, library) = home_with_flow("decide-add", &["a"]);
     library
-        .catalog()
+        .labels()
         .seed(catalog_id(&library, "b.mp3"), "flow")
         .unwrap();
 
@@ -256,7 +256,7 @@ fn choosing_to_add_existing_examples_writes_them_to_the_playlist() {
 fn choosing_to_withdraw_existing_examples_removes_their_positives() {
     let (_, library) = home_with_flow("decide-withdraw", &["a"]);
     library
-        .catalog()
+        .labels()
         .seed(catalog_id(&library, "b.mp3"), "flow")
         .unwrap();
 
@@ -362,7 +362,7 @@ fn a_playlist_file_home_drives_the_training_set_from_its_playlists() {
     library.sync().run().unwrap();
 
     let positives: Vec<_> = library
-        .catalog()
+        .labels()
         .training_set(None)
         .unwrap()
         .into_iter()

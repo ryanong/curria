@@ -128,7 +128,7 @@ fn main() -> Result<()> {
             continue;
         };
         let Some(label) = library
-            .catalog()
+            .labels()
             .labels_for(*id)?
             .into_iter()
             .find(|l| l.is_positive())

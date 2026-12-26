@@ -29,10 +29,10 @@ fn ids<T>(items: Vec<T>, id: impl Fn(&T) -> TrackId) -> Vec<TrackId> {
 #[test]
 fn a_hidden_song_does_not_train() {
     let (library, shown, hidden) = shown_and_hidden();
-    library.catalog().assign(shown, "flowing", Fit::new(5).unwrap()).unwrap();
-    library.catalog().assign(hidden, "flowing", Fit::new(5).unwrap()).unwrap();
+    library.labels().assign(shown, "flowing", Fit::new(5).unwrap()).unwrap();
+    library.labels().assign(hidden, "flowing", Fit::new(5).unwrap()).unwrap();
 
-    let training = library.catalog().training_set(None).unwrap();
+    let training = library.labels().training_set(None).unwrap();
 
     assert_eq!(ids(training, |(source, _)| source.id), vec![shown]);
 }
@@ -96,13 +96,13 @@ fn give_intensity(library: &Library, song: TrackId, version: i64) {
 #[test]
 fn a_hidden_song_loses_old_results_but_keeps_its_tags() {
     let (library, _shown, hidden) = shown_and_hidden();
-    library.catalog().assign(hidden, "flowing", Fit::new(5).unwrap()).unwrap();
+    library.labels().assign(hidden, "flowing", Fit::new(5).unwrap()).unwrap();
     give_intensity(&library, hidden, features::INTENSITY_VERSION - 1);
 
     library.clean_hidden_results().run().unwrap();
 
     assert_eq!(intensity_version(&library, hidden), None);
-    assert_eq!(library.catalog().labels_for(hidden).unwrap().len(), 1);
+    assert_eq!(library.labels().labels_for(hidden).unwrap().len(), 1);
 }
 
 #[test]
