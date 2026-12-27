@@ -164,6 +164,11 @@ impl Search {
         self.is_active() && self.request.is_none()
     }
 
+    /// Searched by sound, whether or not the hits have arrived.
+    pub fn was_entered(&self) -> bool {
+        self.request.is_some()
+    }
+
     pub fn is_pending(&self) -> bool {
         self.request.is_some() && self.hits.is_none()
     }

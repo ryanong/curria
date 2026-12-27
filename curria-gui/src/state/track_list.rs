@@ -37,6 +37,8 @@ pub struct TrackList {
     all: Arc<Vec<ListedTrack>>,
     label_filter: Option<String>,
     song_filter: SongFilter,
+    /// The filters are kept but hide nothing, as beside a set.
+    filters_paused: bool,
     /// The songs in any set, for the Not in a set filter.
     in_sets: HashSet<TrackId>,
     shown: Arc<Vec<ListedTrack>>,
@@ -76,6 +78,22 @@ impl TrackList {
         self.song_filter
     }
 
+    /// Pause the filters or let them hide songs again. Returns whether that
+    /// was a change.
+    pub fn pause_filters(&mut self, paused: bool) -> bool {
+        if self.filters_paused == paused {
+            return false;
+        }
+        self.filters_paused = paused;
+        self.refilter();
+        true
+    }
+
+    /// The tag filter, unless it is paused.
+    pub fn label_filter_in_force(&self) -> Option<&str> {
+        self.label_filter().filter(|_| !self.filters_paused)
+    }
+
     /// Keep the songs in sets current; refilters only when they changed.
     pub fn songs_in_sets(&mut self, songs: HashSet<TrackId>) {
         if self.in_sets == songs {
@@ -91,7 +109,8 @@ impl TrackList {
 
     /// `tracks` without those the filters hide, in the same order.
     pub fn within_filter(&self, tracks: &Arc<Vec<ListedTrack>>) -> Arc<Vec<ListedTrack>> {
-        if self.label_filter.is_none() && self.song_filter == SongFilter::Every {
+        let hides_nothing = self.label_filter.is_none() && self.song_filter == SongFilter::Every;
+        if self.filters_paused || hides_nothing {
             return tracks.clone();
         }
         Arc::new(
@@ -105,6 +124,10 @@ impl TrackList {
 
     /// Whether the filters show this song.
     pub fn keeps(&self, listed: &ListedTrack) -> bool {
+        self.filters_paused || self.passes_filters(listed)
+    }
+
+    fn passes_filters(&self, listed: &ListedTrack) -> bool {
         let tagged = self
             .label_filter
             .as_ref()

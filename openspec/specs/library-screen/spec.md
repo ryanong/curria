@@ -87,11 +87,15 @@ Choosing a song among name matches MUST select it as any listed song is selected
 - **THEN** the set Sunday Wave opens
 
 ### Requirement: Filters out of the way
-The Every song, Untagged and Not in a set filters MUST sit behind one Filters button beside the search box. The filter for every song MUST be named "Every song", apart from All in the search box.
+The Every song, Untagged and Not in a set filters MUST sit behind one Filters button beside the search box. The filter for every song MUST be named "Every song", apart from All in the search box. The filters, the tag filter included, MUST apply only in the Library: beside a set they MUST hide nothing, and they MUST apply again back in the Library.
 
 #### Scenario: Untagged
 - **WHEN** the user opens Filters and chooses Untagged
 - **THEN** both sections list only untagged songs
+
+#### Scenario: A set opened with a filter on
+- **WHEN** Not in a set is chosen in the Library and the user opens a set
+- **THEN** the songs beside it include those in other sets, and Not in a set applies again back in the Library
 
 ### Requirement: Name matches look like library rows
 In the Library, a song among name matches MUST have the library's row: play button, title, artist, intensity, tempo, key and length, in the same columns as the sound results. Its type MUST stand in place of its tags. A set MUST use the same columns, with its number of songs under its name, and leave blank what it does not have. Name matches MUST stay in best-match order, with no sorting.

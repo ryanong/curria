@@ -56,7 +56,7 @@ impl LibraryState {
         self.rebuild_shown();
     }
 
-    /// Search within the label filter; an empty query clears the search.
+    /// Search within the label filter in force; an empty query clears the search.
     pub fn search_for(&mut self, query: String) {
         let query = query.trim().to_string();
         if query.is_empty() {
@@ -64,7 +64,7 @@ impl LibraryState {
             return;
         }
         let request = self.take_request_id();
-        let label = self.tracks.label_filter().map(str::to_string);
+        let label = self.tracks.label_filter_in_force().map(str::to_string);
         self.search.awaiting(request, query.clone());
         self.match_names();
         self.rebuild_shown();
@@ -119,7 +119,24 @@ impl LibraryState {
         );
     }
 
+    /// The Filters button is only in the Library, so its filters are too.
+    fn pause_filters_beside_a_set(&mut self) {
+        let beside_a_set = matches!(self.navigation.current(), Area::Set(_));
+        if self.tracks.pause_filters(beside_a_set) {
+            self.search_again_if_tag_filtered();
+        }
+    }
+
+    /// The library returns only the closest songs, so hits found with the tag
+    /// filter cannot stand for those found without it.
+    fn search_again_if_tag_filtered(&mut self) {
+        if self.tracks.label_filter().is_some() && self.search.was_entered() {
+            self.search_for(self.search.query().to_string());
+        }
+    }
+
     pub(super) fn rebuild_shown(&mut self) {
+        self.pause_filters_beside_a_set();
         self.tracks.songs_in_sets(self.songs_in_sets());
         self.rebuild_name_rows();
         self.ask_for_ranking();

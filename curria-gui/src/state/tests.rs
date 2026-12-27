@@ -290,3 +290,64 @@ fn a_name_match_already_in_the_set_is_marked_with_its_place() {
 
     assert_eq!(named_songs(&state)[0].song_in_set, Some(2));
 }
+
+fn shown_ids(state: &LibraryState) -> Vec<i64> {
+    let mut ids: Vec<i64> = state
+        .shown_tracks()
+        .iter()
+        .map(|listed| listed.track.id().0)
+        .collect();
+    ids.sort_unstable();
+    ids
+}
+
+#[test]
+fn the_librarys_filters_hide_nothing_beside_a_set() {
+    let mut state = state_with_set();
+    state.open_area(Area::Library);
+    state.filter_songs(SongFilter::NotInASet);
+
+    state.open_area(Area::Set(curria::sets::SetId(1)));
+    state.select_set_song(TrackId(3));
+
+    assert_eq!(shown_ids(&state), vec![1, 2, 3, 4]);
+}
+
+#[test]
+fn name_matches_beside_a_set_ignore_the_librarys_filters() {
+    let mut state = state_with_set();
+    with_tracks(&mut state, vec![titled(3, "Orion", 50.0)]);
+    state.open_area(Area::Library);
+    state.filter_by_label(Some("techno".into()));
+
+    state.open_area(Area::Set(curria::sets::SetId(1)));
+    state.type_query("orion".into());
+
+    assert_eq!(state.name_rows().len(), 1);
+}
+
+#[test]
+fn the_librarys_filters_apply_again_back_in_the_library() {
+    let mut state = state_with_set();
+    state.open_area(Area::Library);
+    state.filter_songs(SongFilter::NotInASet);
+    state.open_area(Area::Set(curria::sets::SetId(1)));
+
+    state.open_area(Area::Library);
+
+    assert_eq!(shown_ids(&state), vec![3, 4]);
+}
+
+#[test]
+fn a_search_within_a_tag_is_made_again_beside_a_set() {
+    let mut state = state_with_set();
+    state.open_area(Area::Library);
+    state.filter_by_label(Some("techno".into()));
+    state.search.awaiting(RequestId(900), "dark".into());
+    let report = report_ranking(&state.tracks, &[]);
+    state.search.receive(RequestId(900), report, &state.tracks);
+
+    state.open_area(Area::Set(curria::sets::SetId(1)));
+
+    assert!(state.search().is_pending());
+}
