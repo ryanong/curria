@@ -3,6 +3,8 @@
 
 pub mod list_tracks;
 pub mod song_details;
+pub mod used_latest;
 
 pub use list_tracks::{ListTracks, ListedTrack, TrackOrder};
 pub use song_details::SongDetails;
+pub use used_latest::UsedLatest;

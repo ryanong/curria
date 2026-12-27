@@ -1,6 +1,8 @@
 //! The main window's answers to the app-wide actions. A handler is listed
 //! only while its action can run, so the menu bar greys out the rest.
 
+use gpui_kit::base::input::{Copy, Paste};
+use gpui_kit::component::menu::ShowContextMenu;
 use gpui_kit::{
     Context, Div, InteractiveElement as _, KeyDownEvent, Window, prelude::FluentBuilder as _,
 };
@@ -8,14 +10,41 @@ use gpui_kit::{
 use super::MainWindow;
 use crate::state::{AnswerKey, Area, LibraryState};
 use crate::ui::shortcuts::*;
+use crate::ui::song_clipboard;
 
 impl MainWindow {
     pub(super) fn answer_actions(&self, frame: Div, cx: &mut Context<Self>) -> Div {
+        // An open song menu has the keys: none act on the songs behind it.
+        let menu_is_open = self.song_menu.read(cx).is_open();
+        self.answer_anywhere(frame, cx)
+            .when(!menu_is_open, |frame| self.answer_for_songs(frame, cx))
+    }
+
+    fn answer_for_songs(&self, frame: Div, cx: &mut Context<Self>) -> Div {
         let state = self.state.read(cx);
         let can_play = state.has_song_to_play();
+        let has_song_in_hand = state.song_in_hand().is_some();
+        let takes_songs = state.navigation().current().song_target().is_some();
         let answering = state.is_answering_suggestions();
         let in_a_list = state.navigation().current().lists_songs()
             && state.navigation().current() != &Area::NewSongs;
+        frame
+            .when(can_play, |frame| self.answer_playback(frame, cx))
+            .when(in_a_list, |frame| self.answer_list_keys(frame, cx))
+            .when(has_song_in_hand, |frame| {
+                frame
+                    .on_action(cx.listener(Self::show_song_menu))
+                    .on_action(cx.listener(Self::copy_song))
+            })
+            .when(takes_songs, |frame| {
+                frame.on_action(cx.listener(Self::paste_song))
+            })
+            .when(answering, |frame| {
+                frame.on_key_down(cx.listener(Self::answer_suggestion))
+            })
+    }
+
+    fn answer_anywhere(&self, frame: Div, cx: &mut Context<Self>) -> Div {
         frame
             .on_action(cx.listener(|_, _: &CloseWindow, window, _| window.remove_window()))
             .on_action(cx.listener(|_, _: &Minimize, window, _| window.minimize_window()))
@@ -36,11 +65,6 @@ impl MainWindow {
                 this.change(cx, LibraryState::update_library)
             }))
             .on_action(cx.listener(|this, _: &Cancel, _, cx| this.change(cx, LibraryState::cancel)))
-            .when(can_play, |frame| self.answer_playback(frame, cx))
-            .when(in_a_list, |frame| self.answer_list_keys(frame, cx))
-            .when(answering, |frame| {
-                frame.on_key_down(cx.listener(Self::answer_suggestion))
-            })
     }
 
     /// The answer keys belong to a tag's Suggestions, not to the menu bar.
@@ -51,8 +75,7 @@ impl MainWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let typing = window.context_stack().iter().any(|on| on.contains("Input"));
-        if typing || event.keystroke.modifiers.modified() {
+        if is_typing(window) || event.keystroke.modifiers.modified() {
             return;
         }
         let Some(key) = AnswerKey::for_key(&event.keystroke.key) else {
@@ -61,6 +84,25 @@ impl MainWindow {
         cx.stop_propagation();
         if !event.is_held {
             self.change(cx, |state| state.press_answer_key(key));
+        }
+    }
+
+    fn show_song_menu(&mut self, _: &ShowContextMenu, window: &mut Window, cx: &mut Context<Self>) {
+        self.song_menu
+            .update(cx, |menu, cx| menu.open_for_selected(window, cx));
+    }
+
+    /// A text field with nothing selected in it passes Copy on.
+    fn copy_song(&mut self, _: &Copy, window: &mut Window, cx: &mut Context<Self>) {
+        let song = self.state.read(cx).song_in_hand();
+        if let Some(song) = song.filter(|_| !is_typing(window)) {
+            song_clipboard::copy(song, &self.state, cx);
+        }
+    }
+
+    fn paste_song(&mut self, _: &Paste, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(song) = song_clipboard::copied(cx).filter(|_| !is_typing(window)) {
+            self.change(cx, |state| state.paste_song(song));
         }
     }
 
@@ -128,4 +170,8 @@ impl MainWindow {
             cx.notify();
         });
     }
+}
+
+fn is_typing(window: &Window) -> bool {
+    window.context_stack().iter().any(|on| on.contains("Input"))
 }

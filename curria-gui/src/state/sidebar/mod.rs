@@ -52,6 +52,10 @@ impl LibraryState {
         &self.sidebar.folders
     }
 
+    pub(super) fn folder_path(&self, folder: FolderId) -> String {
+        self.folder_tree().path(folder)
+    }
+
     fn folder_tree(&self) -> FolderTree<'_> {
         FolderTree::new(&self.sidebar.folders)
     }
@@ -96,6 +100,17 @@ impl LibraryState {
             folder: id,
             is_expanded,
         });
+    }
+
+    /// Show what is in a folder, such as one a song is held over.
+    pub fn expand_folder(&mut self, id: FolderId) {
+        let is_closed = self
+            .folder_tree()
+            .find(id)
+            .is_some_and(|folder| !folder.is_expanded);
+        if is_closed {
+            self.expand_or_fold(id);
+        }
     }
 
     /// Make a folder where the user is: in the folder shown on its own, or
@@ -202,6 +217,13 @@ impl LibraryState {
             .send(QueryCommand::ArrangeSets { request, change });
     }
 
+    /// Read every set again, after the library changed one.
+    pub(super) fn refresh_sets(&mut self) {
+        let request = self.take_request_id();
+        self.sidebar.request = Some(request);
+        self.queries.send(QueryCommand::ListSets { request });
+    }
+
     pub(super) fn sets_arranged(
         &mut self,
         request: RequestId,
@@ -209,7 +231,9 @@ impl LibraryState {
         folders: Vec<SetFolder>,
     ) {
         if self.sidebar.request == Some(request) {
+            self.names.fold_sets(&entries);
             self.set.receive_entries(entries);
+            self.match_names();
             self.folders_read(folders);
         }
     }

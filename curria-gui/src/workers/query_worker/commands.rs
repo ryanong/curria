@@ -5,7 +5,10 @@ use std::path::PathBuf;
 use anyhow::Result;
 use curria::catalog::{Fit, TrackId};
 use curria::sets::{FolderId, Set, SetId};
-use curria::{ChangeId, ExistingExamples, HomeChange, HomeLocation, HomePlaylistId, TrackOrder};
+use curria::{
+    AddedSong, ChangeId, ExistingExamples, HomeChange, HomeLocation, HomePlaylistId, SongTarget,
+    TrackOrder,
+};
 
 use crate::state::{ImportDecisions, RankingKey, Redo};
 use crate::workers::events::RequestId;
@@ -178,6 +181,23 @@ pub enum QueryCommand {
     DuplicateSet {
         request: RequestId,
         set: SetId,
+    },
+    /// Every set and folder, for the sidebar.
+    ListSets {
+        request: RequestId,
+    },
+    WhereToAdd {
+        request: RequestId,
+        song: TrackId,
+    },
+    AddSong {
+        request: RequestId,
+        song: TrackId,
+        target: SongTarget,
+    },
+    UndoAdd {
+        request: RequestId,
+        added: AddedSong,
     },
     /// Store the set as it now is.
     SaveSet {

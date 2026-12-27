@@ -6,8 +6,8 @@ use anyhow::Result;
 use curria::catalog::TrackId;
 use curria::embedding::encoder::{ClapTextEncoder, detect_device};
 use curria::search::{RankMode, SearchFilters};
-use curria::sets::Set;
-use curria::{Library, SearchOutcome, SearchReport, TermSummary};
+use curria::sets::{Set, SetEntry, SetFolder};
+use curria::{Library, SearchOutcome, SearchReport, TermSummary, UsedLatest};
 
 use super::{Answerer, FolderChange, SoundChange, reply};
 use crate::state::{ImportDecisions, SettingsFacts, SongName};
@@ -18,6 +18,16 @@ const FIRST_SET: &str = "My set";
 
 /// How many hits a search returns.
 const SEARCH_LIMIT: usize = 50;
+
+/// The user's tags and sets, latest first, and the sound tags `song` has.
+pub(super) fn where_to_add(library: &Library, song: TrackId) -> Result<(UsedLatest, Vec<String>)> {
+    let sounds = library.sound_tags().of_song(song)?;
+    let has = sounds.into_iter().filter(|sound| sound.has_sound);
+    Ok((
+        library.used_latest()?,
+        has.map(|sound| sound.term).collect(),
+    ))
+}
 
 impl Answerer {
     /// The set now open, with every set to choose from.
@@ -135,6 +145,10 @@ pub(super) fn arrange_sets(library: &Library, change: FolderChange) -> Result<()
         FolderChange::MoveSet { set, into } => folders.move_set(set, into),
         FolderChange::Delete { folder } => library.delete_set_folder(folder),
     }
+}
+
+pub(super) fn sets_and_folders(library: &Library) -> Result<(Vec<SetEntry>, Vec<SetFolder>)> {
+    Ok((library.sets().list()?, library.set_folders().list()?))
 }
 
 pub(super) fn change_sound(library: &Library, change: SoundChange) -> Result<()> {

@@ -9,11 +9,13 @@ use anyhow::Result;
 use curria::Library;
 use curria::embedding::encoder::ClapTextEncoder;
 use curria::modeling::suggest_candidates::SUGGESTION_LIMIT;
+use curria::sets::{SetEntry, SetFolder};
 
 use super::events::{Event, RequestId};
 use crate::state::Redo;
 use lookups::{
-    apply_import_review, arrange_sets, change_sound, settings_facts, tags_and_ignored_genres,
+    apply_import_review, arrange_sets, change_sound, sets_and_folders, settings_facts,
+    tags_and_ignored_genres, where_to_add,
 };
 
 pub use commands::{ChosenHome, FolderChange, QueryCommand, SoundChange};
@@ -332,13 +334,38 @@ impl Answerer {
                 folder,
             } => self.sets_with(request, library.create_set(&name, folder)),
             QueryCommand::ArrangeSets { request, change } => {
-                let arranged = arrange_sets(library, change)
-                    .and_then(|()| Ok((library.sets().list()?, library.set_folders().list()?)));
-                reply(request, arranged, |(entries, folders)| {
-                    Event::SetsArranged {
+                let arranged =
+                    arrange_sets(library, change).and_then(|()| sets_and_folders(library));
+                sets_arranged(request, arranged)
+            }
+            QueryCommand::ListSets { request } => sets_arranged(request, sets_and_folders(library)),
+            QueryCommand::AddSong {
+                request,
+                song,
+                target,
+            } => reply(request, library.add_song().run(song, &target), |added| {
+                Event::SongAdded {
+                    request,
+                    song,
+                    target,
+                    added,
+                }
+            }),
+            QueryCommand::WhereToAdd { request, song } => {
+                reply(request, where_to_add(library, song), |(latest, sounds)| {
+                    Event::WhereToAdd {
                         request,
-                        entries,
-                        folders,
+                        latest,
+                        sounds,
+                    }
+                })
+            }
+            QueryCommand::UndoAdd { request, added } => {
+                reply(request, library.add_song().undo(&added), |is_undone| {
+                    Event::AddUndone {
+                        request,
+                        added,
+                        is_undone,
                     }
                 })
             }
@@ -386,6 +413,14 @@ impl Answerer {
             }
         }
     }
+}
+
+fn sets_arranged(request: RequestId, listed: Result<(Vec<SetEntry>, Vec<SetFolder>)>) -> Event {
+    reply(request, listed, |(entries, folders)| Event::SetsArranged {
+        request,
+        entries,
+        folders,
+    })
 }
 
 fn reply<T>(request: RequestId, result: Result<T>, into_event: impl FnOnce(T) -> Event) -> Event {

@@ -135,8 +135,9 @@ impl SetPanel {
         }
     }
 
-    /// Add a library song after the selected one, and select it.
-    fn add(&mut self, song: TrackId) -> Result<Option<Set>> {
+    /// Add a library song after the selected one, or at the end, and select
+    /// it. Returns the set to save, or `None` when it has the song.
+    pub(super) fn add(&mut self, song: TrackId) -> Result<Option<Set>> {
         let Some(set) = self.set() else {
             return Ok(None);
         };
@@ -180,11 +181,11 @@ impl SetPanel {
         self.request = Some(request);
     }
 
-    /// Every set as the library has it, but for the open one's name, which
-    /// may have been typed since.
+    /// Every set as the library has it, but for the open one, which may have
+    /// been edited since.
     pub(super) fn receive_entries(&mut self, entries: Vec<SetEntry>) {
         self.entries = entries;
-        self.rename_entry();
+        self.keep_entry_in_step();
     }
 
     /// Open another set: nothing of the last one's selection, sorting or
@@ -210,14 +211,69 @@ impl SetPanel {
         self.menu_open = false;
     }
 
-    /// Keep the list's name for the open set in step with it.
-    fn rename_entry(&mut self) {
-        let Some(set) = self.set() else {
+    /// Keep the list's name and songs for the open set in step with it. Its
+    /// length follows once the library has saved it.
+    fn keep_entry_in_step(&mut self) {
+        let Some(set) = self.edited.as_ref().map(EditedSet::set) else {
             return;
         };
-        let (id, name) = (set.id, set.name.clone());
-        if let Some(entry) = self.entries.iter_mut().find(|entry| entry.id == id) {
-            entry.name = name;
+        if let Some(entry) = self.entries.iter_mut().find(|entry| entry.id == set.id) {
+            entry.name = set.name.clone();
+            entry.songs = set.songs().collect();
+            entry.song_count = entry.songs.len();
+        }
+    }
+
+    pub(super) fn name_of(&self, set: SetId) -> Option<&str> {
+        let entry = self.entries.iter().find(|entry| entry.id == set)?;
+        Some(&entry.name)
+    }
+
+    /// The catalogue's name for a song of the open set, also one no longer
+    /// in the library.
+    pub(super) fn title_of(&self, song: TrackId) -> Option<&str> {
+        let name = self.names.iter().find(|name| name.id == song)?;
+        Some(&name.title)
+    }
+
+    pub(super) fn artist_of(&self, song: TrackId) -> Option<&str> {
+        let name = self.names.iter().find(|name| name.id == song)?;
+        Some(&name.artist)
+    }
+
+    /// Whether this set is the one being edited here.
+    pub(super) fn is_open(&self, set: SetId) -> bool {
+        self.set().is_some_and(|open| open.id == set)
+    }
+
+    /// Add a song after the last one, leaving the selection. Returns the set
+    /// to save, or `None` when it has the song.
+    pub(super) fn add_at_end(&mut self, song: TrackId) -> Result<Option<Set>> {
+        self.edit(|set| {
+            set.add_at_end(song);
+            Ok(())
+        })
+    }
+
+    /// Take a song out unless it was moved since the set was `as_left`.
+    /// Returns the set to save, or `None` when the song has moved or gone.
+    pub(super) fn take_out_unless_moved(
+        &mut self,
+        song: TrackId,
+        as_left: &Set,
+    ) -> Result<Option<Set>> {
+        let saved = self.edit(|set| {
+            set.remove_unless_moved(song, as_left);
+            Ok(())
+        });
+        self.drop_selection_if_gone();
+        saved
+    }
+
+    fn drop_selection_if_gone(&mut self) {
+        let is_gone = |song: &TrackId| !self.set().is_some_and(|set| set.contains(*song));
+        if self.selected.as_ref().is_some_and(is_gone) {
+            self.selected = None;
         }
     }
 
@@ -239,11 +295,7 @@ impl SetPanel {
     fn undo(&mut self) -> Option<Set> {
         let edited = self.edited.as_mut()?;
         let undone = edited.undo().then(|| edited.set().clone());
-        if let Some(song) = self.selected
-            && !edited.set().contains(song)
-        {
-            self.selected = None;
-        }
+        self.drop_selection_if_gone();
         undone
     }
 }
@@ -357,7 +409,6 @@ impl LibraryState {
 
     pub fn rename_set(&mut self, name: &str) {
         self.edit_set(|set| set.rename(name));
-        self.set.rename_entry();
     }
 
     pub fn rename_section(&mut self, index: usize, name: &str) {
@@ -405,6 +456,7 @@ impl LibraryState {
             return;
         }
         let saved = self.set.add(song);
+        self.select_in_set_only();
         self.saved_or_told(saved);
     }
 
@@ -621,11 +673,21 @@ impl LibraryState {
 
     pub fn select_set_song(&mut self, song: TrackId) {
         self.set.select(song);
+        self.select_in_set_only();
         self.rebuild_shown();
+    }
+
+    /// A song selected beside the open set gives way to the set's own, so
+    /// only the one chosen latest is acted on.
+    pub(super) fn select_in_set_only(&mut self) {
+        if matches!(self.navigation.current(), Area::Set(_)) {
+            self.navigation.deselect();
+        }
     }
 
     pub fn select_song_beside(&mut self, later: bool) {
         self.set.select_beside(later);
+        self.select_in_set_only();
         self.rebuild_shown();
     }
 
@@ -647,6 +709,7 @@ impl LibraryState {
 
     pub fn remove_selected_song(&mut self) {
         let saved = self.set.remove_selected();
+        self.select_in_set_only();
         self.saved_or_told(saved);
     }
 
@@ -671,7 +734,8 @@ impl LibraryState {
         }
     }
 
-    fn save_set(&mut self, set: Set) {
+    pub(super) fn save_set(&mut self, set: Set) {
+        self.set.keep_entry_in_step();
         let request = self.take_request_id();
         self.queries.send(QueryCommand::SaveSet { request, set });
     }

@@ -6,7 +6,7 @@ use std::rc::Rc;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Div, ElementId, Entity, FontWeight, InteractiveElement as _,
     IntoElement, ParentElement as _, SharedString, Stateful, StatefulInteractiveElement as _,
-    Styled as _, div, px, rgb,
+    Styled as _, TestSupportExt as _, div, px, rgb,
 };
 
 use crate::look::{
@@ -17,6 +17,7 @@ use crate::ui::controls::PlayButton;
 use crate::ui::set_drag::{DragPreview, DraggedSong};
 use crate::ui::shape::{IntensityShape, Pick, Progress};
 use crate::ui::song_columns::GAP;
+use crate::ui::song_menu::{opens_song_menu, selected_row_marker};
 
 pub const ROW_HEIGHT: f32 = 60.0;
 
@@ -40,8 +41,7 @@ impl SongRow<'_> {
             title: self.row.title.clone().into(),
         };
         let select = self.state.clone();
-        let frame = div()
-            .id(id)
+        let frame = opens_song_menu(div().id(id), song, self.state)
             .cursor_pointer()
             .on_click(move |_, _, cx: &mut App| {
                 select.update(cx, |state, cx| {
@@ -49,11 +49,14 @@ impl SongRow<'_> {
                     cx.notify();
                 })
             })
-            .on_drag(dragged, |song, _, _, cx| {
-                cx.new(|_| DragPreview::of(song.title.clone()))
+            .on_drag(dragged, |song, grabbed_at, _, cx| {
+                cx.new(|_| DragPreview::beside_pointer(song.title.clone(), grabbed_at))
             });
         match (selected, loaded) {
-            (true, _) => frame.bg(rgb(SELECTED)),
+            (true, _) => frame
+                .relative()
+                .bg(rgb(SELECTED))
+                .child(selected_row_marker(song, self.state)),
             (false, true) => frame.bg(rgb(SURFACE)),
             (false, false) => frame,
         }
@@ -104,7 +107,13 @@ impl SongRow<'_> {
                 likeness
                     .map(|likeness| div().flex_none().text_color(rgb(TEXT_SOFT)).child(likeness)),
             );
-        two_lines(self.row.title.clone(), under)
+        div()
+            .id(("song", self.row.id.0 as u64))
+            .test_support()
+            .w_full()
+            .min_w_0()
+            .child(two_lines(self.row.title.clone(), under))
+            .into_any_element()
     }
 
     pub fn shape(&self, cx: &App) -> AnyElement {

@@ -4,10 +4,10 @@ use curria::catalog::TrackId;
 use curria::catalog::rewrite_genres::GenreWriteReport;
 use curria::sets::{RankedSong, Set, SetEntry, SetFolder};
 use curria::{
-    ApprovalReport, Check, ChooseHomeReport, DownloadProgress, HomePlaylistEntry, LabelOutcome,
-    LibraryStanding, LibraryUpdateReport, ListedTrack, MarkOutcome, PendingGenre, PendingPlaylist,
-    ReadinessAssessment, SearchReport, SoundSong, Suggestions, SyncReport, TermSummary,
-    UpdateReport, UpdateStep, WaitingChange,
+    AddedSong, ApprovalReport, Check, ChooseHomeReport, DownloadProgress, HomePlaylistEntry,
+    LabelOutcome, LibraryStanding, LibraryUpdateReport, ListedTrack, MarkOutcome, PendingGenre,
+    PendingPlaylist, ReadinessAssessment, SearchReport, SongTarget, SoundSong, Suggestions,
+    SyncReport, TermSummary, UpdateReport, UpdateStep, UsedLatest, WaitingChange,
 };
 
 use crate::media::MediaCommand;
@@ -151,6 +151,26 @@ pub enum Event {
     },
     SetSaved {
         request: RequestId,
+    },
+    /// A song was added to a set or tag; `added` is `None` when it was
+    /// already there.
+    SongAdded {
+        request: RequestId,
+        song: TrackId,
+        target: SongTarget,
+        added: Option<AddedSong>,
+    },
+    /// The user's tags and sets, latest first, and the sound tags the song has.
+    WhereToAdd {
+        request: RequestId,
+        latest: UsedLatest,
+        sounds: Vec<String>,
+    },
+    /// An added song was taken back, unless it had changed there since.
+    AddUndone {
+        request: RequestId,
+        added: AddedSong,
+        is_undone: bool,
     },
     /// Every set and folder, after one was moved, made, named or deleted.
     SetsArranged {

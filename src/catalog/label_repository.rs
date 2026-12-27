@@ -88,6 +88,22 @@ impl<'a> LabelRepository<'a> {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// The same labels, the one the user rated latest first and those the user
+    /// never rated last. Ratings from playlists and genres do not count.
+    pub fn labels_rated_latest_first(&self) -> Result<Vec<String>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT held.label
+             FROM (SELECT label, MIN(created_at) AS first_held FROM track_labels GROUP BY label) held
+             LEFT JOIN (
+                 SELECT label, MAX(at) AS rated_at, MAX(id) AS event FROM label_events
+                 WHERE source = 'user' GROUP BY label
+             ) rated ON rated.label = held.label
+             ORDER BY rated.rated_at DESC NULLS LAST, rated.event DESC, held.first_held DESC, held.label",
+        )?;
+        let rows = stmt.query_map([], |row| row.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// Every label any track has held, including ones no track holds now.
     pub fn labels_ever_held(&self) -> Result<Vec<String>> {
         let mut stmt = self.conn.prepare(
@@ -407,6 +423,19 @@ impl<'a> LabelRepository<'a> {
             TagNames::new(self.conn).unretire(label)?;
         }
         Ok(inserted > 0)
+    }
+
+    /// The pair's latest event in the label history.
+    pub fn latest_rating(&self, track_id: TrackId, label: &str) -> Result<Option<i64>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT id FROM label_events WHERE track_id = ?1 AND label = ?2
+                 ORDER BY at DESC, id DESC LIMIT 1",
+                params![track_id, label],
+                |row| row.get(0),
+            )
+            .optional()?)
     }
 
     /// The fits a pair's last two events recorded, newest first; `None` for an

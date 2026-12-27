@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use curria::SongTarget;
 use curria::catalog::TrackId;
 use curria::sets::SetId;
 
@@ -25,6 +26,16 @@ pub enum Area {
 }
 
 impl Area {
+    /// Where a song added on this screen goes, if it takes songs.
+    pub fn song_target(&self) -> Option<SongTarget> {
+        match self {
+            Self::Set(set) => Some(SongTarget::Set(*set)),
+            Self::PersonalTag(tag) => Some(SongTarget::PersonalTag(tag.clone())),
+            Self::SoundTag(term) => Some(SongTarget::SoundTag(term.clone())),
+            _ => None,
+        }
+    }
+
     pub fn name(&self) -> String {
         match self {
             Self::Library => "Library".into(),

@@ -34,6 +34,21 @@ impl<'a> SoundTagRepository<'a> {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// Saved terms, the one switched latest first. One never switched, or
+    /// only before switches were dated, counts from when it was saved.
+    pub fn switched_latest_first(&self) -> Result<Vec<String>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT sound_tags.term
+             FROM sound_tags
+             LEFT JOIN sound_tag_switches switches ON switches.term = sound_tags.term
+             GROUP BY sound_tags.term
+             ORDER BY COALESCE(MAX(switches.switched_at), sound_tags.saved_at) DESC,
+                      sound_tags.rowid DESC",
+        )?;
+        let rows = stmt.query_map([], |row| row.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     pub fn is_saved(&self, term: &str) -> Result<bool> {
         Ok(self
             .conn
@@ -100,9 +115,20 @@ impl<'a> SoundTagRepository<'a> {
 
     pub fn switch(&self, term: &str, track_id: TrackId, is_on: bool) -> Result<()> {
         self.conn.execute(
-            "INSERT INTO sound_tag_switches (term, track_id, is_on) VALUES (?1, ?2, ?3)
-             ON CONFLICT (term, track_id) DO UPDATE SET is_on = excluded.is_on",
+            "INSERT INTO sound_tag_switches (term, track_id, is_on, switched_at)
+             VALUES (?1, ?2, ?3, datetime('now'))
+             ON CONFLICT (term, track_id)
+             DO UPDATE SET is_on = excluded.is_on, switched_at = excluded.switched_at",
             params![term, track_id, is_on],
+        )?;
+        Ok(())
+    }
+
+    /// Forget a switch, so the song has the sound by its likeness again.
+    pub fn remove_switch(&self, term: &str, track_id: TrackId) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM sound_tag_switches WHERE term = ?1 AND track_id = ?2",
+            params![term, track_id],
         )?;
         Ok(())
     }

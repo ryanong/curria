@@ -188,7 +188,7 @@ CREATE TABLE sets (
                 id         INTEGER PRIMARY KEY AUTOINCREMENT,
                 name       TEXT NOT NULL,
                 created_at TEXT NOT NULL DEFAULT (datetime('now'))
-            , folder_id INTEGER REFERENCES set_folders(id) ON DELETE SET NULL);
+            , folder_id INTEGER REFERENCES set_folders(id) ON DELETE SET NULL, updated_at TEXT);
 
 CREATE TABLE sound_tag_members (
                 term     TEXT NOT NULL REFERENCES sound_tags(term) ON DELETE CASCADE,
@@ -199,7 +199,7 @@ CREATE TABLE sound_tag_members (
 CREATE TABLE sound_tag_switches (
                 term     TEXT NOT NULL,
                 track_id INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
-                is_on    INTEGER NOT NULL,
+                is_on    INTEGER NOT NULL, switched_at TEXT,
                 PRIMARY KEY (term, track_id)
             );
 

@@ -43,11 +43,19 @@ name = "keyboard_layouts"
 harness = false
 
 [[test]]
+name = "search_menu"
+harness = false
+
+[[test]]
 name = "shortcuts"
 harness = false
 
 [[test]]
 name = "sidebar"
+harness = false
+
+[[test]]
+name = "song_menu"
 harness = false
 
 [dev-dependencies]

@@ -188,7 +188,7 @@ impl Sidebar {
             .child(self.render_folder_title(&folder, collapsed, cx))
             .children(self.new_folder_field(cx))
             .child(
-                super::scrolling_list()
+                self.scrolling_list(cx)
                     .children(rows)
                     .when(is_empty && !collapsed, |list| {
                         list.child(self.render_empty_folder(cx))

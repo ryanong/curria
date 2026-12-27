@@ -112,7 +112,21 @@ impl LibraryState {
                 entries,
                 folders,
             } => self.sets_arranged(request, entries, folders),
-            Event::SetSaved { .. } => {}
+            Event::SetSaved { .. } => self.refresh_sets(),
+            Event::SongAdded {
+                song,
+                target,
+                added,
+                ..
+            } => self.song_added(song, &target, added),
+            Event::WhereToAdd {
+                request,
+                latest,
+                sounds,
+            } => self.where_to_add_arrived(request, latest, sounds),
+            Event::AddUndone {
+                added, is_undone, ..
+            } => self.add_undone(&added, is_undone),
             Event::NextSongsRanked {
                 request,
                 key,

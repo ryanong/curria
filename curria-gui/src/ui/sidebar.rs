@@ -5,6 +5,7 @@
 mod find_box;
 mod folder_name;
 mod shelf;
+mod song_drop;
 
 use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -24,6 +25,7 @@ use crate::ui::assets::{DOWNLOAD, LIBRARY, NEW, NEW_FOLDER, PANEL, SETTINGS, SOU
 use crate::ui::controls::{plain_button, variant};
 use crate::ui::shortcuts::OWN_KEYS;
 use folder_name::Naming;
+use song_drop::SongDrop;
 
 const WIDTH: f32 = 232.0;
 const COLLAPSED_WIDTH: f32 = 64.0;
@@ -39,6 +41,7 @@ pub struct Sidebar {
     find: Entity<InputState>,
     folder_name: Entity<InputState>,
     naming: Option<Naming>,
+    song_drop: SongDrop,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -124,6 +127,7 @@ impl Sidebar {
             find,
             folder_name,
             naming: None,
+            song_drop: SongDrop::default(),
             _subscriptions: subscriptions,
         }
     }
@@ -220,7 +224,8 @@ impl Sidebar {
             matches!(&entry.choice, SidebarChoice::Area(area) if state.navigation().is_open(area));
         let marked = state.marked_result().as_ref() == Some(&entry.choice);
         let choice = entry.choice.clone();
-        h_flex()
+        let (words, dropped_on) = (entry.words.clone(), entry.choice.clone());
+        let row = h_flex()
             .id(entry.id())
             .role(Role::Button)
             .aria_label(entry.words.clone())
@@ -271,7 +276,8 @@ impl Sidebar {
                         .text_color(rgb(if count.waiting { ACCENT } else { TEXT_MUTED }))
                         .child(with_thousands(count.number))
                 }))
-            })
+            });
+        self.takes_songs(row, &dropped_on, &words, collapsed, cx)
     }
 
     /// A heading that opens the overview of its kind, with a `+` that makes one.
@@ -432,7 +438,7 @@ impl Sidebar {
     ) -> AnyElement {
         let personal = self.personal_tags(personal_tags, cx);
         let sounds = self.sound_tags(sound_tags, cx);
-        scrolling_list()
+        self.scrolling_list(cx)
             .child(self.heading("Sets", None, Make::Set, collapsed, cx))
             .children(self.new_folder_field(cx))
             .children(self.shelf_rows(sets, collapsed, cx))
@@ -475,7 +481,7 @@ impl Sidebar {
             .collect();
         let personal = self.personal_tags(found.personal_tags, cx);
         let sounds = self.sound_tags(found.sound_tags, cx);
-        scrolling_list()
+        self.scrolling_list(cx)
             .children(result_group("Sets", sets))
             .children(result_group(
                 "Personal tags",

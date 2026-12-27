@@ -3,11 +3,14 @@
 
 mod support;
 
+use std::time::Duration;
+
+use curria::catalog::TrackId;
 use curria::sets::FolderId;
 use curria_gui::state::{Area, LibraryState, Shelved};
-use gpui_kit::SharedString;
+use gpui_kit::{SharedString, point, px};
 use support::window::Ui;
-use support::{library_of, open};
+use support::{TAG, library_of, open};
 
 /// A window on a library with "My set" and the folder Gigs holding 2026.
 fn ui_with_folders(name: &str) -> (Ui, FolderId, FolderId) {
@@ -289,6 +292,137 @@ fn duplicate_in_a_sets_menu_opens_its_copy() {
     assert_eq!(ui.area(), Area::Set(copy.id));
 }
 
+// ── A song carried over the sidebar ─────────────────────────────────────
+
+/// A song listed in Library.
+const FIRST_SONG: (&str, u64) = ("song", 1);
+
+fn tag_row() -> SharedString {
+    format!("sidebar-{:?}", Area::PersonalTag(TAG.into())).into()
+}
+
+/// The titles in a set, as its entry lists them.
+fn titles_in(ui: &mut Ui, set: Shelved) -> Vec<String> {
+    ui.read(|state| {
+        let entry = state
+            .set_entries()
+            .iter()
+            .find(|entry| Shelved::Set(entry.id) == set)
+            .unwrap();
+        let title = |song: &TrackId| state.tracks().find(*song).unwrap().track.display_title();
+        entry.songs.iter().map(|song| title(song).into()).collect()
+    })
+}
+
+fn a_song_dropped_on_a_set_joins_it_and_library_stays_open() {
+    let (mut ui, _, _) = ui_with_folders("song-to-set");
+    let set = my_set(&mut ui);
+
+    ui.drag(FIRST_SONG, set_row(set));
+
+    ui.until(|state| state.set_entries()[0].song_count == 1);
+    assert_eq!(titles_in(&mut ui, set), ["example"]);
+    assert_eq!(ui.area(), Area::Library);
+}
+
+fn a_song_dropped_on_a_personal_tag_is_answered_yes() {
+    let mut ui = Ui::with_songs("song-to-tag", &["a"]);
+    ui.until(|state| !state.tag_colours().names().is_empty());
+
+    ui.drag(("song", 2u64), tag_row());
+
+    ui.until(|state| state.tracks().count_with(TAG) == 2);
+}
+
+fn a_song_can_be_dropped_on_a_set_found_by_name() {
+    let (mut ui, _, _) = ui_with_folders("song-to-result");
+    let set = my_set(&mut ui);
+    ui.press("cmd-k");
+    ui.type_words("my");
+
+    ui.drag(FIRST_SONG, set_row(set));
+
+    ui.until(|state| state.set_entries()[0].song_count == 1);
+}
+
+fn a_song_dropped_on_library_a_folder_or_a_heading_changes_nothing() {
+    let (mut ui, gigs, _) = ui_with_folders("song-nowhere");
+    let set = my_set(&mut ui);
+
+    ui.drag(FIRST_SONG, "sidebar-Library");
+    ui.drag(FIRST_SONG, folder_row(gigs));
+    ui.drag(FIRST_SONG, "heading-Sets");
+    ui.settle();
+
+    assert_eq!(titles_in(&mut ui, set), [""; 0]);
+    assert_eq!(ui.read(|state| state.tracks().count_with(TAG)), 1);
+}
+
+fn a_song_held_over_a_closed_folder_expands_it_and_drops_on_a_set_inside() {
+    let path = library_of("song-held", &["a"]);
+    let library = open(&path);
+    let gigs = library.set_folders().create("Gigs", None).unwrap();
+    let friday = Shelved::Set(library.create_set("Friday", Some(gigs)).unwrap().id);
+    let mut ui = Ui::on(path);
+    ui.until(|state| state.set_folders().len() == 1);
+
+    ui.carry(FIRST_SONG, folder_row(gigs));
+    ui.wait(Duration::from_millis(800));
+    let inside = ui.bounds(set_row(friday)).expect("the folder is closed");
+    ui.carry_to(inside.center());
+    ui.let_go();
+
+    ui.until(|state| state.set_entries()[0].song_count == 1);
+}
+
+fn a_song_carried_across_a_closed_folder_leaves_it_closed() {
+    let path = library_of("song-across", &["a"]);
+    let gigs = open(&path).set_folders().create("Gigs", None).unwrap();
+    let mut ui = Ui::on(path);
+    ui.until(|state| state.set_folders().len() == 1);
+
+    ui.carry(FIRST_SONG, folder_row(gigs));
+    ui.wait(Duration::from_millis(200));
+    let library = ui.bounds("sidebar-Library").unwrap();
+    ui.carry_to(library.center());
+    ui.wait(Duration::from_millis(800));
+
+    assert!(!ui.read(|state| state.set_folders()[0].is_expanded));
+}
+
+fn a_song_held_near_the_bottom_scrolls_to_the_last_set() {
+    let path = library_of("song-scroll", &["a"]);
+    let library = open(&path);
+    for nth in 1..=40 {
+        library.create_set(&format!("Set {nth}"), None).unwrap();
+    }
+    let mut ui = Ui::on(path);
+    ui.until(|state| state.set_entries().len() == 40);
+    let lists = ui.bounds("sidebar-lists").unwrap();
+    let last = Shelved::Set(ui.read(|state| state.set_entries()[39].id));
+    let was_in_sight = lists.contains(&ui.bounds(set_row(last)).unwrap().center());
+
+    ui.carry(FIRST_SONG, "sidebar-Library");
+    ui.carry_to(point(lists.center().x, lists.bottom() - px(10.)));
+    ui.wait(Duration::from_secs(4));
+
+    assert!(!was_in_sight);
+    assert!(lists.contains(&ui.bounds(set_row(last)).unwrap().center()));
+}
+
+fn the_collapsed_sidebar_names_the_set_a_song_is_over() {
+    let (mut ui, _, _) = ui_with_folders("song-collapsed");
+    let set = my_set(&mut ui);
+    ui.act(LibraryState::collapse_or_expand_sidebar);
+
+    ui.carry(FIRST_SONG, set_row(set));
+    let while_over = ui.bounds("song-is-over");
+    ui.let_go();
+
+    assert!(while_over.is_some());
+    assert_eq!(ui.bounds("song-is-over"), None);
+}
+
 macro_rules! run {
     ($($case:ident),* $(,)?) => {
         $(
@@ -320,6 +454,14 @@ fn main() {
         a_folder_dragged_onto_the_open_folders_title_moves_up_one,
         shift_f10_on_a_set_moves_it_to_the_folder_chosen,
         duplicate_in_a_sets_menu_opens_its_copy,
+        a_song_dropped_on_a_set_joins_it_and_library_stays_open,
+        a_song_dropped_on_a_personal_tag_is_answered_yes,
+        a_song_can_be_dropped_on_a_set_found_by_name,
+        a_song_dropped_on_library_a_folder_or_a_heading_changes_nothing,
+        a_song_held_over_a_closed_folder_expands_it_and_drops_on_a_set_inside,
+        a_song_carried_across_a_closed_folder_leaves_it_closed,
+        a_song_held_near_the_bottom_scrolls_to_the_last_set,
+        the_collapsed_sidebar_names_the_set_a_song_is_over,
     ];
 }
 

@@ -1,6 +1,6 @@
 //! Sets, folders and tags found by the words typed in the sidebar.
 
-use curria::closest_names;
+use curria::{SongTarget, closest_names};
 
 use super::Area;
 use super::contents::{Contents, Shelved};
@@ -26,6 +26,16 @@ pub struct FoundNames {
 pub enum SidebarChoice {
     Area(Area),
     Folder(curria::sets::FolderId),
+}
+
+impl SidebarChoice {
+    /// Where a song dropped on it goes.
+    pub fn song_target(&self) -> Option<SongTarget> {
+        match self {
+            Self::Area(area) => area.song_target(),
+            Self::Folder(_) => None,
+        }
+    }
 }
 
 impl From<Shelved> for SidebarChoice {

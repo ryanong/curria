@@ -23,6 +23,7 @@ use crate::ui::name_count::{
 };
 use crate::ui::narrow_song_row::NarrowSongRow;
 use crate::ui::song_columns::{Columns, ListKind, Place};
+use crate::ui::song_menu::selected_row_marker;
 use crate::ui::song_row::{ROW_HEIGHT, SongRow, cell, soft, two_lines};
 
 pub struct NameMatches {
@@ -184,7 +185,11 @@ impl NameMatches {
         }
         .render(cx)
         .cursor_pointer()
-        .when(selected, |row| row.bg(rgb(SELECTED)))
+        .when(selected, |row| {
+            row.relative()
+                .bg(rgb(SELECTED))
+                .child(selected_row_marker(id, &self.state))
+        })
         .on_click(move |_, _, cx: &mut App| {
             state.update(cx, |state, cx| {
                 state.select_song(id);

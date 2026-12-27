@@ -15,6 +15,7 @@ use crate::state::{LibraryState, SongOrder, TrackRow};
 use crate::ui::controls::outlined_button;
 use crate::ui::set_drag::{DragPreview, DraggedSong};
 use crate::ui::shape::{IntensityShape, Pick, Progress};
+use crate::ui::song_menu::opens_song_menu;
 
 pub const ROW_HEIGHT: f32 = 56.0;
 pub const SHAPE: f32 = 56.0;
@@ -41,7 +42,7 @@ impl NarrowSongRow<'_> {
             id: row.id,
             title: row.title.clone().into(),
         };
-        h_flex()
+        opens_song_menu(h_flex(), row.id, self.state)
             .id(("narrow-row", row.id.0 as u64))
             .flex_none()
             .w_full()
@@ -60,8 +61,8 @@ impl NarrowSongRow<'_> {
             .child(self.key(cx))
             .child(self.fit(cx))
             .child(self.set_button(cx))
-            .on_drag(dragged, |song, _, _, cx| {
-                cx.new(|_| DragPreview::of(song.title.clone()))
+            .on_drag(dragged, |song, grabbed_at, _, cx| {
+                cx.new(|_| DragPreview::beside_pointer(song.title.clone(), grabbed_at))
             })
     }
 

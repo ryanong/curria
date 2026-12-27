@@ -31,6 +31,8 @@ mod create_reanalysis_requests_table;
 mod create_set_folders;
 #[path = "202612260000_create_song_matching_tables.rs"]
 mod create_song_matching_tables;
+#[path = "202612271000_date_set_and_sound_tag_changes.rs"]
+mod date_set_and_sound_tag_changes;
 #[path = "202612252330_drop_watched_folders.rs"]
 mod drop_watched_folders;
 #[path = "202612261500_store_reviewed_sets_as_set.rs"]
@@ -81,6 +83,11 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 202612261500,
         name: "store_reviewed_sets_as_set",
         run: store_reviewed_sets_as_set::run,
+    },
+    Migration {
+        version: 202612271000,
+        name: "date_set_and_sound_tag_changes",
+        run: date_set_and_sound_tag_changes::run,
     },
 ];
 
@@ -426,6 +433,39 @@ mod tests {
         assert_eq!(sets.len(), 1);
         assert_eq!(sets[0].songs, [crate::catalog::TrackId(1)]);
         assert_eq!(sets[0].folder, None);
+    }
+
+    #[test]
+    fn sets_from_before_change_dates_were_changed_when_created() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(SQUASH_POINT).unwrap();
+        conn.execute_batch(
+            "INSERT INTO tracks (id, path) VALUES (1, '/song.m4a');
+             INSERT INTO sets (id, name, created_at) VALUES (7, 'Friday', '2026-12-20 10:00:00');
+             INSERT INTO sound_tag_switches (term, track_id, is_on) VALUES ('piano', 1, 1);",
+        )
+        .unwrap();
+        create_schema_migrations(&conn).unwrap();
+        for version in SQUASHED {
+            conn.execute(
+                "INSERT INTO schema_migrations (version) VALUES (?1)",
+                [version],
+            )
+            .unwrap();
+        }
+
+        run_migrations(&conn, SCHEMA, MIGRATIONS).unwrap();
+
+        let changed: String = conn
+            .query_row("SELECT updated_at FROM sets", [], |row| row.get(0))
+            .unwrap();
+        let switched: Option<String> = conn
+            .query_row("SELECT switched_at FROM sound_tag_switches", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(changed, "2026-12-20 10:00:00");
+        assert_eq!(switched, None);
     }
 
     #[test]

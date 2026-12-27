@@ -9,7 +9,7 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Bounds, Context, DragMoveEvent, Entity, FocusHandle,
     InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Pixels, Point, Render,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
+    SharedString, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window, div,
     prelude::FluentBuilder as _, px, rgb,
 };
 
@@ -23,6 +23,7 @@ use crate::ui::set_header::SetHeader;
 use crate::ui::set_picture::SetPicture;
 use crate::ui::set_size::{Measures, SET};
 use crate::ui::shape::{IntensityShape, Pick, Progress};
+use crate::ui::song_menu::{opens_song_menu, selected_row_marker};
 
 pub const SET_WIDTH: f32 = 380.0;
 const HANDLE: &str = "⋮⋮";
@@ -366,14 +367,18 @@ impl SetPanel {
                 (bpm, row.key.clone(), row.length())
             })
             .unwrap_or_default();
-        h_flex()
+        opens_song_menu(h_flex(), id, &self.state)
             .id(("set-song", id.0 as u64))
             .gap(px(m.gap))
             .h(px(m.row_height))
             .rounded(px(6.))
             .cursor_grab()
             .hover(|style| style.bg(rgb(SURFACE)))
-            .when(selected, |row| row.bg(rgb(SELECTED)))
+            .when(selected, |row| {
+                row.relative()
+                    .bg(rgb(SELECTED))
+                    .child(selected_row_marker(id, &self.state))
+            })
             .child(handle())
             .child(column(m.number, number.to_string()))
             .child(
@@ -428,8 +433,8 @@ impl SetPanel {
                 this.focus.focus(window, cx);
                 this.change(cx, |state| state.select_set_song(id));
             }))
-            .on_drag(dragged, |song, _, _, cx| {
-                cx.new(|_| DragPreview::of(song.title.clone()))
+            .on_drag(dragged, |song, grabbed_at, _, cx| {
+                cx.new(|_| DragPreview::beside_pointer(song.title.clone(), grabbed_at))
             })
             .on_drag_move::<DraggedSong>(cx.listener(
                 move |this, event: &DragMoveEvent<DraggedSong>, _, cx| {
@@ -443,6 +448,7 @@ impl SetPanel {
                     }
                 },
             ))
+            .test_support()
             .into_any_element()
     }
 

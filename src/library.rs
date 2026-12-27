@@ -4,8 +4,9 @@
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 
+use crate::add_song::AddSong;
 use crate::backups::LibraryFiles;
-use crate::browsing::{ListTracks, SongDetails};
+use crate::browsing::{ListTracks, SongDetails, UsedLatest};
 use crate::catalog::approve_changes::ApproveChanges;
 use crate::catalog::choose_home::ChooseHome;
 use crate::catalog::delete_tag::DeleteTag;
@@ -352,6 +353,11 @@ impl Library {
         Ok(())
     }
 
+    /// Adding a song to a set or tag, and taking that back.
+    pub fn add_song(&self) -> AddSong<'_> {
+        AddSong::new(&self.db)
+    }
+
     /// Queue the set as a new home playlist of its songs in order, to
     /// wait for approval. Sections are not sent: a home playlist is flat.
     pub fn send_set(&self, set: &Set) -> Result<ChangeId> {
@@ -390,6 +396,11 @@ impl Library {
 
     pub fn search(&self) -> SearchLibrary<'_> {
         SearchLibrary::new(&self.db)
+    }
+
+    /// Every tag and set, each kind with the one used latest first.
+    pub fn used_latest(&self) -> Result<UsedLatest> {
+        UsedLatest::read(&self.db)
     }
 
     pub fn list_tracks(&self) -> ListTracks<'_> {

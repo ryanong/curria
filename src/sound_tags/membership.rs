@@ -1,6 +1,6 @@
 //! Find a sound in the vocabulary, see its songs, and save it as a sound tag.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use anyhow::{Result, anyhow, bail};
 
@@ -31,6 +31,18 @@ pub struct SoundSong {
     pub switched: bool,
 }
 
+impl SoundSong {
+    /// Switched by hand before curria has heard the song.
+    fn unheard(track_id: TrackId, is_on: bool) -> Self {
+        Self {
+            track_id,
+            likeness: 0.0,
+            has_sound: is_on,
+            switched: true,
+        }
+    }
+}
+
 /// A saved sound tag beside one song: how alike they are, and whether the
 /// song has it.
 #[derive(Debug, Clone, PartialEq)]
@@ -52,6 +64,15 @@ impl MembershipChange {
     pub fn is_empty(&self) -> bool {
         self.joined.is_empty() && self.left.is_empty()
     }
+}
+
+/// A sound tag switched on for a song that lacked it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct GivenSound {
+    pub change: MembershipChange,
+    /// How the song was switched before, or `None` when it followed its
+    /// likeness.
+    pub switch_before: Option<bool>,
 }
 
 pub struct SoundTags<'a> {
@@ -132,10 +153,10 @@ impl<'a> SoundTags<'a> {
     }
 
     /// Every saved sound tag with the song's likeness to it, most alike
-    /// first. None for a song not heard yet.
+    /// first. A song not heard yet has only those switched by hand for it.
     pub fn of_song(&self, track_id: TrackId) -> Result<Vec<SongSound>> {
         let Some(song) = EmbeddingRepository::new(self.db.conn()).mean_embedding(track_id)? else {
-            return Ok(Vec::new());
+            return self.switched_for_unheard(track_id);
         };
         let mut sounds = self
             .saved()?
@@ -143,6 +164,20 @@ impl<'a> SoundTags<'a> {
             .map(|text| self.song_sound(self.term(text)?, track_id, &song))
             .collect::<Result<Vec<_>>>()?;
         sounds.sort_by(|a, b| b.likeness.total_cmp(&a.likeness));
+        Ok(sounds)
+    }
+
+    fn switched_for_unheard(&self, track_id: TrackId) -> Result<Vec<SongSound>> {
+        let mut sounds = Vec::new();
+        for term in self.saved()? {
+            if let Some(has_sound) = self.switch_of(&term, track_id)? {
+                sounds.push(SongSound {
+                    term,
+                    likeness: 0.0,
+                    has_sound,
+                });
+            }
+        }
         Ok(sounds)
     }
 
@@ -210,6 +245,50 @@ impl<'a> SoundTags<'a> {
         Ok(change)
     }
 
+    /// Switch a saved sound tag on for a song. `None`, changing nothing, when
+    /// the song has the sound already.
+    pub fn give(&self, term: &str, track_id: TrackId) -> Result<Option<GivenSound>> {
+        let term = self.saved_term(term)?;
+        if self.members(&term)?.contains(&track_id) {
+            return Ok(None);
+        }
+        let switch_before = self.switch_of(&term, track_id)?;
+        let change = self.switch(&term, track_id, true)?;
+        Ok(Some(GivenSound {
+            change,
+            switch_before,
+        }))
+    }
+
+    /// Put a song's switch back as it was before [`Self::give`]. `None`,
+    /// changing nothing, when the song is no longer switched on.
+    pub fn take_back(
+        &self,
+        term: &str,
+        track_id: TrackId,
+        switch_before: Option<bool>,
+    ) -> Result<Option<MembershipChange>> {
+        let Some(term) = self.saved_named(term)? else {
+            return Ok(None);
+        };
+        if self.switch_of(&term, track_id)? != Some(true) {
+            return Ok(None);
+        }
+        let tx = self.db.write_transaction()?;
+        let repository = SoundTagRepository::new(&tx);
+        match switch_before {
+            Some(is_on) => repository.switch(&term, track_id, is_on)?,
+            None => repository.remove_switch(&term, track_id)?,
+        }
+        let change = self.record_members(&repository, &term)?;
+        tx.commit()?;
+        Ok(Some(change))
+    }
+
+    fn switch_of(&self, term: &str, track_id: TrackId) -> Result<Option<bool>> {
+        Ok(self.repository().switches(term)?.get(&track_id).copied())
+    }
+
     /// Bring every saved sound tag's recorded members up to date, after new
     /// songs are heard or thresholds change, and say what moved.
     pub fn refresh(&self) -> Result<Vec<MembershipChange>> {
@@ -257,6 +336,7 @@ impl<'a> SoundTags<'a> {
             })
             .filter(|song| song.has_sound || song.switched)
             .collect();
+        songs.extend(self.switched_unheard(&switches, means)?);
         songs.sort_by(|a, b| {
             b.likeness
                 .total_cmp(&a.likeness)
@@ -265,13 +345,38 @@ impl<'a> SoundTags<'a> {
         Ok(songs)
     }
 
-    /// Mean embeddings of the songs in the library.
-    fn library_means(&self) -> Result<Vec<(TrackId, Vec<f32>)>> {
-        let present: HashSet<TrackId> = CatalogRepository::new(self.db.conn())
+    /// Songs switched on or off before curria has heard them, so with no
+    /// likeness.
+    fn switched_unheard(
+        &self,
+        switches: &HashMap<TrackId, bool>,
+        means: &[(TrackId, Vec<f32>)],
+    ) -> Result<Vec<SoundSong>> {
+        let heard: HashSet<TrackId> = means.iter().map(|(track_id, _)| *track_id).collect();
+        let mut unheard = switches.clone();
+        unheard.retain(|track_id, _| !heard.contains(track_id));
+        if unheard.is_empty() {
+            return Ok(Vec::new());
+        }
+        let present = self.songs_in_library()?;
+        unheard.retain(|track_id, _| present.contains(track_id));
+        Ok(unheard
+            .into_iter()
+            .map(|(track_id, is_on)| SoundSong::unheard(track_id, is_on))
+            .collect())
+    }
+
+    fn songs_in_library(&self) -> Result<HashSet<TrackId>> {
+        Ok(CatalogRepository::new(self.db.conn())
             .tracks()?
             .iter()
             .map(|track| track.id())
-            .collect();
+            .collect())
+    }
+
+    /// Mean embeddings of the songs in the library.
+    fn library_means(&self) -> Result<Vec<(TrackId, Vec<f32>)>> {
+        let present = self.songs_in_library()?;
         Ok(EmbeddingRepository::new(self.db.conn())
             .all_mean_embeddings()?
             .into_iter()

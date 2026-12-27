@@ -4,6 +4,7 @@
 //! each returning a report rather than printing. The context modules hold
 //! the domain types those reports carry. The desktop app is the main client.
 
+pub mod add_song;
 pub mod backups;
 pub mod browsing;
 pub mod catalog;
@@ -28,7 +29,8 @@ pub use infra::config::Config;
 pub use infra::paths::Paths;
 pub use infra::progress::{NoProgress, Progress};
 
-pub use browsing::{ListTracks, ListedTrack, SongDetails, TrackOrder};
+pub use add_song::{AddSong, AddedSong, AddedTo, SongTarget};
+pub use browsing::{ListTracks, ListedTrack, SongDetails, TrackOrder, UsedLatest};
 pub use catalog::approve_changes::{ApprovalReport, ApproveChanges, WrittenChange};
 pub use catalog::choose_home::{ChooseHome, ChooseHomeReport};
 pub use catalog::home::{
@@ -69,7 +71,9 @@ pub use modeling::update_model::{UpdateModel, UpdateReport};
 pub use search::names::{FoldedName, NameHit, NameSearch, NameSubject, closest_names};
 pub use search::query::{ParsedQuery, Unwanted};
 pub use search::search_library::{SearchHit, SearchLibrary, SearchOutcome, SearchReport};
-pub use sound_tags::membership::{MembershipChange, SongSound, SoundSong, SoundTags, TermSummary};
+pub use sound_tags::membership::{
+    GivenSound, MembershipChange, SongSound, SoundSong, SoundTags, TermSummary,
+};
 pub use updating::library_standing::{LibraryStanding, ReviewStanding};
 pub use updating::listen_to_songs::{ListenReport, Listener};
 pub use updating::update_library::{

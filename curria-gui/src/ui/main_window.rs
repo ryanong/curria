@@ -1,8 +1,6 @@
 mod actions;
 
 use gpui_kit::base::{h_flex, v_flex};
-use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, FocusHandle, Focusable,
     InteractiveElement as _, IntoElement, ParentElement as _, Render, Styled as _, Subscription,
@@ -10,10 +8,11 @@ use gpui_kit::{
 };
 
 use crate::look::{self, BACKGROUND, PAGE_MARGIN, TEXT};
-use crate::state::{Area, LibraryState, Notice};
+use crate::state::{Area, LibraryState};
 use crate::ui::import_review_screen::ImportReviewScreen;
 use crate::ui::job_bar::JobBar;
 use crate::ui::library_screen::LibraryScreen;
+use crate::ui::messages;
 use crate::ui::models_screen::ModelsScreen;
 use crate::ui::new_songs_list::NewSongsList;
 use crate::ui::new_songs_screen::NewSongsScreen;
@@ -23,6 +22,7 @@ use crate::ui::settings_screen::SettingsScreen;
 use crate::ui::shortcuts::MAIN_WINDOW;
 use crate::ui::sidebar::{self, Sidebar};
 use crate::ui::song_details::{self, SongDetailsView};
+use crate::ui::song_menu::{self, SongMenu};
 use crate::ui::sounds_screen::SoundsScreen;
 use crate::ui::sources_screen::SourcesScreen;
 use crate::ui::tag_songs::TagSongs;
@@ -52,6 +52,7 @@ pub struct MainWindow {
     models: Entity<ModelsScreen>,
     import_review: Entity<ImportReviewScreen>,
     player: Entity<PlayerBar>,
+    song_menu: Entity<SongMenu>,
     focus: FocusHandle,
     _subscriptions: Vec<Subscription>,
 }
@@ -98,6 +99,7 @@ impl MainWindow {
             sounds,
             import_review,
             player: cx.new(|cx| PlayerBar::new(state.clone(), window, cx)),
+            song_menu: cx.new(|cx| SongMenu::new(state.clone(), focus.clone(), window, cx)),
             state,
             focus,
             _subscriptions: subscriptions,
@@ -112,7 +114,7 @@ impl MainWindow {
     ) {
         let notices = state.update(cx, |state, _| state.take_notices());
         for notice in notices {
-            window.push_notification(notification(notice), cx);
+            messages::show(notice, &state, window, cx);
         }
         if state.read(cx).navigation().current() == &Area::ImportReview {
             self.import_review
@@ -120,7 +122,7 @@ impl MainWindow {
         } else if state.read(cx).is_reviewing() && state.read(cx).selected_song().is_some() {
             self.new_songs
                 .update(cx, |new_songs, cx| new_songs.take_keys(window, cx));
-        } else if !self.focus.contains_focused(window, cx) {
+        } else if !self.focus.contains_focused(window, cx) && !self.song_menu.read(cx).is_open() {
             // A screen that held the keys has gone; the app-wide keys need focus here.
             self.focus.focus(window, cx);
         }
@@ -241,15 +243,9 @@ impl MainWindow {
     }
 }
 
-fn notification(notice: Notice) -> Notification {
-    match notice {
-        Notice::Info(message) => Notification::info(message),
-        Notice::Error(message) => Notification::error(message),
-    }
-}
-
 impl Render for MainWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        song_menu::forget_selected_row(cx);
         let frame = v_flex().track_focus(&self.focus).key_context(MAIN_WINDOW);
         self.answer_actions(frame, cx)
             .size_full()
@@ -264,6 +260,7 @@ impl Render for MainWindow {
             )
             .capture_key_down(cx.listener(|this, _, _, cx| this.state.read(cx).user_is_active()))
             .child(self.render_areas(window, cx))
+            .child(self.song_menu.clone())
     }
 }
 

@@ -46,8 +46,10 @@ impl<'a> SetRepository<'a> {
     pub fn create(&self, name: &str) -> Result<Set> {
         let mut set = Set::new(SetId(0), "untitled");
         set.rename(name)?;
-        self.conn
-            .execute("INSERT INTO sets (name) VALUES (?1)", params![set.name])?;
+        self.conn.execute(
+            "INSERT INTO sets (name, updated_at) VALUES (?1, datetime('now'))",
+            params![set.name],
+        )?;
         set.id = SetId(self.conn.last_insert_rowid());
         self.write_sections(&set)?;
         Ok(set)
@@ -56,7 +58,7 @@ impl<'a> SetRepository<'a> {
     /// Replace the stored set with this one. Call inside a transaction.
     pub fn replace(&self, set: &Set) -> Result<()> {
         let updated = self.conn.execute(
-            "UPDATE sets SET name = ?2 WHERE id = ?1",
+            "UPDATE sets SET name = ?2, updated_at = datetime('now') WHERE id = ?1",
             params![set.id.0, set.name],
         )?;
         if updated == 0 {
@@ -97,6 +99,15 @@ impl<'a> SetRepository<'a> {
             entry.songs = self.song_ids(entry.id)?;
         }
         Ok(entries)
+    }
+
+    /// Every set, the one saved latest first.
+    pub fn changed_latest_first(&self) -> Result<Vec<SetId>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id FROM sets ORDER BY updated_at DESC, id DESC")?;
+        let rows = stmt.query_map([], |row| Ok(SetId(row.get(0)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     fn song_ids(&self, id: SetId) -> Result<Vec<TrackId>> {
@@ -144,6 +155,18 @@ impl<'a> SetRepository<'a> {
             return Err(anyhow!("Set '{name}' has no section"));
         }
         Ok(Set::with_sections(id, &name, sections))
+    }
+
+    pub fn is_stored(&self, id: SetId) -> Result<bool> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT 1 FROM sets WHERE id = ?1",
+                params![id.0],
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_some())
     }
 
     pub fn delete(&self, id: SetId) -> Result<()> {

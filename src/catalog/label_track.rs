@@ -28,11 +28,15 @@ impl<'a> LabelTrack<'a> {
     pub fn run(&self, path: &str, label: &str, fit: Option<u8>) -> Result<LabelOutcome> {
         let fit = fit.map(Fit::new).transpose()?.unwrap_or(Fit::ASSIGNED);
         let catalog = CatalogRepository::new(self.db.conn());
-        let labels = LabelRepository::new(self.db.conn());
         let track_id = catalog
             .track_id_at(path)?
             .ok_or_else(|| anyhow!("No track in the library at '{path}'"))?;
+        self.label(track_id, label, fit)
+    }
 
+    /// Label a track the caller already knows.
+    pub fn label(&self, track_id: TrackId, label: &str, fit: Fit) -> Result<LabelOutcome> {
+        let labels = LabelRepository::new(self.db.conn());
         let has_row = labels.labels_for(track_id)?.iter().any(|l| l.name == label);
         if has_row {
             labels.rate(track_id, label, fit)?;

@@ -153,6 +153,17 @@ impl LibraryState {
         self.navigation.selected()
     }
 
+    /// The selected song that Copy and the song menu act on. New songs has
+    /// none, as its answers wait to be confirmed.
+    pub fn song_in_hand(&self) -> Option<TrackId> {
+        match self.navigation.current() {
+            Area::Set(_) => self.navigation.selected().or(self.set.selected()),
+            Area::NewSongs => None,
+            area if area.lists_songs() => self.navigation.selected(),
+            _ => None,
+        }
+    }
+
     pub fn selected_song(&self) -> Option<&ListedTrack> {
         self.tracks.find(self.selected_id()?)
     }
@@ -218,8 +229,8 @@ impl LibraryState {
         let song = self.selected_id();
         self.open_area(Area::Set(set));
         if let Some(song) = song {
-            self.navigation.select(song);
             self.select_set_song(song);
+            self.navigation.select(song);
         }
     }
 }

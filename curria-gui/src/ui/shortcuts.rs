@@ -78,6 +78,8 @@ fn bindings() -> Vec<KeyBinding> {
         KeyBinding::new("cmd-n", NewSet, Some(MAIN_WINDOW)),
         KeyBinding::new("shift-cmd-n", NewTag, Some(MAIN_WINDOW)),
         KeyBinding::new("cmd-r", UpdateLibrary, Some(MAIN_WINDOW)),
+        KeyBinding::new("cmd-c", Copy, Some(NOT_TYPING)),
+        KeyBinding::new("cmd-v", Paste, Some(NOT_TYPING)),
         KeyBinding::new("up", SelectPrevious, Some(IN_A_LIST)),
         KeyBinding::new("down", SelectNext, Some(IN_A_LIST)),
         KeyBinding::new("enter", PlaySelected, Some(IN_A_LIST)),

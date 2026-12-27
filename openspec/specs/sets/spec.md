@@ -21,7 +21,7 @@ A set MUST hold its songs in one or more sections that the user can add, name, r
 - **THEN** its songs are still in the set, in the same order
 
 ### Requirement: Arrange by dragging
-The user MUST be able to drag a song from the library to any place in the set, drag a song to another place or section, and drag a section to another place. Where it will land MUST be shown while dragging. Everything dragging does MUST also be possible from the keyboard. A song MUST appear at most once in a set.
+The user MUST be able to drag a song from the library to any place in the open set or onto any set in the sidebar, drag a song to another place or section, and drag a section to another place. Where it will land MUST be shown while dragging. Everything dragging does MUST also be possible from the keyboard. A song MUST appear at most once in a set.
 
 #### Scenario: From the library
 - **WHEN** the user drags a library song between the second and third songs of a section
@@ -32,8 +32,12 @@ The user MUST be able to drag a song from the library to any place in the set, d
 - **THEN** the song moves to the new place, and is not added twice
 
 #### Scenario: Dropped elsewhere
-- **WHEN** the user lets go of a song outside the set
-- **THEN** the set is unchanged
+- **WHEN** the user lets go of a song outside the set, and not on another set or a tag in the sidebar
+- **THEN** no set is changed
+
+#### Scenario: Onto its own entry
+- **WHEN** the user drags a song of the open set onto that set in the sidebar
+- **THEN** the song keeps its place, and the app says it is already there
 
 ### Requirement: See the whole set
 The set MUST be shown as one picture of its songs in order, each as wide as it is long, with the height and colour of its intensity, and with its tag marked beneath it. The number of songs and the total length MUST be shown. Selecting a song in the picture MUST select it in the list.

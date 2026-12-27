@@ -1,4 +1,4 @@
-use curria::{ModelError, TrainingError};
+use curria::{AddedSong, ModelError, TrainingError};
 
 use super::songs;
 
@@ -7,6 +7,11 @@ use super::songs;
 pub enum Notice {
     Info(String),
     Error(String),
+    /// A song was added, and can be taken back.
+    Added {
+        message: String,
+        added: AddedSong,
+    },
 }
 
 /// What went wrong, in the app's words. Errors a user can act on get a

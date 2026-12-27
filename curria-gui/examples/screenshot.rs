@@ -18,7 +18,11 @@
 //! middle of the set's second section's first song; `set`, which opens the
 //! open set; `analyzeagain` or `listenagain`, which open that
 //! confirmation in Settings; `updating`, which shows a made-up update
-//! partway through listening, with its time left.
+//! partway through listening, with its time left; `added`, which adds the
+//! first song shown to the latest set, for the message about it; `menu=N`,
+//! which opens the selected song's menu at its Nth entry, so with `select`,
+//! `menu=2`, `menu=3` and `menu=4` show the side menus; `carry`, which holds
+//! the first song shown over the first set in the sidebar.
 //!
 //! Opens LIBRARY.db, so run it on a copy: it may create a set.
 
@@ -28,7 +32,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context as _, Result};
 use curria::UpdateStep;
 use curria::sets::Direction;
-use curria::{Config, DownloadProgress, Library};
+use curria::{Config, DownloadProgress, Library, SongTarget};
 use curria_gui::state::{Area, Confirming, LibraryState, RunningJob, Scope};
 use curria_gui::ui::MainWindow;
 use curria_gui::workers::{
@@ -37,7 +41,9 @@ use curria_gui::workers::{
 };
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{
-    AppContext as _, Bounds, HeadlessAppContext, WindowBounds, WindowOptions, px, size,
+    AnyWindowHandle, App, AppContext as _, Bounds, HeadlessAppContext, MouseButton, MouseDownEvent,
+    MouseMoveEvent, Pixels, PlatformInput, Point, SharedString, Window, WindowBounds,
+    WindowOptions, point, px, size,
 };
 
 /// How long the workers get to answer before the picture is taken.
@@ -273,6 +279,42 @@ fn main() -> Result<()> {
             state.select_song(first.expect("no song"));
         });
     }
+    if has("added") {
+        // A set, as adding to a tag would write genres into the song files.
+        act(&mut cx, &|state| {
+            let song = state.shown_tracks()[0].track.id();
+            let set = state.set_entries().last().expect("no set").id;
+            state.add_song(song, SongTarget::Set(set));
+        });
+        // The message slides in, by the clock of the frames drawn.
+        cx.update_window(handle, |_, window, cx| window.render_frame(cx))?;
+        std::thread::sleep(Duration::from_secs(1));
+        cx.advance_clock(Duration::from_secs(1));
+        cx.run_until_parked();
+    }
+    if let Some(entry) = given("menu=") {
+        press(&mut cx, handle, "shift-f10")?;
+        settle(&mut cx);
+        for _ in 0..entry.parse::<usize>().context("menu=N takes a number")? {
+            press(&mut cx, handle, "down")?;
+        }
+        press(&mut cx, handle, "right")?;
+        settle(&mut cx);
+    }
+    if has("carry") {
+        let (song, set) = cx.read_entity(&state, |state, _| {
+            let song = state.shown_tracks()[0].track.id();
+            (song, state.set_entries()[0].id)
+        });
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            let from = window.find(("song", song.0 as u64)).bounds().center();
+            let set = SharedString::from(format!("sidebar-{:?}", Area::Set(set)));
+            let to = window.find(set).bounds().center();
+            carry(from, to, window, cx);
+        })?;
+        cx.run_until_parked();
+    }
     if has("point") {
         cx.update(|cx| {
             state.update(cx, |state, cx| {
@@ -288,6 +330,35 @@ fn main() -> Result<()> {
     cx.capture_screenshot(handle)?.save(&out)?;
     println!("wrote {}", out.display());
     Ok(())
+}
+
+fn press(cx: &mut HeadlessAppContext, window: AnyWindowHandle, key: &str) -> Result<()> {
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        window.press(key, cx);
+    })?;
+    cx.run_until_parked();
+    Ok(())
+}
+
+/// Pick up what is at `from` and hold it at `to`.
+fn carry(from: Point<Pixels>, to: Point<Pixels>, window: &mut Window, cx: &mut App) {
+    let pick_up = MouseDownEvent {
+        position: from,
+        button: MouseButton::Left,
+        click_count: 1,
+        ..Default::default()
+    };
+    window.dispatch_event(PlatformInput::MouseDown(pick_up), cx);
+    for position in [from + point(px(8.), px(8.)), to, to] {
+        let carried = MouseMoveEvent {
+            position,
+            pressed_button: Some(MouseButton::Left),
+            ..Default::default()
+        };
+        window.dispatch_event(PlatformInput::MouseMove(carried), cx);
+        window.render_frame(cx);
+    }
 }
 
 /// The output of a task already run to completion.

@@ -2,6 +2,8 @@
 //! and ask it to send commands; they never touch a `Library`. Nothing here
 //! depends on the toolkit.
 
+mod add_choices;
+mod adding_songs;
 mod answer_key;
 mod answers;
 mod apply_event;
@@ -69,6 +71,7 @@ use std::sync::Arc;
 
 use curria::{ListedTrack, TrackOrder};
 
+pub use add_choices::{AddChoice, AddTo};
 pub use answer_key::AnswerKey;
 pub use answers::{Answer, Undoable, tag_to_add};
 pub use approvals::{Approvals, ChangeRow, describe_change};
@@ -156,6 +159,7 @@ pub struct LibraryState {
     sync_is_wanted: bool,
     learning: Learning,
     set: SetPanel,
+    adding: add_choices::AddingFacts,
     song_panel: SongPanel,
     /// Where the sidebar's collapsed choice is kept; none in tests.
     sidebar_file: Option<std::path::PathBuf>,
@@ -205,6 +209,7 @@ impl LibraryState {
             running_job: None,
             sync_is_wanted: false,
             learning: Learning::default(),
+            adding: Default::default(),
             set: SetPanel::default(),
             song_panel: SongPanel::default(),
             sidebar_file: None,

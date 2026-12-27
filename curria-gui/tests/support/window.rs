@@ -10,8 +10,9 @@ use curria_gui::ui::shortcuts;
 use curria_gui::workers::Event;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{
-    AnyWindowHandle, AppContext as _, Bounds, ElementId, Entity, HeadlessAppContext, WindowBounds,
-    WindowOptions, point, px, size,
+    AnyWindowHandle, AppContext as _, Bounds, ClipboardItem, ElementId, Entity, HeadlessAppContext,
+    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, PlatformInput, Point,
+    WindowBounds, WindowOptions, point, px, size,
 };
 
 use super::{library_of, state_on};
@@ -130,6 +131,91 @@ impl Ui {
         self.cx.run_until_parked();
     }
 
+    /// Pick up what is at `from` and hold it over `to`, without letting go.
+    pub fn carry(&mut self, from: impl Into<ElementId>, to: impl Into<ElementId>) {
+        self.cx
+            .update_window(self.window, |_, window, cx| {
+                window.render_frame(cx);
+                let from = window.find(from).bounds().center();
+                let to = window.find(to).bounds().center();
+                let pick_up = PlatformInput::MouseDown(MouseDownEvent {
+                    position: from,
+                    button: MouseButton::Left,
+                    click_count: 1,
+                    ..Default::default()
+                });
+                window.dispatch_event(pick_up, cx);
+                // The first move picks it up; the next ones carry it.
+                for position in [from + point(px(8.), px(8.)), to, to] {
+                    window.dispatch_event(carried_to(position), cx);
+                    window.render_frame(cx);
+                }
+            })
+            .unwrap();
+        self.cx.run_until_parked();
+    }
+
+    /// Hold what is carried over a point, without letting go.
+    pub fn carry_to(&mut self, position: Point<Pixels>) {
+        self.cx
+            .update_window(self.window, |_, window, cx| {
+                window.dispatch_event(carried_to(position), cx);
+                window.render_frame(cx);
+            })
+            .unwrap();
+        self.cx.run_until_parked();
+    }
+
+    pub fn let_go(&mut self) {
+        self.cx
+            .update_window(self.window, |_, window, cx| {
+                window.render_frame(cx);
+                let let_go = PlatformInput::MouseUp(MouseUpEvent {
+                    position: window.mouse_position(),
+                    button: MouseButton::Left,
+                    click_count: 1,
+                    ..Default::default()
+                });
+                window.dispatch_event(let_go, cx);
+            })
+            .unwrap();
+        self.cx.run_until_parked();
+    }
+
+    /// Let the window's timers run on, a frame at a time.
+    pub fn wait(&mut self, time: Duration) {
+        const FRAME: Duration = Duration::from_millis(16);
+        for _ in 0..time.as_millis() / FRAME.as_millis() {
+            self.cx.advance_clock(FRAME);
+            self.cx.run_until_parked();
+            self.cx
+                .update_window(self.window, |_, window, cx| window.render_frame(cx))
+                .unwrap();
+        }
+    }
+
+    /// Where something is drawn, if it is.
+    pub fn bounds(&mut self, id: impl Into<ElementId>) -> Option<Bounds<Pixels>> {
+        self.cx
+            .update_window(self.window, |_, window, cx| {
+                window.render_frame(cx);
+                window.try_find(id).map(|found| found.bounds())
+            })
+            .unwrap()
+    }
+
+    pub fn clipboard_text(&mut self) -> Option<String> {
+        self.cx
+            .update(|cx| cx.read_from_clipboard())
+            .and_then(|item| item.text())
+    }
+
+    /// Copy text as another app would.
+    pub fn copy_elsewhere(&mut self, words: &str) {
+        let item = ClipboardItem::new_string(words.into());
+        self.cx.update(|cx| cx.write_to_clipboard(item));
+    }
+
     pub fn can(&mut self, action: &dyn gpui_kit::Action) -> bool {
         self.cx
             .update_window(self.window, |_, window, cx| {
@@ -179,6 +265,14 @@ impl Ui {
         self.cx
             .update(|cx| state.read(cx).navigation().current().clone())
     }
+}
+
+fn carried_to(position: Point<Pixels>) -> PlatformInput {
+    PlatformInput::MouseMove(MouseMoveEvent {
+        position,
+        pressed_button: Some(MouseButton::Left),
+        ..Default::default()
+    })
 }
 
 fn window_options() -> WindowOptions {

@@ -430,3 +430,101 @@ fn a_search_hit_lists_the_saved_sound_tags_it_has() {
     };
     assert_eq!(hits[0].sound_tags, ["tribal drums"]);
 }
+
+#[test]
+fn a_sound_given_and_taken_back_follows_the_songs_likeness_again() {
+    let library = Library::in_memory().unwrap();
+    let quiet = add_song(&library, "quiet", [0.1, 0.0, 0.995]);
+    let sound_tags = sound_tags(&library);
+    sound_tags.save("tribal drums").unwrap();
+    let given = sound_tags.give("tribal drums", quiet).unwrap().unwrap();
+
+    sound_tags
+        .take_back("tribal drums", quiet, given.switch_before)
+        .unwrap();
+
+    assert_eq!(given.change.joined, BTreeSet::from([quiet]));
+    assert!(sound_tags.members("tribal drums").unwrap().is_empty());
+    hear(&library, quiet, [1.0, 0.0, 0.0]);
+    assert_eq!(
+        sound_tags.members("tribal drums").unwrap(),
+        BTreeSet::from([quiet])
+    );
+}
+
+#[test]
+fn a_song_switched_off_is_off_again_when_a_given_sound_is_taken_back() {
+    let library = Library::in_memory().unwrap();
+    let waltz = add_song(&library, "Farewell Waltz", [1.0, 0.0, 0.0]);
+    let sound_tags = sound_tags(&library);
+    sound_tags.save("tribal drums").unwrap();
+    sound_tags.switch("tribal drums", waltz, false).unwrap();
+    let given = sound_tags.give("tribal drums", waltz).unwrap().unwrap();
+
+    sound_tags
+        .take_back("tribal drums", waltz, given.switch_before)
+        .unwrap();
+
+    assert!(sound_tags.members("tribal drums").unwrap().is_empty());
+}
+
+#[test]
+fn a_song_that_has_the_sound_is_not_given_it_again() {
+    let library = Library::in_memory().unwrap();
+    let drummed = add_song(&library, "drummed", [1.0, 0.0, 0.0]);
+    let sound_tags = sound_tags(&library);
+    sound_tags.save("tribal drums").unwrap();
+
+    let given = sound_tags.give("tribal drums", drummed).unwrap();
+
+    assert_eq!(given, None);
+    assert!(!sound_tags.songs("tribal drums").unwrap()[0].switched);
+}
+
+#[test]
+fn a_given_sound_switched_off_since_is_not_taken_back() {
+    let library = Library::in_memory().unwrap();
+    let drummed = add_song(&library, "quiet", [0.0, 0.0, 1.0]);
+    let sound_tags = sound_tags(&library);
+    sound_tags.save("tribal drums").unwrap();
+    sound_tags.give("tribal drums", drummed).unwrap();
+    sound_tags.switch("tribal drums", drummed, false).unwrap();
+
+    let change = sound_tags.take_back("tribal drums", drummed, None).unwrap();
+
+    assert_eq!(change, None);
+    assert!(sound_tags.songs("tribal drums").unwrap()[0].switched);
+}
+
+#[test]
+fn a_song_not_heard_yet_can_be_given_a_sound() {
+    let library = Library::in_memory().unwrap();
+    let new_song = add_unheard_song(&library, "new");
+    let sound_tags = sound_tags(&library);
+    sound_tags.save("tribal drums").unwrap();
+
+    sound_tags.give("tribal drums", new_song).unwrap();
+
+    assert_eq!(
+        sound_tags.members("tribal drums").unwrap(),
+        BTreeSet::from([new_song])
+    );
+    assert!(sound_tags.of_song(new_song).unwrap()[0].has_sound);
+}
+
+#[test]
+fn a_song_not_heard_yet_stays_listed_when_switched_off() {
+    let library = Library::in_memory().unwrap();
+    let new_song = add_unheard_song(&library, "new");
+    let sound_tags = sound_tags(&library);
+    sound_tags.save("tribal drums").unwrap();
+    sound_tags.give("tribal drums", new_song).unwrap();
+
+    sound_tags.switch("tribal drums", new_song, false).unwrap();
+
+    let songs = sound_tags.songs("tribal drums").unwrap();
+    assert_eq!(songs[0].track_id, new_song);
+    assert!(!songs[0].has_sound);
+    assert!(!sound_tags.of_song(new_song).unwrap()[0].has_sound);
+    assert!(sound_tags.members("tribal drums").unwrap().is_empty());
+}

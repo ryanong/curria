@@ -5,6 +5,7 @@
 
 use anyhow::{Result, bail};
 use std::cmp::Ordering;
+use std::collections::HashSet;
 
 use crate::catalog::TrackId;
 
@@ -105,6 +106,44 @@ impl Set {
             .songs
             .insert(target.index, song);
         Ok(())
+    }
+
+    /// Put `song` after the last one. Returns whether it did: a song the set
+    /// has already stays where it is.
+    pub fn add_at_end(&mut self, song: TrackId) -> bool {
+        if self.contains(song) {
+            return false;
+        }
+        let last = self.sections.last_mut().expect("a set has a section");
+        last.songs.push(song);
+        true
+    }
+
+    /// Take `song` out unless it was moved since the set was as in `earlier`.
+    /// Returns whether it was taken out.
+    pub fn remove_unless_moved(&mut self, song: TrackId, earlier: &Set) -> bool {
+        self.holds_as_in(earlier, song) && self.remove(song)
+    }
+
+    /// Whether `song` is in the same section and between the same songs, of
+    /// those both sets have. Its index may differ, as others come and go.
+    fn holds_as_in(&self, earlier: &Set, song: TrackId) -> bool {
+        let (Some(place), Some(place_before)) = (self.place_of(song), earlier.place_of(song))
+        else {
+            return false;
+        };
+        let section = &self.sections[place.section].name;
+        let section_before = &earlier.sections[place_before.section].name;
+        section == section_before
+            && self.shared_songs_ahead_of(song, earlier)
+                == earlier.shared_songs_ahead_of(song, self)
+    }
+
+    fn shared_songs_ahead_of(&self, song: TrackId, other: &Set) -> HashSet<TrackId> {
+        self.songs()
+            .take_while(|&ahead| ahead != song)
+            .filter(|&ahead| other.contains(ahead))
+            .collect()
     }
 
     /// Move `song` one place earlier or later, crossing into the next section
