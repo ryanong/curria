@@ -121,7 +121,11 @@ impl<'a> SetRepository<'a> {
     /// Every place the song has in a set, oldest set first.
     pub fn places_of(&self, song: TrackId) -> Result<Vec<SongPlace>> {
         let mut stmt = self.conn.prepare(
-            "SELECT sets.id, sets.name, set_sections.name, set_songs.position
+            "SELECT sets.id, sets.name, set_sections.name,
+                    (SELECT COUNT(*) FROM set_songs earlier
+                     WHERE earlier.set_id = set_songs.set_id
+                       AND earlier.section = set_songs.section
+                       AND earlier.position < set_songs.position)
              FROM set_songs
              JOIN sets ON sets.id = set_songs.set_id
              JOIN set_sections ON set_sections.set_id = set_songs.set_id

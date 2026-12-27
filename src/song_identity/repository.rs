@@ -7,6 +7,7 @@ use rusqlite::{Connection, params};
 use crate::catalog::TrackId;
 use crate::embedding::repository::EmbeddingRepository;
 use crate::features::fingerprint::Fingerprint;
+use crate::song_identity::carry_over_answers::carry_over_answers;
 use crate::song_identity::same_song::SongPrint;
 
 /// A track with everything the same-song test needs.
@@ -22,8 +23,8 @@ const HOME_COLUMNS: &str = "path, title, artist, album, genre, bpm, key, rating,
     color_label, play_count, duration_secs, file_hash, album_artist, composer, year,
     track_number, disc_number, home_track_id";
 
-/// What was measured from a track's audio file. Tags, sets and sound tags are
-/// not here: those stay with the hidden track.
+/// What was measured from a track's audio file. What the user gave a track is
+/// carried over apart, by [`carry_over_answers`].
 const MEASURED_TABLES: [&str; 6] = [
     "audio_features",
     "intensity_curves",
@@ -96,9 +97,10 @@ impl<'a> MatchRepository<'a> {
 
     /// The hidden track takes the new track's place in the home and is shown;
     /// the new track is deleted, once its measurements have replaced the
-    /// hidden one's.
+    /// hidden one's and its answers have joined them.
     pub fn merge(&self, hidden: TrackId, new: TrackId) -> Result<()> {
         self.replace_measurements(hidden, new)?;
+        carry_over_answers(self.conn, hidden, new)?;
         self.conn.execute_batch(
             "CREATE TEMP TABLE IF NOT EXISTS merging AS SELECT * FROM tracks WHERE 0",
         )?;

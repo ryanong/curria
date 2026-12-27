@@ -223,3 +223,151 @@ fn a_new_song_is_compared_only_once() {
 
     assert_eq!((report.matched, report.unclear.len()), (0, 1));
 }
+
+fn fit_of(library: &Library, track: TrackId, tag: &str) -> Option<Fit> {
+    library
+        .labels()
+        .labels_for(track)
+        .unwrap()
+        .into_iter()
+        .find(|label| label.name == tag)
+        .and_then(|label| label.fit)
+}
+
+#[test]
+fn a_matched_song_gains_the_tags_given_to_its_new_copy() {
+    let (library, hidden, new) = hidden_and_imported([0.999, 0.045]);
+    library
+        .labels()
+        .assign(new, "staccato", Fit::new(4).unwrap())
+        .unwrap();
+
+    library.match_songs().run().unwrap();
+
+    assert_eq!(
+        fit_of(&library, hidden, "staccato"),
+        Some(Fit::new(4).unwrap())
+    );
+}
+
+#[test]
+fn a_matched_song_keeps_its_own_rating_over_its_new_copys() {
+    let (library, hidden, new) = hidden_and_imported([0.999, 0.045]);
+    library
+        .labels()
+        .assign(new, "flowing", Fit::new(2).unwrap())
+        .unwrap();
+
+    library.match_songs().run().unwrap();
+
+    assert_eq!(
+        fit_of(&library, hidden, "flowing"),
+        Some(Fit::new(5).unwrap())
+    );
+}
+
+#[test]
+fn a_rating_of_the_new_copy_replaces_a_suggestion_on_the_matched_song() {
+    let (library, hidden, new) = hidden_and_imported([0.999, 0.045]);
+    library.labels().suggest(hidden, "staccato").unwrap();
+    library
+        .labels()
+        .assign(new, "staccato", Fit::new(4).unwrap())
+        .unwrap();
+
+    library.match_songs().run().unwrap();
+
+    assert_eq!(
+        fit_of(&library, hidden, "staccato"),
+        Some(Fit::new(4).unwrap())
+    );
+}
+
+#[test]
+fn a_rating_that_came_with_the_new_copy_can_be_undone() {
+    let (library, hidden, new) = hidden_and_imported([0.999, 0.045]);
+    library
+        .labels()
+        .assign(new, "staccato", Fit::new(2).unwrap())
+        .unwrap();
+    library
+        .labels()
+        .rate(new, "staccato", Fit::new(4).unwrap())
+        .unwrap();
+    library.match_songs().run().unwrap();
+
+    library.labels().undo_rating(hidden, "staccato").unwrap();
+
+    assert_eq!(
+        fit_of(&library, hidden, "staccato"),
+        Some(Fit::new(2).unwrap())
+    );
+}
+
+#[test]
+fn a_matched_song_takes_its_new_copys_place_in_a_set() {
+    let (library, hidden, new) = hidden_and_imported([0.999, 0.045]);
+    let mut set = library.sets().create("Sunday").unwrap();
+    set.place(new, Place::new(0, 0)).unwrap();
+    library.sets().replace(&set).unwrap();
+
+    library.match_songs().run().unwrap();
+
+    let songs: Vec<_> = library.sets().open(set.id).unwrap().songs().collect();
+    assert_eq!(songs, vec![hidden]);
+}
+
+#[test]
+fn a_set_holding_both_copies_keeps_the_matched_songs_place() {
+    let (library, hidden, new) = hidden_and_imported([0.999, 0.045]);
+    let mut set = library.sets().create("Sunday").unwrap();
+    set.place(new, Place::new(0, 0)).unwrap();
+    set.place(hidden, Place::new(0, 1)).unwrap();
+    library.sets().replace(&set).unwrap();
+
+    library.match_songs().run().unwrap();
+
+    let places = library.sets().places_of(hidden).unwrap();
+    let sunday = places.iter().find(|place| place.set == set.id).unwrap();
+    assert_eq!(sunday.place, 1);
+}
+
+#[test]
+fn a_matched_song_takes_the_sound_tag_switches_of_its_new_copy() {
+    let (library, hidden, new) = hidden_and_imported([0.999, 0.045]);
+    let conn = library.db().conn();
+    conn.execute(
+        "INSERT INTO sound_tag_switches (term, track_id, is_on) VALUES ('drums', ?1, 1)",
+        [new],
+    )
+    .unwrap();
+
+    library.match_songs().run().unwrap();
+
+    let is_on: bool = conn
+        .query_row(
+            "SELECT is_on FROM sound_tag_switches WHERE term = 'drums' AND track_id = ?1",
+            [hidden],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(is_on);
+}
+
+#[test]
+fn a_song_hidden_before_the_listening_version_went_up_is_still_matched() {
+    let (library, hidden, _new) = hidden_and_imported([0.999, 0.045]);
+    library
+        .db()
+        .conn()
+        .execute(
+            "UPDATE track_embeddings SET analyzer_version = ?1 WHERE track_id = ?2",
+            rusqlite::params![VERSION - 1, hidden],
+        )
+        .unwrap();
+    library.clean_hidden_results().run().unwrap();
+
+    let report = library.match_songs().run().unwrap();
+
+    assert_eq!(report.matched, 1);
+}

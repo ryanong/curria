@@ -1,6 +1,8 @@
 //! Hidden songs keep their results only while those are current: once a
-//! version goes up, their old results are deleted. Tags, set places, sound
-//! tags and fingerprints stay, so a song that comes back can still be matched.
+//! version goes up, their old results are deleted. Tags, set places and sound
+//! tags stay. So do fingerprints and mean CLAP embeddings, whatever their
+//! version: a song that comes back is matched by them, and nobody can listen to
+//! a hidden song again.
 
 use anyhow::Result;
 
@@ -8,12 +10,11 @@ use crate::infra::db::Db;
 use crate::{embedding, features};
 
 /// Each result table, its version column and the current version.
-fn stale_results() -> [(&'static str, &'static str, i64); 5] {
+fn stale_results() -> [(&'static str, &'static str, i64); 4] {
     [
         ("audio_features", "analyzer_version", features::VERSION),
         ("intensity_curves", "version", features::INTENSITY_VERSION),
         ("embeddings", "analyzer_version", embedding::VERSION),
-        ("track_embeddings", "analyzer_version", embedding::VERSION),
         (
             "muq_track_embeddings",
             "muq_version",
