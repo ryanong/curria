@@ -39,6 +39,10 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 objc2-media-player = { version = "0.3", default-features = false, features = ["std", "block2", "MPMediaItem", "MPNowPlayingInfoCenter", "MPRemoteCommand", "MPRemoteCommandCenter", "MPRemoteCommandEvent"] }
 
 [[test]]
+name = "artist_views"
+harness = false
+
+[[test]]
 name = "keyboard_layouts"
 harness = false
 

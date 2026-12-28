@@ -9,15 +9,15 @@ use curria::search::{RankMode, SearchFilters};
 use curria::sets::{Set, SetEntry, SetFolder};
 use curria::{Library, SearchOutcome, SearchReport, TermSummary, UsedLatest};
 
-use super::{Answerer, FolderChange, SoundChange, reply};
+use super::{Answerer, FolderChange, SearchReach, SoundChange, reply};
 use crate::state::{ImportDecisions, SettingsFacts, SongName};
 use crate::workers::events::{Event, RequestId};
 
 /// What the set made for a user who has none is called.
 const FIRST_SET: &str = "My set";
 
-/// How many hits a search returns.
-const SEARCH_LIMIT: usize = 50;
+/// How many hits a search for the closest songs returns.
+const CLOSEST_LIMIT: usize = 50;
 
 /// The user's tags and sets, latest first, and the sound tags `song` has.
 pub(super) fn where_to_add(library: &Library, song: TrackId) -> Result<(UsedLatest, Vec<String>)> {
@@ -94,7 +94,7 @@ impl Answerer {
     /// `None` when no song can be searched yet. Copies of one song are listed
     /// once, as the closest copy.
     pub(super) fn closest_songs(&mut self, description: &str) -> Result<Option<Vec<TrackId>>> {
-        let report = self.search(description, None)?;
+        let report = self.search(description, None, SearchReach::Closest)?;
         let SearchOutcome::Ranked(hits) = report.outcome else {
             return Ok(None);
         };
@@ -108,7 +108,16 @@ impl Answerer {
         ))
     }
 
-    pub(super) fn search(&mut self, query: &str, label: Option<String>) -> Result<SearchReport> {
+    pub(super) fn search(
+        &mut self,
+        query: &str,
+        label: Option<String>,
+        reach: SearchReach,
+    ) -> Result<SearchReport> {
+        let limit = match reach {
+            SearchReach::Closest => CLOSEST_LIMIT,
+            SearchReach::EverySong => usize::MAX,
+        };
         let filters = SearchFilters {
             label,
             ..SearchFilters::default()
@@ -117,7 +126,7 @@ impl Answerer {
         self.library.search().run_with_encoder(
             text_encoder,
             query,
-            SEARCH_LIMIT,
+            limit,
             &filters,
             RankMode::MeanPool,
         )

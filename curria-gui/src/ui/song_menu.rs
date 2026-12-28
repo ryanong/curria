@@ -1,4 +1,5 @@
-//! The menu on a song: copy it, or add it to a tag or set. The main window
+//! The menu on a song: copy it, go to its artist or album, or add it to a tag
+//! or set. The main window
 //! draws the one menu for every list, so all rows need do is ask for it.
 
 use std::rc::Rc;
@@ -12,7 +13,7 @@ use gpui_kit::{
     px,
 };
 
-use crate::state::{AddChoice, AddTo, Answer, LibraryState};
+use crate::state::{AddChoice, AddTo, Answer, LibraryState, Narrowing};
 use crate::ui::search_menu::{Choice, Choices, FindChoices, search_menu};
 use crate::ui::song_clipboard;
 
@@ -162,11 +163,20 @@ impl SongMenu {
         let sounds = self.side_menu(song, AddTo::SoundTag, window, cx);
         let sets = self.side_menu(song, AddTo::Set, window, cx);
         let state = self.state.clone();
+        let (artist, album) = {
+            let state = state.read(cx);
+            (state.artist_of(song), state.album_of(song))
+        };
+        let to_artist = go_to_item("Go to artist", artist, song, state.clone());
+        let to_album = go_to_item("Go to album", album, song, state.clone());
         PopupMenu::build(window, cx, |menu, _, _| {
             menu.item(
                 PopupMenuItem::new("Copy")
                     .on_click(move |_, _, cx| song_clipboard::copy(song, &state, cx)),
             )
+            .separator()
+            .item(to_artist)
+            .item(to_album)
             .separator()
             .item(PopupMenuItem::submenu("Add personal tag", tags))
             .item(PopupMenuItem::submenu("Add sound tag", sounds))
@@ -213,6 +223,25 @@ impl Render for SongMenu {
 /// Forget where the selected song was, before the rows are drawn again.
 pub fn forget_selected_row(cx: &mut App) {
     cx.set_global(SelectedRow(None));
+}
+
+/// Disabled when the song does not say where that is.
+fn go_to_item(
+    words: &'static str,
+    narrowing: Option<Narrowing>,
+    song: TrackId,
+    state: Entity<LibraryState>,
+) -> PopupMenuItem {
+    let item = PopupMenuItem::new(words);
+    let Some(narrowing) = narrowing else {
+        return item.disabled(true);
+    };
+    item.on_click(move |_, _, cx| {
+        state.update(cx, |state, cx| {
+            state.go_to(narrowing.clone(), song);
+            cx.notify();
+        })
+    })
 }
 
 fn hint(to: AddTo) -> &'static str {

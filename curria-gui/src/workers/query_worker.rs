@@ -18,7 +18,7 @@ use lookups::{
     tags_and_ignored_genres, where_to_add,
 };
 
-pub use commands::{ChosenHome, FolderChange, QueryCommand, SoundChange};
+pub use commands::{ChosenHome, FolderChange, QueryCommand, SearchReach, SoundChange};
 
 /// Runs browsing, search and labelling on a thread that owns its own
 /// library, answering each command with one event.
@@ -101,7 +101,8 @@ impl Answerer {
                 request,
                 query,
                 label,
-            } => reply(request, self.search(&query, label), |report| {
+                reach,
+            } => reply(request, self.search(&query, label, reach), |report| {
                 Event::SearchResults { request, report }
             }),
             QueryCommand::FindClosest {

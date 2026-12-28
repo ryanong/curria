@@ -34,6 +34,18 @@ pub fn listed(id: i64, labels: &[&str]) -> ListedTrack {
     }
 }
 
+/// `track` by `artist`.
+pub fn by(mut track: ListedTrack, artist: &str) -> ListedTrack {
+    track.track.tags.artist = Some(artist.to_string());
+    track
+}
+
+/// `track` from the album `title`.
+pub fn on_album(mut track: ListedTrack, title: &str) -> ListedTrack {
+    track.track.tags.album = Some(title.to_string());
+    track
+}
+
 /// `track` with a rated row for `label`.
 pub fn with_fit(mut track: ListedTrack, label: &str, fit: u8) -> ListedTrack {
     track.labels.push(Label {

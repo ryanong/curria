@@ -22,6 +22,8 @@ pub struct Toolbar {
     search_input: Entity<InputState>,
     /// The search box shows the hint for beside a set.
     hinting_set: bool,
+    /// There was a search when the state last changed.
+    was_searching: bool,
     filters_open: bool,
     /// Too narrow for the switch inside the box: it goes under it.
     narrow: bool,
@@ -34,12 +36,13 @@ impl Toolbar {
             cx.new(|cx| InputState::new(window, cx).placeholder("A name, or how it sounds"));
         let subscriptions = vec![
             cx.subscribe(&search_input, Self::on_search_input),
-            cx.observe(&state, |_, _, cx| cx.notify()),
+            cx.observe_in(&state, window, Self::on_state_change),
         ];
         Self {
             state,
             search_input,
             hinting_set: false,
+            was_searching: false,
             filters_open: false,
             narrow: false,
             _subscriptions: subscriptions,
@@ -56,6 +59,29 @@ impl Toolbar {
     pub fn focus_search(&self, window: &mut Window, cx: &mut Context<Self>) {
         self.search_input
             .update(cx, |input, cx| input.focus(window, cx));
+    }
+
+    fn on_state_change(
+        &mut self,
+        state: Entity<LibraryState>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let is_searching = state.read(cx).search().is_active();
+        if self.was_searching && !is_searching {
+            self.empty_box(window, cx);
+        }
+        self.was_searching = is_searching;
+        cx.notify();
+    }
+
+    /// Take out the words of a search that was cleared elsewhere, as by going
+    /// to an artist.
+    fn empty_box(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.search_input.read(cx).value().is_empty() {
+            self.search_input
+                .update(cx, |input, cx| input.set_value("", window, cx));
+        }
     }
 
     /// Names follow each key; sounds are searched on Enter.

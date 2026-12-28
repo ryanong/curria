@@ -20,9 +20,11 @@
 //! confirmation in Settings; `updating`, which shows a made-up update
 //! partway through listening, with its time left; `added`, which adds the
 //! first song shown to the latest set, for the message about it; `menu=N`,
-//! which opens the selected song's menu at its Nth entry, so with `select`,
-//! `menu=2`, `menu=3` and `menu=4` show the side menus; `carry`, which holds
-//! the first song shown over the first set in the sidebar.
+//! which opens the selected song's menu at its Nth entry that is not disabled,
+//! so with `select` and a song that says its artist and album, `menu=4`,
+//! `menu=5` and `menu=6` show the side menus; `carry`, which holds
+//! the first song shown over the first set in the sidebar; `artist=NAME` or
+//! `album=TITLE`, which narrows the Library to that artist or album.
 //!
 //! Opens LIBRARY.db, so run it on a copy: it may create a set.
 
@@ -31,6 +33,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result};
 use curria::UpdateStep;
+use curria::catalog::{TrackId, TrackTags};
 use curria::sets::Direction;
 use curria::{Config, DownloadProgress, Library, SongTarget};
 use curria_gui::state::{Area, Confirming, LibraryState, RunningJob, Scope};
@@ -249,6 +252,18 @@ fn main() -> Result<()> {
             .iter()
             .find_map(|word| word.strip_prefix(key).map(str::to_string))
     };
+    if let Some(name) = given("artist=") {
+        act(&mut cx, &|state| {
+            let song = song_saying(state, |tags| tags.artist.as_deref() == Some(&name));
+            state.go_to(state.artist_of(song).expect("no artist"), song);
+        });
+    }
+    if let Some(title) = given("album=") {
+        act(&mut cx, &|state| {
+            let song = song_saying(state, |tags| tags.album.as_deref() == Some(&title));
+            state.go_to(state.album_of(song).expect("no album"), song);
+        });
+    }
     if let Some(query) = given("search=") {
         act(&mut cx, &|state| state.search_for(query.clone()));
     }
@@ -330,6 +345,13 @@ fn main() -> Result<()> {
     cx.capture_screenshot(handle)?.save(&out)?;
     println!("wrote {}", out.display());
     Ok(())
+}
+
+/// The first song whose tags say so.
+fn song_saying(state: &LibraryState, says: impl Fn(&TrackTags) -> bool) -> TrackId {
+    let mut songs = state.tracks().all().iter();
+    let song = songs.find(|song| says(&song.track.tags));
+    song.expect("no such song").track.id()
 }
 
 fn press(cx: &mut HeadlessAppContext, window: AnyWindowHandle, key: &str) -> Result<()> {

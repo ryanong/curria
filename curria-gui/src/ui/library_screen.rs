@@ -14,6 +14,7 @@ use crate::look::{self, ASIDE, PAGE_MARGIN, TEXT_MUTED};
 use crate::ui::compare_bar::CompareBar;
 use crate::ui::name_matches::{NameMatches, section_heading};
 use crate::ui::narrow_song_list::NarrowSongList;
+use crate::ui::narrowed_heading::NarrowedHeading;
 use crate::ui::welcome::WelcomePanel;
 use crate::ui::words::headline;
 
@@ -35,6 +36,7 @@ pub struct LibraryScreen {
     toolbar: Entity<Toolbar>,
     set: Entity<SetPanel>,
     narrow_list: Entity<NarrowSongList>,
+    narrowed: Entity<NarrowedHeading>,
     names: Entity<NameMatches>,
     compare_bar: Entity<CompareBar>,
     table: Entity<TableState<SongList>>,
@@ -55,6 +57,7 @@ impl LibraryScreen {
             toolbar: cx.new(|cx| Toolbar::new(state.clone(), window, cx)),
             set: cx.new(|cx| SetPanel::new(state.clone(), window, cx)),
             narrow_list: cx.new(|cx| NarrowSongList::new(state.clone(), cx)),
+            narrowed: cx.new(|cx| NarrowedHeading::new(state.clone(), cx)),
             names: cx.new(|cx| NameMatches::new(state.clone(), cx)),
             compare_bar: cx.new(|cx| CompareBar::new(state.clone(), cx)),
             welcome: cx.new(|cx| WelcomePanel::new(state.clone(), cx)),
@@ -104,6 +107,8 @@ impl LibraryScreen {
         });
         self.narrow_list
             .update(cx, |list, cx| list.fit_to(narrow, cx));
+        self.narrowed
+            .update(cx, |heading, cx| heading.fit_to(width, cx));
         self.names
             .update(cx, |names, cx| names.fit_to(width, narrow, cx));
         self.table.update(cx, |table, cx| {
@@ -148,15 +153,17 @@ impl LibraryScreen {
     }
 
     /// While searching: NAMES, then SOUNDS LIKE and the sound results, as
-    /// the scope chooses. Otherwise the library's heading.
+    /// the scope chooses. Otherwise the library's heading, unless the
+    /// narrowed Library's own is above.
     fn render_sections(&self, songs: AnyElement, cx: &Context<Self>) -> AnyElement {
         let state = self.state.read(cx);
         let search = state.search();
         if !search.is_active() {
+            let heading = (!state.tracks().is_narrowed()).then(|| self.render_heading(cx));
             return v_flex()
                 .flex_1()
                 .min_h_0()
-                .child(self.render_heading(cx))
+                .children(heading)
                 .child(div().flex_1().min_h_0().mt(px(14.)).child(songs))
                 .into_any_element();
         }
@@ -224,7 +231,9 @@ impl Render for LibraryScreen {
                 .child(div().flex_1().min_h_0().mt(px(14.)).child(welcome))
                 .into_any_element();
         }
+        let is_narrowed = self.state.read(cx).tracks().is_narrowed();
         page.child(self.toolbar.clone())
+            .children(is_narrowed.then(|| self.narrowed.clone()))
             .child(self.render_sections(self.render_table(), cx))
             .into_any_element()
     }

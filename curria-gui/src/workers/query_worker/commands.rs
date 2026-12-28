@@ -13,6 +13,15 @@ use curria::{
 use crate::state::{ImportDecisions, RankingKey, Redo};
 use crate::workers::events::RequestId;
 
+/// How far down its ranking a search goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SearchReach {
+    /// The songs most like the query.
+    Closest,
+    /// Every song, for the window to narrow.
+    EverySong,
+}
+
 /// A fast operation for the query worker.
 pub enum QueryCommand {
     ListTracks {
@@ -24,6 +33,7 @@ pub enum QueryCommand {
         request: RequestId,
         query: String,
         label: Option<String>,
+        reach: SearchReach,
     },
     /// The songs closest to a description, each song once.
     FindClosest {

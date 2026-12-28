@@ -8,7 +8,7 @@ use curria::ListedTrack;
 use curria::catalog::TrackId;
 
 use super::{Area, LibraryState, NameRow, Scope, Search, SongFilter, TrackList, names};
-use crate::workers::QueryCommand;
+use crate::workers::{QueryCommand, SearchReach};
 
 impl LibraryState {
     pub fn search(&self) -> &Search {
@@ -72,6 +72,7 @@ impl LibraryState {
             request,
             query,
             label,
+            reach: self.search_reach(),
         });
     }
 
@@ -123,14 +124,29 @@ impl LibraryState {
     fn pause_filters_beside_a_set(&mut self) {
         let beside_a_set = matches!(self.navigation.current(), Area::Set(_));
         if self.tracks.pause_filters(beside_a_set) {
-            self.search_again_if_tag_filtered();
+            self.search_again_if_filtered();
+        }
+    }
+
+    /// Few of an artist's songs would be among the closest in the library.
+    fn search_reach(&self) -> SearchReach {
+        if self.tracks.is_narrowed() {
+            SearchReach::EverySong
+        } else {
+            SearchReach::Closest
         }
     }
 
     /// The library returns only the closest songs, so hits found with the tag
-    /// filter cannot stand for those found without it.
-    fn search_again_if_tag_filtered(&mut self) {
-        if self.tracks.label_filter().is_some() && self.search.was_entered() {
+    /// filter or a narrowing cannot stand for those found without it.
+    fn search_again_if_filtered(&mut self) {
+        if self.tracks.label_filter().is_some() || self.tracks.narrowing().is_some() {
+            self.search_again();
+        }
+    }
+
+    pub(super) fn search_again(&mut self) {
+        if self.search.was_entered() {
             self.search_for(self.search.query().to_string());
         }
     }

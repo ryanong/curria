@@ -93,7 +93,8 @@ pub struct BesideSet<'a> {
     pub fit: &'a dyn Fn(TrackId) -> Option<u8>,
 }
 
-/// Rows for `hits`, within the filters. Beside a set, sets are left out and
+/// Rows for `hits`, within the filters. No set is by an artist or on an album,
+/// so a narrowed Library lists none. Beside a set, sets are left out too and
 /// songs carry how they fit, but nothing is left out for fitting badly.
 pub fn name_rows(
     hits: &[NameHit],
@@ -103,7 +104,7 @@ pub fn name_rows(
 ) -> Vec<NameRow> {
     hits.iter()
         .filter_map(|hit| match hit.subject {
-            NameSubject::Set(id) if beside.is_none() => entries
+            NameSubject::Set(id) if beside.is_none() && !tracks.is_narrowed() => entries
                 .iter()
                 .find(|entry| entry.id == id)
                 .cloned()
