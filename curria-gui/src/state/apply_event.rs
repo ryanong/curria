@@ -4,7 +4,7 @@ use curria::MarkOutcome;
 use curria::catalog::rewrite_genres::GenreWriteReport;
 
 use super::{Learning, LibraryState, Notice, describe, songs};
-use crate::workers::{Event, RequestId};
+use crate::workers::{Event, JobUpdate, RequestId};
 
 impl LibraryState {
     pub fn apply(&mut self, event: Event) {
@@ -150,6 +150,9 @@ impl LibraryState {
                 self.warn(format!("Could not write tags into genres: {error:#}"))
             }
             Event::JobProgress { update, .. } => {
+                if matches!(update, JobUpdate::Step(_)) {
+                    self.reread_open_set();
+                }
                 if let Some(job) = &mut self.running_job {
                     job.record(update);
                 }

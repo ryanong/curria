@@ -466,6 +466,7 @@ impl LibraryState {
             JobReport::Updated(update) => {
                 self.sources.unreadable = update.unreadable.clone();
                 self.inform(describe_update(update));
+                self.reread_open_set();
                 if std::mem::take(&mut self.sources.review_after_update) {
                     self.open_import_review();
                 }

@@ -37,6 +37,8 @@ mod search_reasons;
 mod search_rows_tests;
 mod selection;
 mod set_panel;
+#[cfg(test)]
+mod set_reread_tests;
 mod set_view;
 mod settings;
 #[cfg(test)]

@@ -47,6 +47,8 @@ pub struct SetPanel {
     pointed: Option<(TrackId, f32)>,
     /// How the library ranked the songs to follow the selected one.
     ranking: Option<Ranking>,
+    /// The open set asked for again and not yet answered.
+    pub(super) reread: Option<RequestId>,
     /// The ranking asked for and not yet answered.
     pub(super) ranking_asked: Option<(RequestId, RankingKey)>,
     /// The catalogue's names for the open set's songs.
@@ -211,6 +213,23 @@ impl SetPanel {
         self.menu_open = false;
     }
 
+    /// Take the open set as the library has it now. The selection and undo
+    /// stay when the set is the same; undo could otherwise bring back songs
+    /// the library no longer has.
+    fn receive_reread(&mut self, entries: Vec<SetEntry>, set: Set, names: Vec<SongName>) {
+        self.reread = None;
+        self.entries = entries;
+        if !self.is_open(set.id) {
+            return;
+        }
+        self.names = names;
+        if self.set() != Some(&set) {
+            self.edited = Some(EditedSet::new(set));
+            self.landing = None;
+            self.drop_selection_if_gone();
+        }
+    }
+
     /// Keep the list's name and songs for the open set in step with it. Its
     /// length follows once the library has saved it.
     fn keep_entry_in_step(&mut self) {
@@ -322,13 +341,28 @@ impl LibraryState {
         let opened = set.id;
         self.names.fold_sets(&entries);
         self.folders_read(folders);
-        self.set.receive(request, entries, set, names);
+        if self.set.reread == Some(request) {
+            self.set.receive_reread(entries, set, names);
+        } else {
+            self.set.receive(request, entries, set, names);
+        }
         self.match_names();
         self.rebuild_shown();
         if self.set.to_show == Some(request) {
             self.set.to_show = None;
             self.open_area(Area::Set(opened));
         }
+    }
+
+    /// Read the open set again, as an update may have put a returning song in
+    /// the place of its new copy.
+    pub(super) fn reread_open_set(&mut self) {
+        let Some(set) = self.set.set().map(|set| set.id) else {
+            return;
+        };
+        let request = self.take_request_id();
+        self.set.reread = Some(request);
+        self.queries.send(QueryCommand::OpenSet { request, set });
     }
 
     /// Ask for a set to open and be shown on the screen.
@@ -738,6 +772,10 @@ impl LibraryState {
         self.set.keep_entry_in_step();
         let request = self.take_request_id();
         self.queries.send(QueryCommand::SaveSet { request, set });
+        // An answer on its way is from before this edit.
+        if self.set.reread.is_some() {
+            self.reread_open_set();
+        }
     }
 }
 
