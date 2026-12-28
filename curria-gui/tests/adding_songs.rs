@@ -319,6 +319,7 @@ fn a_tag_answered_no_since_keeps_that_answer() {
 fn a_song_added_to_a_sound_tag_has_it_until_undone() {
     let mut app = App::new("sound");
     let added = app.add(sound());
+    app.until(|state| state.saved_sound_tag_counts() == [(SOUND.to_string(), 1)]);
     let had_it = app.has_sound();
 
     app.state.undo_add(added);
