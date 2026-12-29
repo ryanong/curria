@@ -44,6 +44,9 @@ actions!(
 /// Bare keys never act while the user types, nor on a panel with its own.
 const NOT_TYPING: &str = "MainWindow && !Input";
 const IN_A_LIST: &str = "MainWindow && !Input && !OwnKeys";
+/// A click on a row gives the toolkit's table the focus, and the table binds
+/// the arrow keys for itself. Bound here as well, they stay the app's.
+const IN_A_TABLE: &str = "MainWindow > DataTable";
 
 /// Bind every key and set the menu bar. Called once at startup.
 pub fn install(cx: &mut App) {
@@ -83,6 +86,10 @@ fn bindings() -> Vec<KeyBinding> {
         KeyBinding::new("up", SelectPrevious, Some(IN_A_LIST)),
         KeyBinding::new("down", SelectNext, Some(IN_A_LIST)),
         KeyBinding::new("enter", PlaySelected, Some(IN_A_LIST)),
+        KeyBinding::new("left", JumpBack, Some(IN_A_TABLE)),
+        KeyBinding::new("right", JumpForward, Some(IN_A_TABLE)),
+        KeyBinding::new("up", SelectPrevious, Some(IN_A_TABLE)),
+        KeyBinding::new("down", SelectNext, Some(IN_A_TABLE)),
         KeyBinding::new("escape", Cancel, Some(MAIN_WINDOW)),
     ]
 }

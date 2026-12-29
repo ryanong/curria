@@ -51,6 +51,8 @@ impl LibraryScreen {
                 .col_movable(false)
                 .col_resizable(false)
                 .col_selectable(false)
+                // The app keeps the selected song, for the keys to move.
+                .row_selectable(false)
         });
         let subscriptions = vec![cx.observe(&state, |this, _, cx| this.show_latest_tracks(cx))];
         Self {
