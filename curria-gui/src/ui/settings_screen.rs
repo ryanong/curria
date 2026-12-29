@@ -9,13 +9,13 @@ use gpui_kit::component::Disableable as _;
 use gpui_kit::{
     AnyElement, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Subscription, Window, div, prelude::FluentBuilder as _, px, rgb,
+    Subscription, TestSupportExt as _, Window, div, prelude::FluentBuilder as _, px, rgb,
 };
 
 use crate::look::{
     self, ACCENT, ON_ACCENT, PAGE_MARGIN, RAISED, SELECTED, SURFACE, TEXT, TEXT_MUTED,
 };
-use crate::state::{Area, Confirming, LibraryState, counted, roughly, size};
+use crate::state::{Area, Confirming, LibraryState, counted, roughly, size, with_thousands};
 use crate::ui::controls::{filled_button, outlined_button, plain_button};
 use crate::ui::readiness_fields::ReadinessFields;
 use crate::ui::words::{headline, section};
@@ -119,7 +119,9 @@ impl SettingsScreen {
             counted(state.set_entries().len(), "set"),
         );
         let confirming = state.settings().confirming().cloned();
-        let songs = state.tracks().len();
+        // Hidden songs are analyzed and listened to as well.
+        let songs = state.tracks().with_hidden().len();
+        let hidden = state.tracks().hidden().len();
         let updating = state.running_job().is_some();
         let Some(facts) = facts else {
             return card()
@@ -139,6 +141,18 @@ impl SettingsScreen {
                 size(facts.library_bytes),
             ))
             .child(muted(counts))
+            .child(
+                h_flex().child(
+                    outlined_button(
+                        "view-hidden-songs",
+                        format!("View hidden songs · {}", with_thousands(hidden)),
+                        cx,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.change(cx, |state| state.open_area(Area::HiddenSongs))
+                    })),
+                ),
+            )
             .child(
                 h_flex()
                     .gap(px(10.))
@@ -362,41 +376,46 @@ impl SettingsScreen {
 
 impl Render for SettingsScreen {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div().id("settings").size_full().overflow_y_scroll().child(
-            v_flex()
-                .max_w(px(760.))
-                .px(px(PAGE_MARGIN))
-                .pt(px(28.))
-                .pb(px(40.))
-                .gap(px(28.))
-                .child(headline("Settings".into(), look::size::TAG))
-                .child(group(
-                    section("About", "Which Curria this is."),
-                    self.render_about(),
-                ))
-                .child(group(
-                    section("Sound", "Where songs play."),
-                    self.render_sound(cx),
-                ))
-                .child(group(
-                    section(
-                        "Readiness bar",
-                        "What a personal tag must reach before Curria trusts its suggestions.",
-                    ),
-                    card().child(self.readiness.clone()),
-                ))
-                .child(group(
-                    section(
-                        "Library",
-                        "Your songs, tags and sets. Backups never include your music files.",
-                    ),
-                    self.render_library(cx),
-                ))
-                .child(group(
-                    section("Models", "What Curria listens with."),
-                    self.render_models(cx),
-                )),
-        )
+        div()
+            .id("settings")
+            .test_support()
+            .size_full()
+            .overflow_y_scroll()
+            .child(
+                v_flex()
+                    .max_w(px(760.))
+                    .px(px(PAGE_MARGIN))
+                    .pt(px(28.))
+                    .pb(px(40.))
+                    .gap(px(28.))
+                    .child(headline("Settings".into(), look::size::TAG))
+                    .child(group(
+                        section("About", "Which Curria this is."),
+                        self.render_about(),
+                    ))
+                    .child(group(
+                        section("Sound", "Where songs play."),
+                        self.render_sound(cx),
+                    ))
+                    .child(group(
+                        section(
+                            "Readiness bar",
+                            "What a personal tag must reach before Curria trusts its suggestions.",
+                        ),
+                        card().child(self.readiness.clone()),
+                    ))
+                    .child(group(
+                        section(
+                            "Library",
+                            "Your songs, tags and sets. Backups never include your music files.",
+                        ),
+                        self.render_library(cx),
+                    ))
+                    .child(group(
+                        section("Models", "What Curria listens with."),
+                        self.render_models(cx),
+                    )),
+            )
     }
 }
 

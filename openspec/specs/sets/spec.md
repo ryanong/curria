@@ -207,7 +207,7 @@ Beside a set, a name match MUST use the suggestions' row and columns, including 
 When an update changes the songs of the open set, the set on screen MUST show the change without being opened again, and MUST stay editable. When the update leaves the set as it was, the selected song and undo MUST be kept.
 
 #### Scenario: A returning song in the open set
-- **WHEN** the open set holds the new copy of a hidden song, and an update matches the two
+- **WHEN** the open set holds the new copy of a missing song, and an update matches the two
 - **THEN** the set shows the returning song in that place, and the next edit is saved
 
 #### Scenario: Nothing changed
@@ -257,3 +257,14 @@ With Before this song chosen, a song added from the list MUST go before the set'
 #### Scenario: Add from Before this song
 - **WHEN** the fourth song is selected, Before this song is chosen and the user adds a suggestion with its add button
 - **THEN** the suggestion becomes the fourth song, and the song that was fourth follows it
+
+### Requirement: Hidden songs in a set
+Hiding a song MUST leave it in every set it is in, in its place. The set MUST show it dimmed and marked hidden. It MUST still play with the set, count in its number of songs and length, and be sent to the home with it.
+
+#### Scenario: Hide a song of a set
+- **WHEN** Love Song is the third song of Friday and the user hides it
+- **THEN** it is still Friday's third song, dimmed and marked hidden, and Friday's length is unchanged
+
+#### Scenario: Send the set
+- **WHEN** the user sends Friday to the home and approves the change
+- **THEN** the new playlist has Love Song in its place

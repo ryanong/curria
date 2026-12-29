@@ -68,8 +68,10 @@ pub struct TagStanding {
 }
 
 impl TagStanding {
-    pub fn of(tag: &str, songs: SongCount, evidence: Evidence) -> Self {
-        let judgement = judge(tag, songs, evidence);
+    /// `songs` are those listed. `teaching` are those curria learns from,
+    /// which hidden songs are among.
+    pub fn of(tag: &str, songs: SongCount, teaching: SongCount, evidence: Evidence) -> Self {
+        let judgement = judge(tag, teaching, evidence);
         Self {
             tag: tag.to_string(),
             songs,
@@ -188,7 +190,7 @@ mod tests {
             trend,
             examples_needed: NEEDED,
         };
-        TagStanding::of("STACATO", songs, evidence)
+        TagStanding::of("STACATO", songs, songs, evidence)
     }
 
     #[test]

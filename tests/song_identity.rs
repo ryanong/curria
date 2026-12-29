@@ -1,4 +1,4 @@
-//! A hidden song that turns up in the home again, as a new track, comes back
+//! A missing song that turns up in the home again, as a new track, comes back
 //! with what it kept.
 
 use curria::Library;
@@ -57,10 +57,10 @@ fn heard_song(
     id
 }
 
-/// A hidden folder song, tagged and in a set, and its re-encode now in Music.
-fn hidden_and_imported(new_clap: [f32; 2]) -> (Library, TrackId, TrackId) {
+/// A missing folder song, tagged and in a set, and its re-encode now in Music.
+fn missing_and_imported(new_clap: [f32; 2]) -> (Library, TrackId, TrackId) {
     let library = Library::in_memory().unwrap();
-    let hidden = heard_song(
+    let missing = heard_song(
         &library,
         "folder:/nico/intro.m4a",
         "/nico/intro.m4a",
@@ -69,10 +69,10 @@ fn hidden_and_imported(new_clap: [f32; 2]) -> (Library, TrackId, TrackId) {
     );
     library
         .labels()
-        .assign(hidden, "flowing", Fit::new(5).unwrap())
+        .assign(missing, "flowing", Fit::new(5).unwrap())
         .unwrap();
     let mut set = library.sets().create("Friday").unwrap();
-    set.place(hidden, Place::new(0, 0)).unwrap();
+    set.place(missing, Place::new(0, 0)).unwrap();
     library.sets().replace(&set).unwrap();
     library
         .catalog()
@@ -85,12 +85,22 @@ fn hidden_and_imported(new_clap: [f32; 2]) -> (Library, TrackId, TrackId) {
         "audio/intro_96k.m4a",
         new_clap,
     );
-    (library, hidden, new)
+    (library, missing, new)
+}
+
+#[test]
+fn a_song_whose_new_copy_was_hidden_comes_back_hidden() {
+    let (library, missing, new) = missing_and_imported([0.999, 0.045]);
+    library.catalog().hide(new).unwrap();
+
+    library.match_songs().run().unwrap();
+
+    assert!(library.catalog().hidden().unwrap().contains_key(&missing));
 }
 
 #[test]
 fn an_imported_song_comes_back_with_its_tags_and_set_place() {
-    let (library, hidden, _new) = hidden_and_imported([0.999, 0.045]);
+    let (library, missing, _new) = missing_and_imported([0.999, 0.045]);
 
     let report = library.match_songs().run().unwrap();
 
@@ -102,9 +112,9 @@ fn an_imported_song_comes_back_with_its_tags_and_set_place() {
         .iter()
         .map(|t| t.id())
         .collect();
-    assert_eq!(shown, vec![hidden]);
+    assert_eq!(shown, vec![missing]);
     assert_eq!(
-        library.labels().labels_for(hidden).unwrap()[0].name,
+        library.labels().labels_for(missing).unwrap()[0].name,
         "flowing"
     );
     let set = library.sets().list().unwrap();
@@ -115,18 +125,18 @@ fn an_imported_song_comes_back_with_its_tags_and_set_place() {
             .unwrap()
             .songs()
             .collect::<Vec<_>>(),
-        vec![hidden]
+        vec![missing]
     );
 }
 
 #[test]
 fn a_matched_song_takes_the_home_identity_and_the_new_row_is_gone() {
-    let (library, hidden, new) = hidden_and_imported([0.999, 0.045]);
+    let (library, missing, new) = missing_and_imported([0.999, 0.045]);
 
     library.match_songs().run().unwrap();
 
     assert_eq!(
-        library.catalog().home_track_id(hidden).unwrap().as_deref(),
+        library.catalog().home_track_id(missing).unwrap().as_deref(),
         Some("MUSIC-1")
     );
     assert!(library.catalog().track(new).unwrap().is_none());
@@ -134,12 +144,12 @@ fn a_matched_song_takes_the_home_identity_and_the_new_row_is_gone() {
 
 #[test]
 fn a_matched_song_keeps_its_sound_tags() {
-    let (library, hidden, _new) = hidden_and_imported([0.999, 0.045]);
+    let (library, missing, _new) = missing_and_imported([0.999, 0.045]);
     let conn = library.db().conn();
     conn.execute_batch(&format!(
         "INSERT INTO sound_tags (term) VALUES ('drums');
          INSERT INTO sound_tag_members (term, track_id) VALUES ('drums', {});",
-        hidden.0
+        missing.0
     ))
     .unwrap();
 
@@ -148,7 +158,7 @@ fn a_matched_song_keeps_its_sound_tags() {
     let members: i64 = conn
         .query_row(
             "SELECT COUNT(*) FROM sound_tag_members WHERE track_id = ?1",
-            [hidden],
+            [missing],
             |r| r.get(0),
         )
         .unwrap();
@@ -157,47 +167,47 @@ fn a_matched_song_keeps_its_sound_tags() {
 
 #[test]
 fn a_matched_songs_old_analysis_is_replaced_by_the_new() {
-    let (library, hidden, new) = hidden_and_imported([0.999, 0.045]);
-    measure_onsets(&library, hidden, 2.0);
+    let (library, missing, new) = missing_and_imported([0.999, 0.045]);
+    measure_onsets(&library, missing, 2.0);
     measure_onsets(&library, new, 3.0);
 
     library.match_songs().run().unwrap();
 
     assert_eq!(
-        library.features().get(hidden).unwrap().unwrap().onset_rate,
+        library.features().get(missing).unwrap().unwrap().onset_rate,
         3.0
     );
 }
 
 #[test]
 fn a_matched_songs_old_listening_is_replaced_by_the_new() {
-    let (library, hidden, new) = hidden_and_imported([0.999, 0.045]);
+    let (library, missing, new) = missing_and_imported([0.999, 0.045]);
     let heard_in_new = library.embeddings().mean_embedding(new).unwrap();
 
     library.match_songs().run().unwrap();
 
     assert_eq!(
-        library.embeddings().mean_embedding(hidden).unwrap(),
+        library.embeddings().mean_embedding(missing).unwrap(),
         heard_in_new
     );
 }
 
 #[test]
 fn a_matched_song_keeps_its_analysis_when_the_new_copy_has_none() {
-    let (library, hidden, _new) = hidden_and_imported([0.999, 0.045]);
-    measure_onsets(&library, hidden, 2.0);
+    let (library, missing, _new) = missing_and_imported([0.999, 0.045]);
+    measure_onsets(&library, missing, 2.0);
 
     library.match_songs().run().unwrap();
 
     assert_eq!(
-        library.features().get(hidden).unwrap().unwrap().onset_rate,
+        library.features().get(missing).unwrap().unwrap().onset_rate,
         2.0
     );
 }
 
 #[test]
 fn a_version_that_sounds_different_is_reported_unclear_and_left_alone() {
-    let (library, hidden, new) = hidden_and_imported([0.95, 0.312]);
+    let (library, missing, new) = missing_and_imported([0.95, 0.312]);
 
     let report = library.match_songs().run().unwrap();
 
@@ -205,18 +215,18 @@ fn a_version_that_sounds_different_is_reported_unclear_and_left_alone() {
     assert_eq!(report.unclear.len(), 1);
     assert_eq!(
         (
-            report.unclear[0].hidden.as_str(),
+            report.unclear[0].missing.as_str(),
             report.unclear[0].new.as_str()
         ),
         ("folder:/nico/intro.m4a", "MUSIC-1")
     );
-    assert!(library.catalog().track(hidden).unwrap().is_some());
+    assert!(library.catalog().track(missing).unwrap().is_some());
     assert!(library.catalog().track(new).unwrap().is_some());
 }
 
 #[test]
 fn a_new_song_is_compared_only_once() {
-    let (library, _hidden, _new) = hidden_and_imported([0.95, 0.312]);
+    let (library, _missing, _new) = missing_and_imported([0.95, 0.312]);
     library.match_songs().run().unwrap();
 
     let report = library.match_songs().run().unwrap();
@@ -236,7 +246,7 @@ fn fit_of(library: &Library, track: TrackId, tag: &str) -> Option<Fit> {
 
 #[test]
 fn a_matched_song_gains_the_tags_given_to_its_new_copy() {
-    let (library, hidden, new) = hidden_and_imported([0.999, 0.045]);
+    let (library, missing, new) = missing_and_imported([0.999, 0.045]);
     library
         .labels()
         .assign(new, "staccato", Fit::new(4).unwrap())
@@ -245,14 +255,14 @@ fn a_matched_song_gains_the_tags_given_to_its_new_copy() {
     library.match_songs().run().unwrap();
 
     assert_eq!(
-        fit_of(&library, hidden, "staccato"),
+        fit_of(&library, missing, "staccato"),
         Some(Fit::new(4).unwrap())
     );
 }
 
 #[test]
 fn a_matched_song_keeps_its_own_rating_over_its_new_copys() {
-    let (library, hidden, new) = hidden_and_imported([0.999, 0.045]);
+    let (library, missing, new) = missing_and_imported([0.999, 0.045]);
     library
         .labels()
         .assign(new, "flowing", Fit::new(2).unwrap())
@@ -261,15 +271,15 @@ fn a_matched_song_keeps_its_own_rating_over_its_new_copys() {
     library.match_songs().run().unwrap();
 
     assert_eq!(
-        fit_of(&library, hidden, "flowing"),
+        fit_of(&library, missing, "flowing"),
         Some(Fit::new(5).unwrap())
     );
 }
 
 #[test]
 fn a_rating_of_the_new_copy_replaces_a_suggestion_on_the_matched_song() {
-    let (library, hidden, new) = hidden_and_imported([0.999, 0.045]);
-    library.labels().suggest(hidden, "staccato").unwrap();
+    let (library, missing, new) = missing_and_imported([0.999, 0.045]);
+    library.labels().suggest(missing, "staccato").unwrap();
     library
         .labels()
         .assign(new, "staccato", Fit::new(4).unwrap())
@@ -278,14 +288,14 @@ fn a_rating_of_the_new_copy_replaces_a_suggestion_on_the_matched_song() {
     library.match_songs().run().unwrap();
 
     assert_eq!(
-        fit_of(&library, hidden, "staccato"),
+        fit_of(&library, missing, "staccato"),
         Some(Fit::new(4).unwrap())
     );
 }
 
 #[test]
 fn a_rating_that_came_with_the_new_copy_can_be_undone() {
-    let (library, hidden, new) = hidden_and_imported([0.999, 0.045]);
+    let (library, missing, new) = missing_and_imported([0.999, 0.045]);
     library
         .labels()
         .assign(new, "staccato", Fit::new(2).unwrap())
@@ -296,17 +306,17 @@ fn a_rating_that_came_with_the_new_copy_can_be_undone() {
         .unwrap();
     library.match_songs().run().unwrap();
 
-    library.labels().undo_rating(hidden, "staccato").unwrap();
+    library.labels().undo_rating(missing, "staccato").unwrap();
 
     assert_eq!(
-        fit_of(&library, hidden, "staccato"),
+        fit_of(&library, missing, "staccato"),
         Some(Fit::new(2).unwrap())
     );
 }
 
 #[test]
 fn a_matched_song_takes_its_new_copys_place_in_a_set() {
-    let (library, hidden, new) = hidden_and_imported([0.999, 0.045]);
+    let (library, missing, new) = missing_and_imported([0.999, 0.045]);
     let mut set = library.sets().create("Sunday").unwrap();
     set.place(new, Place::new(0, 0)).unwrap();
     library.sets().replace(&set).unwrap();
@@ -314,27 +324,27 @@ fn a_matched_song_takes_its_new_copys_place_in_a_set() {
     library.match_songs().run().unwrap();
 
     let songs: Vec<_> = library.sets().open(set.id).unwrap().songs().collect();
-    assert_eq!(songs, vec![hidden]);
+    assert_eq!(songs, vec![missing]);
 }
 
 #[test]
 fn a_set_holding_both_copies_keeps_the_matched_songs_place() {
-    let (library, hidden, new) = hidden_and_imported([0.999, 0.045]);
+    let (library, missing, new) = missing_and_imported([0.999, 0.045]);
     let mut set = library.sets().create("Sunday").unwrap();
     set.place(new, Place::new(0, 0)).unwrap();
-    set.place(hidden, Place::new(0, 1)).unwrap();
+    set.place(missing, Place::new(0, 1)).unwrap();
     library.sets().replace(&set).unwrap();
 
     library.match_songs().run().unwrap();
 
-    let places = library.sets().places_of(hidden).unwrap();
+    let places = library.sets().places_of(missing).unwrap();
     let sunday = places.iter().find(|place| place.set == set.id).unwrap();
     assert_eq!(sunday.place, 1);
 }
 
 #[test]
 fn a_matched_song_takes_the_sound_tag_switches_of_its_new_copy() {
-    let (library, hidden, new) = hidden_and_imported([0.999, 0.045]);
+    let (library, missing, new) = missing_and_imported([0.999, 0.045]);
     let conn = library.db().conn();
     conn.execute(
         "INSERT INTO sound_tag_switches (term, track_id, is_on) VALUES ('drums', ?1, 1)",
@@ -347,7 +357,7 @@ fn a_matched_song_takes_the_sound_tag_switches_of_its_new_copy() {
     let is_on: bool = conn
         .query_row(
             "SELECT is_on FROM sound_tag_switches WHERE term = 'drums' AND track_id = ?1",
-            [hidden],
+            [missing],
             |row| row.get(0),
         )
         .unwrap();
@@ -356,43 +366,43 @@ fn a_matched_song_takes_the_sound_tag_switches_of_its_new_copy() {
 
 #[test]
 fn a_matched_song_takes_the_tempo_set_on_its_new_copy() {
-    let (library, hidden, new) = hidden_and_imported([0.999, 0.045]);
+    let (library, missing, new) = missing_and_imported([0.999, 0.045]);
     library.choose_tempo().set(new, 71).unwrap();
 
     library.match_songs().run().unwrap();
 
-    assert_eq!(library.tempos().chosen().unwrap(), [(hidden, 71)].into());
+    assert_eq!(library.tempos().chosen().unwrap(), [(missing, 71)].into());
 }
 
 #[test]
-fn a_matched_song_keeps_the_tempo_set_before_it_was_hidden() {
-    let (library, hidden, _new) = hidden_and_imported([0.999, 0.045]);
+fn a_matched_song_keeps_the_tempo_set_before_it_was_missing() {
+    let (library, missing, _new) = missing_and_imported([0.999, 0.045]);
     library
         .db()
         .conn()
         .execute(
             "INSERT INTO chosen_tempos (track_id, bpm) VALUES (?1, 71)",
-            [hidden],
+            [missing],
         )
         .unwrap();
 
     library.match_songs().run().unwrap();
 
-    assert_eq!(library.tempos().shown().unwrap()[&hidden].bpm, 71.0);
+    assert_eq!(library.tempos().shown().unwrap()[&missing].bpm, 71.0);
 }
 
 #[test]
-fn a_song_hidden_before_the_listening_version_went_up_is_still_matched() {
-    let (library, hidden, _new) = hidden_and_imported([0.999, 0.045]);
+fn a_song_missing_before_the_listening_version_went_up_is_still_matched() {
+    let (library, missing, _new) = missing_and_imported([0.999, 0.045]);
     library
         .db()
         .conn()
         .execute(
             "UPDATE track_embeddings SET analyzer_version = ?1 WHERE track_id = ?2",
-            rusqlite::params![VERSION - 1, hidden],
+            rusqlite::params![VERSION - 1, missing],
         )
         .unwrap();
-    library.clean_hidden_results().run().unwrap();
+    library.clean_missing_results().run().unwrap();
 
     let report = library.match_songs().run().unwrap();
 

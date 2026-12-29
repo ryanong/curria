@@ -333,17 +333,17 @@ mod writing {
     }
 
     #[test]
-    fn a_song_hidden_from_the_home_is_not_offered() {
+    fn a_song_missing_from_the_home_is_not_offered() {
         let library = library_at_music();
         let in_music = music_song(&library, "in-music", None);
-        let hidden = music_song(&library, "hidden", None);
+        let missing = music_song(&library, "missing", None);
         library
             .catalog()
             .mark_absent_except(&[in_music].into())
             .unwrap();
         measured_as(
             &library,
-            &[(in_music, 84.0, Grade::Sure), (hidden, 90.0, Grade::Sure)],
+            &[(in_music, 84.0, Grade::Sure), (missing, 90.0, Grade::Sure)],
         );
         library.tempos().save_check(PASSED).unwrap();
 

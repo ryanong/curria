@@ -1,3 +1,4 @@
+use curria::catalog::TrackId;
 use curria::{AddedSong, ModelError, TrainingError};
 
 use super::songs;
@@ -11,6 +12,11 @@ pub enum Notice {
     Added {
         message: String,
         added: AddedSong,
+    },
+    /// A song was hidden, and can be shown again.
+    Hidden {
+        message: String,
+        song: TrackId,
     },
 }
 

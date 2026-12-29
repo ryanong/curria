@@ -172,6 +172,13 @@ pub enum Event {
         added: AddedSong,
         is_undone: bool,
     },
+    SongHidden {
+        request: RequestId,
+        song: TrackId,
+    },
+    SongShownAgain {
+        request: RequestId,
+    },
     /// Every set and folder, after one was moved, made, named or deleted.
     SetsArranged {
         request: RequestId,

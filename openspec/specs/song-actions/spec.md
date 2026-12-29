@@ -41,7 +41,7 @@ The user MUST be able to drop a song on a set, personal tag or saved sound tag i
 - **THEN** the song is in both sets
 
 ### Requirement: A song's menu
-Right-clicking a song in the Library, on a tag's screen, in a set or beside one MUST open a menu for that song with Copy, Add personal tag, Add sound tag and Add to set. ⇧F10 MUST open it for the selected song, and the whole menu MUST work from the keyboard. Opening it MUST NOT change the selection.
+Right-clicking a song in the Library, on a tag's screen, in a set or beside one MUST open a menu for that song with Copy, Add personal tag, Add sound tag, Add to set and, last, Hide song, or Show again when it is hidden. ⇧F10 MUST open it for the selected song, and the whole menu MUST work from the keyboard. Opening it MUST NOT change the selection.
 
 #### Scenario: Right-click
 - **WHEN** Ke Ahi is selected and the user right-clicks Love Song
@@ -50,6 +50,10 @@ Right-clicking a song in the Library, on a tag's screen, in a set or beside one 
 #### Scenario: Without the mouse
 - **WHEN** the user presses ⇧F10 with Love Song selected, chooses Add to set, types "fri" and presses Return
 - **THEN** Love Song is added to Friday
+
+#### Scenario: A hidden song in a set
+- **WHEN** the user right-clicks a hidden song in a set and chooses Show again
+- **THEN** the song is no longer hidden or marked so
 
 ### Requirement: Search in the Add menus
 Each Add item MUST open a side menu with a search box over the user's personal tags, saved sound tags or sets. Typing MUST list those whose name matches, best first. With the box empty it MUST list the 10 changed or used latest, latest first. A set in a folder MUST show its folder. Those the song already has MUST be marked, with Partly and No shown as such for personal tags.

@@ -36,11 +36,12 @@ pub fn songs_with(tag: &str, tracks: &[ListedTrack]) -> Vec<ListedTrack> {
 }
 
 /// The songs suggested for the tag, least sure first. Copies of one song are
-/// listed once, and not at all when any of them is answered.
+/// listed once, and not at all when any of them is answered. Hidden songs are
+/// not listed, but their answers speak for their copies.
 pub fn suggested_for(tag: &str, tracks: &[ListedTrack]) -> Vec<TrackId> {
     let mut suggested: Vec<&ListedTrack> = tracks
         .iter()
-        .filter(|song| is_suggested(song, tag))
+        .filter(|song| !song.is_hidden() && is_suggested(song, tag))
         .collect();
     suggested.sort_by(|a, b| sureness(a, tag).total_cmp(&sureness(b, tag)));
     let mut spoken_for: HashSet<SongKey> = tracks

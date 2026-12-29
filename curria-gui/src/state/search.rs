@@ -148,7 +148,7 @@ impl Search {
         self.reasons.clear();
         for hit in &self.found {
             let id = hit.result.track.id();
-            let listed = tracks.find(id);
+            let listed = tracks.find_unhidden(id);
             let facts = HitFacts {
                 score: hit.result.score,
                 computed: hit.computed.as_ref(),

@@ -131,7 +131,7 @@ impl Sources {
     }
 
     /// Each song the last update could not read, with why.
-    /// New songs that may be another version of a hidden one.
+    /// New songs that may be another version of a missing one.
     pub fn unclear_matches(&self) -> Vec<String> {
         self.standing.as_ref().map_or(Vec::new(), |standing| {
             standing
@@ -140,7 +140,7 @@ impl Sources {
                 .map(|pair| {
                     format!(
                         "{} may be another version of {}, kept apart",
-                        pair.new, pair.hidden
+                        pair.new, pair.missing
                     )
                 })
                 .collect()

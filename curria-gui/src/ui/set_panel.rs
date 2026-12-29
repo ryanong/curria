@@ -45,6 +45,9 @@ fn sorts(m: Measures) -> [(TrackColumn, &'static str, Option<f32>); 6] {
     ]
 }
 
+/// How strongly a hidden song's row is drawn.
+const HIDDEN_OPACITY: f32 = 0.55;
+
 pub struct SetPanel {
     state: Entity<LibraryState>,
     focus: FocusHandle,
@@ -374,6 +377,7 @@ impl SetPanel {
             .rounded(px(6.))
             .cursor_grab()
             .hover(|style| style.bg(rgb(SURFACE)))
+            .when(song.is_hidden(), |row| row.opacity(HIDDEN_OPACITY))
             .when(selected, |row| {
                 row.relative()
                     .bg(rgb(SELECTED))

@@ -128,6 +128,8 @@ impl LibraryState {
             Event::AddUndone {
                 added, is_undone, ..
             } => self.add_undone(&added, is_undone),
+            Event::SongHidden { song, .. } => self.song_hidden(song),
+            Event::SongShownAgain { .. } => self.song_shown_again(),
             Event::NextSongsRanked {
                 request,
                 key,

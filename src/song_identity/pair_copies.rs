@@ -5,18 +5,18 @@ use std::path::Path;
 
 use crate::catalog::TrackId;
 
-/// A hidden track and a new track found to be the same song.
+/// A missing track and a new track found to be the same song.
 #[derive(Debug, Clone)]
 pub struct SameSong {
-    pub hidden: TrackId,
-    pub hidden_path: String,
+    pub missing: TrackId,
+    pub missing_path: String,
     pub new: TrackId,
     pub new_path: String,
 }
 
 impl SameSong {
     fn shares_file_name(&self) -> bool {
-        file_name(&self.hidden_path) == file_name(&self.new_path)
+        file_name(&self.missing_path) == file_name(&self.new_path)
     }
 }
 
@@ -32,10 +32,10 @@ pub fn pair_copies(found: &[SameSong]) -> Vec<SameSong> {
     let mut used = HashSet::new();
     let mut pairs = Vec::new();
     for same in named.into_iter().chain(unnamed) {
-        if used.contains(&same.hidden) || used.contains(&same.new) {
+        if used.contains(&same.missing) || used.contains(&same.new) {
             continue;
         }
-        used.insert(same.hidden);
+        used.insert(same.missing);
         used.insert(same.new);
         pairs.push(same.clone());
     }
@@ -46,10 +46,10 @@ pub fn pair_copies(found: &[SameSong]) -> Vec<SameSong> {
 mod tests {
     use super::*;
 
-    fn same(hidden: i64, hidden_path: &str, new: i64, new_path: &str) -> SameSong {
+    fn same(missing: i64, missing_path: &str, new: i64, new_path: &str) -> SameSong {
         SameSong {
-            hidden: TrackId(hidden),
-            hidden_path: hidden_path.into(),
+            missing: TrackId(missing),
+            missing_path: missing_path.into(),
             new: TrackId(new),
             new_path: new_path.into(),
         }
@@ -58,7 +58,7 @@ mod tests {
     fn pairs(found: &[SameSong]) -> Vec<(i64, i64)> {
         pair_copies(found)
             .iter()
-            .map(|p| (p.hidden.0, p.new.0))
+            .map(|p| (p.missing.0, p.new.0))
             .collect()
     }
 
@@ -75,7 +75,7 @@ mod tests {
     }
 
     #[test]
-    fn one_hidden_copy_takes_one_of_two_new_copies() {
+    fn one_missing_copy_takes_one_of_two_new_copies() {
         let found = [
             same(1, "/nico/x.m4a", 10, "/music/y.m4a"),
             same(1, "/nico/x.m4a", 11, "/music/z.m4a"),

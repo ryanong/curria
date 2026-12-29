@@ -233,6 +233,9 @@ fn main() -> Result<()> {
     if has("settings") {
         act(&mut cx, &|state| state.open_area(Area::Settings));
     }
+    if has("hidden") {
+        act(&mut cx, &|state| state.open_area(Area::HiddenSongs));
+    }
     if has("analyzeagain") {
         act(&mut cx, &|state| {
             let songs = state.tracks().len();

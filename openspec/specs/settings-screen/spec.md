@@ -70,3 +70,10 @@ When the home can take BPMs and the measured tempo check has passed, the Library
 #### Scenario: Check not passed
 - **WHEN** sure tempos agree with held-out file BPMs on 90% of songs
 - **THEN** the section says measured BPMs are not yet reliable enough to write
+
+### Requirement: Library section opens the hidden songs
+The Library section MUST offer View hidden songs, with how many there are, which opens the list of them. The list MUST offer a way back to Settings.
+
+#### Scenario: Three hidden
+- **WHEN** three songs are hidden and the user opens Settings
+- **THEN** View hidden songs says 3, and choosing it lists those songs

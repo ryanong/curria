@@ -192,6 +192,20 @@ fn a_sent_set_becomes_a_playlist_in_set_order_across_sections() {
 }
 
 #[test]
+fn a_hidden_song_is_sent_with_its_set() {
+    let (root, library) = library_at_home("send-hidden");
+    let mut set = library.sets().create("Friday").unwrap();
+    set.place(song(&library, "c"), Place::new(0, 0)).unwrap();
+    set.place(song(&library, "a"), Place::new(0, 1)).unwrap();
+    library.catalog().hide(song(&library, "a")).unwrap();
+    let change = library.send_set(&set).unwrap();
+
+    library.approve_changes().run(&[change]).unwrap();
+
+    assert_eq!(members(&root, "Friday"), ["c.mp3", "a.mp3"]);
+}
+
+#[test]
 fn a_set_song_gone_from_the_home_is_left_out_and_named() {
     let (root, library) = library_at_home("send-missing");
     let mut set = library.sets().create("Friday").unwrap();

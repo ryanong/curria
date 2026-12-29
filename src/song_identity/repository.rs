@@ -1,4 +1,4 @@
-//! What matching reads and writes: the prints of new and hidden tracks, the
+//! What matching reads and writes: the prints of new and missing tracks, the
 //! merge of a matched pair, and the pairs left unclear.
 
 use anyhow::Result;
@@ -18,7 +18,7 @@ pub struct PrintedTrack {
     pub print: SongPrint,
 }
 
-/// Columns a matched hidden track takes from the new track.
+/// Columns a matched missing track takes from the new track.
 const HOME_COLUMNS: &str = "path, title, artist, album, genre, bpm, key, rating, custom_tags,
     color_label, play_count, duration_secs, file_hash, album_artist, composer, year,
     track_number, disc_number, home_track_id";
@@ -48,7 +48,7 @@ impl<'a> MatchRepository<'a> {
         self.printed("t.present_in_home = 1 AND t.id NOT IN (SELECT track_id FROM match_checked)")
     }
 
-    pub fn hidden_tracks(&self) -> Result<Vec<PrintedTrack>> {
+    pub fn missing_tracks(&self) -> Result<Vec<PrintedTrack>> {
         self.printed("t.present_in_home = 0")
     }
 
@@ -95,12 +95,13 @@ impl<'a> MatchRepository<'a> {
         Ok(())
     }
 
-    /// The hidden track takes the new track's place in the home and is shown;
+    /// The missing track takes the new track's place in the home;
     /// the new track is deleted, once its measurements have replaced the
-    /// hidden one's and its answers have joined them.
-    pub fn merge(&self, hidden: TrackId, new: TrackId) -> Result<()> {
-        self.replace_measurements(hidden, new)?;
-        carry_over_answers(self.conn, hidden, new)?;
+    /// missing one's and its answers have joined them. It is hidden if the user
+    /// hid either.
+    pub fn merge(&self, missing: TrackId, new: TrackId) -> Result<()> {
+        self.replace_measurements(missing, new)?;
+        carry_over_answers(self.conn, missing, new)?;
         self.conn.execute_batch(
             "CREATE TEMP TABLE IF NOT EXISTS merging AS SELECT * FROM tracks WHERE 0",
         )?;
@@ -114,42 +115,44 @@ impl<'a> MatchRepository<'a> {
         self.conn.execute(
             &format!(
                 "UPDATE tracks SET ({HOME_COLUMNS}) = (SELECT {HOME_COLUMNS} FROM temp.merging),
-                     present_in_home = 1, updated_at = datetime('now')
+                     present_in_home = 1,
+                     hidden_at = COALESCE(hidden_at, (SELECT hidden_at FROM temp.merging)),
+                     updated_at = datetime('now')
                  WHERE id = ?1"
             ),
-            [hidden],
+            [missing],
         )?;
-        self.mark_checked(&[hidden])
+        self.mark_checked(&[missing])
     }
 
-    /// Whatever the new track has not been measured for yet, the hidden one
+    /// Whatever the new track has not been measured for yet, the missing one
     /// keeps.
-    fn replace_measurements(&self, hidden: TrackId, new: TrackId) -> Result<()> {
+    fn replace_measurements(&self, missing: TrackId, new: TrackId) -> Result<()> {
         for table in MEASURED_TABLES {
             self.conn.execute(
                 &format!(
                     "DELETE FROM {table} WHERE track_id = ?1
                      AND EXISTS (SELECT 1 FROM {table} WHERE track_id = ?2)"
                 ),
-                params![hidden, new],
+                params![missing, new],
             )?;
             self.conn.execute(
                 &format!("UPDATE {table} SET track_id = ?1 WHERE track_id = ?2"),
-                params![hidden, new],
+                params![missing, new],
             )?;
         }
         Ok(())
     }
 
-    pub fn add_unclear(&self, hidden: TrackId, new: TrackId) -> Result<()> {
+    pub fn add_unclear(&self, missing: TrackId, new: TrackId) -> Result<()> {
         self.conn.execute(
             "INSERT OR IGNORE INTO unclear_matches (hidden_id, new_id) VALUES (?1, ?2)",
-            params![hidden, new],
+            params![missing, new],
         )?;
         Ok(())
     }
 
-    /// Unclear pairs as (hidden, new) song names, title or else path.
+    /// Unclear pairs as (missing, new) song names, title or else path.
     pub fn unclear(&self) -> Result<Vec<(String, String)>> {
         let mut stmt = self.conn.prepare(
             "SELECT COALESCE(h.title, h.path), COALESCE(n.title, n.path)

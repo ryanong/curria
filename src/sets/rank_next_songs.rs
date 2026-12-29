@@ -2,7 +2,7 @@
 
 use anyhow::{Result, anyhow};
 
-use crate::catalog::TrackId;
+use crate::catalog::{CatalogRepository, TrackId};
 use crate::infra::db::Db;
 use crate::sets::next_song_fit::{fit_after, fit_before, fit_between};
 use crate::sets::set::Set;
@@ -35,10 +35,11 @@ impl<'a> RankNextSongs<'a> {
         Self { db }
     }
 
-    /// Songs not in `set`, best fit first. Between falls back to After when
+    /// Shown songs not in `set`, best fit first. Between falls back to After when
     /// `selected` is the set's last song.
     pub fn run(&self, set: &Set, selected: TrackId, mode: NextMode) -> Result<Vec<RankedSong>> {
         let traits = LoadSongTraits::new(self.db).run()?;
+        let shown = CatalogRepository::new(self.db.conn()).shown_ids()?;
         let in_set: Vec<TrackId> = set.songs().collect();
         let beside = traits
             .get(&selected)
@@ -49,7 +50,7 @@ impl<'a> RankNextSongs<'a> {
         };
         let mut ranked: Vec<RankedSong> = traits
             .iter()
-            .filter(|(id, _)| !in_set.contains(id))
+            .filter(|(id, _)| shown.contains(id) && !in_set.contains(id))
             .map(|(id, song)| RankedSong {
                 id: *id,
                 fit: match (mode, next) {

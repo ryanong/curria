@@ -264,12 +264,12 @@ impl Library {
         IngestTracks::new(&self.db)
     }
 
-    /// Delete hidden songs' results older than the current versions.
-    pub fn clean_hidden_results(&self) -> crate::song_identity::CleanHiddenResults<'_> {
-        crate::song_identity::CleanHiddenResults::new(&self.db)
+    /// Delete missing songs' results older than the current versions.
+    pub fn clean_missing_results(&self) -> crate::song_identity::CleanMissingResults<'_> {
+        crate::song_identity::CleanMissingResults::new(&self.db)
     }
 
-    /// Recognise hidden songs among new ones.
+    /// Recognise missing songs among new ones.
     pub fn match_songs(&self) -> crate::song_identity::MatchSongs<'_> {
         crate::song_identity::MatchSongs::new(&self.db)
     }

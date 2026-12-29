@@ -177,7 +177,7 @@ impl Render for ChooseHomePanel {
             .child(section(
                 "Choose your music library",
                 "Curria can follow the library you already have, and make playlists and update \
-                 genres in it once you approve them. Songs in Curria that are not in it are hidden, and keep their \
+                 genres in it once you approve them. Songs in Curria that are not in it are left out, and keep their \
                  tags.",
             ))
             .children(dj_apps)

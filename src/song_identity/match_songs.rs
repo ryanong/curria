@@ -1,4 +1,4 @@
-//! After new tracks are analyzed and heard, give each hidden song that turns
+//! After new tracks are analyzed and heard, give each missing song that turns
 //! up again its new identity, so it comes back with what it kept.
 
 use anyhow::Result;
@@ -8,16 +8,16 @@ use crate::song_identity::pair_copies::{SameSong, pair_copies};
 use crate::song_identity::repository::{MatchRepository, PrintedTrack};
 use crate::song_identity::same_song::Verdict;
 
-/// A hidden song and a new one that share a recording but not a sound.
+/// A missing song and a new one that share a recording but not a sound.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnclearPair {
-    pub hidden: String,
+    pub missing: String,
     pub new: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct MatchReport {
-    /// Hidden songs shown again under a new identity.
+    /// Missing songs shown again under a new identity.
     pub matched: usize,
     /// Every unclear pair still waiting, this run's and earlier ones.
     pub unclear: Vec<UnclearPair>,
@@ -36,15 +36,15 @@ impl<'a> MatchSongs<'a> {
         let tx = self.db.write_transaction()?;
         let repository = MatchRepository::new(&tx);
         let new_tracks = repository.new_tracks()?;
-        let hidden_tracks = repository.hidden_tracks()?;
-        let (same, unclear) = compare(&new_tracks, &hidden_tracks);
+        let missing_tracks = repository.missing_tracks()?;
+        let (same, unclear) = compare(&new_tracks, &missing_tracks);
         let pairs = pair_copies(&same);
         for pair in &pairs {
-            repository.merge(pair.hidden, pair.new)?;
+            repository.merge(pair.missing, pair.new)?;
         }
-        for (hidden, new) in unclear {
-            if !pairs.iter().any(|p| p.hidden == hidden || p.new == new) {
-                repository.add_unclear(hidden, new)?;
+        for (missing, new) in unclear {
+            if !pairs.iter().any(|p| p.missing == missing || p.new == new) {
+                repository.add_unclear(missing, new)?;
             }
         }
         let checked: Vec<_> = new_tracks
@@ -58,7 +58,7 @@ impl<'a> MatchSongs<'a> {
             unclear: repository
                 .unclear()?
                 .into_iter()
-                .map(|(hidden, new)| UnclearPair { hidden, new })
+                .map(|(missing, new)| UnclearPair { missing, new })
                 .collect(),
         };
         tx.commit()?;
@@ -70,20 +70,20 @@ type Unclear = (crate::catalog::TrackId, crate::catalog::TrackId);
 
 fn compare(
     new_tracks: &[PrintedTrack],
-    hidden_tracks: &[PrintedTrack],
+    missing_tracks: &[PrintedTrack],
 ) -> (Vec<SameSong>, Vec<Unclear>) {
     let mut same = Vec::new();
     let mut unclear = Vec::new();
     for new in new_tracks {
-        for hidden in hidden_tracks {
-            match hidden.print.judge(&new.print) {
+        for missing in missing_tracks {
+            match missing.print.judge(&new.print) {
                 Verdict::Same => same.push(SameSong {
-                    hidden: hidden.id,
-                    hidden_path: hidden.path.clone(),
+                    missing: missing.id,
+                    missing_path: missing.path.clone(),
                     new: new.id,
                     new_path: new.path.clone(),
                 }),
-                Verdict::Unclear => unclear.push((hidden.id, new.id)),
+                Verdict::Unclear => unclear.push((missing.id, new.id)),
                 Verdict::Different => {}
             }
         }

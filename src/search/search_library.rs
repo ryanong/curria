@@ -167,7 +167,7 @@ impl<'a> SearchLibrary<'a> {
             .collect())
     }
 
-    /// The tracks that pass the filters and hold no unwanted tag.
+    /// The shown tracks that pass the filters and hold no unwanted tag.
     fn candidates(
         &self,
         filters: &SearchFilters,
@@ -176,7 +176,7 @@ impl<'a> SearchLibrary<'a> {
     ) -> Result<Vec<Track>> {
         let tracks = match &filters.label {
             Some(label) => self.tracks_with_tag(label)?,
-            None => self.catalog().tracks()?,
+            None => self.catalog().shown_tracks()?,
         };
         let chosen_bpms = TempoRepository::new(self.db.conn()).chosen()?;
         Ok(tracks
@@ -189,14 +189,14 @@ impl<'a> SearchLibrary<'a> {
             .collect())
     }
 
-    /// The tracks in a saved sound tag named `tag`, or else those that
+    /// The shown tracks in a saved sound tag named `tag`, or else those that
     /// belong to the personal tag `tag`.
     fn tracks_with_tag(&self, tag: &str) -> Result<Vec<Track>> {
         let Some(term) = self.sound_tags().saved_named(tag)? else {
             return self.catalog().tracks_with_label(tag);
         };
         let members = self.sound_tags().members(&term)?;
-        let mut tracks = self.catalog().tracks()?;
+        let mut tracks = self.catalog().shown_tracks()?;
         tracks.retain(|track| members.contains(&track.id()));
         Ok(tracks)
     }
@@ -383,10 +383,10 @@ mod tests {
     }
 
     #[test]
-    fn a_song_hidden_from_the_home_is_not_found() {
+    fn a_song_missing_from_the_home_is_not_found() {
         let library = Library::in_memory().unwrap();
         let shown = add_track(&library, "shown", &[[1.0, 0.0, 0.0, 0.0]]);
-        add_track(&library, "hidden", &[[1.0, 0.0, 0.0, 0.0]]);
+        add_track(&library, "missing", &[[1.0, 0.0, 0.0, 0.0]]);
         library
             .catalog()
             .mark_absent_except(&[shown].into())

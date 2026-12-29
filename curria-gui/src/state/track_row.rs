@@ -16,6 +16,7 @@ pub struct TrackRow {
     pub key: String,
     pub tempo: Option<ShownTempo>,
     pub duration_secs: Option<f64>,
+    pub is_hidden: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -57,6 +58,7 @@ impl TrackRow {
                 .unwrap_or_default(),
             tempo: listed.tempo,
             duration_secs: listed.track.source.duration_secs,
+            is_hidden: listed.is_hidden(),
         }
     }
 

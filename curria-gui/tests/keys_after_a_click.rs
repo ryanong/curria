@@ -93,6 +93,7 @@ fn right_in_a_menu_opened_after_clicking_a_row_does_not_jump() {
     ui.right_click(row(b));
     ui.until(LibraryState::knows_where_to_add);
     ui.press("up");
+    ui.press("up");
     ui.press("right");
     ui.type_words("My");
     ui.press("enter");

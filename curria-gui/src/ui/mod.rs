@@ -8,6 +8,7 @@ mod choose_home;
 mod compare_bar;
 mod controls;
 mod fitting;
+mod hidden_songs_screen;
 mod import_review_screen;
 mod job_bar;
 mod library_screen;

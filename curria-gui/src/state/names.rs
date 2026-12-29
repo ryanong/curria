@@ -107,7 +107,9 @@ pub fn name_rows(
                 .map(NameRow::Set),
             NameSubject::Set(_) => None,
             NameSubject::Song(id) => {
-                let listed = tracks.find(id).filter(|listed| tracks.keeps(listed))?;
+                let listed = tracks
+                    .find_unhidden(id)
+                    .filter(|listed| tracks.keeps(listed))?;
                 Some(NameRow::Song(Box::new(named_song(listed, beside))))
             }
         })

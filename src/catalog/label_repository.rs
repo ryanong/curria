@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use crate::catalog::genre_write_queue::GenreWriteQueue;
 use crate::catalog::labels::{EventSource, Example, Fit, Label, LabelExamples, Provenance};
-use crate::catalog::repository::{CatalogRepository, PRESENT_IN_HOME};
+use crate::catalog::repository::{CatalogRepository, SHOWN};
 use crate::catalog::tag_names::TagNames;
 use crate::catalog::track::{AudioSource, TrackId};
 
@@ -46,12 +46,12 @@ impl<'a> LabelRepository<'a> {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// How many suggested labels nobody has rated yet.
+    /// How many suggested labels nobody has rated yet, on shown tracks.
     pub fn unanswered_suggestions(&self) -> Result<usize> {
         let sql = format!(
             "SELECT COUNT(*) FROM track_labels l
              INNER JOIN tracks t ON t.id = l.track_id
-             WHERE {PRESENT_IN_HOME} AND l.fit IS NULL AND l.provenance = 'suggested'"
+             WHERE {SHOWN} AND l.fit IS NULL AND l.provenance = 'suggested'"
         );
         let count: i64 = self.conn.query_row(&sql, [], |row| row.get(0))?;
         Ok(count as usize)

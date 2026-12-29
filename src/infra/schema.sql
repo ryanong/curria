@@ -276,7 +276,7 @@ CREATE TABLE tracks (
                 file_hash   TEXT,
                 created_at  TEXT NOT NULL DEFAULT (datetime('now')),
                 updated_at  TEXT NOT NULL DEFAULT (datetime('now'))
-            , album_artist TEXT, composer TEXT, year INTEGER, track_number INTEGER, disc_number INTEGER, home_track_id TEXT, present_in_home INTEGER NOT NULL DEFAULT 1);
+            , album_artist TEXT, composer TEXT, year INTEGER, track_number INTEGER, disc_number INTEGER, home_track_id TEXT, present_in_home INTEGER NOT NULL DEFAULT 1, hidden_at TEXT);
 
 CREATE TABLE training_playlists (
                 label            TEXT PRIMARY KEY,

@@ -1,6 +1,6 @@
 //! What the app-wide keys do, whichever screen is open.
 
-use curria::catalog::AudioSource;
+use curria::catalog::{AudioSource, TrackId};
 
 use super::{Area, LibraryState, ReviewAction, SongOrder, position_of_click};
 use crate::workers::PlaybackCommand;
@@ -77,11 +77,22 @@ impl LibraryState {
     }
 
     fn play_listed_beside_loaded(&mut self, later: bool) {
-        let is_there = |song| self.tracks.find(song).is_some();
-        let Some(song) = self.player.song_beside(later, is_there) else {
+        let Some(song) = self
+            .player
+            .song_beside(later, |song| self.plays_when_followed(song))
+        else {
             return;
         };
         self.play(song, 0.0, self.followed_list());
+    }
+
+    /// A song hidden since its list was shown is passed over, except in a set.
+    fn plays_when_followed(&self, song: TrackId) -> bool {
+        if self.hidden_play_in.as_ref() == Some(&self.followed_list()) {
+            self.tracks.find(song).is_some()
+        } else {
+            self.tracks.find_unhidden(song).is_some()
+        }
     }
 
     /// The list next and previous follow.

@@ -35,6 +35,8 @@ impl SongFilter {
 #[derive(Default)]
 pub struct TrackList {
     request: Option<RequestId>,
+    with_hidden: Arc<Vec<ListedTrack>>,
+    /// Those the user has not hidden.
     all: Arc<Vec<ListedTrack>>,
     /// The artist or album the filters then work within.
     narrowing: Option<Narrowing>,
@@ -58,7 +60,8 @@ impl TrackList {
         if self.request != Some(request) {
             return false;
         }
-        self.all = Arc::new(tracks);
+        self.with_hidden = Arc::new(tracks);
+        self.all = without_hidden(&self.with_hidden);
         self.refilter();
         true
     }
@@ -176,8 +179,25 @@ impl TrackList {
         }
     }
 
+    /// Every song but the hidden ones.
     pub fn all(&self) -> &[ListedTrack] {
         &self.all
+    }
+
+    /// Every song, for what hidden ones still count in, such as teaching.
+    pub fn with_hidden(&self) -> &[ListedTrack] {
+        &self.with_hidden
+    }
+
+    /// The hidden songs, the one hidden latest first.
+    pub fn hidden(&self) -> Vec<&ListedTrack> {
+        let mut hidden: Vec<_> = self
+            .with_hidden
+            .iter()
+            .filter(|listed| listed.is_hidden())
+            .collect();
+        hidden.sort_by(|a, b| b.hidden_at.cmp(&a.hidden_at));
+        hidden
     }
 
     pub fn len(&self) -> usize {
@@ -207,8 +227,16 @@ impl TrackList {
             .count()
     }
 
+    /// The song, hidden or not, as sets and the player still have hidden ones.
     pub fn find(&self, id: TrackId) -> Option<&ListedTrack> {
-        self.all.iter().find(|listed| listed.track.id() == id)
+        self.with_hidden
+            .iter()
+            .find(|listed| listed.track.id() == id)
+    }
+
+    /// The song, for a list that leaves hidden ones out.
+    pub fn find_unhidden(&self, id: TrackId) -> Option<&ListedTrack> {
+        self.find(id).filter(|listed| !listed.is_hidden())
     }
 
     /// Every label any track carries, sorted.
@@ -224,6 +252,14 @@ impl TrackList {
     fn refilter(&mut self) {
         self.shown = self.within_filter(&self.all.clone());
     }
+}
+
+fn without_hidden(tracks: &Arc<Vec<ListedTrack>>) -> Arc<Vec<ListedTrack>> {
+    if !tracks.iter().any(ListedTrack::is_hidden) {
+        return tracks.clone();
+    }
+    let unhidden = tracks.iter().filter(|listed| !listed.is_hidden());
+    Arc::new(unhidden.cloned().collect())
 }
 
 fn carries(listed: &ListedTrack, label: &str) -> bool {

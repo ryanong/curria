@@ -31,7 +31,18 @@ pub fn listed(id: i64, labels: &[&str]) -> ListedTrack {
         intensity: None,
         camelot: None,
         tempo: None,
+        hidden_at: None,
     }
+}
+
+/// `track`, hidden by the user.
+pub fn hidden(track: ListedTrack) -> ListedTrack {
+    hidden_at(track, "2026-12-29 12:00:00.000")
+}
+
+pub fn hidden_at(mut track: ListedTrack, time: &str) -> ListedTrack {
+    track.hidden_at = Some(time.to_string());
+    track
 }
 
 /// `track` by `artist`.

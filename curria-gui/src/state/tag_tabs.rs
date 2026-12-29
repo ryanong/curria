@@ -69,7 +69,7 @@ impl LibraryState {
             return list.unanswered(saved);
         }
         match self.navigation.current() {
-            Area::PersonalTag(tag) => suggested_for(tag, self.tracks.all()).len(),
+            Area::PersonalTag(tag) => suggested_for(tag, self.tracks.with_hidden()).len(),
             Area::SoundTag(_) => self.sounds.near_misses(),
             _ => 0,
         }
@@ -146,7 +146,7 @@ impl LibraryState {
         self.sounds
             .songs()
             .into_iter()
-            .filter_map(|song| self.tracks.find(song.track_id).cloned())
+            .filter_map(|song| self.tracks.find_unhidden(song.track_id).cloned())
             .collect()
     }
 
@@ -204,7 +204,7 @@ impl LibraryState {
     }
 
     fn personal_suggestions_of(&mut self, tag: String) -> SuggestionList {
-        let guesses = suggested_for(&tag, self.tracks.all());
+        let guesses = suggested_for(&tag, self.tracks.with_hidden());
         if !guesses.is_empty() {
             return SuggestionList::of_guesses(guesses);
         }
@@ -269,7 +269,7 @@ impl LibraryState {
         if !gives_way {
             return;
         }
-        let guesses = suggested_for(&tag, self.tracks.all());
+        let guesses = suggested_for(&tag, self.tracks.with_hidden());
         if !guesses.is_empty() {
             self.tag_tabs.suggestions = Some(SuggestionList::of_guesses(guesses));
         }

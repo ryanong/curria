@@ -101,7 +101,7 @@ impl SoundsScreen {
             .songs()
             .into_iter()
             .filter_map(|song| {
-                let listed = library.tracks().find(song.track_id)?;
+                let listed = library.tracks().find_unhidden(song.track_id)?;
                 Some(song_row(
                     &self.state,
                     song,

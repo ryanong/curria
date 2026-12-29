@@ -102,10 +102,17 @@ impl SetSong {
         }
     }
 
-    /// The artist, or that the library no longer has the song.
+    pub fn is_hidden(&self) -> bool {
+        self.row.as_ref().is_some_and(|row| row.is_hidden)
+    }
+
+    /// The artist, after a mark on a hidden song, or that the library no
+    /// longer has the song.
     pub fn artist_line(&self) -> String {
         match (&self.row, &self.name) {
-            (Some(row), _) => row.artist.clone(),
+            (Some(row), _) if !row.is_hidden => row.artist.clone(),
+            (Some(row), _) if row.artist.is_empty() => "Hidden".to_string(),
+            (Some(row), _) => format!("Hidden · {}", row.artist),
             (None, Some(name)) if !name.artist.is_empty() => {
                 format!("{} · not in the library", name.artist)
             }

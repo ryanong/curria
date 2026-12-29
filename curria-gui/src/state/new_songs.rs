@@ -146,7 +146,8 @@ impl NewSongs {
             } else if still_unrated.is_none() && song.is_unrated() {
                 song.standing = Standing::RatedElsewhere;
             }
-            let Some(latest) = still_unrated.or_else(|| library.find(song.id()).cloned()) else {
+            let Some(latest) = still_unrated.or_else(|| library.find_unhidden(song.id()).cloned())
+            else {
                 return false;
             };
             song.take_tempo(&latest);

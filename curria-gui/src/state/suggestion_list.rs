@@ -114,11 +114,11 @@ impl SuggestionList {
         self.likenesses.get(&song).copied()
     }
 
-    /// The listed songs still in the library.
+    /// The listed songs still in the library and not hidden since.
     pub fn listed(&self, tracks: &TrackList) -> Vec<ListedTrack> {
         self.songs
             .iter()
-            .filter_map(|&song| tracks.find(song).cloned())
+            .filter_map(|&song| tracks.find_unhidden(song).cloned())
             .collect()
     }
 
@@ -243,6 +243,6 @@ impl SuggestionList {
     }
 
     fn is_unanswered(&self, song: TrackId, saved: SavedAnswers) -> bool {
-        saved.tracks.find(song).is_some() && self.answer_of(song, saved).is_none()
+        saved.tracks.find_unhidden(song).is_some() && self.answer_of(song, saved).is_none()
     }
 }

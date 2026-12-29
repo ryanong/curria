@@ -1,6 +1,6 @@
 //! The menu on a song: copy it, go to its artist or album, or add it to a tag
-//! or set. The main window
-//! draws the one menu for every list, so all rows need do is ask for it.
+//! or set, or hide it. The main window draws the one menu for every list, so
+//! all rows need do is ask for it.
 
 use std::rc::Rc;
 
@@ -169,6 +169,7 @@ impl SongMenu {
         };
         let to_artist = go_to_item("Go to artist", artist, song, state.clone());
         let to_album = go_to_item("Go to album", album, song, state.clone());
+        let hide_or_show = hide_or_show_item(song, state.clone(), cx);
         PopupMenu::build(window, cx, |menu, _, _| {
             menu.item(
                 PopupMenuItem::new("Copy")
@@ -181,6 +182,8 @@ impl SongMenu {
             .item(PopupMenuItem::submenu("Add personal tag", tags))
             .item(PopupMenuItem::submenu("Add sound tag", sounds))
             .item(PopupMenuItem::submenu("Add to set", sets))
+            .separator()
+            .item(hide_or_show)
         })
     }
 
@@ -239,6 +242,21 @@ fn go_to_item(
     item.on_click(move |_, _, cx| {
         state.update(cx, |state, cx| {
             state.go_to(narrowing.clone(), song);
+            cx.notify();
+        })
+    })
+}
+
+fn hide_or_show_item(song: TrackId, state: Entity<LibraryState>, cx: &App) -> PopupMenuItem {
+    let is_hidden = state.read(cx).is_hidden(song);
+    let words = if is_hidden { "Show again" } else { "Hide song" };
+    PopupMenuItem::new(words).on_click(move |_, _, cx| {
+        state.update(cx, |state, cx| {
+            if is_hidden {
+                state.show_song_again(song);
+            } else {
+                state.hide_song(song);
+            }
             cx.notify();
         })
     })

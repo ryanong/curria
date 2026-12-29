@@ -4,7 +4,7 @@
 
 use anyhow::Result;
 use rusqlite::{Connection, OptionalExtension, params};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::catalog::song_key::SongKey;
 use crate::catalog::track::{AudioSource, Track, TrackId, TrackTags};
@@ -37,9 +37,13 @@ const TRACK_COLUMNS: &[&str] = &[
 /// context may read, in the order [`row_to_audio_source`] expects them.
 pub(crate) const AUDIO_SOURCE_COLUMNS: &str = "t.id, t.path, t.duration_secs";
 
-/// The condition every other context's track query applies: a track the
-/// last sync no longer found in the home keeps its data but takes no part.
+/// The condition for work on tracks, such as analysis and training: a track
+/// the last sync no longer found in the home keeps its data but takes no part.
 pub(crate) const PRESENT_IN_HOME: &str = "t.present_in_home = 1";
+
+/// The condition for what the user is offered: in the home, and not hidden by
+/// the user. Hidden tracks are still worked on, under [`PRESENT_IN_HOME`].
+pub(crate) const SHOWN: &str = "t.present_in_home = 1 AND t.hidden_at IS NULL";
 
 /// What syncing one track did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -197,7 +201,7 @@ impl<'a> CatalogRepository<'a> {
 
     /// Mark every present track not in `seen` as absent from the home,
     /// returning how many were.
-    pub fn mark_absent_except(&self, seen: &std::collections::HashSet<TrackId>) -> Result<usize> {
+    pub fn mark_absent_except(&self, seen: &HashSet<TrackId>) -> Result<usize> {
         let mut stmt = self
             .conn
             .prepare("SELECT id FROM tracks WHERE present_in_home = 1")?;
@@ -211,6 +215,35 @@ impl<'a> CatalogRepository<'a> {
                 .execute("UPDATE tracks SET present_in_home = 0 WHERE id = ?1", [id])?;
         }
         Ok(marked)
+    }
+
+    /// Stop offering a song to the user, until [`Self::show_again`]. One
+    /// already hidden keeps its place among the hidden songs.
+    pub fn hide(&self, track_id: TrackId) -> Result<()> {
+        self.conn.execute(
+            "UPDATE tracks SET hidden_at = strftime('%Y-%m-%d %H:%M:%f', 'now')
+             WHERE id = ?1 AND hidden_at IS NULL",
+            [track_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn show_again(&self, track_id: TrackId) -> Result<()> {
+        self.conn.execute(
+            "UPDATE tracks SET hidden_at = NULL WHERE id = ?1",
+            [track_id],
+        )?;
+        Ok(())
+    }
+
+    /// When each hidden track in the home was hidden, as SQLite wrote it (UTC).
+    pub fn hidden(&self) -> Result<HashMap<TrackId, String>> {
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT t.id, t.hidden_at FROM tracks t
+             WHERE {PRESENT_IN_HOME} AND t.hidden_at IS NOT NULL"
+        ))?;
+        let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     /// The track the home knows as `home_id`, if present.
@@ -286,7 +319,7 @@ impl<'a> CatalogRepository<'a> {
             .optional()?)
     }
 
-    /// Every track, in id order.
+    /// Every track in the home, hidden ones too, in id order.
     pub fn tracks(&self) -> Result<Vec<Track>> {
         let sql = format!(
             "SELECT {} FROM tracks t WHERE {PRESENT_IN_HOME}",
@@ -295,26 +328,40 @@ impl<'a> CatalogRepository<'a> {
         self.query_tracks(&sql, [])
     }
 
-    /// Tracks that belong to `label`, fully or partly: a fit of 3 or more, or
-    /// a suggestion nobody has rated yet.
+    /// Every track the user has not hidden, in id order.
+    pub fn shown_tracks(&self) -> Result<Vec<Track>> {
+        let sql = format!("SELECT {} FROM tracks t WHERE {SHOWN}", track_columns("t."));
+        self.query_tracks(&sql, [])
+    }
+
+    pub fn shown_ids(&self) -> Result<HashSet<TrackId>> {
+        let mut stmt = self
+            .conn
+            .prepare(&format!("SELECT t.id FROM tracks t WHERE {SHOWN}"))?;
+        let rows = stmt.query_map([], |row| row.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Shown tracks that belong to `label`, fully or partly: a fit of 3 or
+    /// more, or a suggestion nobody has rated yet.
     pub fn tracks_with_label(&self, label: &str) -> Result<Vec<Track>> {
         let sql = format!(
             "SELECT {}
              FROM tracks t
              INNER JOIN track_labels l ON t.id = l.track_id
-             WHERE l.label = ?1 AND {PRESENT_IN_HOME}
+             WHERE l.label = ?1 AND {SHOWN}
                AND (l.fit >= 3 OR (l.fit IS NULL AND l.provenance = 'suggested'))",
             track_columns("t.")
         );
         self.query_tracks(&sql, [label])
     }
 
-    /// Tracks nobody has judged for any label, most recently added first.
+    /// Shown tracks nobody has judged for any label, most recently added first.
     pub fn unrated_tracks(&self) -> Result<Vec<Track>> {
         let sql = format!(
             "SELECT {}
              FROM tracks t
-             WHERE {PRESENT_IN_HOME} AND NOT EXISTS (
+             WHERE {SHOWN} AND NOT EXISTS (
                  SELECT 1 FROM track_labels l WHERE l.track_id = t.id AND l.fit IS NOT NULL
              )
              ORDER BY t.id DESC",
@@ -323,8 +370,7 @@ impl<'a> CatalogRepository<'a> {
         self.query_tracks(&sql, [])
     }
 
-    /// Tracks nobody has judged for `label`: the candidates for rating it
-    /// next. A judgment either way removes a track, while an unrated
+    /// Tracks nobody has judged for `label`, hidden ones too. A judgment either way removes a track, while an unrated
     /// suggestion does not, since a suggestion is not an answer.
     pub fn tracks_without_fit(&self, label: &str) -> Result<Vec<AudioSource>> {
         let sql = format!(

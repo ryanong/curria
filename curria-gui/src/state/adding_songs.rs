@@ -190,7 +190,7 @@ impl LibraryState {
         }
     }
 
-    fn song_title(&self, song: TrackId) -> String {
+    pub(super) fn song_title(&self, song: TrackId) -> String {
         match self.tracks.find(song) {
             Some(listed) => listed.track.display_title().to_string(),
             None => self.set.title_of(song).unwrap_or("The song").to_string(),

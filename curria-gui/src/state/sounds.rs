@@ -248,6 +248,11 @@ impl LibraryState {
     pub(super) fn sound_changed(&mut self) {
         self.genre_writes.write_queued();
         self.refresh_selected_details();
+        self.reread_sounds();
+    }
+
+    /// List the terms and the open one's songs again.
+    pub(super) fn reread_sounds(&mut self) {
         self.filter_sounds(self.sounds.filter().to_string());
         if let Some(term) = self.sounds.opened().map(str::to_string) {
             self.open_sound(term);

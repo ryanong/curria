@@ -48,6 +48,7 @@ fn a_right_click_acts_on_that_song_and_leaves_the_selection() {
     ui.right_click(row("song", love_song));
     ui.until(LibraryState::knows_where_to_add);
     ui.press("up");
+    ui.press("up");
     ui.press("right");
     ui.type_words("fri");
     ui.press("enter");
@@ -64,6 +65,7 @@ fn shift_f10_adds_the_selected_song_to_a_set_found_by_typing() {
 
     ui.press("shift-f10");
     ui.until(LibraryState::knows_where_to_add);
+    ui.press("up");
     ui.press("up");
     ui.press("right");
     ui.type_words("fri");

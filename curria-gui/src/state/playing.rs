@@ -53,6 +53,9 @@ impl LibraryState {
     }
 
     pub(super) fn play_from(&mut self, source: AudioSource, from_secs: f64, list: SongOrder) {
+        if list == self.set_order() || list == self.hidden_order() {
+            self.hidden_play_in = Some(list.clone());
+        }
         self.player
             .requested(source.id, source.path.clone(), source.duration_secs, list);
         self.playback.send(PlaybackCommand::Play {

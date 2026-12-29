@@ -377,6 +377,16 @@ impl Answerer {
                     }
                 })
             }
+            QueryCommand::HideSong { request, song } => {
+                reply(request, library.catalog().hide(song), |()| {
+                    Event::SongHidden { request, song }
+                })
+            }
+            QueryCommand::ShowSongAgain { request, song } => {
+                reply(request, library.catalog().show_again(song), |()| {
+                    Event::SongShownAgain { request }
+                })
+            }
             QueryCommand::RankNextSongs { request, set, key } => {
                 let ranked = library.rank_next_songs(&set, key.selected, key.mode);
                 reply(request, ranked, |ranked| Event::NextSongsRanked {

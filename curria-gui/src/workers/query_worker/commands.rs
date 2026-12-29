@@ -215,6 +215,14 @@ pub enum QueryCommand {
         request: RequestId,
         added: AddedSong,
     },
+    HideSong {
+        request: RequestId,
+        song: TrackId,
+    },
+    ShowSongAgain {
+        request: RequestId,
+        song: TrackId,
+    },
     /// Store the set as it now is.
     SaveSet {
         request: RequestId,

@@ -33,6 +33,8 @@ mod create_reanalysis_requests_table;
 mod create_set_folders;
 #[path = "202612260000_create_song_matching_tables.rs"]
 mod create_song_matching_tables;
+#[path = "202612291200_date_hidden_songs.rs"]
+mod date_hidden_songs;
 #[path = "202612271000_date_set_and_sound_tag_changes.rs"]
 mod date_set_and_sound_tag_changes;
 #[path = "202612252330_drop_watched_folders.rs"]
@@ -102,6 +104,11 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 202612282000,
         name: "create_chosen_tempos",
         run: create_chosen_tempos::run,
+    },
+    Migration {
+        version: 202612291200,
+        name: "date_hidden_songs",
+        run: date_hidden_songs::run,
     },
 ];
 

@@ -35,9 +35,15 @@ pub struct ListedTrack {
     pub camelot: Option<String>,
     /// The BPM to show: the user's, the file's, or a measured one.
     pub tempo: Option<ShownTempo>,
+    /// When the user hid it, as SQLite wrote it (UTC); `None` while shown.
+    pub hidden_at: Option<String>,
 }
 
 impl ListedTrack {
+    pub fn is_hidden(&self) -> bool {
+        self.hidden_at.is_some()
+    }
+
     /// Whether a label is an unrated suggestion from a model that had not
     /// proved itself ready for it: kept, but not presented alongside a ready
     /// label's verdict as though the two carried the same authority.
@@ -59,7 +65,8 @@ impl<'a> ListTracks<'a> {
         Self { db }
     }
 
-    /// Every track, or only those belonging to `label`.
+    /// Every track, hidden ones marked so, or only the shown ones belonging to
+    /// `label`.
     pub fn run(&self, label: Option<&str>, order: TrackOrder) -> Result<Vec<ListedTrack>> {
         let catalog = CatalogRepository::new(self.db.conn());
         let tracks = match label {
@@ -71,7 +78,7 @@ impl<'a> ListTracks<'a> {
         Ok(listed)
     }
 
-    /// Tracks with no rating for any label, most recently added first.
+    /// Shown tracks with no rating for any label, most recently added first.
     pub fn unrated(&self) -> Result<Vec<ListedTrack>> {
         self.with_details(CatalogRepository::new(self.db.conn()).unrated_tracks()?)
     }
@@ -83,6 +90,7 @@ impl<'a> ListTracks<'a> {
         let measured = IntensityRepository::new(self.db.conn()).for_tracks(&ids)?;
         let mut camelots = FeatureRepository::new(self.db.conn()).camelot_keys()?;
         let tempos = TempoRepository::new(self.db.conn()).shown()?;
+        let mut hidden = CatalogRepository::new(self.db.conn()).hidden()?;
 
         tracks
             .into_iter()
@@ -94,6 +102,7 @@ impl<'a> ListTracks<'a> {
                     .get(&track.id())
                     .map(|measured| measured.at_tempo(tempo.map(|tempo| tempo.bpm)));
                 let camelot = camelots.remove(&track.id());
+                let hidden_at = hidden.remove(&track.id());
                 Ok(ListedTrack {
                     track,
                     labels,
@@ -101,6 +110,7 @@ impl<'a> ListTracks<'a> {
                     intensity,
                     camelot,
                     tempo,
+                    hidden_at,
                 })
             })
             .collect()

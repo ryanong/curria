@@ -9,6 +9,7 @@ use gpui_kit::{
 
 use crate::look::{self, BACKGROUND, PAGE_MARGIN, TEXT};
 use crate::state::{Area, LibraryState};
+use crate::ui::hidden_songs_screen::HiddenSongsScreen;
 use crate::ui::import_review_screen::ImportReviewScreen;
 use crate::ui::job_bar::JobBar;
 use crate::ui::library_screen::LibraryScreen;
@@ -49,6 +50,7 @@ pub struct MainWindow {
     sounds: Entity<SoundsScreen>,
     sources: Entity<SourcesScreen>,
     settings: Entity<SettingsScreen>,
+    hidden_songs: Entity<HiddenSongsScreen>,
     models: Entity<ModelsScreen>,
     import_review: Entity<ImportReviewScreen>,
     player: Entity<PlayerBar>,
@@ -92,6 +94,7 @@ impl MainWindow {
             new_songs,
             sources: cx.new(|cx| SourcesScreen::new(state.clone(), job_bar.clone(), window, cx)),
             settings: cx.new(|cx| SettingsScreen::new(state.clone(), window, cx)),
+            hidden_songs: cx.new(|cx| HiddenSongsScreen::new(state.clone(), cx)),
             job_bar,
             models: cx.new(|cx| ModelsScreen::new(state.clone(), cx)),
             library,
@@ -143,6 +146,7 @@ impl MainWindow {
             Area::Sounds => self.sounds.clone().into_any_element(),
             Area::Sources => self.sources.clone().into_any_element(),
             Area::Settings => self.settings.clone().into_any_element(),
+            Area::HiddenSongs => self.hidden_songs.clone().into_any_element(),
             Area::Models => self.models.clone().into_any_element(),
             Area::ImportReview => self.import_review.clone().into_any_element(),
         }

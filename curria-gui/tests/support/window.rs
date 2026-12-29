@@ -12,7 +12,7 @@ use gpui_kit::test::{TestQueryExt as _, TestWindowExt as _};
 use gpui_kit::{
     AnyWindowHandle, AppContext as _, Bounds, ClipboardItem, ElementId, Entity, HeadlessAppContext,
     MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, PlatformInput, Point,
-    WindowBounds, WindowOptions, point, px, size,
+    ScrollDelta, WindowBounds, WindowOptions, point, px, size,
 };
 
 use super::{library_of, state_on};
@@ -150,6 +150,17 @@ impl Ui {
                     window.dispatch_event(carried_to(position), cx);
                     window.render_frame(cx);
                 }
+            })
+            .unwrap();
+        self.cx.run_until_parked();
+    }
+
+    pub fn scroll_down(&mut self, id: impl Into<ElementId>, by: Pixels) {
+        let delta = ScrollDelta::Pixels(point(px(0.), -by));
+        self.cx
+            .update_window(self.window, |_, window, cx| {
+                window.render_frame(cx);
+                window.scroll(id, delta, cx);
             })
             .unwrap();
         self.cx.run_until_parked();

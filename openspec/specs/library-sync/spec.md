@@ -22,11 +22,11 @@ A Curria library MUST have at most one home library, chosen by the user and stor
 
 #### Scenario: Sync with only folders
 - **WHEN** a library that only watched folders, with no home, is opened and synced
-- **THEN** sync asks the user to choose a home library, and the folder songs stay in the catalog, hidden, with their tags
+- **THEN** sync asks the user to choose a home library, and the folder songs stay in the catalog, missing, with their tags
 
 #### Scenario: Changing the home
 - **WHEN** the user chooses a different home than the stored one
-- **THEN** the new home replaces the old one, the next sync re-resolves every track against the new home, and songs it does not hold are hidden
+- **THEN** the new home replaces the old one, the next sync re-resolves every track against the new home, and songs it does not hold are missing
 
 ### Requirement: Curria never manages audio files
 Curria MUST NOT create, move, rename, copy or delete audio files in the home. Every write to the home MUST be one of the narrow playlist writes defined by the home adapter contract, a rewrite of an audio file's genre tag as defined by genre tags, or setting the BPM of a song that has none, once approved. A genre rewrite MUST change no other tag and no audio data. A BPM write MUST change only the BPM.
@@ -96,15 +96,19 @@ Sync MUST read every track and the playlist tree from the home, and upsert track
 - **THEN** the catalog is unchanged by the second run
 
 ### Requirement: Sync reflects removals from the home
-A track that a sync no longer finds in the home MUST be hidden rather than deleted, keeping its tags, set places, sound tags and current analysis and listening results. Hidden tracks MUST be excluded from lists, training, classification, search and write targets, and MUST NOT be analyzed or listened to. A track that reappears in the home, under its old identity or matched as the same song, MUST be shown again with what it kept.
+A track that a sync no longer finds in the home MUST be marked missing rather than deleted, keeping its tags, set places, sound tags and current analysis and listening results. Missing tracks MUST be excluded from lists, training, classification, search and write targets, and MUST NOT be analyzed or listened to. A track that reappears in the home, under its old identity or matched as the same song, MUST be shown again with what it kept, unless the user had hidden it.
 
 #### Scenario: Track removed from the home
 - **WHEN** a track is deleted from the home's collection and sync runs
-- **THEN** the track is hidden and no longer appears in lists or search results
+- **THEN** the track is missing and no longer appears in lists or search results
 
 #### Scenario: Track restored
-- **WHEN** a hidden track is added back to the home and sync runs
+- **WHEN** a missing track is added back to the home and sync runs
 - **THEN** it is shown with its earlier embeddings and labels intact
+
+#### Scenario: Restored after the user hid it
+- **WHEN** the user hid a song, it then went missing from the home, and it returns
+- **THEN** it is in the catalog again and still hidden
 
 ### Requirement: Sync report
 Sync MUST return a report of tracks added, updated, marked absent and skipped, with the reason for each skip, and the number of playlists read. Sync MUST NOT print.
@@ -258,44 +262,44 @@ Choosing the installed Traktor MUST use the `collection.nml` in the newest Trakt
 - **THEN** choosing fails with an error saying no Traktor collection was found, and the stored home is unchanged
 
 ### Requirement: Same song recognised under a new identity
-After a sync, each new home track MUST be compared with hidden tracks. They are the same song when their fingerprints match over at least 90% of the shorter song, their lengths differ by at most 2 seconds, and their listening likeness is at least 0.99. The hidden track MUST then take the new track's identity and be shown with what it kept, and the new track MUST be dropped. A fingerprint match that fails another test MUST NOT be matched and MUST be reported as unclear.
+After a sync, each new home track MUST be compared with missing tracks. They are the same song when their fingerprints match over at least 90% of the shorter song, their lengths differ by at most 2 seconds, and their listening likeness is at least 0.99. The missing track MUST then take the new track's identity and be shown with what it kept, and the new track MUST be dropped. A fingerprint match that fails another test MUST NOT be matched and MUST be reported as unclear.
 
 #### Scenario: Folder song imported into Music
-- **WHEN** a hidden song from a removed folder is imported into Music, re-encoded at a lower bitrate, and sync runs
+- **WHEN** a missing song from a removed folder is imported into Music, re-encoded at a lower bitrate, and sync runs
 - **THEN** the song is shown as a Music track with its personal tags and set places
 
 #### Scenario: Instrumental is not the vocal version
-- **WHEN** a hidden vocal version and a new instrumental version match by fingerprint but their listening likeness is 0.95
+- **WHEN** a missing vocal version and a new instrumental version match by fingerprint but their listening likeness is 0.95
 - **THEN** they are not matched, and the pair is reported as unclear
 
 #### Scenario: Edit is not the extended mix
-- **WHEN** a hidden extended mix and a new radio edit differ in length by 90 seconds
+- **WHEN** a missing extended mix and a new radio edit differ in length by 90 seconds
 - **THEN** they are not matched
 
 ### Requirement: Copies of the same song paired one to one
-Where several hidden tracks and several new home tracks are all the same song, each hidden track MUST be matched to at most one new track. They MUST be paired by file name first, then in any order, as many as pair up; the rest MUST stay as they are.
+Where several missing tracks and several new home tracks are all the same song, each missing track MUST be matched to at most one new track. They MUST be paired by file name first, then in any order, as many as pair up; the rest MUST stay as they are.
 
 #### Scenario: Two copies each side
-- **WHEN** two hidden copies and two new Music copies of a song match
-- **THEN** each hidden copy takes one Music copy, and none is left over
+- **WHEN** two missing copies and two new Music copies of a song match
+- **THEN** each missing copy takes one Music copy, and none is left over
 
 #### Scenario: More copies in Music
-- **WHEN** one hidden copy and two new Music copies match
-- **THEN** the hidden copy takes one, and the other stays a new song
+- **WHEN** one missing copy and two new Music copies match
+- **THEN** the missing copy takes one, and the other stays a new song
 
-### Requirement: Stale results of hidden songs cleaned up
-At startup, the app MUST start a background job that deletes the analysis, intensity and listening results of hidden tracks that are at an older version than the current one. It MUST keep their fingerprints and mean listening embeddings at any version, so they can still be matched. The job MUST NOT touch shown tracks, tags, set places or sound tags, and MUST NOT hold up the app.
+### Requirement: Stale results of missing songs cleaned up
+At startup, the app MUST start a background job that deletes the analysis, intensity and listening results of missing tracks that are at an older version than the current one. It MUST keep their fingerprints and mean listening embeddings at any version, so they can still be matched. The job MUST NOT touch shown tracks, tags, set places or sound tags, and MUST NOT hold up the app.
 
 #### Scenario: Analysis version raised
-- **WHEN** the analysis version has gone up and a hidden track has features at the old version
+- **WHEN** the analysis version has gone up and a missing track has features at the old version
 - **THEN** after startup its features and intensity are deleted, and its tags remain
 
 #### Scenario: Results still current
-- **WHEN** a hidden track's embeddings are at the current listening version
+- **WHEN** a missing track's embeddings are at the current listening version
 - **THEN** the job keeps them
 
 #### Scenario: Listening version raised
-- **WHEN** the listening version has gone up, and a song hidden before that returns as a new track
+- **WHEN** the listening version has gone up, and a song missing before that returns as a new track
 - **THEN** the two are matched
 
 ### Requirement: Measured BPM written to the home on approval
@@ -369,15 +373,19 @@ A track whose local file is copy-protected (DRM) MUST be skipped and reported as
 - **THEN** it is not added to the catalog and the report lists it as protected
 
 ### Requirement: Answers given to the new track kept
-When a hidden track is matched with a new one, it MUST take over the personal tags the user rated, the set places and the sound tag switches of the new track, except where it has its own. A suggested tag MUST give way to a rating.
+When a missing track is matched with a new one, it MUST take over the personal tags the user rated, the set places and the sound tag switches of the new track, except where it has its own. A suggested tag MUST give way to a rating. The song MUST be hidden if the user hid either of them.
 
 #### Scenario: Tagged before it was matched
-- **WHEN** the user tags the new track, adds it to a set, and it is then matched with a hidden song
+- **WHEN** the user tags the new track, adds it to a set, and it is then matched with a missing song
 - **THEN** the song has that tag and that place in the set, beside what it kept
 
 #### Scenario: Both copies rated for one tag
-- **WHEN** the hidden song is rated 5 for a tag and the new track 2, and they are matched
+- **WHEN** the missing song is rated 5 for a tag and the new track 2, and they are matched
 - **THEN** the song keeps the 5
+
+#### Scenario: New copy hidden before it was matched
+- **WHEN** the user hides the new track, and it is then matched with a missing song
+- **THEN** the song is hidden
 
 ### Requirement: Waiting BPM follows the user's tempo
 Setting or taking back a song's tempo MUST update a BPM change already waiting for that song, or remove it when the song has no BPM left to offer. It MUST NOT write anything to the home.

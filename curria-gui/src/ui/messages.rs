@@ -2,7 +2,6 @@
 
 use std::time::Duration;
 
-use curria::AddedSong;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::{App, Entity, Window};
@@ -18,24 +17,41 @@ pub fn show(notice: Notice, state: &Entity<LibraryState>, window: &mut Window, c
         Notice::Info(message) => window.push_notification(Notification::info(message), cx),
         Notice::Error(message) => window.push_notification(Notification::error(message), cx),
         Notice::Added { message, added } => {
-            window.push_notification(with_undo(message, added, state.clone()), cx);
-            close_latest_in(UNDO_STAYS, window, cx);
+            let undo = move |state: &mut LibraryState| state.undo_add(added.clone());
+            show_with_undo(message, undo, state, window, cx);
+        }
+        Notice::Hidden { message, song } => {
+            let undo = move |state: &mut LibraryState| state.show_song_again(song);
+            show_with_undo(message, undo, state, window, cx);
         }
     }
 }
 
-fn with_undo(message: String, added: AddedSong, state: Entity<LibraryState>) -> Notification {
+fn show_with_undo(
+    message: String,
+    undo: impl Fn(&mut LibraryState) + Clone + 'static,
+    state: &Entity<LibraryState>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    window.push_notification(with_undo(message, undo, state.clone()), cx);
+    close_latest_in(UNDO_STAYS, window, cx);
+}
+
+fn with_undo(
+    message: String,
+    undo: impl Fn(&mut LibraryState) + Clone + 'static,
+    state: Entity<LibraryState>,
+) -> Notification {
     Notification::info(message).action(move |_, _, cx| {
-        let (state, added) = (state.clone(), added.clone());
-        outlined_button("undo-add", "Undo", cx).on_click(cx.listener(
-            move |message, _, window, cx| {
-                state.update(cx, |state, cx| {
-                    state.undo_add(added.clone());
-                    cx.notify();
-                });
-                message.dismiss(window, cx);
-            },
-        ))
+        let (state, undo) = (state.clone(), undo.clone());
+        outlined_button("undo", "Undo", cx).on_click(cx.listener(move |message, _, window, cx| {
+            state.update(cx, |state, cx| {
+                undo(state);
+                cx.notify();
+            });
+            message.dismiss(window, cx);
+        }))
     })
 }
 

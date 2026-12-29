@@ -23,6 +23,8 @@ pub enum Area {
     ImportReview,
     /// Preferences, backups and the app's version.
     Settings,
+    /// The songs the user hid, opened from Settings.
+    HiddenSongs,
 }
 
 impl Area {
@@ -48,6 +50,7 @@ impl Area {
             Self::Models => "Listening models".into(),
             Self::ImportReview => "Import".into(),
             Self::Settings => "Settings".into(),
+            Self::HiddenSongs => "Hidden songs".into(),
         }
     }
 
@@ -105,6 +108,12 @@ impl Navigation {
 
     pub fn deselect(&mut self) {
         self.selected.remove(&self.open);
+    }
+
+    /// Deselect a song that lists no longer show. Sets still do.
+    pub fn leave_out(&mut self, song: TrackId) {
+        self.selected
+            .retain(|area, selected| *selected != song || matches!(area, Area::Set(_)));
     }
 
     pub fn selected(&self) -> Option<TrackId> {

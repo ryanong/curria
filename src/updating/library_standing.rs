@@ -21,7 +21,7 @@ pub struct LibraryStanding {
     /// Playlists that teach a tag, the ones gone from the home included.
     pub training_playlists: Vec<TrainingPlaylist>,
     pub songs: usize,
-    /// Hidden songs and new ones that share a recording but sound different.
+    /// Missing songs and new ones that share a recording but sound different.
     pub unclear_matches: Vec<crate::song_identity::UnclearPair>,
     /// Songs still to be listened to.
     pub waiting: usize,
@@ -75,7 +75,7 @@ impl<'a> ReviewStanding<'a> {
             unclear_matches: crate::song_identity::repository::MatchRepository::new(conn)
                 .unclear()?
                 .into_iter()
-                .map(|(hidden, new)| crate::song_identity::UnclearPair { hidden, new })
+                .map(|(missing, new)| crate::song_identity::UnclearPair { missing, new })
                 .collect(),
             waiting: waiting.len(),
             listened_on: last_date(

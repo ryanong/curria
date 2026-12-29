@@ -14,7 +14,7 @@ use crate::search::ranking::whole_track_similarities;
 use crate::sound_tags::repository::SoundTagRepository;
 use crate::sound_tags::vocabulary::{Term, Vocabulary};
 
-/// A vocabulary term with how many songs have it.
+/// A vocabulary term with how many shown songs have it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TermSummary {
     pub term: Term,
@@ -121,13 +121,15 @@ impl<'a> SoundTags<'a> {
     pub fn terms(&self, filter: &str) -> Result<Vec<TermSummary>> {
         let filter = filter.trim().to_lowercase();
         let means = self.library_means()?;
+        let shown = self.shown_songs()?;
         let saved: HashSet<String> = self.repository().saved()?.into_iter().collect();
         self.vocabulary
             .terms()
             .iter()
             .filter(|term| term.text.to_lowercase().contains(&filter))
             .map(|term| {
-                let songs = self.songs_from(term, &means)?;
+                let mut songs = self.songs_from(term, &means)?;
+                songs.retain(|song| shown.contains(&song.track_id));
                 Ok(TermSummary {
                     term: term.clone(),
                     songs: songs.iter().filter(|song| song.has_sound).count(),
@@ -150,13 +152,20 @@ impl<'a> SoundTags<'a> {
             .find(|term| term.eq_ignore_ascii_case(name)))
     }
 
-    /// Songs that have `term` or were switched for it, most alike first.
+    /// Shown songs that have `term` or were switched for it, most alike first.
     pub fn songs(&self, term: &str) -> Result<Vec<SoundSong>> {
+        let shown = self.shown_songs()?;
+        let mut songs = self.songs_hidden_too(term)?;
+        songs.retain(|song| shown.contains(&song.track_id));
+        Ok(songs)
+    }
+
+    fn songs_hidden_too(&self, term: &str) -> Result<Vec<SoundSong>> {
         let term = self.term(term)?;
         self.songs_from(term, &self.library_means()?)
     }
 
-    /// Up to `limit` different songs that are not quite alike enough to have
+    /// Up to `limit` different shown songs that are not quite alike enough to have
     /// `term`, most alike first. Copies of one song are listed once, and not
     /// at all when the user has switched any of them for it.
     pub fn near_misses(&self, term: &str, limit: usize) -> Result<Vec<SoundSong>> {
@@ -169,7 +178,8 @@ impl<'a> SoundTags<'a> {
             .filter_map(|track_id| song_keys.get(track_id).cloned())
             .collect();
         let mut songs = self.heard_songs(term, &self.library_means()?)?;
-        songs.retain(|song| !song.alike_enough);
+        let shown = self.shown_songs()?;
+        songs.retain(|song| !song.alike_enough && shown.contains(&song.track_id));
         sort_most_alike_first(&mut songs);
         songs.retain(|song| {
             song_keys
@@ -224,10 +234,11 @@ impl<'a> SoundTags<'a> {
         })
     }
 
-    /// The songs that have `term`.
+    /// The songs that have `term`, hidden ones too: hiding a song does not
+    /// take its sound tags out of its file's genre.
     pub fn members(&self, term: &str) -> Result<BTreeSet<TrackId>> {
         Ok(self
-            .songs(term)?
+            .songs_hidden_too(term)?
             .into_iter()
             .filter(|song| song.has_sound)
             .map(|song| song.track_id)
@@ -416,6 +427,10 @@ impl<'a> SoundTags<'a> {
             .iter()
             .map(|track| track.id())
             .collect())
+    }
+
+    fn shown_songs(&self) -> Result<HashSet<TrackId>> {
+        CatalogRepository::new(self.db.conn()).shown_ids()
     }
 
     /// Mean embeddings of the songs in the library.

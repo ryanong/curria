@@ -85,8 +85,11 @@ impl<'a> SuggestCandidates<'a> {
             );
         }
 
+        let shown = catalog.shown_ids()?;
+        let mut unrated = catalog.tracks_without_fit(label)?;
+        unrated.retain(|source| shown.contains(&source.id));
         let mut candidates = Vec::new();
-        for source in catalog.tracks_without_fit(label)? {
+        for source in unrated {
             if let Some(e) = embeddings.mean_embedding(source.id)? {
                 candidates.push((source.id, e));
             }

@@ -13,6 +13,7 @@ mod artist_summary;
 mod clock;
 mod counts;
 mod creating_tag;
+mod hiding_songs;
 mod ignored_genres;
 mod import_review;
 mod job_status;
@@ -161,6 +162,9 @@ pub struct LibraryState {
     tag_colours: TagColours,
     ignored_genres: Vec<String>,
     player: Player,
+    /// The list played last that hidden songs play in too: a set, or the
+    /// hidden songs.
+    hidden_play_in: Option<SongOrder>,
     last_rating: Option<Undoable>,
     tag_tabs: TagTabs,
     tag_change: TagChange,
@@ -217,6 +221,7 @@ impl LibraryState {
             tag_colours: TagColours::default(),
             ignored_genres: Vec::new(),
             player: Player::default(),
+            hidden_play_in: None,
             last_rating: None,
             tag_tabs: TagTabs::default(),
             tag_change: TagChange::default(),

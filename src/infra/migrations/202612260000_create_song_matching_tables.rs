@@ -1,7 +1,7 @@
 use anyhow::{Context, Result};
 use rusqlite::Connection;
 
-/// Which shown tracks have been compared with hidden ones, and the pairs
+/// Which shown tracks have been compared with missing ones, and the pairs
 /// whose fingerprints matched but that did not sound alike.
 pub fn run(conn: &Connection, _: &mut Vec<String>) -> Result<()> {
     conn.execute_batch(

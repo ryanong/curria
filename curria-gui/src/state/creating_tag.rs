@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use curria::catalog::{Example, Fit, Label, TrackId};
-use curria::{HomePlaylistEntry, MarkOutcome, PlaylistKind};
+use curria::{HomePlaylistEntry, ListedTrack, MarkOutcome, PlaylistKind};
 
 use super::tag_draft::AfterSaving;
 use super::tag_standing::SongCount;
@@ -13,14 +13,16 @@ use crate::workers::{JobKind, JobReport, QueryCommand, RequestId, UpdateSignal};
 impl LibraryState {
     /// Every tag, those with the most left to learn first.
     pub fn tag_standings(&self) -> Vec<TagStanding> {
-        let songs = self.songs_by_tag();
+        let songs = songs_by_tag(self.tracks.all());
+        let teaching = songs_by_tag(self.tracks.with_hidden());
         let mut standings: Vec<_> = self
             .tag_colours
             .names()
             .iter()
             .map(|tag| {
                 let songs = songs.get(tag.as_str()).copied().unwrap_or_default();
-                TagStanding::of(tag, songs, self.tag_readiness.evidence_for(tag))
+                let teaching = teaching.get(tag.as_str()).copied().unwrap_or_default();
+                TagStanding::of(tag, songs, teaching, self.tag_readiness.evidence_for(tag))
             })
             .collect();
         standings.sort_by_key(|standing| standing.status);
@@ -30,17 +32,6 @@ impl LibraryState {
     /// Genres the user chose not to make tags, with their songs.
     pub fn ignored_genres(&self) -> Vec<super::IgnoredGenre> {
         super::ignored_genres::ignored_genres(&self.ignored_genres, self.tracks.all())
-    }
-
-    fn songs_by_tag(&self) -> HashMap<&str, SongCount> {
-        let mut songs: HashMap<&str, SongCount> = HashMap::new();
-        for label in self.tracks.all().iter().flat_map(|listed| &listed.labels) {
-            let count = songs.entry(&label.name).or_default();
-            count.clear += usize::from(label.is_positive());
-            count.partly += usize::from(label.is_partly());
-            count.no += usize::from(label.is_negative());
-        }
-        songs
     }
 
     /// How many songs curria needs before it can check itself on a tag.
@@ -92,7 +83,7 @@ impl LibraryState {
     pub fn keep_teaching(&mut self, tag: String) {
         let answers: Vec<_> = self
             .tracks
-            .all()
+            .with_hidden()
             .iter()
             .filter_map(|listed| {
                 let label = listed.labels.iter().find(|label| label.name == tag)?;
@@ -420,6 +411,17 @@ impl LibraryState {
             self.updates.send(UpdateSignal::Rated);
         }
     }
+}
+
+fn songs_by_tag(tracks: &[ListedTrack]) -> HashMap<&str, SongCount> {
+    let mut songs: HashMap<&str, SongCount> = HashMap::new();
+    for label in tracks.iter().flat_map(|listed| &listed.labels) {
+        let count = songs.entry(&label.name).or_default();
+        count.clear += usize::from(label.is_positive());
+        count.partly += usize::from(label.is_partly());
+        count.no += usize::from(label.is_negative());
+    }
+    songs
 }
 
 fn answer_held_by(label: &Label) -> Option<Answer> {

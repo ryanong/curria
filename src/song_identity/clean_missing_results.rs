@@ -1,8 +1,8 @@
-//! Hidden songs keep their results only while those are current: once a
+//! Missing songs keep their results only while those are current: once a
 //! version goes up, their old results are deleted. Tags, set places and sound
 //! tags stay. So do fingerprints and mean CLAP embeddings, whatever their
 //! version: a song that comes back is matched by them, and nobody can listen to
-//! a hidden song again.
+//! a missing song again.
 
 use anyhow::Result;
 
@@ -23,11 +23,11 @@ fn stale_results() -> [(&'static str, &'static str, i64); 4] {
     ]
 }
 
-pub struct CleanHiddenResults<'a> {
+pub struct CleanMissingResults<'a> {
     db: &'a Db,
 }
 
-impl<'a> CleanHiddenResults<'a> {
+impl<'a> CleanMissingResults<'a> {
     pub fn new(db: &'a Db) -> Self {
         Self { db }
     }

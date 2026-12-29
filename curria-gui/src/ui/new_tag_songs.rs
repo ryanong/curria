@@ -34,7 +34,7 @@ pub fn closest_songs(
     let rows: Vec<_> = draft
         .shown_songs()
         .iter()
-        .filter_map(|id| library.tracks().find(*id))
+        .filter_map(|id| library.tracks().find_unhidden(*id))
         .map(|listed| song_row(state, &TrackRow::of(listed), draft, focus, cx))
         .collect();
     let more = draft.has_more_songs().then(|| {

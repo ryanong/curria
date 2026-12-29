@@ -50,7 +50,7 @@ pub struct LibraryUpdateReport {
     pub listened: Option<ListenReport>,
     /// Sound tags that new songs joined once heard.
     pub sound_tag_changes: Vec<MembershipChange>,
-    /// Hidden songs recognised among the new ones once these were heard.
+    /// Missing songs recognised among the new ones once these were heard.
     pub matched: Option<MatchReport>,
     pub learned: Option<TrainOutcome>,
     pub suggested: Option<ClassifyReport>,
