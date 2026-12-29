@@ -55,6 +55,10 @@ name = "keys_after_a_click"
 harness = false
 
 [[test]]
+name = "player_sound"
+harness = false
+
+[[test]]
 name = "search_menu"
 harness = false
 

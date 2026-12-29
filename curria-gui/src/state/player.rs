@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use curria::catalog::TrackId;
 
+use super::clock::clock_words;
 use crate::playback::PlaybackEvent;
 
 /// A list's songs in the order it showed them.
@@ -33,6 +34,17 @@ impl Loaded {
             .duration_secs
             .map_or(f64::INFINITY, |duration| (duration - before_end).max(0.0));
         (self.position_secs + by_secs).clamp(0.0, latest)
+    }
+
+    /// The time reached, `1:32`.
+    pub fn time_words(&self) -> String {
+        clock_words(self.position_secs as u64)
+    }
+
+    /// `6:04`, when the length is known.
+    pub fn length_words(&self) -> Option<String> {
+        self.duration_secs
+            .map(|secs| clock_words(secs.round() as u64))
     }
 }
 
@@ -210,6 +222,39 @@ mod tests {
 
         assert_eq!(loaded.position_after(10.0, 1.0), 239.0);
         assert_eq!(loaded.position_after(-300.0, 1.0), 0.0);
+    }
+
+    #[test]
+    fn the_time_follows_the_song_as_it_plays() {
+        let mut player = Player::default();
+        started(&mut player, 1, "/music/a.mp3", 364.2, 0.0);
+
+        player.apply(&PlaybackEvent::Position { secs: 92.9 });
+
+        let loaded = player.loaded().unwrap();
+        assert_eq!(loaded.time_words(), "1:32");
+        assert_eq!(loaded.length_words().as_deref(), Some("6:04"));
+    }
+
+    #[test]
+    fn the_time_follows_a_jump() {
+        let mut player = Player::default();
+        started(&mut player, 1, "/music/a.mp3", 364.0, 92.0);
+
+        player.apply(&PlaybackEvent::Position { secs: 102.0 });
+
+        assert_eq!(player.loaded().unwrap().time_words(), "1:42");
+    }
+
+    #[test]
+    fn a_song_over_an_hour_shows_its_hours() {
+        let mut player = Player::default();
+
+        started(&mut player, 1, "/music/mix.mp3", 4360.0, 3725.0);
+
+        let loaded = player.loaded().unwrap();
+        assert_eq!(loaded.time_words(), "1:02:05");
+        assert_eq!(loaded.length_words().as_deref(), Some("1:12:40"));
     }
 
     #[test]

@@ -43,6 +43,41 @@ pub struct SoundConfig {
     /// The name of the output to play through; absent means the system default.
     #[serde(default)]
     pub output: Option<String>,
+    #[serde(default)]
+    pub volume: Volume,
+}
+
+/// How loud songs are played, from 0 for silent to 100 for as they are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(from = "i64")]
+pub struct Volume(u8);
+
+impl Volume {
+    pub const FULL: Self = Self(100);
+
+    pub fn percent(self) -> u8 {
+        self.0
+    }
+
+    pub fn is_silent(self) -> bool {
+        self.0 == 0
+    }
+}
+
+impl Default for Volume {
+    fn default() -> Self {
+        Self::FULL
+    }
+}
+
+impl From<i64> for Volume {
+    /// A percentage outside the range counts as full.
+    fn from(percent: i64) -> Self {
+        match u8::try_from(percent) {
+            Ok(percent @ 0..=100) => Self(percent),
+            _ => Self::FULL,
+        }
+    }
 }
 
 /// The `[readiness]` section: the readiness bar, in human-friendly units.
@@ -117,6 +152,27 @@ mod tests {
     fn no_sound_section_means_the_system_default() {
         let config: Config = toml::from_str("").unwrap();
         assert_eq!(config.sound.output, None);
+    }
+
+    #[test]
+    fn parses_the_volume() {
+        let config: Config = toml::from_str("[sound]\nvolume = 50\n").unwrap();
+        assert_eq!(config.sound.volume.percent(), 50);
+    }
+
+    #[test]
+    fn the_volume_is_full_when_absent() {
+        let config: Config = toml::from_str("[sound]\noutput = \"Scarlett 2i2\"\n").unwrap();
+        assert_eq!(config.sound.volume, Volume::FULL);
+    }
+
+    #[test]
+    fn a_volume_out_of_range_counts_as_full() {
+        for volume in [-1, 101, 300] {
+            let text = format!("[sound]\nvolume = {volume}\n");
+            let config: Config = toml::from_str(&text).unwrap();
+            assert_eq!(config.sound.volume, Volume::FULL);
+        }
     }
 
     #[test]

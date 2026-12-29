@@ -1,17 +1,19 @@
 use std::rc::Rc;
+use std::sync::Arc;
 
 use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::component::button::Button;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Entity, FontWeight, IntoElement, ParentElement as _,
-    Render, Styled as _, Subscription, Window, div, px, rgb,
+    AnyElement, App, AppContext as _, Context, Div, Entity, FocusHandle, FontFeatures, FontWeight,
+    IntoElement, ParentElement as _, Render, Styled as _, Subscription, Window, div, px, rgb,
 };
 
 use crate::look::{self, BACKGROUND, PAGE_MARGIN, SURFACE, TEXT, TEXT_MUTED, TEXT_SOFT};
-use crate::state::{LibraryState, TrackRow};
+use crate::state::{LibraryState, Loaded, TrackRow};
 use crate::ui::controls::{PlayButton, filled_button, outlined_button, plain_button};
 use crate::ui::shape::{IntensityShape, Pick, Progress};
+use crate::ui::sound_controls::SoundControls;
 use crate::ui::tag_chip::tag_chip;
 
 /// The song that is loaded: its shape and tags, what curria suggests for it,
@@ -20,11 +22,19 @@ pub struct PlayerBar {
     state: Entity<LibraryState>,
     new_tag: Entity<InputState>,
     adding_tag: bool,
+    sound: Entity<SoundControls>,
     _subscriptions: Vec<Subscription>,
 }
 
 impl PlayerBar {
-    pub fn new(state: Entity<LibraryState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    /// `keys_go_back_to` is the main window.
+    pub fn new(
+        state: Entity<LibraryState>,
+        keys_go_back_to: FocusHandle,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let sound = cx.new(|cx| SoundControls::new(state.clone(), keys_go_back_to, window, cx));
         let new_tag = cx.new(|cx| InputState::new(window, cx).placeholder("Tag name"));
         let subscriptions = vec![
             cx.observe(&state, |_, _, cx| cx.notify()),
@@ -34,8 +44,13 @@ impl PlayerBar {
             state,
             new_tag,
             adding_tag: false,
+            sound,
             _subscriptions: subscriptions,
         }
+    }
+
+    pub fn is_choosing_output(&self, cx: &App) -> bool {
+        self.sound.read(cx).is_choosing_output()
     }
 
     fn on_tag_input(
@@ -143,6 +158,20 @@ impl PlayerBar {
             .into_any_element()
     }
 
+    /// The song's shape between the time reached and its length.
+    fn render_progress(&self, row: &TrackRow, cx: &App) -> AnyElement {
+        let loaded = self.state.read(cx).player().loaded();
+        let time = loaded.map(Loaded::time_words).unwrap_or_default();
+        let length = loaded.and_then(Loaded::length_words);
+        h_flex()
+            .flex_1()
+            .gap(px(12.))
+            .child(time_reached(time, length.clone()))
+            .child(self.render_shape(row, cx))
+            .children(length.map(|length| figures().child(length)))
+            .into_any_element()
+    }
+
     fn render_key_and_tempo(&self, row: &TrackRow, cx: &App) -> AnyElement {
         let key = self.state.read(cx).key_words(row.id, &row.key);
         let tempo = row.tempo_words();
@@ -192,7 +221,8 @@ impl PlayerBar {
                     ),
             )
             .child(self.render_key_and_tempo(&row, cx))
-            .child(self.render_shape(&row, cx))
+            .child(self.render_progress(&row, cx))
+            .child(self.sound.clone())
             .child(
                 h_flex()
                     .flex_wrap()
@@ -203,6 +233,27 @@ impl PlayerBar {
             )
             .into_any_element()
     }
+}
+
+fn figures() -> Div {
+    div()
+        .flex_none()
+        .font_features(FontFeatures(Arc::new(vec![("tnum".into(), 1)])))
+        .text_size(px(look::size::SMALL))
+        .text_color(rgb(TEXT_SOFT))
+}
+
+/// As wide as the length from the start, so the shape stays put as the time
+/// gains a figure.
+fn time_reached(time: String, length: Option<String>) -> impl IntoElement {
+    figures()
+        .relative()
+        .child(
+            div()
+                .invisible()
+                .child(length.unwrap_or_else(|| time.clone())),
+        )
+        .child(div().absolute().top_0().right_0().child(time))
 }
 
 impl Render for PlayerBar {

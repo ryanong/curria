@@ -22,7 +22,7 @@ pub(super) fn state() -> LibraryState {
             crate::workers::UpdateTiming::default(),
         ),
         GenreWriteWorker::spawn(library(), events.clone()),
-        PlaybackWorker::spawn(events.clone(), None),
+        PlaybackWorker::spawn(events.clone(), Default::default()),
         ModelDownloadWorker::spawn(events),
     )
 }

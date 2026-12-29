@@ -98,7 +98,7 @@ impl MainWindow {
             tags: cx.new(|cx| TagsScreen::new(state.clone(), window, cx)),
             sounds,
             import_review,
-            player: cx.new(|cx| PlayerBar::new(state.clone(), window, cx)),
+            player: cx.new(|cx| PlayerBar::new(state.clone(), focus.clone(), window, cx)),
             song_menu: cx.new(|cx| SongMenu::new(state.clone(), focus.clone(), window, cx)),
             state,
             focus,
@@ -121,6 +121,8 @@ impl MainWindow {
                 .update(cx, |review, cx| review.take_keys(window, cx));
         } else if self.details.read(cx).is_setting_tempo(window, cx) {
             // Its field keeps the keys, in New songs too.
+        } else if self.player.read(cx).is_choosing_output(cx) {
+            // So does the menu of outputs.
         } else if state.read(cx).is_reviewing() && state.read(cx).selected_song().is_some() {
             self.new_songs
                 .update(cx, |new_songs, cx| new_songs.take_keys(window, cx));

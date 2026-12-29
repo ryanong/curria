@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use curria::backups::Backup;
-use curria::infra::config::{self, Config};
+use curria::infra::config::{self, Config, Volume};
 use curria::song_tempo::BpmOffer;
 
 use crate::playback::OutputInUse;
@@ -57,6 +57,24 @@ impl Confirming {
     }
 }
 
+/// One line of the outputs to choose from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutputChoice {
+    /// `None` is the system default.
+    pub output: Option<String>,
+    pub is_chosen: bool,
+}
+
+impl OutputChoice {
+    pub fn words(&self) -> &str {
+        output_words(self.output.as_deref())
+    }
+}
+
+fn output_words(output: Option<&str>) -> &str {
+    output.unwrap_or("System default")
+}
+
 /// What to measure again for every song.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Redo {
@@ -68,6 +86,8 @@ pub enum Redo {
 pub struct Settings {
     pub(super) config_file: Option<PathBuf>,
     pub(super) config: Config,
+    /// The volume now, which is saved once the user settles on it.
+    pub(super) volume: Volume,
     pub(super) facts: Option<SettingsFacts>,
     pub(super) request: Option<RequestId>,
     pub(super) outputs: Vec<String>,
@@ -89,9 +109,28 @@ impl Settings {
         self.config.sound.output.as_deref()
     }
 
-    /// The outputs to choose from, with the chosen one kept even while it is
+    pub fn chosen_output_words(&self) -> &str {
+        output_words(self.chosen_output())
+    }
+
+    pub fn volume(&self) -> Volume {
+        self.volume
+    }
+
+    /// The system default, then every output.
+    pub fn output_choices(&self) -> Vec<OutputChoice> {
+        std::iter::once(None)
+            .chain(self.outputs().into_iter().map(Some))
+            .map(|output| OutputChoice {
+                is_chosen: output.as_deref() == self.chosen_output(),
+                output,
+            })
+            .collect()
+    }
+
+    /// The outputs there are, with the chosen one kept even while it is
     /// missing, so the choice can be seen.
-    pub fn outputs(&self) -> Vec<String> {
+    fn outputs(&self) -> Vec<String> {
         let mut outputs = self.outputs.clone();
         if let Some(chosen) = self.chosen_output()
             && !outputs.iter().any(|output| output == chosen)

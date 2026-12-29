@@ -1,3 +1,5 @@
+use curria::infra::config::Volume;
+
 use super::song::{Output, OutputInUse, PlaybackEvent, Song, SongOpener};
 
 const QUEUE_AHEAD_SECS: f64 = 0.5;
@@ -52,6 +54,10 @@ impl Engine {
             true => self.reopen_where_it_is(),
             false => self.warm_up(),
         }
+    }
+
+    pub fn set_volume(&mut self, volume: Volume) {
+        self.output.set_volume(volume);
     }
 
     /// Say which outputs there are, as `names` gives them.

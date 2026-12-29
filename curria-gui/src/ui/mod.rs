@@ -42,6 +42,7 @@ mod song_details;
 mod song_list;
 mod song_menu;
 mod song_row;
+mod sound_controls;
 mod sound_switch;
 mod sounds_screen;
 mod sources_screen;

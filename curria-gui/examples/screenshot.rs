@@ -32,7 +32,10 @@
 //! the first song shown over the first set in the sidebar; `artist=NAME` or
 //! `album=TITLE`, which narrows the Library to that artist or album; `tempo`,
 //! which starts setting the selected song's tempo, and `tempo=TYPED`, which
-//! types that and presses Return; `original`, which then takes it back.
+//! types that and presses Return; `original`, which then takes it back; `play`,
+//! which plays the first song shown from a quarter in, without a sound; `silent`,
+//! which shows the volume at nothing; `outputs`, which opens the player's
+//! menu of outputs.
 //!
 //! Opens LIBRARY.db, so run it on a copy: it may create a set.
 
@@ -42,6 +45,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context as _, Result};
 use curria::UpdateStep;
 use curria::catalog::{TrackId, TrackTags};
+use curria::infra::config::{SoundConfig, Volume};
 use curria::sets::{Direction, Set};
 use curria::{Config, DownloadProgress, Library, SongTarget};
 use curria_gui::state::{Area, Confirming, LibraryState, RunningJob, Scope, TagTab, WhatNext};
@@ -80,7 +84,13 @@ fn main() -> Result<()> {
     let jobs = JobWorker::spawn(open()?, events.clone());
     let updates = UpdateWorker::spawn(open()?, events.clone(), UpdateTiming::default());
     let genre_writes = GenreWriteWorker::spawn(open()?, events.clone());
-    let playback = PlaybackWorker::spawn(events.clone(), None);
+    let playback = PlaybackWorker::spawn(
+        events.clone(),
+        SoundConfig {
+            volume: Volume::from(0),
+            ..SoundConfig::default()
+        },
+    );
     // Never asked to download: `models` and `modelfail` show a made-up download.
     let model_files = ModelDownloadWorker::spawn(events);
 
@@ -379,6 +389,25 @@ fn main() -> Result<()> {
             carry(from, to, window, cx);
         })?;
         cx.run_until_parked();
+    }
+    if has("silent") {
+        act(&mut cx, &|state| state.change_volume(Volume::from(0)));
+    }
+    if has("play") {
+        act(&mut cx, &|state| {
+            let first = state
+                .songs_in_open_area()
+                .first()
+                .map(|song| song.track.id());
+            state.play(first.expect("no song"), 0.25, state.shown_order());
+        });
+    }
+    if has("outputs") {
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.click("choose-output", cx);
+        })?;
+        settle(&mut cx);
     }
     let typed_tempo = given("tempo=");
     if has("tempo") || typed_tempo.is_some() {

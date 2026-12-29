@@ -81,17 +81,16 @@ impl SettingsScreen {
 
     fn render_sound(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let settings = self.state.read(cx).settings();
-        let chosen = settings.chosen_output().map(str::to_string);
         let stand_in = settings.stand_in().map(str::to_string);
-        let choices = std::iter::once(None)
-            .chain(settings.outputs().into_iter().map(Some))
+        let choices = settings
+            .output_choices()
+            .into_iter()
             .enumerate()
-            .map(|(index, output)| {
-                let is_chosen = output == chosen;
-                let words = output.clone().unwrap_or_else(|| "System default".into());
-                choice(("output", index), words, is_chosen).on_click(cx.listener(
+            .map(|(index, listed)| {
+                let words = listed.words().to_string();
+                choice(("output", index), words, listed.is_chosen).on_click(cx.listener(
                     move |this, _, _, cx| {
-                        let output = output.clone();
+                        let output = listed.output.clone();
                         this.change(cx, |state| state.choose_output(output));
                     },
                 ))

@@ -66,6 +66,8 @@ impl Output for FakeOutput {
         self.0.lock().unwrap().chosen = name;
     }
 
+    fn set_volume(&mut self, _: Volume) {}
+
     fn playing_through(&self) -> Option<OutputInUse> {
         let heard = self.0.lock().unwrap();
         heard.open.then(|| OutputInUse {

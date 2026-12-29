@@ -41,8 +41,8 @@ fn main() -> Result<()> {
     );
     let genre_writes = GenreWriteWorker::spawn(Library::open(&paths)?, events.clone());
     clean_hidden_results_in_background(Library::open(&paths)?);
-    let chosen_output = curria::infra::config::load(&paths.config)?.sound.output;
-    let playback = PlaybackWorker::spawn(events.clone(), chosen_output);
+    let sound = curria::infra::config::load(&paths.config)?.sound;
+    let playback = PlaybackWorker::spawn(events.clone(), sound);
     let model_files = ModelDownloadWorker::spawn(events.clone());
     let now_playing = NowPlayingPublisher::new(SystemMedia::new(events));
 

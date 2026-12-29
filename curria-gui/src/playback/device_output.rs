@@ -5,6 +5,9 @@ use std::sync::{Arc, Mutex};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{ErrorKind, FromSample, SampleFormat, SizedSample, Stream, StreamConfig};
 
+use curria::infra::config::Volume;
+
+use super::fader::{Fader, SharedGain, gain_of};
 use super::song::{Output, OutputInUse};
 
 /// Plays through the chosen output, or the system default when it is
@@ -16,6 +19,7 @@ pub struct DeviceOutput {
     queue: Arc<Mutex<VecDeque<f32>>>,
     running: Arc<AtomicBool>,
     lost: Arc<AtomicBool>,
+    gain: Arc<SharedGain>,
 }
 
 struct OpenDevice {
@@ -37,6 +41,7 @@ impl DeviceOutput {
             queue: Arc::default(),
             running: Arc::default(),
             lost: Arc::default(),
+            gain: Arc::default(),
         }
     }
 
@@ -102,11 +107,12 @@ impl DeviceOutput {
         T: SizedSample + FromSample<f32>,
     {
         let (queue, running, lost) = (self.queue.clone(), self.running.clone(), self.lost.clone());
+        let mut fader = Fader::new(self.gain.clone(), config.sample_rate);
         let channels = config.channels as usize;
         device
             .build_output_stream(
                 config,
-                move |data: &mut [T], _| fill(data, channels, &queue, &running),
+                move |data: &mut [T], _| fill(data, channels, &queue, &running, &mut fader),
                 move |error| {
                     if matches!(
                         error.kind(),
@@ -141,10 +147,12 @@ fn fill<T: SizedSample + FromSample<f32>>(
     channels: usize,
     queue: &Mutex<VecDeque<f32>>,
     running: &AtomicBool,
+    fader: &mut Fader,
 ) {
     let mut queue = queue.lock().expect("the queue lock is never poisoned");
     let playing = running.load(Ordering::SeqCst);
     for frame in data.chunks_mut(channels) {
+        let gain = fader.next_gain();
         let (left, right) = match playing && queue.len() >= 2 {
             true => (
                 queue.pop_front().unwrap_or(0.0),
@@ -159,7 +167,7 @@ fn fill<T: SizedSample + FromSample<f32>>(
                 (_, 1) => right,
                 _ => 0.0,
             };
-            *sample = T::from_sample(value);
+            *sample = T::from_sample(value * gain);
         }
     }
 }
@@ -214,6 +222,10 @@ impl Output for DeviceOutput {
         self.open = None;
     }
 
+    fn set_volume(&mut self, volume: Volume) {
+        self.gain.set(gain_of(volume));
+    }
+
     fn playing_through(&self) -> Option<OutputInUse> {
         self.open.as_ref().map(|open| open.in_use.clone())
     }
@@ -222,6 +234,79 @@ impl Output for DeviceOutput {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const RATE: u32 = 1_000;
+
+    /// Play loud stereo through a pretend device, and hear its left side.
+    fn hear(output: &mut DeviceOutput, fader: &mut Fader, frames: usize) -> Vec<f32> {
+        output.set_running(true);
+        output.push(&vec![1.0; frames * 2]);
+        let mut heard = vec![0.0; frames * 2];
+        fill(&mut heard, 2, &output.queue, &output.running, fader);
+        heard.into_iter().step_by(2).collect()
+    }
+
+    fn output_at(percent: i64) -> (DeviceOutput, Fader) {
+        let mut output = DeviceOutput::new();
+        output.set_volume(Volume::from(percent));
+        let fader = Fader::new(output.gain.clone(), RATE);
+        (output, fader)
+    }
+
+    #[test]
+    fn full_volume_plays_the_song_as_it_is() {
+        let (mut output, mut fader) = output_at(100);
+
+        assert_eq!(hear(&mut output, &mut fader, 3), [1.0; 3]);
+    }
+
+    #[test]
+    fn half_volume_follows_the_ear() {
+        let (mut output, mut fader) = output_at(50);
+
+        assert_eq!(hear(&mut output, &mut fader, 3), [0.25; 3]);
+    }
+
+    #[test]
+    fn no_volume_is_silent() {
+        let (mut output, mut fader) = output_at(0);
+
+        assert_eq!(hear(&mut output, &mut fader, 3), [0.0; 3]);
+    }
+
+    #[test]
+    fn a_new_volume_is_reached_over_a_few_milliseconds() {
+        let (mut output, mut fader) = output_at(100);
+
+        output.set_volume(Volume::from(0));
+        let heard = hear(&mut output, &mut fader, 6);
+
+        assert!(heard[0] > 0.7 && heard[0] < 1.0);
+        assert!(heard.is_sorted_by(|before, after| before >= after));
+        assert_eq!(heard[5], 0.0);
+    }
+
+    #[test]
+    fn a_change_of_volume_keeps_the_place_in_the_song() {
+        let (mut output, mut fader) = output_at(100);
+        output.push(&[1.0; 20]);
+
+        output.set_volume(Volume::from(50));
+
+        assert_eq!(output.queued_frames(), 10);
+        hear(&mut output, &mut fader, 4);
+        assert_eq!(output.queued_frames(), 10);
+    }
+
+    #[test]
+    fn the_next_song_plays_at_the_same_volume() {
+        let (mut output, mut fader) = output_at(50);
+        hear(&mut output, &mut fader, 3);
+
+        output.clear();
+
+        assert_eq!(hear(&mut output, &mut fader, 3), [0.25; 3]);
+    }
 
     #[test]
     #[ignore = "needs a real sound output"]

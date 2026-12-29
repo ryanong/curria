@@ -5,6 +5,7 @@ use curria::catalog::TrackId;
 use curria::sets::{Direction, Set, SetEntry};
 use curria::{FoldedName, ListedTrack, NameHit, NameSubject};
 
+use super::clock::clock_words;
 use super::track_list::TrackList;
 
 /// Every song's and set's name, folded for matching.
@@ -66,12 +67,7 @@ pub struct NamedSong {
 
 /// `1:12:40`, or `42:10` for less than an hour.
 pub fn set_length_words(entry: &SetEntry) -> String {
-    let whole = entry.length_secs.round() as u64;
-    let (hours, minutes, seconds) = (whole / 3600, whole / 60 % 60, whole % 60);
-    match hours {
-        0 => format!("{minutes}:{seconds:02}"),
-        _ => format!("{hours}:{minutes:02}:{seconds:02}"),
-    }
+    clock_words(entry.length_secs.round() as u64)
 }
 
 /// `in set · song 3`, `calmer`, `72%`: how a name match sits beside a set.

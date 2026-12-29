@@ -4,6 +4,7 @@
 use std::path::PathBuf;
 
 use curria::backups::Backup;
+use curria::infra::config::Volume;
 use curria::infra::config_file::ConfigFile;
 use curria::infra::readiness_setting::ReadinessSetting;
 
@@ -18,6 +19,7 @@ impl LibraryState {
     pub fn keep_settings_in(&mut self, config_file: PathBuf) {
         self.settings.config_file = Some(config_file);
         self.reload_settings_file();
+        self.settings.volume = self.settings.config.sound.volume;
         self.restore_whole_library();
     }
 
@@ -29,8 +31,13 @@ impl LibraryState {
         let request = self.take_request_id();
         self.settings.request = Some(request);
         self.queries.send(QueryCommand::ReadSettings { request });
-        self.playback.send(PlaybackCommand::ListOutputs);
+        self.list_outputs();
         self.reload_settings_file();
+    }
+
+    /// Ask which outputs there are now; the answer comes later.
+    pub fn list_outputs(&self) {
+        self.playback.send(PlaybackCommand::ListOutputs);
     }
 
     pub(super) fn settings_read(&mut self, request: RequestId, facts: SettingsFacts) {
@@ -87,6 +94,25 @@ impl LibraryState {
         self.settings.playing_through = None;
         self.playback.send(PlaybackCommand::ChooseOutput(name));
         self.reload_settings_file();
+    }
+
+    /// Play at this volume from now on, without saving it yet.
+    pub fn change_volume(&mut self, volume: Volume) {
+        self.settings.volume = volume;
+        self.playback.send(PlaybackCommand::SetVolume(volume));
+    }
+
+    /// Save the volume now, for the next time the app opens.
+    pub fn keep_volume(&mut self) {
+        let percent = i64::from(self.settings.volume.percent());
+        let saved = self.config_file().and_then(|file| {
+            ConfigFile::at(&file)
+                .set("sound", "volume", percent)
+                .map_err(|error| error.to_string())
+        });
+        if let Err(reason) = saved {
+            self.warn(format!("Could not keep the volume: {reason}"));
+        }
     }
 
     fn readiness_changed(&mut self) {

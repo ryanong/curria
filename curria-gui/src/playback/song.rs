@@ -1,5 +1,7 @@
 use std::fmt;
 
+use curria::infra::config::Volume;
+
 pub trait Song: Send {
     fn duration_secs(&self) -> Option<f64>;
 
@@ -45,6 +47,9 @@ pub trait Output: Send {
     /// Play through the output named `name`, or the system default for
     /// `None`. Takes effect the next time the output is made ready.
     fn choose(&mut self, name: Option<String>);
+
+    /// Heard at once, in what is already queued too.
+    fn set_volume(&mut self, volume: Volume);
 
     /// The output open now, if one is.
     fn playing_through(&self) -> Option<OutputInUse>;

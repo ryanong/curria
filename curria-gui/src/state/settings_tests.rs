@@ -1,7 +1,11 @@
 //! What Settings asks the user to confirm, and what confirming starts.
 
+use std::path::{Path, PathBuf};
+
+use curria::infra::config::Volume;
+
 use super::tests::state;
-use super::{Confirming, Notice};
+use super::{Confirming, LibraryState, Notice};
 use crate::workers::{Event, JobKind, RequestId};
 
 fn a_backup() -> curria::backups::Backup {
@@ -172,4 +176,49 @@ fn a_refused_readiness_value_says_why() {
     );
 
     assert_eq!(refusal, Err("must be between 0 and 1".to_string()));
+}
+
+fn scratch_config(test: &str, text: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("curria-settings-{test}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("config.toml");
+    std::fs::write(&file, text).unwrap();
+    file
+}
+
+fn state_kept_in(file: &Path) -> LibraryState {
+    let mut state = state();
+    state.keep_settings_in(file.to_path_buf());
+    state
+}
+
+#[test]
+fn the_volume_is_the_same_after_a_restart() {
+    let file = scratch_config("volume", "# mine\n[sound]\noutput = \"Scarlett 2i2\"\n");
+    let mut before = state_kept_in(&file);
+    before.change_volume(Volume::from(50));
+    before.keep_volume();
+
+    let after = state_kept_in(&file);
+
+    assert_eq!(after.settings().volume().percent(), 50);
+    assert_eq!(after.settings().chosen_output(), Some("Scarlett 2i2"));
+    let text = std::fs::read_to_string(file).unwrap();
+    assert!(text.starts_with("# mine\n"));
+}
+
+#[test]
+fn a_volume_still_being_dragged_survives_reading_the_file_again() {
+    let file = scratch_config("volume-dragged", "[sound]\nvolume = 80\n");
+    let mut state = state_kept_in(&file);
+    state.change_volume(Volume::from(30));
+
+    state.reload_settings_file();
+
+    assert_eq!(state.settings().volume().percent(), 30);
+}
+
+#[test]
+fn the_volume_is_full_until_the_user_changes_it() {
+    assert_eq!(state().settings().volume(), Volume::FULL);
 }

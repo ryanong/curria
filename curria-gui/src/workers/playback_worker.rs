@@ -1,6 +1,8 @@
 use std::thread;
 use std::time::{Duration, Instant};
 
+use curria::infra::config::{SoundConfig, Volume};
+
 use super::events::Event;
 use crate::playback::{DeviceOutput, Engine, FileSongs};
 
@@ -22,6 +24,7 @@ pub enum PlaybackCommand {
     /// Play through the output named, or the system default for `None`.
     ChooseOutput(Option<String>),
     ListOutputs,
+    SetVolume(Volume),
 }
 
 pub struct PlaybackWorker {
@@ -29,12 +32,12 @@ pub struct PlaybackWorker {
 }
 
 impl PlaybackWorker {
-    pub fn spawn(events: flume::Sender<Event>, chosen_output: Option<String>) -> Self {
+    pub fn spawn(events: flume::Sender<Event>, sound: SoundConfig) -> Self {
         Self::spawn_with(events, move || {
-            Engine::new(
-                Box::new(FileSongs),
-                Box::new(DeviceOutput::choosing(chosen_output)),
-            )
+            let output = DeviceOutput::choosing(sound.output);
+            let mut engine = Engine::new(Box::new(FileSongs), Box::new(output));
+            engine.set_volume(sound.volume);
+            engine
         })
     }
 
@@ -92,6 +95,7 @@ fn obey(engine: &mut Engine, command: PlaybackCommand) {
         PlaybackCommand::Stop => engine.stop(),
         PlaybackCommand::ChooseOutput(name) => engine.choose_output(name),
         PlaybackCommand::ListOutputs => engine.list_outputs(DeviceOutput::names()),
+        PlaybackCommand::SetVolume(volume) => engine.set_volume(volume),
     }
 }
 

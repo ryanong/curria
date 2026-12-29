@@ -1,5 +1,6 @@
 mod device_output;
 mod engine;
+mod fader;
 mod file_song;
 mod song;
 

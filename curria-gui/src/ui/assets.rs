@@ -13,6 +13,8 @@ pub const SOUND: &str = "curria/sound.svg";
 pub const SET: &str = "curria/set.svg";
 pub const DOWNLOAD: &str = "curria/download.svg";
 pub const NEW_FOLDER: &str = "curria/new_folder.svg";
+pub const SPEAKER: &str = "curria/speaker.svg";
+pub const SILENT: &str = "curria/silent.svg";
 // The toolkit's own.
 pub const FOLDER: &str = "icons/folder.svg";
 pub const FOLDED: &str = "icons/chevron-right.svg";
@@ -30,6 +32,8 @@ const ICONS: &[(&str, &[u8])] = &[
     (PANEL, include_bytes!("../../assets/icons/panel.svg")),
     (SOUND, include_bytes!("../../assets/icons/sound.svg")),
     (SET, include_bytes!("../../assets/icons/set.svg")),
+    (SPEAKER, include_bytes!("../../assets/icons/speaker.svg")),
+    (SILENT, include_bytes!("../../assets/icons/silent.svg")),
     (DOWNLOAD, include_bytes!("../../assets/icons/download.svg")),
     (
         NEW_FOLDER,

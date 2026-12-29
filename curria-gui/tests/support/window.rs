@@ -8,7 +8,7 @@ use curria_gui::state::{Area, LibraryState};
 use curria_gui::ui::MainWindow;
 use curria_gui::ui::shortcuts;
 use curria_gui::workers::Event;
-use gpui_kit::test::TestWindowExt as _;
+use gpui_kit::test::{TestQueryExt as _, TestWindowExt as _};
 use gpui_kit::{
     AnyWindowHandle, AppContext as _, Bounds, ClipboardItem, ElementId, Entity, HeadlessAppContext,
     MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, PlatformInput, Point,
@@ -110,6 +110,51 @@ impl Ui {
         self.cx.run_until_parked();
     }
 
+    /// Click the one thing called `label`, such as a line of a menu.
+    pub fn click_labelled(&mut self, label: &str) {
+        self.cx
+            .update_window(self.window, |_, window, cx| {
+                window.render_frame(cx);
+                let at = window.find_by_label(label).bounds().center();
+                for event in [pressed_at(at), let_go_at(at)] {
+                    window.dispatch_event(event, cx);
+                }
+            })
+            .unwrap();
+        self.cx.run_until_parked();
+    }
+
+    pub fn shows_labelled(&mut self, label: &str) -> bool {
+        self.cx
+            .update_window(self.window, |_, window, cx| {
+                window.render_frame(cx);
+                window.try_find_by_label(label).is_some()
+            })
+            .unwrap()
+    }
+
+    /// Press at a fraction of the way along something and move to another,
+    /// without letting go.
+    pub fn hold_along(&mut self, id: impl Into<ElementId>, from: f32, to: f32) {
+        self.cx
+            .update_window(self.window, |_, window, cx| {
+                window.render_frame(cx);
+                let along = window.find(id).bounds();
+                let at = |fraction: f32| {
+                    // The far edge itself is already outside.
+                    let across = (along.size.width * fraction).min(along.size.width - px(1.));
+                    point(along.left() + across, along.center().y)
+                };
+                window.dispatch_event(pressed_at(at(from)), cx);
+                for position in [at((from + to) / 2.), at(to), at(to)] {
+                    window.dispatch_event(carried_to(position), cx);
+                    window.render_frame(cx);
+                }
+            })
+            .unwrap();
+        self.cx.run_until_parked();
+    }
+
     pub fn right_click(&mut self, id: impl Into<ElementId>) {
         self.cx
             .update_window(self.window, |_, window, cx| window.right_click(id, cx))
@@ -138,13 +183,7 @@ impl Ui {
                 window.render_frame(cx);
                 let from = window.find(from).bounds().center();
                 let to = window.find(to).bounds().center();
-                let pick_up = PlatformInput::MouseDown(MouseDownEvent {
-                    position: from,
-                    button: MouseButton::Left,
-                    click_count: 1,
-                    ..Default::default()
-                });
-                window.dispatch_event(pick_up, cx);
+                window.dispatch_event(pressed_at(from), cx);
                 // The first move picks it up; the next ones carry it.
                 for position in [from + point(px(8.), px(8.)), to, to] {
                     window.dispatch_event(carried_to(position), cx);
@@ -170,13 +209,7 @@ impl Ui {
         self.cx
             .update_window(self.window, |_, window, cx| {
                 window.render_frame(cx);
-                let let_go = PlatformInput::MouseUp(MouseUpEvent {
-                    position: window.mouse_position(),
-                    button: MouseButton::Left,
-                    click_count: 1,
-                    ..Default::default()
-                });
-                window.dispatch_event(let_go, cx);
+                window.dispatch_event(let_go_at(window.mouse_position()), cx);
             })
             .unwrap();
         self.cx.run_until_parked();
@@ -276,6 +309,24 @@ impl Ui {
         self.cx
             .update(|cx| state.read(cx).navigation().current().clone())
     }
+}
+
+fn pressed_at(position: Point<Pixels>) -> PlatformInput {
+    PlatformInput::MouseDown(MouseDownEvent {
+        position,
+        button: MouseButton::Left,
+        click_count: 1,
+        ..Default::default()
+    })
+}
+
+fn let_go_at(position: Point<Pixels>) -> PlatformInput {
+    PlatformInput::MouseUp(MouseUpEvent {
+        position,
+        button: MouseButton::Left,
+        click_count: 1,
+        ..Default::default()
+    })
 }
 
 fn carried_to(position: Point<Pixels>) -> PlatformInput {

@@ -14,6 +14,7 @@ use curria::Library;
 use curria::catalog::{Fit, TrackId, TrackMetadata};
 use curria::embedding::VERSION;
 use curria::embedding::repository::{ChunkEmbedding, TrackEmbedding};
+use curria::infra::config::Volume;
 use curria_gui::playback::{Engine, OpenError, Output, OutputInUse, Song, SongOpener};
 use curria_gui::state::LibraryState;
 use curria_gui::workers::{
@@ -86,6 +87,8 @@ impl Output for StoppedOutput {
     }
 
     fn choose(&mut self, _: Option<String>) {}
+
+    fn set_volume(&mut self, _: Volume) {}
 
     fn playing_through(&self) -> Option<OutputInUse> {
         None
