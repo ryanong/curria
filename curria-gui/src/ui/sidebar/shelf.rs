@@ -342,7 +342,11 @@ fn delete_item(folder: FolderId, state: Entity<LibraryState>) -> PopupMenuItem {
     })
 }
 
-fn change(state: &Entity<LibraryState>, cx: &mut App, change: impl FnOnce(&mut LibraryState)) {
+pub(super) fn change(
+    state: &Entity<LibraryState>,
+    cx: &mut App,
+    change: impl FnOnce(&mut LibraryState),
+) {
     state.update(cx, |state, cx| {
         change(state);
         cx.notify();

@@ -153,6 +153,7 @@ impl LibraryState {
     }
 
     pub fn rename_tag(&mut self, from: &str, to: &str) {
+        self.leave_tag_alone();
         let request = self.take_request_id();
         self.queries.send(QueryCommand::RenameTag {
             request,
@@ -171,6 +172,7 @@ impl LibraryState {
 
     /// Delete a personal tag from every song. The UI asks first.
     pub fn delete_tag(&mut self, tag: &str) {
+        self.leave_tag_alone();
         let request = self.take_request_id();
         self.queries.send(QueryCommand::DeleteTag {
             request,

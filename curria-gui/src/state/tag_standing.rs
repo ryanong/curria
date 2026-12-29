@@ -24,7 +24,7 @@ pub enum NextStep {
     /// Find more songs by describing the tag.
     KeepTeaching,
     AnswerSongs,
-    ListenToNewFinds,
+    ListenToFinds,
 }
 
 impl NextStep {
@@ -32,7 +32,7 @@ impl NextStep {
         match self {
             Self::KeepTeaching => "Keep teaching",
             Self::AnswerSongs => "Answer songs",
-            Self::ListenToNewFinds => "Listen to new finds",
+            Self::ListenToFinds => "Listen to finds",
         }
     }
 }
@@ -60,59 +60,82 @@ pub struct TagStanding {
     pub tag: String,
     pub songs: SongCount,
     pub status: TagStatus,
+    /// One short fact behind the status.
+    pub reason: String,
+    /// The same evidence in full sentences.
     pub explanation: String,
     pub next_step: NextStep,
 }
 
 impl TagStanding {
     pub fn of(tag: &str, songs: SongCount, evidence: Evidence) -> Self {
-        let (status, explanation, next_step) = judge(tag, songs, evidence);
+        let judgement = judge(tag, songs, evidence);
         Self {
             tag: tag.to_string(),
             songs,
-            status,
-            explanation,
-            next_step,
+            status: judgement.status,
+            reason: judgement.reason,
+            explanation: judgement.explanation,
+            next_step: judgement.next_step,
         }
     }
 }
 
-fn judge(tag: &str, songs: SongCount, evidence: Evidence) -> (TagStatus, String, NextStep) {
+struct Judgement {
+    status: TagStatus,
+    reason: String,
+    explanation: String,
+    next_step: NextStep,
+}
+
+fn judge(tag: &str, songs: SongCount, evidence: Evidence) -> Judgement {
     let needed = evidence.examples_needed;
     if songs.clear < needed {
-        return (
-            TagStatus::JustStarted,
-            format!("Curria can check itself on this tag from about {needed} songs."),
-            NextStep::KeepTeaching,
-        );
+        return Judgement {
+            status: TagStatus::JustStarted,
+            reason: format!("{} of {needed} songs", songs.clear),
+            explanation: format!("Curria can check itself on this tag from about {needed} songs."),
+            next_step: NextStep::KeepTeaching,
+        };
     }
     // A check made with too few songs says nothing about the tag.
     let Some(verdict) = evidence
         .verdict
         .filter(|verdict| verdict.n_examples >= needed)
     else {
-        return (
-            TagStatus::StillLearning,
-            "Curria has enough songs to check itself on this tag, but has not done so yet.".into(),
-            NextStep::AnswerSongs,
-        );
+        return Judgement {
+            status: TagStatus::StillLearning,
+            reason: "not yet checked".into(),
+            explanation:
+                "Curria has enough songs to check itself on this tag, but has not done so yet."
+                    .into(),
+            next_step: NextStep::AnswerSongs,
+        };
     };
+    let reason = format!("finds {:.0}%", verdict.recall * 100.0);
     let results = test_results(tag, verdict);
     if verdict.ready {
-        return (TagStatus::Reliable, results, NextStep::ListenToNewFinds);
+        return Judgement {
+            status: TagStatus::Reliable,
+            reason,
+            explanation: results,
+            next_step: NextStep::ListenToFinds,
+        };
     }
     if evidence.trend == Some(Trend::Plateaued) {
-        return (
-            TagStatus::StillLearning,
-            format!("{results} More songs are not expected to help."),
-            NextStep::ListenToNewFinds,
-        );
+        return Judgement {
+            status: TagStatus::StillLearning,
+            reason,
+            explanation: format!("{results} More songs are not expected to help."),
+            next_step: NextStep::ListenToFinds,
+        };
     }
-    (
-        TagStatus::StillLearning,
-        format!("{results} It would learn most from your answers."),
-        NextStep::AnswerSongs,
-    )
+    Judgement {
+        status: TagStatus::StillLearning,
+        reason,
+        explanation: format!("{results} It would learn most from your answers."),
+        next_step: NextStep::AnswerSongs,
+    }
 }
 
 fn test_results(tag: &str, verdict: &ReadinessVerdict) -> String {
@@ -209,7 +232,7 @@ mod tests {
                 .explanation
                 .ends_with("More songs are not expected to help.")
         );
-        assert_eq!(standing.next_step, NextStep::ListenToNewFinds);
+        assert_eq!(standing.next_step, NextStep::ListenToFinds);
     }
 
     #[test]
@@ -234,5 +257,36 @@ mod tests {
             standing.explanation,
             "Curria has enough songs to check itself on this tag, but has not done so yet."
         );
+    }
+    #[test]
+    fn a_tag_just_started_says_how_many_songs_it_has_of_those_needed() {
+        let standing = standing(12, None, None);
+
+        assert_eq!(standing.reason, "12 of 50 songs");
+    }
+
+    #[test]
+    fn a_tag_never_measured_says_it_is_not_yet_checked() {
+        let standing = standing(50, None, None);
+
+        assert_eq!(standing.reason, "not yet checked");
+    }
+
+    #[test]
+    fn a_tag_still_learning_says_the_share_of_its_songs_found() {
+        let measured = verdict(false, 0.44, 0.70);
+
+        let standing = standing(81, Some(&measured), None);
+
+        assert_eq!(standing.reason, "finds 44%");
+    }
+
+    #[test]
+    fn a_reliable_tag_says_the_share_of_its_songs_found() {
+        let measured = verdict(true, 0.86, 0.92);
+
+        let standing = standing(130, Some(&measured), None);
+
+        assert_eq!(standing.reason, "finds 86%");
     }
 }

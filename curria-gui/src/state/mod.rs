@@ -56,6 +56,7 @@ mod song_tempo;
 mod sounds;
 mod sources;
 mod suggestion_list;
+mod tag_change;
 mod tag_colours;
 mod tag_draft;
 mod tag_outcome;
@@ -113,6 +114,7 @@ pub use settings::{Confirming, Redo, Settings, SettingsFacts};
 pub use song_panel::{Likeness, SongPanel, percent, personal_suggestions, sound_suggestions};
 pub use sounds::{SAVED_GROUP, Sounds, TermGroup};
 pub use sources::{HomeFolders, Sources, tilde};
+pub use tag_change::TagChange;
 pub use tag_colours::TagColours;
 pub use tag_draft::{TagDraft, TagStep, TeachWay};
 pub use tag_songs::answer_for;
@@ -159,6 +161,7 @@ pub struct LibraryState {
     player: Player,
     last_rating: Option<Undoable>,
     tag_tabs: TagTabs,
+    tag_change: TagChange,
     new_songs: NewSongs,
     tag_readiness: TagReadiness,
     tag_draft: Option<TagDraft>,
@@ -214,6 +217,7 @@ impl LibraryState {
             player: Player::default(),
             last_rating: None,
             tag_tabs: TagTabs::default(),
+            tag_change: TagChange::default(),
             new_songs: NewSongs::default(),
             tag_readiness: TagReadiness::default(),
             tag_draft: None,

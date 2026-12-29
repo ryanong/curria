@@ -6,6 +6,7 @@ mod find_box;
 mod folder_name;
 mod shelf;
 mod song_drop;
+mod tag_menu;
 
 use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -436,7 +437,7 @@ impl Sidebar {
         collapsed: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let personal = self.personal_tags(personal_tags, cx);
+        let personal = self.personal_tag_rows(personal_tags, collapsed, cx);
         let sounds = self.sound_tags(sound_tags, cx);
         self.scrolling_list(cx)
             .child(self.heading("Sets", None, Make::Set, collapsed, cx))
@@ -449,7 +450,7 @@ impl Sidebar {
                 collapsed,
                 cx,
             ))
-            .children(self.rows(personal, collapsed, cx))
+            .children(personal)
             .child(self.heading(
                 "Sound tags",
                 Some(Area::Sounds),
@@ -479,14 +480,11 @@ impl Sidebar {
             .into_iter()
             .map(|set| self.found_row(set, cx))
             .collect();
-        let personal = self.personal_tags(found.personal_tags, cx);
+        let personal = self.personal_tag_rows(found.personal_tags, false, cx);
         let sounds = self.sound_tags(found.sound_tags, cx);
         self.scrolling_list(cx)
             .children(result_group("Sets", sets))
-            .children(result_group(
-                "Personal tags",
-                self.rows(personal, false, cx),
-            ))
+            .children(result_group("Personal tags", personal))
             .children(result_group("Sound tags", self.rows(sounds, false, cx)))
             .into_any_element()
     }

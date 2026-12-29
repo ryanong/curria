@@ -15,6 +15,8 @@
 //! first song in Library, or the first sound result of a search; `tag`, which opens the first personal tag with its
 //! first song selected; `suggestions`, which opens that tag's Suggestions, or
 //! those of another with `suggestions=TAG`; `tags`, which opens the Personal tags overview;
+//! with `ignored`, its ignored genres unfolded; `rename` or `delete`, which
+//! start that for the first personal tag;
 //! `soundtag`, which opens the first saved sound tag;
 //! `new`, which opens New songs; `import`, which opens the import review
 //! (with `genres`, on its second page); `point`, which points at the
@@ -179,6 +181,24 @@ fn main() -> Result<()> {
     }
     if has("tags") {
         act(&mut cx, &|state| state.open_area(Area::Tags));
+    }
+    if has("ignored") {
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.click("ignored-genres", cx);
+        })?;
+        settle(&mut cx);
+    }
+    if has("rename") || has("delete") {
+        act(&mut cx, &|state| {
+            let tag = state.tag_colours().names().first().cloned();
+            let tag = tag.expect("no tag");
+            if has("rename") {
+                state.start_renaming_tag(tag);
+            } else {
+                state.ask_to_delete_tag(tag);
+            }
+        });
     }
     if has("import") {
         act(&mut cx, &|state| state.open_import_review());

@@ -7,17 +7,18 @@ use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::component::table::{DataTable, TableState};
 use gpui_kit::component::{Sizable as _, Size};
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, ScrollStrategy,
-    Styled as _, Subscription, Window, div, prelude::FluentBuilder as _, px, rgb,
+    AnyElement, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
+    ScrollStrategy, Styled as _, Subscription, Window, div, prelude::FluentBuilder as _, px, rgb,
 };
 
 use crate::look::{self, ASIDE, PAGE_MARGIN, SELECTED, TEXT, TEXT_MUTED};
-use crate::state::{Area, LibraryState, SongOrder, TagTab, counted, songs, with_thousands};
+use crate::state::{Area, LibraryState, SongOrder, TagTab, songs, with_thousands};
 use crate::ui::controls::filled_button;
 use crate::ui::song_columns::ListKind;
 use crate::ui::song_list::{FeelColumn, HEADER_HEIGHT, SongList};
 use crate::ui::song_row::ROW_HEIGHT;
 use crate::ui::tag_actions::TagActions;
+use crate::ui::tag_details::render_tag_details;
 use crate::ui::words::headline;
 
 pub struct TagSongs {
@@ -179,8 +180,8 @@ impl Render for TagSongs {
         let open = state.navigation().current();
         let is_personal = matches!(open, Area::PersonalTag(_));
         let name = open.name();
-        let about = about_the_tag(state);
         let note = state.suggestions_note();
+        let about = render_about(&self.state, cx);
         let table = self.table(cx).clone();
         v_flex()
             .size_full()
@@ -195,7 +196,7 @@ impl Render for TagSongs {
                     .child(headline(name, look::size::BRAND * 1.5))
                     .child(self.actions.clone()),
             )
-            .child(div().text_color(rgb(TEXT_MUTED)).child(about))
+            .children(about)
             .when(is_personal, |page| page.child(self.render_tabs(cx)))
             .when(!note.is_empty(), |page| {
                 page.child(
@@ -219,19 +220,18 @@ impl Render for TagSongs {
 }
 
 /// How well a personal tag is known; for a sound tag, how many songs it has.
-fn about_the_tag(state: &LibraryState) -> String {
-    let Area::PersonalTag(tag) = state.navigation().current() else {
-        return songs(state.songs_in_open_area().len());
+fn render_about(state: &Entity<LibraryState>, cx: &App) -> Option<AnyElement> {
+    let library = state.read(cx);
+    let Area::PersonalTag(tag) = library.navigation().current() else {
+        let count = songs(library.songs_in_open_area().len());
+        return Some(
+            div()
+                .text_color(rgb(TEXT_MUTED))
+                .child(count)
+                .into_any_element(),
+        );
     };
-    let standings = state.tag_standings();
-    let Some(standing) = standings.iter().find(|standing| &standing.tag == tag) else {
-        return String::new();
-    };
-    let answers = standing.songs.clear + standing.songs.partly;
-    format!(
-        "{}, {}. {}",
-        standing.status.words(),
-        counted(answers, "answer"),
-        standing.explanation
-    )
+    let standings = library.tag_standings();
+    let standing = standings.iter().find(|standing| &standing.tag == tag)?;
+    Some(render_tag_details(standing, state, cx).into_any_element())
 }

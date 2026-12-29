@@ -15,7 +15,7 @@
 ## Seeing the GUI
 - `cargo run -p curria-gui --example screenshot -- LIBRARY.db OUT.png [WIDTH HEIGHT] [WORDS]` draws the window offscreen.
 - Run it on a copy of `~/.curria/library.db`, because it may write to the library.
-- WORDS open screens: `tags`, `tag`, `suggestions` (or `suggestions=TAG`), `set`, `whole` (Whole library beside the set), `before` (Before this song), `choices` (the menu of what to list beside a set), `new`, `import`, `sounds`, `sources`, `settings`, `select`, `models`, `modelfail` (a made-up model download), `folder=NAME`, `artist=NAME`, `album=TITLE`, `tempo` (setting the selected song's tempo; use with `select` or `new`), `tempo=TYPED` (types it and presses Return), `original` (then takes it back), `find=WORDS`, `search=QUERY` and `scope=name|feel` (the box itself stays empty).
+- WORDS open screens: `tags` (with `ignored`, its ignored genres unfolded), `rename` and `delete` (of the first tag), `tag`, `suggestions` (or `suggestions=TAG`), `set`, `whole` (Whole library beside the set), `before` (Before this song), `choices` (the menu of what to list beside a set), `new`, `import`, `sounds`, `sources`, `settings`, `select`, `models`, `modelfail` (a made-up model download), `folder=NAME`, `artist=NAME`, `album=TITLE`, `tempo` (setting the selected song's tempo; use with `select` or `new`), `tempo=TYPED` (types it and presses Return), `original` (then takes it back), `find=WORDS`, `search=QUERY` and `scope=name|feel` (the box itself stays empty).
 - Check layouts at the smallest window, 960×600, as well as the default size.
 - Shell scripts cannot resize or capture real windows on this Mac.
 

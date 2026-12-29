@@ -115,8 +115,9 @@ impl LibraryState {
     // ── Opening ─────────────────────────────────────────────────────────
 
     /// Another tag opens on Songs. The same tag keeps its tab, and its
-    /// suggestions are listed afresh.
+    /// suggestions are listed afresh. Renaming or deleting a tag is given up.
     pub(super) fn area_opened(&mut self) {
+        self.leave_tag_alone();
         self.tag_tabs.suggestions = None;
         let Some(tag) = self.open_personal_tag().map(str::to_string) else {
             return;

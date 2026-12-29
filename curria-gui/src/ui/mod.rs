@@ -45,6 +45,7 @@ mod sounds_screen;
 mod sources_screen;
 mod tag_actions;
 mod tag_chip;
+mod tag_details;
 mod tag_songs;
 mod tags_screen;
 mod teaching_playlists;

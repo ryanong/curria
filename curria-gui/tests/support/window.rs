@@ -204,6 +204,17 @@ impl Ui {
             .unwrap()
     }
 
+    /// What something is called, for people who cannot see it.
+    pub fn label(&mut self, id: impl Into<ElementId>) -> Option<String> {
+        self.cx
+            .update_window(self.window, |_, window, cx| {
+                window.render_frame(cx);
+                let found = window.try_find(id)?;
+                found.label().map(str::to_string)
+            })
+            .unwrap()
+    }
+
     pub fn clipboard_text(&mut self) -> Option<String> {
         self.cx
             .update(|cx| cx.read_from_clipboard())
