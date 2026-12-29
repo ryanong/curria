@@ -65,7 +65,7 @@ impl TrackRow {
             .map(|parts| parts.iter().sum::<f32>() / SHAPE_PARTS as f32)
     }
 
-    /// "124", "~84" when measured, or nothing when the tempo is unknown.
+    /// "124", or nothing when the tempo is unknown.
     pub fn tempo_words(&self) -> String {
         self.tempo.map(|tempo| tempo.words()).unwrap_or_default()
     }

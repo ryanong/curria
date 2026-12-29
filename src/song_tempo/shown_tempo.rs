@@ -5,8 +5,6 @@ use crate::song_tempo::grade::{Grade, MeasuredTempo};
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ShownTempo {
     pub bpm: f64,
-    /// Measured from the audio, not read from the song's file or home.
-    pub measured: bool,
 }
 
 impl ShownTempo {
@@ -14,22 +12,17 @@ impl ShownTempo {
     /// sure or an estimate, rounded to a whole number.
     pub fn of(file_bpm: Option<f64>, measured: Option<&MeasuredTempo>) -> Option<Self> {
         if let Some(bpm) = file_bpm.filter(|bpm| *bpm > 0.0) {
-            return Some(Self {
-                bpm,
-                measured: false,
-            });
+            return Some(Self { bpm });
         }
         let measured = measured.filter(|tempo| tempo.grade != Grade::None)?;
         Some(Self {
             bpm: measured.bpm?.round(),
-            measured: true,
         })
     }
 
-    /// "124", or "~84" for a measured tempo.
+    /// As a whole number: "124".
     pub fn words(&self) -> String {
-        let mark = if self.measured { "~" } else { "" };
-        format!("{mark}{}", self.bpm.round())
+        self.bpm.round().to_string()
     }
 }
 
@@ -48,20 +41,14 @@ mod tests {
     fn a_file_bpm_wins_over_a_measured_one() {
         let shown = ShownTempo::of(Some(124.0), Some(&measured(62.0, Grade::Sure)));
 
-        assert_eq!(
-            shown,
-            Some(ShownTempo {
-                bpm: 124.0,
-                measured: false
-            })
-        );
+        assert_eq!(shown, Some(ShownTempo { bpm: 124.0 }));
     }
 
     #[test]
-    fn without_a_file_bpm_the_measured_tempo_is_shown_marked() {
+    fn without_a_file_bpm_the_measured_tempo_is_shown_with_no_mark() {
         let shown = ShownTempo::of(None, Some(&measured(84.3, Grade::Estimate))).unwrap();
 
-        assert_eq!(shown.words(), "~84");
+        assert_eq!(shown.words(), "84");
     }
 
     #[test]
@@ -76,8 +63,8 @@ mod tests {
 
     #[test]
     fn a_zero_file_bpm_counts_as_none() {
-        let shown = ShownTempo::of(Some(0.0), Some(&measured(90.0, Grade::Sure))).unwrap();
+        let shown = ShownTempo::of(Some(0.0), Some(&measured(90.0, Grade::Sure)));
 
-        assert!(shown.measured);
+        assert_eq!(shown, Some(ShownTempo { bpm: 90.0 }));
     }
 }
