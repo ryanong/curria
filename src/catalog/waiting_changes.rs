@@ -27,7 +27,8 @@ pub enum HomeChange {
         title: String,
         genre: String,
     },
-    /// Give a song with no BPM in the home its measured tempo.
+    /// Give a song with no BPM in the home the tempo the user set, or its
+    /// measured one.
     SetBpm {
         song: TrackId,
         /// What the song was called when the change was queued.
@@ -60,7 +61,7 @@ impl<'a> WaitingChanges<'a> {
     }
 
     /// Over a connection the caller may hold a transaction on.
-    pub(super) fn over(conn: &'a Connection) -> Self {
+    pub(crate) fn over(conn: &'a Connection) -> Self {
         Self { conn }
     }
 
@@ -101,6 +102,15 @@ impl<'a> WaitingChanges<'a> {
             })
         })
         .collect()
+    }
+
+    /// Have the change with this id say this instead, in its place in the list.
+    pub(crate) fn replace(&self, id: ChangeId, change: &HomeChange) -> Result<()> {
+        self.conn.execute(
+            "UPDATE waiting_changes SET change = ?2 WHERE id = ?1",
+            params![id.0, serde_json::to_string(change)?],
+        )?;
+        Ok(())
     }
 
     /// Forget a change that has been written or is no longer wanted.

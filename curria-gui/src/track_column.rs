@@ -117,9 +117,9 @@ mod tests {
     #[test]
     fn songs_sort_by_tempo_as_numbers() {
         let mut slow = listed(1, &[]);
-        slow.tempo = ShownTempo::of(Some(90.0), None);
+        slow.tempo = ShownTempo::of(None, Some(90.0), None);
         let mut fast = listed(2, &[]);
-        fast.tempo = ShownTempo::of(Some(124.0), None);
+        fast.tempo = ShownTempo::of(None, Some(124.0), None);
 
         let order = TrackColumn::Tempo.compare(&TrackRow::of(&slow), &TrackRow::of(&fast));
 

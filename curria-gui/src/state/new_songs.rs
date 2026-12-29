@@ -149,6 +149,7 @@ impl NewSongs {
             let Some(latest) = still_unrated.or_else(|| library.find(song.id()).cloned()) else {
                 return false;
             };
+            song.take_tempo(&latest);
             if song.standing != Standing::Confirmed && frozen != Some(song.id()) {
                 song.refresh(latest);
             }

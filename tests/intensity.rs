@@ -167,6 +167,34 @@ fn correcting_a_songs_bpm_changes_its_intensity_without_a_new_analysis() {
 }
 
 #[test]
+fn setting_a_songs_tempo_changes_its_intensity_without_a_new_analysis() {
+    let library = Library::in_memory().unwrap();
+    let song = set_file_bpm(&library, 140.0);
+    analyze(&library);
+    let before = listed_intensity(&library).overall();
+
+    library.choose_tempo().set(song, 70).unwrap();
+
+    let after = listed_intensity(&library).overall();
+    assert!(after < before, "{before} then {after}");
+    assert_eq!(planned(&library), vec![]);
+}
+
+#[test]
+fn songs_are_sorted_by_the_bpm_shown() {
+    let library = Library::in_memory().unwrap();
+    let corrected = set_file_bpm(&library, 140.0);
+    let other = add_track(&library, "/music/other.mp3");
+    library.choose_tempo().set(other, 100).unwrap();
+    library.choose_tempo().set(corrected, 70).unwrap();
+
+    let listed = library.list_tracks().run(None, TrackOrder::Bpm).unwrap();
+
+    let ids: Vec<_> = listed.iter().map(|song| song.track.id()).collect();
+    assert_eq!(ids, [corrected, other]);
+}
+
+#[test]
 fn next_song_fit_compares_the_intensity_that_is_listed() {
     let library = Library::in_memory().unwrap();
     let song = set_file_bpm(&library, 70.0);

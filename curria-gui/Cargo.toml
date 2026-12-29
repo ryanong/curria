@@ -59,6 +59,10 @@ name = "search_menu"
 harness = false
 
 [[test]]
+name = "setting_tempo"
+harness = false
+
+[[test]]
 name = "shortcuts"
 harness = false
 

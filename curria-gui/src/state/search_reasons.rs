@@ -3,6 +3,7 @@
 use curria::Unwanted;
 use curria::features::AudioFeatures;
 use curria::search::query::ParsedQuery;
+use curria::song_tempo::ShownTempo;
 
 /// Below this harmonic share a song is mostly drums; above the other, mostly melody.
 const MOSTLY_DRUMS: f32 = 0.4;
@@ -81,6 +82,8 @@ pub fn without_unwanted(query: &str, term: &str) -> String {
 pub struct HitFacts<'a> {
     pub score: Option<f32>,
     pub computed: Option<&'a AudioFeatures>,
+    /// The tempo the user set, shown in place of the computed one.
+    pub chosen_tempo: Option<ShownTempo>,
     /// The saved sound tags the song has.
     pub sound_tags: &'a [String],
 }
@@ -100,7 +103,10 @@ pub fn reason(query: &str, unwanted: &[Unwanted], hit: &HitFacts) -> Reason {
     let likeness = hit
         .score
         .map(|score| format!("{:.0}% like it", score.clamp(0.0, 1.0) * 100.0));
-    let features = hit.computed.map(feature_words).unwrap_or_default();
+    let features = hit
+        .computed
+        .map(|features| feature_words(features, hit.chosen_tempo))
+        .unwrap_or_default();
     let full = likeness
         .clone()
         .into_iter()
@@ -138,8 +144,10 @@ fn sounds_left_out(unwanted: &[Unwanted]) -> Vec<String> {
         .collect()
 }
 
-fn feature_words(features: &AudioFeatures) -> Vec<String> {
-    let pulse = if features.has_pulse() {
+fn feature_words(features: &AudioFeatures, chosen_tempo: Option<ShownTempo>) -> Vec<String> {
+    let pulse = if let Some(tempo) = chosen_tempo {
+        Some(format!("{} BPM", tempo.words()))
+    } else if features.has_pulse() {
         features.primary_tempo().map(|bpm| format!("{bpm:.0} BPM"))
     } else {
         Some("no pulse".to_string())
@@ -237,6 +245,7 @@ mod tests {
         let hit = HitFacts {
             score: Some(0.82),
             computed: Some(&pulseless_drums()),
+            chosen_tempo: None,
             sound_tags: &[],
         };
 
@@ -247,10 +256,23 @@ mod tests {
     }
 
     #[test]
+    fn reason_says_the_tempo_the_user_set() {
+        let hit = HitFacts {
+            score: None,
+            computed: Some(&pulseless_drums()),
+            chosen_tempo: ShownTempo::of(Some(71), None, None),
+            sound_tags: &[],
+        };
+
+        assert_eq!(reason("dark", &[], &hit).full, "71 BPM · mostly drums");
+    }
+
+    #[test]
     fn reason_without_features_is_only_the_likeness() {
         let hit = HitFacts {
             score: Some(0.5),
             computed: None,
+            chosen_tempo: None,
             sound_tags: &[],
         };
 
@@ -263,6 +285,7 @@ mod tests {
         let hit = HitFacts {
             score: Some(0.7),
             computed: None,
+            chosen_tempo: None,
             sound_tags: &sound_tags,
         };
         let unwanted = [Unwanted::SoundTag("vocals".into())];
@@ -277,6 +300,7 @@ mod tests {
         let hit = HitFacts {
             score: Some(0.58),
             computed: Some(&pulseless_drums()),
+            chosen_tempo: None,
             sound_tags: &[],
         };
 
@@ -290,6 +314,7 @@ mod tests {
         let hit = HitFacts {
             score: None,
             computed: Some(&pulseless_drums()),
+            chosen_tempo: None,
             sound_tags: &[],
         };
 

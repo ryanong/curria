@@ -48,6 +48,7 @@ mod tag_chip;
 mod tag_songs;
 mod tags_screen;
 mod teaching_playlists;
+mod tempo_editor;
 mod toolbar;
 mod waiting_changes;
 mod welcome;

@@ -21,6 +21,8 @@ use crate::infra::schema::SCHEMA;
 #[cfg(any(test, feature = "lab"))]
 pub(crate) mod helpers;
 
+#[path = "202612282000_create_chosen_tempos.rs"]
+mod create_chosen_tempos;
 #[path = "202612252300_create_fingerprints_table.rs"]
 mod create_fingerprints_table;
 #[path = "202612252100_create_measured_tempo_tables.rs"]
@@ -95,6 +97,11 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 202612281000,
         name: "store_intensity_level_ingredients",
         run: store_intensity_level_ingredients::run,
+    },
+    Migration {
+        version: 202612282000,
+        name: "create_chosen_tempos",
+        run: create_chosen_tempos::run,
     },
 ];
 

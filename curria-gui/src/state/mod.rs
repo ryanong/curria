@@ -52,6 +52,7 @@ mod shortcuts;
 mod shown_songs;
 mod sidebar;
 mod song_panel;
+mod song_tempo;
 mod sounds;
 mod sources;
 mod suggestion_list;
@@ -64,6 +65,7 @@ mod tag_standing;
 mod tag_tabs;
 #[cfg(test)]
 mod tag_tabs_tests;
+mod tap_tempo;
 mod teaching_playlists;
 #[cfg(test)]
 pub(crate) mod test_tracks;
@@ -116,6 +118,7 @@ pub use tag_draft::{TagDraft, TagStep, TeachWay};
 pub use tag_songs::answer_for;
 pub use tag_standing::{NextStep, SongCount, TagStanding, TagStatus};
 pub use tag_tabs::TagTab;
+pub use tap_tempo::TapTempo;
 pub use teaching_playlists::{NewTeacher, Teacher, TeacherChange};
 pub use track_list::{SongFilter, TrackList};
 pub use track_row::{RowTag, SHAPE_PARTS, Suggestion, TrackRow};

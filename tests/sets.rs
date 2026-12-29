@@ -317,3 +317,27 @@ fn between_after_the_last_song_ranks_as_after() {
         .unwrap();
     assert_eq!(between, after);
 }
+
+#[test]
+fn a_songs_fit_after_another_follows_the_tempo_set_for_it() {
+    let path = temp_db("rank-tempo");
+    let library = Library::open_with(&path, Default::default()).unwrap();
+    let playing = add_track(&library, "/music/playing.mp3");
+    let candidate = add_track(&library, "/music/candidate.mp3");
+    sounds_like(&library, playing, [1.0, 0.0]);
+    sounds_like(&library, candidate, [1.0, 0.0]);
+    let mut set = library.sets().create("Sunday Wave").unwrap();
+    set.place(playing, Place::new(0, 0)).unwrap();
+    library.choose_tempo().set(playing, 100).unwrap();
+    let fit = || {
+        let ranked = library.rank_next_songs(&set, playing, NextMode::After);
+        ranked.unwrap()[0].fit
+    };
+
+    library.choose_tempo().set(candidate, 100).unwrap();
+    let alike = fit();
+    library.choose_tempo().set(candidate, 130).unwrap();
+    let apart = fit();
+
+    assert!(apart < alike, "{alike} then {apart}");
+}

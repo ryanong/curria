@@ -15,6 +15,7 @@ use crate::search::ranking::{
     rank_by_similarity, whole_track_similarities,
 };
 use crate::search::{RankMode, SearchFilters, SearchResult};
+use crate::song_tempo::TempoRepository;
 use crate::sound_tags::membership::SoundTags;
 
 /// One ranked match, with what a client needs to show it.
@@ -177,10 +178,14 @@ impl<'a> SearchLibrary<'a> {
             Some(label) => self.tracks_with_tag(label)?,
             None => self.catalog().tracks()?,
         };
+        let chosen_bpms = TempoRepository::new(self.db.conn()).chosen()?;
         Ok(tracks
             .into_iter()
             .filter(|track| !excluded.contains(&track.id()))
-            .filter(|track| filters.matches(track, computed.get(&track.id())))
+            .filter(|track| {
+                let id = track.id();
+                filters.matches(track, computed.get(&id), chosen_bpms.get(&id).copied())
+            })
             .collect())
     }
 
@@ -307,6 +312,7 @@ mod tests {
     use crate::catalog::{Fit, TrackMetadata};
     use crate::embedding::VERSION;
     use crate::embedding::repository::{ChunkEmbedding, TrackEmbedding};
+    use crate::features::TempoCandidate;
     use crate::library::Library;
 
     /// Tiny embeddings whose axes are: piano, vocals, drums, anything else.
@@ -533,6 +539,37 @@ mod tests {
         let report = search(&library, "drums -STILL");
 
         assert_eq!(report.unwanted_tracks, HashSet::from([belongs]));
+    }
+
+    #[test]
+    fn a_bpm_filter_uses_the_tempo_the_user_set() {
+        let library = Library::in_memory().unwrap();
+        let corrected = add_track(&library, "corrected", &[[1.0, 0.0, 0.0, 0.0]]);
+        let mut measured: AudioFeatures =
+            serde_json::from_str(include_str!("../../tests/fixtures/tone.mp3.features.json"))
+                .unwrap();
+        measured.beat_confidence = 0.9;
+        measured.tempo_candidates = vec![TempoCandidate {
+            bpm: 142.0,
+            strength: 1.0,
+            octave_of_primary: None,
+        }];
+        library
+            .features()
+            .upsert(corrected, &measured, crate::features::VERSION)
+            .unwrap();
+        library.choose_tempo().set(corrected, 71).unwrap();
+        let found_between = |min, max| {
+            let filters = SearchFilters {
+                bpm_min: Some(min),
+                bpm_max: Some(max),
+                ..Default::default()
+            };
+            ids(search_in(&library, "piano", &filters, RankMode::MeanPool))
+        };
+
+        assert_eq!(found_between(65.0, 75.0), [corrected]);
+        assert_eq!(found_between(135.0, 150.0), []);
     }
 
     #[test]

@@ -9,8 +9,9 @@ use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Subscription, Window, div, prelude::FluentBuilder as _, px, rgb,
+    IntoElement, ParentElement as _, Render, Role, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Subscription, TestSupportExt as _, Window, div, prelude::FluentBuilder as _, px,
+    rgb,
 };
 
 use crate::look::{
@@ -25,6 +26,7 @@ use crate::ui::controls::filled_button;
 use crate::ui::new_songs_screen::NewSongsScreen;
 use crate::ui::open_list::OpenList;
 use crate::ui::shape::{IntensityShape, Pick, Progress};
+use crate::ui::tempo_editor::TempoEditor;
 use crate::ui::words::headline;
 
 pub const MIN_WIDTH: f32 = 300.0;
@@ -35,6 +37,7 @@ pub struct SongDetailsView {
     /// What New songs shows below the facts: its tag tiles and Confirm.
     confirming: Entity<NewSongsScreen>,
     open_list: OpenList,
+    tempo: Entity<TempoEditor>,
     tag_search: Entity<InputState>,
     sound_search: Entity<InputState>,
     _subscriptions: Vec<Subscription>,
@@ -59,6 +62,7 @@ impl SongDetailsView {
             cx.subscribe(&sound_search, Self::on_search),
         ];
         Self {
+            tempo: cx.new(|cx| TempoEditor::new(state.clone(), window, cx)),
             state,
             confirming,
             open_list,
@@ -66,6 +70,11 @@ impl SongDetailsView {
             sound_search,
             _subscriptions: subscriptions,
         }
+    }
+
+    /// Whether the keys pressed belong to the tempo being set.
+    pub fn is_setting_tempo(&self, window: &Window, cx: &App) -> bool {
+        self.tempo.read(cx).has_keys(window, cx)
     }
 
     fn on_search(&mut self, _: Entity<InputState>, event: &InputEvent, cx: &mut Context<Self>) {
@@ -87,9 +96,10 @@ impl SongDetailsView {
         &self,
         song: &ListedTrack,
         details: Option<&SongDetails>,
-        cx: &App,
+        cx: &mut Context<Self>,
     ) -> AnyElement {
         let row = TrackRow::of(song);
+        let tempo = self.render_tempo(row.clone(), cx);
         let state = self.state.read(cx);
         let tags = &song.track.tags;
         let added = details.map(|details| day_of(&details.added_at));
@@ -115,7 +125,7 @@ impl SongDetailsView {
                     .gap_x(px(16.))
                     .gap_y(px(12.))
                     .child(fact("Key", state.key_words(row.id, &row.key)))
-                    .child(fact("Tempo", with_unit(row.tempo_words(), "BPM")))
+                    .child(tempo)
                     .child(fact("Length", row.length()))
                     .child(fact(
                         "Year",
@@ -124,6 +134,7 @@ impl SongDetailsView {
                     .child(fact("Added", added.unwrap_or_default()))
                     .child(fact("From", folder_of(song.track.path()))),
             )
+            .child(self.tempo.clone())
             .when(!genre.is_empty(), |facts| {
                 facts.child(
                     h_flex()
@@ -148,6 +159,24 @@ impl SongDetailsView {
                     .text_color(rgb(TEXT_SOFT))
                     .child(reason)
             }))
+            .into_any_element()
+    }
+
+    /// The tempo, which a click starts to set.
+    fn render_tempo(&self, row: TrackRow, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .id("set-tempo")
+            .role(Role::Button)
+            .aria_label("Set the tempo")
+            .min_w_0()
+            .cursor_pointer()
+            .hover(|style| style.text_color(rgb(ACCENT)))
+            .child(fact("Tempo", with_unit(row.tempo_words(), "BPM")))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.tempo
+                    .update(cx, |tempo, cx| tempo.start(&row, window, cx))
+            }))
+            .test_support()
             .into_any_element()
     }
 

@@ -47,7 +47,7 @@ Search MUST accept a label that restricts results to tracks that belong to a lab
 - **THEN** only tracks that have the tribal drums sound tag are searched
 
 ### Requirement: Metadata filter
-Search MUST accept optional filters over computed audio features: tempo (a BPM range), Camelot key, least dynamics, and whether there is a pulse. Filters MUST operate on computed values rather than tag-derived values, so that filter semantics are uniform across every track in the library. Tracks whose relevant computed feature is undefined MUST be excluded from results for that filter rather than matched against a substituted value.
+Search MUST accept optional filters over computed audio features: tempo (a BPM range), Camelot key, least dynamics, and whether there is a pulse. Filters MUST operate on computed values rather than tag-derived values, so that filter semantics are uniform across every track in the library, except that a tempo the user set MUST be used in place of the computed one. Tracks whose relevant computed feature is undefined MUST be excluded from results for that filter rather than matched against a substituted value.
 
 #### Scenario: BPM-filtered search
 - **WHEN** "energetic driving" is searched for between 120 and 135 BPM
@@ -64,6 +64,10 @@ Search MUST accept optional filters over computed audio features: tempo (a BPM r
 #### Scenario: Pulse presence filter
 - **WHEN** "sparse texture" is searched for among tracks without a pulse
 - **THEN** only tracks with low `beat_confidence` are returned
+
+#### Scenario: Tempo set by the user
+- **WHEN** a track was measured at 142 BPM, the user set it to 71, and a search asks for 65 to 75 BPM
+- **THEN** the track is considered
 
 ### Requirement: All-embeddings in-memory search
 For the 10k-track scale, cosine similarity MUST be computed in-memory by loading embeddings from SQLite at query time. Mean-pool ranking MUST load only track-level mean embeddings. Section-level ranking MUST load per-chunk embeddings. No external vector database is required.

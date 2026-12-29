@@ -224,6 +224,10 @@ pub enum Event {
         request: RequestId,
         facts: SettingsFacts,
     },
+    /// A song's tempo was set or taken back.
+    TempoChosen {
+        request: RequestId,
+    },
     /// This many BPM changes now wait for approval.
     BpmWritesQueued {
         request: RequestId,

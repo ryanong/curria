@@ -19,7 +19,7 @@ pub enum TrackOrder {
     Id,
     Title,
     Artist,
-    /// Tag BPM, ascending.
+    /// The BPM shown, ascending.
     Bpm,
 }
 
@@ -33,7 +33,7 @@ pub struct ListedTrack {
     pub intensity: Option<IntensityCurve>,
     /// Its key on the Camelot wheel, where the analysis is confident of it.
     pub camelot: Option<String>,
-    /// The BPM to show: the file's, or a measured one.
+    /// The BPM to show: the user's, the file's, or a measured one.
     pub tempo: Option<ShownTempo>,
 }
 
@@ -62,12 +62,13 @@ impl<'a> ListTracks<'a> {
     /// Every track, or only those belonging to `label`.
     pub fn run(&self, label: Option<&str>, order: TrackOrder) -> Result<Vec<ListedTrack>> {
         let catalog = CatalogRepository::new(self.db.conn());
-        let mut tracks = match label {
+        let tracks = match label {
             Some(label) => catalog.tracks_with_label(label)?,
             None => catalog.tracks()?,
         };
-        sort(&mut tracks, order);
-        self.with_details(tracks)
+        let mut listed = self.with_details(tracks)?;
+        sort(&mut listed, order);
+        Ok(listed)
     }
 
     /// Tracks with no rating for any label, most recently added first.
@@ -106,15 +107,15 @@ impl<'a> ListTracks<'a> {
     }
 }
 
-fn sort(tracks: &mut [Track], order: TrackOrder) {
+fn sort(songs: &mut [ListedTrack], order: TrackOrder) {
     match order {
         TrackOrder::Id => {}
-        TrackOrder::Title => tracks.sort_by(|a, b| a.tags.title.cmp(&b.tags.title)),
-        TrackOrder::Artist => tracks.sort_by(|a, b| a.tags.artist.cmp(&b.tags.artist)),
-        TrackOrder::Bpm => tracks.sort_by(|a, b| {
-            a.tags
-                .bpm
-                .partial_cmp(&b.tags.bpm)
+        TrackOrder::Title => songs.sort_by(|a, b| a.track.tags.title.cmp(&b.track.tags.title)),
+        TrackOrder::Artist => songs.sort_by(|a, b| a.track.tags.artist.cmp(&b.track.tags.artist)),
+        TrackOrder::Bpm => songs.sort_by(|a, b| {
+            let bpm = |song: &ListedTrack| song.tempo.map(|tempo| tempo.bpm);
+            bpm(a)
+                .partial_cmp(&bpm(b))
                 .unwrap_or(std::cmp::Ordering::Equal)
         }),
     }

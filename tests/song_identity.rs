@@ -355,6 +355,33 @@ fn a_matched_song_takes_the_sound_tag_switches_of_its_new_copy() {
 }
 
 #[test]
+fn a_matched_song_takes_the_tempo_set_on_its_new_copy() {
+    let (library, hidden, new) = hidden_and_imported([0.999, 0.045]);
+    library.choose_tempo().set(new, 71).unwrap();
+
+    library.match_songs().run().unwrap();
+
+    assert_eq!(library.tempos().chosen().unwrap(), [(hidden, 71)].into());
+}
+
+#[test]
+fn a_matched_song_keeps_the_tempo_set_before_it_was_hidden() {
+    let (library, hidden, _new) = hidden_and_imported([0.999, 0.045]);
+    library
+        .db()
+        .conn()
+        .execute(
+            "INSERT INTO chosen_tempos (track_id, bpm) VALUES (?1, 71)",
+            [hidden],
+        )
+        .unwrap();
+
+    library.match_songs().run().unwrap();
+
+    assert_eq!(library.tempos().shown().unwrap()[&hidden].bpm, 71.0);
+}
+
+#[test]
 fn a_song_hidden_before_the_listening_version_went_up_is_still_matched() {
     let (library, hidden, _new) = hidden_and_imported([0.999, 0.045]);
     library

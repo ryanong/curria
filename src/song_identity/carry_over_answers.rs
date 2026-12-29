@@ -1,6 +1,6 @@
 //! What the user gave the new copy of a returning song before the two were
-//! matched: its tags, set places and sound tags. The hidden track takes them
-//! where it has no answer of its own.
+//! matched: its tags, set places, sound tags and tempo. The hidden track takes
+//! them where it has no answer of its own.
 
 use anyhow::Result;
 use rusqlite::{Connection, params};
@@ -9,11 +9,12 @@ use crate::catalog::TrackId;
 
 /// Tables where a row of the hidden track's own stands, and the new track's
 /// is otherwise taken over as it is.
-const ANSWER_TABLES: [&str; 4] = [
+const ANSWER_TABLES: [&str; 5] = [
     "set_songs",
     "sound_tag_switches",
     "pending_genre_writes",
     "written_bpms",
+    "chosen_tempos",
 ];
 
 /// Call before the new track is deleted: what is left on it goes with it.

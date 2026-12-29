@@ -1,5 +1,5 @@
-//! Offer sure measured tempos to the home: one waiting change per song that
-//! has no BPM there. Nothing is written until the user approves them.
+//! Offer the user's tempos and sure measured ones to the home: one waiting
+//! change per song that has no BPM there. Nothing is written until the user approves them.
 
 use anyhow::{Result, bail};
 use std::collections::HashSet;
@@ -8,7 +8,7 @@ use crate::catalog::home::HomeRepository;
 use crate::catalog::waiting_changes::{HomeChange, WaitingChanges};
 use crate::catalog::{CatalogRepository, TrackId};
 use crate::infra::db::Db;
-use crate::song_tempo::grade::Grade;
+use crate::song_tempo::bpms_to_offer::BpmsToOffer;
 use crate::song_tempo::repository::{TempoCheck, TempoRepository};
 
 /// Whether measured BPMs can be offered to the home now.
@@ -64,34 +64,24 @@ impl<'a> QueueBpmWrites<'a> {
         Ok(songs.len())
     }
 
-    /// Sure songs in the home with no BPM there and no BPM change waiting.
+    /// Songs in the home with a BPM to offer, none there and none waiting.
     fn songs_to_offer(&self) -> Result<Vec<(TrackId, String, u32)>> {
         let catalog = CatalogRepository::new(self.db.conn());
+        let offers = BpmsToOffer::read(self.db.conn())?;
         let already_waiting = self.waiting_songs()?;
         let mut offered = Vec::new();
-        for (song, tempo) in TempoRepository::new(self.db.conn()).all()? {
-            let (Grade::Sure, Some(bpm)) = (tempo.grade, tempo.bpm) else {
+        for track in catalog.tracks()? {
+            let song = track.id();
+            let Some(bpm) = offers.for_track(&track) else {
                 continue;
             };
-            if already_waiting.contains(&song) || !self.is_in_home(&catalog, song)? {
+            if already_waiting.contains(&song) || catalog.home_track_id(song)?.is_none() {
                 continue;
             }
-            let Some(track) = catalog.track(song)? else {
-                continue;
-            };
-            if track.tags.bpm.is_some_and(|bpm| bpm > 0.0) {
-                continue;
-            }
-            let title = track.display_title().to_string();
-            offered.push((song, title, bpm.round() as u32));
+            offered.push((song, track.display_title().to_string(), bpm));
         }
         offered.sort_by_key(|(song, ..)| *song);
         Ok(offered)
-    }
-
-    /// The home holds the song now.
-    fn is_in_home(&self, catalog: &CatalogRepository, song: TrackId) -> Result<bool> {
-        Ok(catalog.home_track_id(song)?.is_some() && catalog.is_present(song)?)
     }
 
     fn waiting_songs(&self) -> Result<HashSet<TrackId>> {

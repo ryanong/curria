@@ -233,7 +233,7 @@ fn test_search_filters() {
     };
     let fast: Vec<_> = tracks
         .iter()
-        .filter(|t| filters.matches(t, computed.get(&t.id())))
+        .filter(|t| filters.matches(t, computed.get(&t.id()), None))
         .collect();
     assert_eq!(fast.len(), 1);
     assert_eq!(fast[0].id(), id1);
@@ -252,7 +252,7 @@ fn test_search_filters() {
     };
     let c_key: Vec<_> = tracks
         .iter()
-        .filter(|t| filters.matches(t, computed.get(&t.id())))
+        .filter(|t| filters.matches(t, computed.get(&t.id()), None))
         .collect();
     assert_eq!(c_key.len(), 1);
     assert_eq!(c_key[0].id(), id2);
@@ -271,7 +271,7 @@ fn test_search_filters() {
     };
     let house: Vec<_> = tracks
         .iter()
-        .filter(|t| filters.matches(t, computed.get(&t.id())))
+        .filter(|t| filters.matches(t, computed.get(&t.id()), None))
         .collect();
     assert_eq!(house.len(), 1);
     assert_eq!(house[0].id(), id2);
@@ -291,7 +291,7 @@ fn test_search_filters() {
     };
     let fast_ids: std::collections::HashSet<_> = tracks
         .iter()
-        .filter(|t| filters.matches(t, computed.get(&t.id())))
+        .filter(|t| filters.matches(t, computed.get(&t.id()), None))
         .map(|t| t.id())
         .collect();
     assert_eq!(fast_ids.len(), 1);

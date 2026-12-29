@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use curria::catalog::TrackId;
 use curria::{
-    ListedTrack, NameHit, NameSearch, ParsedQuery, SearchOutcome, SearchReport, Unwanted,
+    ListedTrack, NameHit, NameSearch, ParsedQuery, SearchHit, SearchOutcome, SearchReport, Unwanted,
 };
 
 use super::names::NameIndex;
@@ -46,6 +46,8 @@ impl Scope {
 pub struct Search {
     request: Option<RequestId>,
     query: String,
+    /// What the library found, best first.
+    found: Vec<SearchHit>,
     hits: Option<Arc<Vec<ListedTrack>>>,
     no_embeddings: bool,
     interpretation: Interpretation,
@@ -74,6 +76,7 @@ impl Search {
             self.typed(query);
         }
         self.request = Some(request);
+        self.found.clear();
         self.hits = None;
         self.no_embeddings = false;
         self.interpretation = Interpretation::default();
@@ -120,29 +123,44 @@ impl Search {
         }
         self.interpretation = interpretation(&self.query, &report.unwanted);
         self.read_unwanted = Some((report.unwanted.clone(), report.unwanted_tracks.clone()));
-        let hits = match report.outcome {
+        self.found = match report.outcome {
             SearchOutcome::NoEmbeddings => {
                 self.no_embeddings = true;
                 Vec::new()
             }
-            SearchOutcome::Ranked(hits) => {
-                self.reasons = hits
-                    .iter()
-                    .map(|hit| {
-                        let id = hit.result.track.id();
-                        let facts = HitFacts {
-                            score: hit.result.score,
-                            computed: hit.computed.as_ref(),
-                            sound_tags: &hit.sound_tags,
-                        };
-                        (id, reason(&self.query, &report.unwanted, &facts))
-                    })
-                    .collect();
-                hits.iter()
-                    .filter_map(|hit| tracks.find(hit.result.track.id()).cloned())
-                    .collect()
-            }
+            SearchOutcome::Ranked(hits) => hits,
         };
+        self.list_found(&report.unwanted, tracks);
+    }
+
+    /// Show the songs found as the library now has them, in the same order.
+    pub fn reread_hits(&mut self, tracks: &TrackList) {
+        if self.hits.is_none() {
+            return;
+        }
+        if let Some((unwanted, _)) = self.read_unwanted.clone() {
+            self.list_found(&unwanted, tracks);
+        }
+    }
+
+    fn list_found(&mut self, unwanted: &[Unwanted], tracks: &TrackList) {
+        let mut hits = Vec::new();
+        self.reasons.clear();
+        for hit in &self.found {
+            let id = hit.result.track.id();
+            let listed = tracks.find(id);
+            let facts = HitFacts {
+                score: hit.result.score,
+                computed: hit.computed.as_ref(),
+                chosen_tempo: listed
+                    .and_then(|song| song.tempo)
+                    .filter(|tempo| tempo.is_chosen),
+                sound_tags: &hit.sound_tags,
+            };
+            self.reasons
+                .insert(id, reason(&self.query, unwanted, &facts));
+            hits.extend(listed.cloned());
+        }
         self.hits = Some(Arc::new(hits));
     }
 
@@ -152,6 +170,7 @@ impl Search {
 
     /// A search that failed is no longer pending.
     pub fn fail(&mut self) {
+        self.found.clear();
         self.hits = Some(Arc::default());
     }
 

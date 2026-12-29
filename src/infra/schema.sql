@@ -39,6 +39,12 @@ CREATE TABLE audit_subset (
                 reserved_at TEXT NOT NULL DEFAULT (datetime('now'))
             );
 
+CREATE TABLE chosen_tempos (
+                track_id  INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
+                bpm       INTEGER NOT NULL CHECK (bpm BETWEEN 30 AND 300),
+                chosen_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+
 CREATE TABLE embeddings (
                 track_id         INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
                 chunk_index      INTEGER NOT NULL,

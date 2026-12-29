@@ -27,7 +27,9 @@
 //! so with `select` and a song that says its artist and album, `menu=4`,
 //! `menu=5` and `menu=6` show the side menus; `carry`, which holds
 //! the first song shown over the first set in the sidebar; `artist=NAME` or
-//! `album=TITLE`, which narrows the Library to that artist or album.
+//! `album=TITLE`, which narrows the Library to that artist or album; `tempo`,
+//! which starts setting the selected song's tempo, and `tempo=TYPED`, which
+//! types that and presses Return; `original`, which then takes it back.
 //!
 //! Opens LIBRARY.db, so run it on a copy: it may create a set.
 
@@ -353,6 +355,26 @@ fn main() -> Result<()> {
             carry(from, to, window, cx);
         })?;
         cx.run_until_parked();
+    }
+    let typed_tempo = given("tempo=");
+    if has("tempo") || typed_tempo.is_some() {
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.click("set-tempo", cx);
+        })?;
+        cx.run_until_parked();
+    }
+    if let Some(typed) = typed_tempo {
+        cx.update_window(handle, |_, window, cx| window.input(&typed, cx))?;
+        press(&mut cx, handle, "enter")?;
+        settle(&mut cx);
+    }
+    if has("original") {
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.click("use-original-tempo", cx);
+        })?;
+        settle(&mut cx);
     }
     if has("point") {
         cx.update(|cx| {

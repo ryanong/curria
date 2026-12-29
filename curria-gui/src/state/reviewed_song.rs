@@ -107,6 +107,12 @@ impl ReviewedSong {
             .collect()
     }
 
+    /// Show the song's tempo as it is now, and its intensity, which follows it.
+    pub(super) fn take_tempo(&mut self, latest: &ListedTrack) {
+        self.listed.tempo = latest.tempo;
+        self.listed.intensity = latest.intensity;
+    }
+
     /// Take the latest suggestions, unless the user has changed an answer.
     pub(super) fn refresh(&mut self, latest: ListedTrack) {
         if self.changed {

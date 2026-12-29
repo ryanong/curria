@@ -43,7 +43,7 @@ pub struct TempoRange {
 ///
 /// Tempo, key (via Camelot), dynamics and pulse filters operate on computed
 /// audio features, so their semantics are uniform across every track in the
-/// library. `key` and `genre` remain tag-derived filters, because no computed
+/// library, except that a tempo the user set stands in for the computed one. `key` and `genre` remain tag-derived filters, because no computed
 /// equivalent exists for them.
 ///
 /// A track whose relevant computed feature is undefined is excluded from a
@@ -64,31 +64,15 @@ pub struct SearchFilters {
 
 impl SearchFilters {
     /// Whether a track passes the filters, given its computed features (if it
-    /// has an analysis row).
-    pub fn matches(&self, track: &Track, computed: Option<&AudioFeatures>) -> bool {
-        // Computed tempo filters (9.1/9.2). `bpm_min`/`bpm_max` read the
-        // computed tempo, withheld below the pulse threshold, so a pulseless
-        // track is excluded rather than matched against a fabricated value.
-        if self.bpm_min.is_some() || self.bpm_max.is_some() || self.tempo.is_some() {
-            let bpm = match computed {
-                Some(f) if f.has_pulse() => f.primary_tempo(),
-                _ => None,
-            };
-            let Some(bpm) = bpm else {
-                return false;
-            };
-            let bpm = bpm as f64;
-            if self.bpm_min.is_some_and(|min| bpm < min) {
-                return false;
-            }
-            if self.bpm_max.is_some_and(|max| bpm > max) {
-                return false;
-            }
-            if let Some(range) = &self.tempo
-                && (bpm < range.min_bpm || bpm > range.max_bpm)
-            {
-                return false;
-            }
+    /// has an analysis row) and the tempo the user set (if they did).
+    pub fn matches(
+        &self,
+        track: &Track,
+        computed: Option<&AudioFeatures>,
+        chosen_bpm: Option<u32>,
+    ) -> bool {
+        if !self.matches_tempo(computed, chosen_bpm) {
+            return false;
         }
 
         // Camelot filter on the computed key (9.2). A key the estimator is
@@ -146,5 +130,27 @@ impl SearchFilters {
         }
 
         true
+    }
+
+    /// The computed tempo is withheld below the pulse threshold, so a
+    /// pulseless track the user set no tempo for is excluded rather than
+    /// matched against a fabricated value.
+    fn matches_tempo(&self, computed: Option<&AudioFeatures>, chosen_bpm: Option<u32>) -> bool {
+        if self.bpm_min.is_none() && self.bpm_max.is_none() && self.tempo.is_none() {
+            return true;
+        }
+        let measured = || {
+            let features = computed.filter(|features| features.has_pulse())?;
+            features.primary_tempo().map(f64::from)
+        };
+        let Some(bpm) = chosen_bpm.map(f64::from).or_else(measured) else {
+            return false;
+        };
+        self.bpm_min.is_none_or(|min| bpm >= min)
+            && self.bpm_max.is_none_or(|max| bpm <= max)
+            && self
+                .tempo
+                .as_ref()
+                .is_none_or(|range| (range.min_bpm..=range.max_bpm).contains(&bpm))
     }
 }

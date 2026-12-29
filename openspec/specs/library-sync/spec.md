@@ -299,7 +299,7 @@ At startup, the app MUST start a background job that deletes the analysis, inten
 - **THEN** the two are matched
 
 ### Requirement: Measured BPM written to the home on approval
-A client MUST be able to queue, for each song whose measured tempo is sure and that has no BPM in the home, a change that gives the song that BPM. Queuing MUST NOT write anything. Approving MUST set the BPM in the home, as a whole number, only if the song still has no BPM there; a song that has gained one MUST be left alone and reported. The Apple Music home MUST support this write. Other home kinds MUST report it as unsupported.
+A client MUST be able to queue, for each song that has no BPM in the home and has a tempo the user set or a sure measured one, a change that gives the song that BPM, the user's first. Queuing MUST NOT write anything. Approving MUST set the BPM in the home, as a whole number, only if the song still has no BPM there; a song that has gained one MUST be left alone and reported. The Apple Music home MUST support this write. Other home kinds MUST report it as unsupported.
 
 #### Scenario: Approved
 - **WHEN** a change giving Train 84 BPM is approved and Train has no BPM in Music
@@ -378,3 +378,10 @@ When a hidden track is matched with a new one, it MUST take over the personal ta
 #### Scenario: Both copies rated for one tag
 - **WHEN** the hidden song is rated 5 for a tag and the new track 2, and they are matched
 - **THEN** the song keeps the 5
+
+### Requirement: Waiting BPM follows the user's tempo
+Setting or taking back a song's tempo MUST update a BPM change already waiting for that song, or remove it when the song has no BPM left to offer. It MUST NOT write anything to the home.
+
+#### Scenario: Tempo set while a change waits
+- **WHEN** a change giving Train 142 BPM waits for approval and the user sets Train to 71
+- **THEN** the waiting change gives Train 71 BPM, and Music is unchanged

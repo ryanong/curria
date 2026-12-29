@@ -12,6 +12,7 @@ impl LibraryState {
             Event::Tracks { request, tracks } => {
                 if self.tracks.receive(request, tracks) {
                     self.suggestions_after_library_read();
+                    self.search.reread_hits(&self.tracks);
                 }
                 self.names.fold_songs(self.tracks.all());
                 self.match_names();
@@ -136,6 +137,7 @@ impl LibraryState {
             Event::SoundSongs { request, songs } => self.sounds.receive_songs(request, songs),
             Event::SoundChanged { .. } => self.sound_changed(),
             Event::SongDetails { request, details } => self.song_details_arrived(request, details),
+            Event::TempoChosen { .. } => self.tempo_chosen(),
             Event::SettingsRead { request, facts } => self.settings_read(request, facts),
             Event::RedoRequested { .. } => self.update_library(),
             Event::BpmWritesQueued { songs, .. } => self.bpm_writes_queued(songs),

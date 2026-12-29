@@ -1,17 +1,19 @@
-//! The songs that sound most like a song vote on its tempo with their file
-//! BPMs. Only listening embeddings say what sounds alike, never personal tags.
+//! The songs that sound most like a song vote on its tempo with the tempos the
+//! user set and their file BPMs. Only listening embeddings say what sounds alike, never personal tags.
 
 use crate::catalog::TrackId;
 
 /// How many of the nearest songs vote. 3 and 9 gave nearly the same results.
 const VOTERS: usize = 5;
 
-/// A song that can vote: it sounds like something, and its BPM came from its
-/// file or home rather than from curria.
+/// A song that can vote: it sounds like something, and its BPM came from the
+/// user, its file or its home rather than from curria.
 pub struct Voter {
     pub track_id: TrackId,
     pub embedding: Vec<f32>,
-    pub file_bpm: f64,
+    pub bpm: f64,
+    /// The user set the BPM; it says nothing of the file.
+    pub is_chosen: bool,
 }
 
 /// The tempo the nearest voters agree on, as the median of their BPMs in
@@ -20,7 +22,7 @@ pub fn neighbour_tempo(song: TrackId, embedding: &[f32], voters: &[Voter]) -> Op
     let mut nearest: Vec<(f32, f64)> = voters
         .iter()
         .filter(|voter| voter.track_id != song)
-        .map(|voter| (likeness(embedding, &voter.embedding), voter.file_bpm))
+        .map(|voter| (likeness(embedding, &voter.embedding), voter.bpm))
         .collect();
     nearest.sort_by(|a, b| b.0.total_cmp(&a.0));
     nearest.truncate(VOTERS);
@@ -46,11 +48,12 @@ fn norm(v: &[f32]) -> f32 {
 mod tests {
     use super::*;
 
-    fn voter(id: i64, embedding: [f32; 2], file_bpm: f64) -> Voter {
+    fn voter(id: i64, embedding: [f32; 2], bpm: f64) -> Voter {
         Voter {
             track_id: TrackId(id),
             embedding: embedding.to_vec(),
-            file_bpm,
+            bpm,
+            is_chosen: false,
         }
     }
 

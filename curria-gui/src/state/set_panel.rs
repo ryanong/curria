@@ -47,6 +47,8 @@ pub struct SetPanel {
     pointed: Option<(TrackId, f32)>,
     /// How the library ranked the songs to follow the selected one.
     ranking: Option<Ranking>,
+    /// The songs changed since; the ranking stays until a new one arrives.
+    ranking_outdated: bool,
     /// The open set asked for again and not yet answered.
     pub(super) reread: Option<RequestId>,
     /// The ranking asked for and not yet answered.
@@ -56,6 +58,12 @@ pub struct SetPanel {
 }
 
 impl SetPanel {
+    /// Have the songs ranked again, dropping an answer still on its way.
+    pub(super) fn ranking_is_outdated(&mut self) {
+        self.ranking_outdated = true;
+        self.ranking_asked = None;
+    }
+
     pub fn set(&self) -> Option<&Set> {
         self.edited.as_ref().map(EditedSet::set)
     }
@@ -553,7 +561,7 @@ impl LibraryState {
             .set
             .ranking
             .as_ref()
-            .is_some_and(|ranking| ranking.key == key);
+            .is_some_and(|ranking| ranking.key == key && !self.set.ranking_outdated);
         let asked = self
             .set
             .ranking_asked
@@ -585,6 +593,7 @@ impl LibraryState {
         }
         self.set.ranking_asked = None;
         self.set.ranking = Some(Ranking::new(key, &ranked));
+        self.set.ranking_outdated = false;
         self.rebuild_shown();
     }
 

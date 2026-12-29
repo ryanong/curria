@@ -1,5 +1,5 @@
-//! Persistence for measured tempos, the check that unlocks writing, and the
-//! BPMs curria has written to the home.
+//! Persistence for the tempos the user set, measured tempos, the check that
+//! unlocks writing, and the BPMs curria has written to the home.
 
 use anyhow::Result;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -29,24 +29,52 @@ impl<'a> TempoRepository<'a> {
         Self { conn }
     }
 
-    /// Songs in the home that can vote: they have a listening embedding and a
-    /// BPM from their file or home that curria did not write.
+    /// Songs in the home that can vote: they have a listening embedding, and a
+    /// tempo the user set or a BPM from their file or home that curria did not
+    /// write. The user's comes first.
     pub fn voters(&self) -> Result<Vec<Voter>> {
         let mut stmt = self.conn.prepare(&format!(
-            "SELECT t.id, e.mean_embedding, t.bpm
+            "SELECT t.id, e.mean_embedding, COALESCE(c.bpm, t.bpm), c.bpm IS NOT NULL
              FROM tracks t
              JOIN track_embeddings e ON e.track_id = t.id
-             WHERE {PRESENT_IN_HOME} AND t.bpm > 0
-               AND t.id NOT IN (SELECT track_id FROM written_bpms)"
+             LEFT JOIN chosen_tempos c ON c.track_id = t.id
+             WHERE {PRESENT_IN_HOME}
+               AND (c.bpm IS NOT NULL
+                    OR (t.bpm > 0 AND t.id NOT IN (SELECT track_id FROM written_bpms)))"
         ))?;
         let rows = stmt.query_map([], |row| {
             let blob: Vec<u8> = row.get(1)?;
             Ok(Voter {
                 track_id: row.get(0)?,
                 embedding: blob_to_embedding(&blob),
-                file_bpm: row.get(2)?,
+                bpm: row.get(2)?,
+                is_chosen: row.get(3)?,
             })
         })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub(super) fn choose(&self, track_id: TrackId, bpm: u32) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO chosen_tempos (track_id, bpm) VALUES (?1, ?2)
+             ON CONFLICT(track_id) DO UPDATE SET bpm = excluded.bpm, chosen_at = datetime('now')",
+            params![track_id, bpm],
+        )?;
+        Ok(())
+    }
+
+    pub(super) fn forget_chosen(&self, track_id: TrackId) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM chosen_tempos WHERE track_id = ?1", [track_id])?;
+        Ok(())
+    }
+
+    /// Every tempo the user set, by song.
+    pub fn chosen(&self) -> Result<HashMap<TrackId, u32>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT track_id, bpm FROM chosen_tempos")?;
+        let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
@@ -86,13 +114,15 @@ impl<'a> TempoRepository<'a> {
 
     /// The tempo shown for every song that has one, by song.
     pub fn shown(&self) -> Result<HashMap<TrackId, ShownTempo>> {
+        let chosen = self.chosen()?;
         let measured = self.all()?;
         let mut stmt = self.conn.prepare("SELECT id, bpm FROM tracks")?;
         let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
         let mut shown = HashMap::new();
         for row in rows {
             let (track_id, file_bpm): (TrackId, Option<f64>) = row?;
-            if let Some(tempo) = ShownTempo::of(file_bpm, measured.get(&track_id)) {
+            let chosen = chosen.get(&track_id).copied();
+            if let Some(tempo) = ShownTempo::of(chosen, file_bpm, measured.get(&track_id)) {
                 shown.insert(track_id, tempo);
             }
         }

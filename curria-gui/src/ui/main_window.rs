@@ -119,6 +119,8 @@ impl MainWindow {
         if state.read(cx).navigation().current() == &Area::ImportReview {
             self.import_review
                 .update(cx, |review, cx| review.take_keys(window, cx));
+        } else if self.details.read(cx).is_setting_tempo(window, cx) {
+            // Its field keeps the keys, in New songs too.
         } else if state.read(cx).is_reviewing() && state.read(cx).selected_song().is_some() {
             self.new_songs
                 .update(cx, |new_songs, cx| new_songs.take_keys(window, cx));

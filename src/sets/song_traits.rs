@@ -32,6 +32,7 @@ pub struct SongTraits {
     pub intensity: Option<IntensityCurve>,
     /// Camelot code, such as "8A".
     pub key: Option<String>,
+    /// The tempo the user set, or else the computed one.
     pub bpm: Option<f32>,
 }
 
@@ -72,6 +73,9 @@ impl<'a> LoadSongTraits<'a> {
         }
         let ids: Vec<TrackId> = traits.keys().copied().collect();
         let tempos = TempoRepository::new(conn).shown()?;
+        for (&id, tempo) in tempos.iter().filter(|(_, tempo)| tempo.is_chosen) {
+            traits.entry(id).or_default().bpm = Some(tempo.bpm as f32);
+        }
         for (id, measured) in IntensityRepository::new(conn).for_tracks(&ids)? {
             let bpm = tempos.get(&id).map(|tempo| tempo.bpm);
             traits.entry(id).or_default().intensity = Some(measured.at_tempo(bpm));

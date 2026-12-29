@@ -93,7 +93,13 @@ pub enum QueryCommand {
     ReadSettings {
         request: RequestId,
     },
-    /// Queue a BPM change for each song with a sure measured tempo.
+    /// Set the tempo of a song and its copies, or take it back with `None`.
+    ChooseTempo {
+        request: RequestId,
+        song: TrackId,
+        bpm: Option<u32>,
+    },
+    /// Queue a BPM change for each song with a tempo to offer.
     QueueBpmWrites {
         request: RequestId,
     },

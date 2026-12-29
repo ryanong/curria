@@ -324,3 +324,19 @@ fn an_explanation_adds_up_to_the_labels_logit() {
         assert_ne!(why.muq, 0.0);
     }
 }
+
+#[test]
+fn a_tempo_the_user_set_leaves_the_classifiers_inputs_as_they_were() {
+    let library = Library::in_memory().unwrap();
+    let track = complete_track(&library, "/music/a.mp3");
+    save_model(&library, &["FLOWING", "STILL"]);
+    classify(&library).unwrap();
+    let before = library.scores().latest_for(track).unwrap();
+
+    library.choose_tempo().set(track, 60).unwrap();
+    classify(&library).unwrap();
+
+    let after = library.scores().latest_for(track).unwrap();
+    assert_eq!(after["STILL"].score, before["STILL"].score);
+    assert_eq!(after["FLOWING"].score, before["FLOWING"].score);
+}

@@ -207,6 +207,13 @@ impl Answerer {
                     Event::SettingsRead { request, facts }
                 })
             }
+            QueryCommand::ChooseTempo { request, song, bpm } => {
+                let chosen = match bpm {
+                    Some(bpm) => library.choose_tempo().set(song, bpm),
+                    None => library.choose_tempo().take_back(song),
+                };
+                reply(request, chosen, |()| Event::TempoChosen { request })
+            }
             QueryCommand::QueueBpmWrites { request } => {
                 reply(request, library.queue_bpm_writes().run(), |songs| {
                     Event::BpmWritesQueued { request, songs }

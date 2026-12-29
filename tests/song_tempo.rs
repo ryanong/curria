@@ -118,6 +118,132 @@ fn the_check_counts_songs_whose_sure_tempo_matches_their_file() {
     assert_eq!((check.songs, check.agreeing), (1, 1));
 }
 
+#[test]
+fn a_tempo_the_user_set_votes_in_place_of_the_file_bpm() {
+    let library = Library::in_memory().unwrap();
+    let song = add_song(&library, "/music/song.m4a", None, [1.0, 0.0]);
+    analyze_as_168_or_84(&library, song);
+    let corrected = add_song(&library, "/music/corrected.mp3", Some(170.0), [1.0, 0.0]);
+    library.choose_tempo().set(corrected, 85).unwrap();
+
+    library.measure_tempo().run().unwrap();
+
+    assert_eq!(
+        measured(&library, song),
+        MeasuredTempo {
+            bpm: Some(84.0),
+            grade: Grade::Sure
+        }
+    );
+}
+
+#[test]
+fn a_tempo_the_user_set_votes_even_if_curria_wrote_the_songs_bpm() {
+    let library = Library::in_memory().unwrap();
+    let song = add_song(&library, "/music/song.m4a", None, [1.0, 0.0]);
+    analyze_as_168_or_84(&library, song);
+    let written = add_song(&library, "/music/written.m4a", Some(84.0), [1.0, 0.0]);
+    library.tempos().record_written(written, 84.0).unwrap();
+    library.choose_tempo().set(written, 84).unwrap();
+
+    library.measure_tempo().run().unwrap();
+
+    assert_eq!(measured(&library, song).grade, Grade::Sure);
+}
+
+#[test]
+fn a_song_whose_tempo_the_user_set_is_left_out_of_the_check() {
+    let library = Library::in_memory().unwrap();
+    let corrected = add_song(&library, "/music/corrected.mp3", Some(84.0), [1.0, 0.0]);
+    analyze_as_168_or_84(&library, corrected);
+    add_song(&library, "/music/neighbour.mp3", Some(86.0), [1.0, 0.0]);
+    library.choose_tempo().set(corrected, 84).unwrap();
+
+    let check = library.measure_tempo().run().unwrap();
+
+    assert_eq!(check.songs, 0);
+}
+
+mod choosing {
+    use curria::Library;
+    use curria::catalog::{TrackId, TrackMetadata};
+
+    fn sync_song(library: &Library, home_id: &str, file_bpm: Option<f64>) -> TrackId {
+        let metadata = TrackMetadata {
+            path: format!("/music/{home_id}.m4a"),
+            title: Some("Train".into()),
+            artist: Some("Nico".into()),
+            bpm: file_bpm,
+            ..Default::default()
+        };
+        library.catalog().sync_track(home_id, &metadata).unwrap().id
+    }
+
+    fn shown_bpm(library: &Library, song: TrackId) -> Option<f64> {
+        let shown = library.tempos().shown().unwrap();
+        shown.get(&song).map(|tempo| tempo.bpm)
+    }
+
+    #[test]
+    fn every_copy_of_the_song_gets_the_tempo() {
+        let library = Library::in_memory().unwrap();
+        let song = sync_song(&library, "song", Some(140.0));
+        let copy = sync_song(&library, "copy", None);
+
+        library.choose_tempo().set(song, 70).unwrap();
+
+        assert_eq!(shown_bpm(&library, song), Some(70.0));
+        assert_eq!(shown_bpm(&library, copy), Some(70.0));
+    }
+
+    #[test]
+    fn a_later_sync_with_another_file_bpm_leaves_the_tempo() {
+        let library = Library::in_memory().unwrap();
+        let song = sync_song(&library, "song", Some(120.0));
+        library.choose_tempo().set(song, 70).unwrap();
+
+        sync_song(&library, "song", Some(140.0));
+
+        assert_eq!(shown_bpm(&library, song), Some(70.0));
+    }
+
+    #[test]
+    fn taking_it_back_shows_the_file_bpm_again_on_every_copy() {
+        let library = Library::in_memory().unwrap();
+        let song = sync_song(&library, "song", Some(140.0));
+        let copy = sync_song(&library, "copy", None);
+        library.choose_tempo().set(song, 70).unwrap();
+
+        library.choose_tempo().take_back(copy).unwrap();
+
+        assert_eq!(shown_bpm(&library, song), Some(140.0));
+        assert_eq!(shown_bpm(&library, copy), None);
+    }
+
+    #[test]
+    fn a_number_outside_30_to_300_is_refused() {
+        let library = Library::in_memory().unwrap();
+        let song = sync_song(&library, "song", Some(140.0));
+
+        for bpm in [0, 29, 301] {
+            let refused = library.choose_tempo().set(song, bpm).unwrap_err();
+            assert_eq!(refused.to_string(), "A tempo is from 30 to 300 BPM");
+        }
+        assert_eq!(shown_bpm(&library, song), Some(140.0));
+    }
+
+    #[test]
+    fn the_lowest_and_highest_tempos_are_taken() {
+        let library = Library::in_memory().unwrap();
+        let song = sync_song(&library, "song", None);
+
+        for bpm in [30, 300] {
+            library.choose_tempo().set(song, bpm).unwrap();
+            assert_eq!(shown_bpm(&library, song), Some(f64::from(bpm)));
+        }
+    }
+}
+
 mod writing {
     use std::cell::RefCell;
     use std::path::PathBuf;
@@ -237,6 +363,81 @@ mod writing {
         library.queue_bpm_writes().run().unwrap();
 
         assert_eq!(waiting_bpms(&library).len(), 1);
+    }
+
+    #[test]
+    fn the_users_tempo_is_queued_before_a_sure_measured_one() {
+        let library = library_at_music();
+        let corrected = music_song(&library, "corrected", None);
+        let unmeasured = music_song(&library, "unmeasured", None);
+        let tagged = music_song(&library, "tagged", Some(120.0));
+        measured_as(&library, &[(corrected, 142.0, Grade::Sure)]);
+        library.tempos().save_check(PASSED).unwrap();
+        library.choose_tempo().set(corrected, 71).unwrap();
+        library.choose_tempo().set(unmeasured, 90).unwrap();
+        library.choose_tempo().set(tagged, 60).unwrap();
+
+        library.queue_bpm_writes().run().unwrap();
+
+        assert_eq!(
+            waiting_bpms(&library),
+            vec![(corrected, 71), (unmeasured, 90)]
+        );
+    }
+
+    #[test]
+    fn setting_a_tempo_queues_nothing() {
+        let library = library_at_music();
+        let song = music_song(&library, "song", None);
+
+        library.choose_tempo().set(song, 71).unwrap();
+
+        assert_eq!(waiting_bpms(&library), vec![]);
+    }
+
+    #[test]
+    fn a_waiting_bpm_takes_the_tempo_the_user_sets() {
+        let library = library_at_music();
+        let (train, _) = queue_84_for_train(&library);
+
+        library.choose_tempo().set(train, 71).unwrap();
+
+        assert_eq!(waiting_bpms(&library), vec![(train, 71)]);
+    }
+
+    #[test]
+    fn a_waiting_bpm_goes_back_to_the_measured_one_when_the_tempo_is_taken_back() {
+        let library = library_at_music();
+        let (train, _) = queue_84_for_train(&library);
+        measured_as(&library, &[(train, 84.0, Grade::Sure)]);
+        library.tempos().save_check(PASSED).unwrap();
+        library.choose_tempo().set(train, 71).unwrap();
+
+        library.choose_tempo().take_back(train).unwrap();
+
+        assert_eq!(waiting_bpms(&library), vec![(train, 84)]);
+    }
+
+    #[test]
+    fn a_waiting_bpm_is_removed_when_taking_the_tempo_back_leaves_none() {
+        let library = library_at_music();
+        let (train, _) = queue_84_for_train(&library);
+        library.choose_tempo().set(train, 71).unwrap();
+
+        library.choose_tempo().take_back(train).unwrap();
+
+        assert_eq!(waiting_bpms(&library), vec![]);
+    }
+
+    #[test]
+    fn a_waiting_bpm_of_another_song_is_left_alone() {
+        let library = library_at_music();
+        let (train, _) = queue_84_for_train(&library);
+        let other = music_song(&library, "other", None);
+
+        library.choose_tempo().set(other, 71).unwrap();
+
+        assert_eq!(waiting_bpms(&library), vec![(train, 84)]);
     }
 
     #[test]

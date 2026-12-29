@@ -71,9 +71,14 @@ impl<'a> MeasureTempo<'a> {
 }
 
 /// How often voters' sure tempos match their own file BPMs. Each song was
-/// chosen without its own vote, so this is a leave-one-out check.
+/// chosen without its own vote, so this is a leave-one-out check. Songs whose
+/// tempo the user set are left out: the check is about files.
 fn check_against_files(measured: &[(TrackId, MeasuredTempo)], voters: &[Voter]) -> TempoCheck {
-    let file_bpms: HashMap<_, _> = voters.iter().map(|v| (v.track_id, v.file_bpm)).collect();
+    let file_bpms: HashMap<_, _> = voters
+        .iter()
+        .filter(|voter| !voter.is_chosen)
+        .map(|voter| (voter.track_id, voter.bpm))
+        .collect();
     let mut check = TempoCheck {
         songs: 0,
         agreeing: 0,

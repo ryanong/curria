@@ -161,10 +161,15 @@ impl Library {
         FeatureRepository::new(self.db.conn())
     }
 
-    /// Measured tempos, the check that unlocks writing them, and the BPMs
-    /// curria wrote.
+    /// The user's and measured tempos, the check that unlocks writing them,
+    /// and the BPMs curria wrote.
     pub fn tempos(&self) -> crate::song_tempo::TempoRepository<'_> {
         crate::song_tempo::TempoRepository::new(self.db.conn())
+    }
+
+    /// Setting a song's tempo and taking that back.
+    pub fn choose_tempo(&self) -> crate::song_tempo::ChooseTempo<'_> {
+        crate::song_tempo::ChooseTempo::new(self.db())
     }
 
     pub fn queue_bpm_writes(&self) -> crate::song_tempo::QueueBpmWrites<'_> {
