@@ -12,6 +12,7 @@ use crate::features::intensity::IntensityCurve;
 use crate::features::intensity_repository::IntensityRepository;
 use crate::features::repository::FeatureRepository;
 use crate::infra::db::Db;
+use crate::song_tempo::TempoRepository;
 
 /// Seconds at each end of a song compared when two songs meet.
 pub const END_WINDOW_SECS: f64 = 30.0;
@@ -70,8 +71,10 @@ impl<'a> LoadSongTraits<'a> {
                 .flatten();
         }
         let ids: Vec<TrackId> = traits.keys().copied().collect();
-        for (id, curve) in IntensityRepository::new(conn).for_tracks(&ids)? {
-            traits.entry(id).or_default().intensity = Some(curve);
+        let tempos = TempoRepository::new(conn).shown()?;
+        for (id, measured) in IntensityRepository::new(conn).for_tracks(&ids)? {
+            let bpm = tempos.get(&id).map(|tempo| tempo.bpm);
+            traits.entry(id).or_default().intensity = Some(measured.at_tempo(bpm));
         }
         let chunks = EmbeddingRepository::new(conn).all_chunk_embeddings()?;
         for (id, song_chunks) in by_track(chunks) {

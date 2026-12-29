@@ -79,18 +79,20 @@ impl<'a> ListTracks<'a> {
         let label_repository = LabelRepository::new(self.db.conn());
         let scores = ScoreRepository::new(self.db.conn());
         let ids: Vec<_> = tracks.iter().map(Track::id).collect();
-        let mut curves = IntensityRepository::new(self.db.conn()).for_tracks(&ids)?;
+        let measured = IntensityRepository::new(self.db.conn()).for_tracks(&ids)?;
         let mut camelots = FeatureRepository::new(self.db.conn()).camelot_keys()?;
-        let measured = TempoRepository::new(self.db.conn()).all()?;
+        let tempos = TempoRepository::new(self.db.conn()).shown()?;
 
         tracks
             .into_iter()
             .map(|track| {
                 let labels = label_repository.labels_for(track.id())?;
                 let scores = scores.latest_for(track.id())?;
-                let intensity = curves.remove(&track.id());
+                let tempo = tempos.get(&track.id()).copied();
+                let intensity = measured
+                    .get(&track.id())
+                    .map(|measured| measured.at_tempo(tempo.map(|tempo| tempo.bpm)));
                 let camelot = camelots.remove(&track.id());
-                let tempo = ShownTempo::of(track.tags.bpm, measured.get(&track.id()));
                 Ok(ListedTrack {
                     track,
                     labels,

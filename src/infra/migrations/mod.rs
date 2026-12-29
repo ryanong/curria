@@ -35,6 +35,8 @@ mod create_song_matching_tables;
 mod date_set_and_sound_tag_changes;
 #[path = "202612252330_drop_watched_folders.rs"]
 mod drop_watched_folders;
+#[path = "202612281000_store_intensity_level_ingredients.rs"]
+mod store_intensity_level_ingredients;
 #[path = "202612261500_store_reviewed_sets_as_set.rs"]
 mod store_reviewed_sets_as_set;
 
@@ -88,6 +90,11 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 202612271000,
         name: "date_set_and_sound_tag_changes",
         run: date_set_and_sound_tag_changes::run,
+    },
+    Migration {
+        version: 202612281000,
+        name: "store_intensity_level_ingredients",
+        run: store_intensity_level_ingredients::run,
     },
 ];
 

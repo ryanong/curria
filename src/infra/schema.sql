@@ -74,7 +74,7 @@ CREATE TABLE intensity_curves (
                 version    INTEGER NOT NULL,
                 curve      TEXT NOT NULL,  -- JSON: the parts in order, each 0 to 100
                 created_at TEXT NOT NULL DEFAULT (datetime('now'))
-            );
+            , percussive REAL, onsets REAL, crest_factor REAL);
 
 CREATE TABLE "label_events" (
                 id       INTEGER PRIMARY KEY AUTOINCREMENT,

@@ -10,6 +10,7 @@ use crate::catalog::repository::PRESENT_IN_HOME;
 use crate::embedding::repository::blob_to_embedding;
 use crate::song_tempo::grade::{Grade, MeasuredTempo};
 use crate::song_tempo::neighbour_vote::Voter;
+use crate::song_tempo::shown_tempo::ShownTempo;
 
 /// The result of the last check of sure tempos against file BPMs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -81,6 +82,21 @@ impl<'a> TempoRepository<'a> {
             tempos.insert(row.get(0)?, tempo);
         }
         Ok(tempos)
+    }
+
+    /// The tempo shown for every song that has one, by song.
+    pub fn shown(&self) -> Result<HashMap<TrackId, ShownTempo>> {
+        let measured = self.all()?;
+        let mut stmt = self.conn.prepare("SELECT id, bpm FROM tracks")?;
+        let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        let mut shown = HashMap::new();
+        for row in rows {
+            let (track_id, file_bpm): (TrackId, Option<f64>) = row?;
+            if let Some(tempo) = ShownTempo::of(file_bpm, measured.get(&track_id)) {
+                shown.insert(track_id, tempo);
+            }
+        }
+        Ok(shown)
     }
 
     pub fn save_check(&self, check: TempoCheck) -> Result<()> {

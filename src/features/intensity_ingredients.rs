@@ -109,7 +109,7 @@ fn loud_level_db(levels: &[Option<f64>]) -> Option<f64> {
     Some(sounding[(sounding.len() - 1) * 9 / 10])
 }
 
-fn share_of((from, to): (f64, f64), value: f64) -> f64 {
+pub(crate) fn share_of((from, to): (f64, f64), value: f64) -> f64 {
     ((value - from) / (to - from)).clamp(0.0, 1.0)
 }
 

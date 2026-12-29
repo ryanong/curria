@@ -1,9 +1,12 @@
-//! Intensity curves: how they are stored, planned and added to a library that
-//! was analyzed before they existed.
+//! Intensity: how it is stored, planned and added to a library that was
+//! analyzed before it existed, and how it follows the tempo shown for a song.
 
 use curria::catalog::{TrackId, TrackMetadata};
-use curria::features::{INTENSITY_PARTS, INTENSITY_VERSION, IntensityCurve};
-use curria::{Library, NoProgress};
+use curria::features::{
+    INTENSITY_PARTS, INTENSITY_VERSION, IntensityCurve, LevelIngredients, MeasuredIntensity,
+};
+use curria::sets::song_traits::LoadSongTraits;
+use curria::{Library, NoProgress, TrackOrder};
 
 const PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/audio/tone.mp3");
 
@@ -23,8 +26,32 @@ fn analyze(library: &Library) {
     analyze.run(&plan, 1, &NoProgress).unwrap();
 }
 
-fn curve_at(level: f32) -> IntensityCurve {
-    IntensityCurve::new([level; INTENSITY_PARTS])
+fn measured_at(level: f32) -> MeasuredIntensity {
+    MeasuredIntensity::new(
+        IntensityCurve::new([level; INTENSITY_PARTS]),
+        LevelIngredients {
+            percussive: 0.25,
+            onsets: 0.5,
+            crest_factor: 14.5,
+        },
+    )
+}
+
+/// Adds the fixture song with this file BPM, or changes its BPM to it.
+fn set_file_bpm(library: &Library, bpm: f64) -> TrackId {
+    library
+        .catalog()
+        .upsert_track(&TrackMetadata {
+            path: PATH.to_string(),
+            bpm: Some(bpm),
+            ..Default::default()
+        })
+        .unwrap()
+}
+
+fn listed_intensity(library: &Library) -> IntensityCurve {
+    let listed = library.list_tracks().run(None, TrackOrder::Id).unwrap();
+    listed[0].intensity.unwrap()
 }
 
 /// What an analysis pass would measure, as (track, features, intensity).
@@ -50,28 +77,28 @@ fn feature_row(library: &Library) -> (String, i64, String) {
 }
 
 #[test]
-fn a_batch_returns_each_tracks_curve_and_leaves_out_tracks_without_one() {
+fn a_batch_returns_each_tracks_intensity_and_leaves_out_tracks_without_one() {
     let library = Library::in_memory().unwrap();
     let calm = add_track(&library, "/music/calm.mp3");
     let intense = add_track(&library, "/music/intense.mp3");
     let unmeasured = add_track(&library, "/music/unmeasured.mp3");
     library
         .intensity()
-        .write(calm, &curve_at(12.5), INTENSITY_VERSION)
+        .write(calm, &measured_at(12.5), INTENSITY_VERSION)
         .unwrap();
     library
         .intensity()
-        .write(intense, &curve_at(80.0), INTENSITY_VERSION)
+        .write(intense, &measured_at(80.0), INTENSITY_VERSION)
         .unwrap();
 
-    let curves = library
+    let measured = library
         .intensity()
         .for_tracks(&[calm, intense, unmeasured])
         .unwrap();
 
-    assert_eq!(curves[&calm], curve_at(12.5));
-    assert_eq!(curves[&intense].overall(), 80.0);
-    assert!(!curves.contains_key(&unmeasured));
+    assert_eq!(measured[&calm], measured_at(12.5));
+    assert_eq!(measured[&intense], measured_at(80.0));
+    assert!(!measured.contains_key(&unmeasured));
 }
 
 #[test]
@@ -81,7 +108,7 @@ fn a_curve_on_an_older_scale_is_not_returned_and_is_measured_again() {
     analyze(&library);
     library
         .intensity()
-        .write(track, &curve_at(50.0), INTENSITY_VERSION - 1)
+        .write(track, &measured_at(50.0), INTENSITY_VERSION - 1)
         .unwrap();
 
     assert!(library.intensity().for_tracks(&[track]).unwrap().is_empty());
@@ -123,4 +150,29 @@ fn a_fully_analyzed_track_is_skipped() {
     analyze(&library);
 
     assert_eq!(planned(&library), vec![]);
+}
+
+#[test]
+fn correcting_a_songs_bpm_changes_its_intensity_without_a_new_analysis() {
+    let library = Library::in_memory().unwrap();
+    set_file_bpm(&library, 140.0);
+    analyze(&library);
+    let before = listed_intensity(&library).overall();
+
+    set_file_bpm(&library, 70.0);
+
+    let after = listed_intensity(&library).overall();
+    assert!(after < before, "{before} then {after}");
+    assert_eq!(planned(&library), vec![]);
+}
+
+#[test]
+fn next_song_fit_compares_the_intensity_that_is_listed() {
+    let library = Library::in_memory().unwrap();
+    let song = set_file_bpm(&library, 70.0);
+    analyze(&library);
+
+    let traits = LoadSongTraits::new(library.db()).run().unwrap();
+
+    assert_eq!(traits[&song].intensity, Some(listed_intensity(&library)));
 }

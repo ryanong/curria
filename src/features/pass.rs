@@ -35,7 +35,7 @@ use crate::features::harmonic_percussive::HarmonicPercussive;
 use crate::features::stereo::StereoCollector;
 use crate::features::tempo::Tempo;
 use crate::features::{
-    AudioFeatures, IntensityCurve, articulation, intensity, key, spectral, tempo,
+    AudioFeatures, MeasuredIntensity, articulation, intensity, key, spectral, tempo,
 };
 use crate::signal::{StreamResampler, WindowedDecoder};
 
@@ -43,7 +43,7 @@ use crate::signal::{StreamResampler, WindowedDecoder};
 #[derive(Debug, Clone)]
 pub struct Analysis {
     pub features: AudioFeatures,
-    pub intensity: IntensityCurve,
+    pub intensity: MeasuredIntensity,
     /// Identifies the recording, whatever file it is in.
     pub fingerprint: Fingerprint,
     /// Decode warnings raised along the way.
@@ -64,7 +64,7 @@ pub fn analyze_file(path: &Path) -> Result<Analysis> {
     let tempo = tempo::estimate(&series);
     let split = HarmonicPercussive::of(&series);
     Ok(Analysis {
-        intensity: intensity::estimate(&series, &split, &tempo.onsets),
+        intensity: intensity::estimate(&series, &split, &tempo.onsets, dynamics.crest_factor),
         features: assemble(&series, &split, tempo, stereo.width(), dynamics),
         fingerprint,
         warnings,
@@ -133,10 +133,11 @@ fn collect(
     ))
 }
 
-/// The frame series alone, for exploring measures in tests.
+/// The frame series and crest factor, for exploring measures in tests.
 #[cfg(test)]
-pub(crate) fn collect_for_probe(path: &Path) -> Result<FrameSeries> {
-    Ok(collect(path)?.0)
+pub(crate) fn collect_for_probe(path: &Path) -> Result<(FrameSeries, f32)> {
+    let (series, _, dynamics, ..) = collect(path)?;
+    Ok((series, dynamics.crest_factor))
 }
 
 /// Gather the feature record from one track's reduced series and its tempo.
@@ -229,6 +230,6 @@ mod tests {
         let analysis = analyze_file(&fixture("tone.mp3")).unwrap();
 
         assert_eq!(analysis.features, recorded);
-        assert!(analysis.intensity.overall() > 0.0);
+        assert!(analysis.intensity.at_tempo(None).overall() > 0.0);
     }
 }

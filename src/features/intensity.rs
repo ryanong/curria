@@ -1,6 +1,7 @@
 //! Intensity over the length of a track: how percussive, bright, restless
 //! and busy each sixtieth of it is, lifted where it is louder than the rest of
-//! the track, on one scale shared by every track.
+//! the track, on one scale shared by every track. [`MeasuredIntensity`] then
+//! moves the curve to the whole track's level.
 //!
 //! For showing and comparing songs, never a classifier input. It has its own
 //! [`INTENSITY_VERSION`] so it can be retuned without making training refuse
@@ -9,6 +10,7 @@
 use crate::features::frames::FrameSeries;
 use crate::features::harmonic_percussive::HarmonicPercussive;
 use crate::features::intensity_ingredients::{PartIngredients, ingredients};
+use crate::features::intensity_level::{LevelIngredients, MeasuredIntensity};
 
 /// Version of the intensity formula. Bump it whenever the curve of unchanged
 /// audio would change; the next analysis pass then measures every track again.
@@ -18,7 +20,9 @@ use crate::features::intensity_ingredients::{PartIngredients, ingredients};
 /// - `2`: percussive share, brightness, fluctuation and onset rate, swung by
 ///   loudness against the rest of the track; a track's volume no longer counts
 /// - `3`: onsets picked from flux taken with a faster, approximate logarithm
-pub const INTENSITY_VERSION: i64 = 3;
+/// - `4`: stored with what sets the whole track's level, and a sounding part is
+///   never 0
+pub const INTENSITY_VERSION: i64 = 4;
 
 /// Parts every track is divided into, whatever its length.
 pub const INTENSITY_PARTS: usize = 60;
@@ -34,6 +38,9 @@ const LOUDNESS_SWING: f64 = 0.35;
 /// Score above which the scale bends, so the most intense tracks keep their
 /// differences instead of all reaching 100.
 const KNEE: f64 = 0.7;
+
+/// The least a sounding part scores, so that 0 always means silence.
+const QUIETEST_SOUND: f64 = 0.001;
 
 /// A track's intensity from start to end, each part from 0 to 100.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -56,18 +63,30 @@ impl IntensityCurve {
     }
 }
 
-/// Measure a track's curve from its frames and the tempo stage's onsets,
-/// given as ascending frame indices. The series must hold at least one frame.
+/// Measure a track's intensity from its frames, its crest factor and the tempo
+/// stage's onsets, given as ascending frame indices. The series must hold at
+/// least one frame.
 pub(crate) fn estimate(
     series: &FrameSeries,
     split: &HarmonicPercussive,
     onsets: &[usize],
-) -> IntensityCurve {
+    crest_factor: f32,
+) -> MeasuredIntensity {
     let parts = ingredients(series, &split.percussive_shares, onsets);
     let average_level = average_relative_level(&parts);
-    IntensityCurve::new(std::array::from_fn(|part| {
+    let curve = IntensityCurve::new(std::array::from_fn(|part| {
         score(&parts[part], average_level)
-    }))
+    }));
+    let level = LevelIngredients {
+        percussive: mean_of(&parts, |part| part.percussive),
+        onsets: mean_of(&parts, |part| part.onsets),
+        crest_factor: f64::from(crest_factor),
+    };
+    MeasuredIntensity::new(curve, level)
+}
+
+fn mean_of(parts: &[PartIngredients], ingredient: impl Fn(&PartIngredients) -> f64) -> f64 {
+    parts.iter().map(ingredient).sum::<f64>() / parts.len() as f64
 }
 
 /// The mean relative level of the track's sounding parts.
@@ -92,11 +111,11 @@ fn score(part: &PartIngredients, average_level: f64) -> f32 {
         + FLUCTUATION_WEIGHT * part.fluctuation
         + ONSETS_WEIGHT * part.onsets;
     let swing = LOUDNESS_SWING * (part.relative_level - average_level);
-    (100.0 * bend(sound + swing).clamp(0.0, 1.0)) as f32
+    (100.0 * bend(sound + swing).clamp(QUIETEST_SOUND, 1.0)) as f32
 }
 
 /// Straight up to the knee, then easing towards 1.
-fn bend(raw: f64) -> f64 {
+pub(crate) fn bend(raw: f64) -> f64 {
     if raw <= KNEE {
         return raw;
     }
@@ -107,21 +126,44 @@ fn bend(raw: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::features::dynamics::DynamicsCollector;
     use crate::features::frames::{
         ANALYSIS_HOP, ANALYSIS_N_FFT, ANALYSIS_SAMPLE_RATE, FrameCollector,
     };
     use crate::features::tempo;
     use crate::features::test_audio::{drums, noise, tone};
 
-    fn curve_of(samples: &[f32]) -> IntensityCurve {
+    fn measure(samples: &[f32]) -> MeasuredIntensity {
         let mut collector = FrameCollector::new();
         collector.push(samples);
         let series = collector.finish();
+        let mut dynamics = DynamicsCollector::new(ANALYSIS_SAMPLE_RATE);
+        dynamics.push(samples);
         estimate(
             &series,
             &HarmonicPercussive::of(&series),
             &tempo::estimate(&series).onsets,
+            dynamics.finish().crest_factor,
         )
+    }
+
+    fn curve_of(samples: &[f32]) -> IntensityCurve {
+        *measure(samples).uncorrected_curve()
+    }
+
+    fn largest_difference(a: &IntensityCurve, b: &IntensityCurve) -> f32 {
+        a.parts()
+            .iter()
+            .zip(b.parts())
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0, f32::max)
+    }
+
+    /// A sine whose level matches the drums'.
+    fn held_notes_as_loud_as(drums: &[f32]) -> Vec<f32> {
+        let rms =
+            (drums.iter().map(|s| (*s as f64).powi(2)).sum::<f64>() / drums.len() as f64).sqrt();
+        tone(rms * 2f64.sqrt(), 60.0)
     }
 
     #[test]
@@ -180,9 +222,7 @@ mod tests {
     #[test]
     fn held_notes_score_below_drums_at_the_same_level() {
         let drums = drums(60.0);
-        let rms =
-            (drums.iter().map(|s| (*s as f64).powi(2)).sum::<f64>() / drums.len() as f64).sqrt();
-        let held = tone(rms * 2f64.sqrt(), 60.0);
+        let held = held_notes_as_loud_as(&drums);
 
         let (held, drums) = (curve_of(&held), curve_of(&drums));
 
@@ -202,13 +242,36 @@ mod tests {
 
         let (as_is, turned_down) = (curve_of(&samples), curve_of(&quieter));
 
-        let largest_change = as_is
-            .parts()
-            .iter()
-            .zip(turned_down.parts())
-            .map(|(a, b)| (a - b).abs())
-            .fold(0.0, f32::max);
-        assert!(largest_change <= 3.0, "{as_is:?}\n{turned_down:?}");
+        assert!(
+            largest_difference(&as_is, &turned_down) <= 3.0,
+            "{as_is:?}\n{turned_down:?}"
+        );
+    }
+
+    #[test]
+    fn turning_a_track_down_leaves_the_curve_at_its_tempo_unchanged() {
+        let mut samples = tone(0.05, 30.0);
+        samples.extend(drums(30.0));
+        let quieter: Vec<f32> = samples.iter().map(|s| s * 0.25).collect();
+
+        let as_is = measure(&samples).at_tempo(Some(120.0));
+        let turned_down = measure(&quieter).at_tempo(Some(120.0));
+
+        assert!(
+            largest_difference(&as_is, &turned_down) <= 3.0,
+            "{as_is:?}\n{turned_down:?}"
+        );
+    }
+
+    #[test]
+    fn held_notes_score_below_drums_at_the_same_level_and_tempo() {
+        let drums = drums(60.0);
+        let held = held_notes_as_loud_as(&drums);
+
+        let held = measure(&held).at_tempo(Some(120.0)).overall();
+        let drums = measure(&drums).at_tempo(Some(120.0)).overall();
+
+        assert!(held < drums, "held {held} drums {drums}");
     }
 
     #[test]

@@ -1,5 +1,6 @@
 //! Checks the intensity formula on real songs: prints each listed file's
-//! overall intensity and curve, and how far the curve moves at -12 dB.
+//! overall intensity and curve as if it had no tempo, and how far the curve
+//! moves at -12 dB.
 //!
 //! `PROBE=list.tsv cargo test --release --lib intensity_probe -- --ignored --nocapture`
 //! where each line is `group<TAB>path`.
@@ -12,12 +13,14 @@ use crate::features::intensity::{IntensityCurve, estimate};
 use crate::features::pass::collect_for_probe;
 use crate::features::tempo;
 
-fn curve_of(series: &FrameSeries) -> IntensityCurve {
+fn curve_of(series: &FrameSeries, crest_factor: f32) -> IntensityCurve {
     estimate(
         series,
         &HarmonicPercussive::of(series),
         &tempo::estimate(series).onsets,
+        crest_factor,
     )
+    .at_tempo(None)
 }
 
 /// The same frames as if the track were played `gain` times as loud.
@@ -77,15 +80,15 @@ fn intensity_probe() {
     println!("group\toverall\tgain_change\tparts_at_100\ttitle\tcurve\tparts\tversion_one");
     for line in std::fs::read_to_string(list).unwrap().lines() {
         let (group, path) = line.split_once('\t').unwrap();
-        let Ok(series) = collect_for_probe(Path::new(path)) else {
+        let Ok((series, crest_factor)) = collect_for_probe(Path::new(path)) else {
             continue;
         };
-        let curve = curve_of(&series);
+        let curve = curve_of(&series, crest_factor);
         let before = version_one_overall(&series, &tempo::estimate(&series).onsets);
         let gain_change = curve
             .parts()
             .iter()
-            .zip(curve_of(&scaled(&series, 0.25)).parts())
+            .zip(curve_of(&scaled(&series, 0.25), crest_factor).parts())
             .map(|(a, b)| (a - b).abs())
             .fold(0.0, f32::max);
         let at_top = curve.parts().iter().filter(|&&v| v >= 99.5).count();
@@ -116,10 +119,15 @@ fn intensity_timing() {
             continue;
         }
         whole += started.elapsed();
-        let series = collect_for_probe(path).unwrap();
+        let (series, crest_factor) = collect_for_probe(path).unwrap();
         let onsets = tempo::estimate(&series).onsets;
         let started = Instant::now();
-        estimate(&series, &HarmonicPercussive::of(&series), &onsets);
+        estimate(
+            &series,
+            &HarmonicPercussive::of(&series),
+            &onsets,
+            crest_factor,
+        );
         intensity += started.elapsed();
         files += 1;
     }

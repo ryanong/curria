@@ -18,7 +18,7 @@ use crate::features::fingerprint::Fingerprint;
 use crate::features::fingerprint_repository::FingerprintRepository;
 use crate::features::intensity_repository::IntensityRepository;
 use crate::features::repository::FeatureRepository;
-use crate::features::{AudioFeatures, INTENSITY_VERSION, IntensityCurve, analyze_file};
+use crate::features::{AudioFeatures, INTENSITY_VERSION, MeasuredIntensity, analyze_file};
 use crate::infra::db::Db;
 use crate::infra::progress::Progress;
 
@@ -170,7 +170,7 @@ enum TrackOutcome {
         track_id: TrackId,
         /// The fingerprint comes with the features, under the same version.
         features: Option<(Box<AudioFeatures>, Fingerprint)>,
-        intensity: Option<Box<IntensityCurve>>,
+        intensity: Option<Box<MeasuredIntensity>>,
         warnings: Vec<String>,
     },
     /// The file is absent from disk; the track is skipped.

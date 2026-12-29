@@ -17,6 +17,8 @@ pub mod frames;
 mod harmonic_percussive;
 pub mod intensity;
 mod intensity_ingredients;
+pub mod intensity_level;
+mod intensity_movement;
 #[cfg(test)]
 mod intensity_probe;
 pub mod intensity_repository;
@@ -32,6 +34,7 @@ mod test_audio;
 
 pub use audio_features::{AudioFeatures, KeySegment, Mode, TempoCandidate};
 pub use intensity::{INTENSITY_PARTS, INTENSITY_VERSION, IntensityCurve};
+pub use intensity_level::{LevelIngredients, MeasuredIntensity};
 pub use pass::analyze_file;
 
 /// Version of the computed-feature front-end, recorded on every

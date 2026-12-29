@@ -7,7 +7,10 @@ use curria::embedding::muq::MUQ_EMBEDDING_DIM;
 use curria::embedding::muq_repository::MuqEmbedding;
 use curria::embedding::repository::{ChunkEmbedding, TrackEmbedding};
 use curria::embedding::{MUQ_VERSION, VERSION};
-use curria::features::{self, AudioFeatures, INTENSITY_PARTS, INTENSITY_VERSION, IntensityCurve};
+use curria::features::{
+    self, AudioFeatures, INTENSITY_PARTS, INTENSITY_VERSION, IntensityCurve, LevelIngredients,
+    MeasuredIntensity,
+};
 
 const LONG_AGO: &str = "2000-01-01 00:00:00";
 const RESULT_TABLES: [&str; 4] = [
@@ -57,10 +60,17 @@ fn analyze_by_hand(library: &Library, track: TrackId) {
         .features()
         .upsert(track, &plain_features(), features::VERSION)
         .unwrap();
-    let curve = IntensityCurve::new([50.0; INTENSITY_PARTS]);
+    let intensity = MeasuredIntensity::new(
+        IntensityCurve::new([50.0; INTENSITY_PARTS]),
+        LevelIngredients {
+            percussive: 0.5,
+            onsets: 0.5,
+            crest_factor: 14.0,
+        },
+    );
     library
         .intensity()
-        .write(track, &curve, INTENSITY_VERSION)
+        .write(track, &intensity, INTENSITY_VERSION)
         .unwrap();
 }
 
