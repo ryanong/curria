@@ -1,8 +1,8 @@
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_kit::{
-    App, ElementId, FontWeight, Hsla, IntoElement, ParentElement as _, SharedString, Styled as _,
-    div, px, relative, rgb, svg, transparent_black,
+    AnyElement, App, Div, ElementId, FontWeight, Hsla, IntoElement, ParentElement as _,
+    SharedString, Styled as _, div, px, relative, rgb, svg, transparent_black,
 };
 
 use crate::look::{self, ACCENT, BACKGROUND, OUTLINE, Rgb, SELECTED, TEXT};
@@ -48,6 +48,20 @@ pub fn outlined_button(
         .border_color(rgb(OUTLINE))
 }
 
+/// A small button that shows the key that does the same.
+pub fn keyed_button(
+    id: impl Into<ElementId>,
+    words: [AnyElement; 2],
+    fill: Hsla,
+    ink: Rgb,
+    cx: &App,
+) -> Button {
+    shaped(Button::new(id).custom(variant(fill, ink, cx)))
+        .bg(fill)
+        .text_size(px(look::size::SMALL))
+        .child(div().flex().items_center().gap(px(4.)).children(words))
+}
+
 /// The round button that plays or pauses a song.
 pub struct PlayButton {
     pub playing: bool,
@@ -80,6 +94,16 @@ impl PlayButton {
     }
 }
 
+/// The key that does what the words beside it say.
+pub fn key_mark(key: impl Into<SharedString>) -> Div {
+    div()
+        .flex_none()
+        .text_size(px(11.))
+        .font_weight(FontWeight::NORMAL)
+        .text_color(rgb(OUTLINE))
+        .child(key.into())
+}
+
 /// How much of something is done, from 0 to 1.
 pub fn progress_bar(filled: f32) -> impl IntoElement {
     div()
@@ -98,8 +122,11 @@ pub fn progress_bar(filled: f32) -> impl IntoElement {
 }
 
 fn worded(button: Button, label: impl Into<SharedString>) -> Button {
+    shaped(button.label(label))
+}
+
+fn shaped(button: Button) -> Button {
     button
-        .label(label)
         .large()
         .h(px(CONTROL_HEIGHT))
         .px(px(16.))

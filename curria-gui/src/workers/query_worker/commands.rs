@@ -229,6 +229,11 @@ pub enum QueryCommand {
         request: RequestId,
         term: String,
     },
+    /// The songs not quite alike enough to have a sound tag.
+    NearMisses {
+        request: RequestId,
+        term: String,
+    },
     ChangeSound {
         request: RequestId,
         change: SoundChange,
@@ -281,6 +286,11 @@ pub enum SoundChange {
         term: String,
         track: TrackId,
         is_on: bool,
+    },
+    /// Let a song follow its likeness again.
+    ClearSwitch {
+        term: String,
+        track: TrackId,
     },
 }
 

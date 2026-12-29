@@ -16,6 +16,11 @@ impl Answer {
         }
     }
 
+    /// What switching a sound tag on or off for a song says about it.
+    pub fn of_switch(is_on: bool) -> Self {
+        if is_on { Self::Yes } else { Self::No }
+    }
+
     /// The answer a press moves on to: no, yes, partly, and no again.
     pub fn next(self) -> Self {
         match self {

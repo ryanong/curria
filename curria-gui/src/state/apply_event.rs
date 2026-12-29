@@ -134,8 +134,16 @@ impl LibraryState {
                 ranked,
             } => self.next_songs_ranked(request, key, ranked),
             Event::SoundTerms { request, terms } => self.sounds.receive_terms(request, terms),
-            Event::SoundSongs { request, songs } => self.sounds.receive_songs(request, songs),
-            Event::SoundChanged { .. } => self.sound_changed(),
+            Event::SoundSongs { request, songs } => {
+                if self.sounds.receive_songs(request, songs) {
+                    self.suggestions_after_sound_read();
+                }
+            }
+            Event::NearMisses { request, songs } => self.near_misses_found(request, songs),
+            Event::SoundChanged { request } => {
+                self.suggested_answer_saved(request);
+                self.sound_changed()
+            }
             Event::SongDetails { request, details } => self.song_details_arrived(request, details),
             Event::TempoChosen { .. } => self.tempo_chosen(),
             Event::SettingsRead { request, facts } => self.settings_read(request, facts),

@@ -74,21 +74,12 @@ impl LibraryState {
 
     // ── Songs in an area ────────────────────────────────────────────────
 
-    /// The songs a personal tag's open tab or a sound tag area lists, most
-    /// alike first for a sound tag.
+    /// The songs the open tag's tab lists, or else those shown in Library.
     pub fn songs_in_open_area(&self) -> Arc<Vec<ListedTrack>> {
-        let songs: Vec<ListedTrack> = match self.navigation.current() {
-            Area::PersonalTag(tag) => self.songs_in_open_tag(tag),
-            Area::SoundTag(_) => self
-                .sounds
-                .songs()
-                .into_iter()
-                .filter(|song| song.has_sound)
-                .filter_map(|song| self.tracks.find(song.track_id).cloned())
-                .collect(),
-            _ => return self.shown_tracks(),
-        };
-        Arc::new(songs)
+        match self.songs_in_open_tag() {
+            Some(songs) => Arc::new(songs),
+            None => self.shown_tracks(),
+        }
     }
 
     /// The songs shown, in the order the state has them.
@@ -205,7 +196,7 @@ impl LibraryState {
             return;
         };
         let id = song.track.id();
-        if self.suggests(&tag, id) {
+        if self.suggests(&Area::PersonalTag(tag.clone()), id) {
             return self.answer_suggested(id, answer);
         }
         let path = song.track.path().to_string();
@@ -217,6 +208,9 @@ impl LibraryState {
         let Some(track) = self.selected_id() else {
             return;
         };
+        if self.suggests(&Area::SoundTag(term.clone()), track) {
+            return self.answer_suggested(track, Answer::of_switch(is_on));
+        }
         let request = self.take_request_id();
         self.queries.send(QueryCommand::ChangeSound {
             request,

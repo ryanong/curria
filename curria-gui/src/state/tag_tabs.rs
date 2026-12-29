@@ -1,12 +1,12 @@
-//! An open personal tag's two tabs: the songs that have it, and the songs
-//! curria suggests for it, answered there.
+//! An open tag's two tabs: the songs that have it, and the songs curria
+//! suggests for it. Personal tags and sound tags have the same tabs.
 
-use curria::Suggestions;
 use curria::catalog::TrackId;
+use curria::{ListedTrack, SoundSong, Suggestions};
 
 use super::suggestion_list::{SuggestionList, SuggestionSource};
-use super::tag_songs::{answer_for, songs_with, suggested_for};
-use super::{Answer, AnswerKey, Area, LibraryState, SongOrder};
+use super::tag_songs::{songs_with, suggested_for};
+use super::{Area, LibraryState};
 use crate::workers::{QueryCommand, RequestId};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -16,13 +16,13 @@ pub enum TagTab {
     Suggestions,
 }
 
-/// Which tab shows for the personal tag opened last.
+/// Which tab shows for the tag opened last.
 #[derive(Default)]
 pub struct TagTabs {
-    tag: Option<String>,
+    tag: Option<Area>,
     tab: TagTab,
     /// Only while Suggestions shows.
-    suggestions: Option<SuggestionList>,
+    pub(super) suggestions: Option<SuggestionList>,
 }
 
 impl LibraryState {
@@ -34,49 +34,68 @@ impl LibraryState {
 
     /// The open Suggestions tab's songs, or `None` when it is not showing.
     pub(super) fn open_suggestions(&self) -> Option<&SuggestionList> {
-        self.open_personal_tag()?;
-        self.tag_tabs.suggestions.as_ref()
+        let suggestions = self.tag_tabs.suggestions.as_ref();
+        suggestions.filter(|_| self.navigation.current().is_a_tag())
     }
 
     pub fn is_answering_suggestions(&self) -> bool {
         self.open_suggestions().is_some()
     }
 
-    /// How many songs the open tag's Songs tab lists.
+    /// Whether the open Suggestions tab has songs to answer.
+    pub fn lists_suggestions(&self) -> bool {
+        self.open_suggestions()
+            .is_some_and(|list| !list.songs().is_empty())
+    }
+
+    /// How many songs have the open tag.
     pub fn songs_with_open_tag(&self) -> usize {
-        self.open_personal_tag()
-            .map_or(0, |tag| self.tracks.count_with(tag))
+        match self.navigation.current() {
+            Area::PersonalTag(tag) => self.tracks.count_with(tag),
+            Area::SoundTag(_) => self.sounds.songs_with_sound(),
+            _ => 0,
+        }
     }
 
     /// How many songs the open tag's Suggestions tab has left to answer.
     pub fn suggestions_for_open_tag(&self) -> usize {
-        let Some(tag) = self.open_personal_tag() else {
-            return 0;
-        };
-        match self.open_suggestions() {
-            Some(list) if list.source() != SuggestionSource::Guesses => {
-                list.unanswered(&self.tracks)
-            }
-            _ => suggested_for(tag, self.tracks.all()).len(),
+        let listed = self.open_suggestions().filter(|list| {
+            !matches!(
+                list.source(),
+                SuggestionSource::Guesses | SuggestionSource::FindingNearMisses(_)
+            )
+        });
+        if let (Some(list), Some(saved)) = (listed, self.saved_answers()) {
+            return list.unanswered(saved);
+        }
+        match self.navigation.current() {
+            Area::PersonalTag(tag) => suggested_for(tag, self.tracks.all()).len(),
+            Area::SoundTag(_) => self.sounds.near_misses(),
+            _ => 0,
         }
     }
 
-    /// The answer a listed song stands at for the open tag.
-    pub fn answer_in_open_tag(&self, song: TrackId) -> Option<Answer> {
+    /// How alike a listed song is to the open sound tag, from 0 to 1.
+    pub fn likeness_to_open_sound(&self, song: TrackId) -> Option<f32> {
+        if !matches!(self.navigation.current(), Area::SoundTag(_)) {
+            return None;
+        }
         match self.open_suggestions() {
-            Some(list) => list.answer_of(song, &self.tracks),
-            None => answer_for(self.tracks.find(song)?, self.open_personal_tag()?),
+            Some(list) => list.likeness_of(song),
+            None => self.sounds.likeness_of(song),
         }
     }
 
     /// What the Suggestions tab says above its songs.
     pub fn suggestions_note(&self) -> &'static str {
         match self.open_suggestions().map(SuggestionList::source) {
-            Some(SuggestionSource::Guesses) => {
-                "Least sure first. Press 1 for Yes, 2 for Partly, 3 for No, Z to clear."
-            }
+            Some(SuggestionSource::Guesses) => "Least sure first.",
             Some(SuggestionSource::Closest) => {
                 "Curria cannot guess this tag yet. These songs sound most like your Yes songs."
+            }
+            Some(SuggestionSource::NearMisses) if self.lists_suggestions() => {
+                "These songs just miss this sound tag, most alike first. \
+                 An answer changes only that song."
             }
             _ => "",
         }
@@ -84,10 +103,19 @@ impl LibraryState {
 
     /// What an open tag says when its tab lists no song.
     pub(super) fn nothing_in_open_tag(&self) -> Option<&'static str> {
-        self.open_personal_tag()?;
+        let is_sound = match self.navigation.current() {
+            Area::PersonalTag(_) => false,
+            Area::SoundTag(_) => true,
+            _ => return None,
+        };
         Some(match self.open_suggestions().map(SuggestionList::source) {
+            None if is_sound && self.sounds.is_loading_songs() => "Finding its songs…",
+            None if is_sound => "No songs have this sound tag yet. Open Suggestions to find some.",
             None => "No songs have this tag yet. Open Suggestions to find some.",
             Some(SuggestionSource::FindingClosest(_)) => "Finding songs like your Yes songs…",
+            Some(SuggestionSource::FindingNearMisses(_)) => {
+                "Finding songs that just miss this sound tag…"
+            }
             Some(SuggestionSource::NothingToCompare) => {
                 "Curria cannot guess this tag yet. Answer Yes to some songs first: \
                  choose one in Library and find the tag in its details."
@@ -95,21 +123,31 @@ impl LibraryState {
             Some(SuggestionSource::Guesses | SuggestionSource::Closest) => {
                 "You have answered every song like this. Add music to get more."
             }
+            Some(SuggestionSource::NearMisses) => {
+                "No songs just miss this sound tag. Add music to get more."
+            }
         })
     }
 
-    pub(super) fn songs_in_open_tag(&self, tag: &str) -> Vec<curria::ListedTrack> {
-        match self.open_suggestions() {
-            Some(list) => list.listed(&self.tracks),
-            None => songs_with(tag, self.tracks.all()),
+    /// The songs the open tag's tab lists, or `None` when no tag is open.
+    pub(super) fn songs_in_open_tag(&self) -> Option<Vec<ListedTrack>> {
+        if let Some(list) = self.open_suggestions() {
+            return Some(list.listed(&self.tracks));
+        }
+        match self.navigation.current() {
+            Area::PersonalTag(tag) => Some(songs_with(tag, self.tracks.all())),
+            Area::SoundTag(_) => Some(self.songs_of_open_sound()),
+            _ => None,
         }
     }
 
-    fn open_personal_tag(&self) -> Option<&str> {
-        match self.navigation.current() {
-            Area::PersonalTag(tag) => Some(tag),
-            _ => None,
-        }
+    /// Those switched off by hand too, so they can be switched on again.
+    fn songs_of_open_sound(&self) -> Vec<ListedTrack> {
+        self.sounds
+            .songs()
+            .into_iter()
+            .filter_map(|song| self.tracks.find(song.track_id).cloned())
+            .collect()
     }
 
     // ── Opening ─────────────────────────────────────────────────────────
@@ -119,21 +157,21 @@ impl LibraryState {
     pub(super) fn area_opened(&mut self) {
         self.leave_tag_alone();
         self.tag_tabs.suggestions = None;
-        let Some(tag) = self.open_personal_tag().map(str::to_string) else {
+        let area = self.navigation.current();
+        if !area.is_a_tag() {
             return;
-        };
-        let is_another = self.tag_tabs.tag.as_ref() != Some(&tag);
-        self.tag_tabs.tag = Some(tag);
-        if is_another {
+        }
+        if self.tag_tabs.tag.as_ref() != Some(area) {
             self.tag_tabs.tab = TagTab::Songs;
         }
-        self.list_suggestions_if_showing();
+        self.tag_tabs.tag = Some(area.clone());
+        self.find_suggestions();
     }
 
     pub fn open_tag_tab(&mut self, tab: TagTab) {
         self.tag_tabs.tab = tab;
         self.tag_tabs.suggestions = None;
-        self.list_suggestions_if_showing();
+        self.find_suggestions();
     }
 
     /// Open a personal tag with its suggestions showing.
@@ -143,130 +181,55 @@ impl LibraryState {
     }
 
     pub(super) fn open_tag_renamed(&mut self, to: String) {
-        self.navigation.open(Area::PersonalTag(to.clone()));
-        if let Some(list) = &mut self.tag_tabs.suggestions {
-            list.rename_tag(to.clone());
-        }
-        self.tag_tabs.tag = Some(to);
+        let renamed = Area::PersonalTag(to);
+        self.navigation.open(renamed.clone());
+        self.tag_tabs.tag = Some(renamed);
     }
 
-    fn list_suggestions_if_showing(&mut self) {
-        let Some(tag) = self.open_personal_tag().map(str::to_string) else {
-            return;
-        };
-        if self.tag_tabs.tab != TagTab::Suggestions {
-            return;
+    /// List the open tag's suggestions if their tab shows. A sound tag's are
+    /// counted on the Songs tab too, which only the library can do.
+    fn find_suggestions(&mut self) {
+        let is_showing = self.tag_tabs.tab == TagTab::Suggestions;
+        match self.navigation.current().clone() {
+            Area::PersonalTag(tag) if is_showing => {
+                self.tag_tabs.suggestions = Some(self.personal_suggestions_of(tag));
+            }
+            Area::SoundTag(term) => {
+                let request = self.find_near_misses(term);
+                self.tag_tabs.suggestions =
+                    is_showing.then(|| SuggestionList::finding_near_misses(request));
+            }
+            _ => {}
         }
+    }
+
+    fn personal_suggestions_of(&mut self, tag: String) -> SuggestionList {
         let guesses = suggested_for(&tag, self.tracks.all());
-        self.tag_tabs.suggestions = Some(if guesses.is_empty() {
-            self.find_closest_to(tag)
-        } else {
-            SuggestionList::of_guesses(tag, guesses)
-        });
-    }
-
-    fn find_closest_to(&mut self, tag: String) -> SuggestionList {
+        if !guesses.is_empty() {
+            return SuggestionList::of_guesses(guesses);
+        }
         let request = self.take_request_id();
         self.queries.send(QueryCommand::Suggest {
             request,
-            label: tag.clone(),
+            label: tag,
         });
-        SuggestionList::finding_closest(tag, request)
+        SuggestionList::finding_closest(request)
     }
 
-    // ── Answering ───────────────────────────────────────────────────────
-
-    /// Answer a song on the Suggestions tab. What is selected and what plays
-    /// stay as they are.
-    pub fn answer_suggested(&mut self, song: TrackId, answer: Answer) {
-        let Some(list) = self.open_suggestions().filter(|list| list.contains(song)) else {
-            return;
-        };
-        if list.answer_of(song, &self.tracks) == Some(answer) {
-            return;
-        }
-        let Some(path) = self
-            .tracks
-            .find(song)
-            .map(|listed| listed.track.path().to_string())
-        else {
-            return;
-        };
-        self.withdraw_suggested_answer(song);
-        let tag = self.open_personal_tag().unwrap_or_default().to_string();
-        let request = self.send_label(path, tag, Some(answer.fit()));
-        self.show_unsettled(song, Some(answer), request);
-    }
-
-    /// Keys 1, 2 and 3 answer the selected song and go on to the next one
-    /// without an answer; Z takes the answer back.
-    pub fn press_answer_key(&mut self, key: AnswerKey) {
-        let Some(song) = self.selected_suggestion() else {
-            return;
-        };
-        match key {
-            AnswerKey::Answer(answer) => {
-                self.answer_suggested(song, answer);
-                self.go_to_next_unanswered(song);
-            }
-            AnswerKey::Clear => self.withdraw_suggested_answer(song),
-        }
-    }
-
-    fn selected_suggestion(&self) -> Option<TrackId> {
-        let selected = self.navigation.selected()?;
-        self.open_suggestions()?
-            .contains(selected)
-            .then_some(selected)
-    }
-
-    fn go_to_next_unanswered(&mut self, song: TrackId) {
-        let Some(list) = self.open_suggestions() else {
-            return;
-        };
-        let Some(next) = list.next_unanswered(song, &self.tracks) else {
-            return;
-        };
-        let order = list.songs().clone();
-        self.select_song(next);
-        self.play_past_intro_of(next, order);
-    }
-
-    fn play_past_intro_of(&mut self, song: TrackId, list: SongOrder) {
-        if let Some(listed) = self.tracks.find(song) {
-            self.play_past_intro(listed.track.source.clone(), list);
-        }
-    }
-
-    /// Put the song's rating back as it was before it was answered here.
-    /// Changing an answer does this too: withdrawing only reaches one rating
-    /// back.
-    fn withdraw_suggested_answer(&mut self, song: TrackId) {
-        if self.answer_in_open_tag(song).is_none() {
-            return;
-        }
-        let label = self.open_personal_tag().unwrap_or_default().to_string();
+    fn find_near_misses(&mut self, term: String) -> RequestId {
         let request = self.take_request_id();
-        self.queries.send(QueryCommand::UndoRating {
-            request,
-            track: song,
-            label,
-        });
-        self.show_unsettled(song, None, request);
+        self.sounds.awaiting_near_misses(request);
+        self.queries
+            .send(QueryCommand::NearMisses { request, term });
+        request
     }
 
-    fn show_unsettled(&mut self, song: TrackId, answer: Option<Answer>, request: RequestId) {
-        if let Some(list) = &mut self.tag_tabs.suggestions {
-            list.answering(song, answer, request);
+    /// Count the open sound tag's suggestions again, unless they are listed,
+    /// where they stay put.
+    pub(super) fn recount_near_misses(&mut self) {
+        if !self.is_answering_suggestions() {
+            self.find_suggestions();
         }
-    }
-
-    /// Whether `song` is on the open Suggestions tab of `tag`.
-    pub(super) fn suggests(&self, tag: &str, song: TrackId) -> bool {
-        self.open_personal_tag() == Some(tag)
-            && self
-                .open_suggestions()
-                .is_some_and(|list| list.contains(song))
     }
 
     // ── Events ──────────────────────────────────────────────────────────
@@ -278,35 +241,37 @@ impl LibraryState {
         }
     }
 
-    pub(super) fn suggested_answer_saved(&mut self, request: RequestId) {
+    pub(super) fn near_misses_found(&mut self, request: RequestId, songs: Vec<SoundSong>) {
         if let Some(list) = &mut self.tag_tabs.suggestions {
-            list.saved(request);
+            list.receive_near_misses(request, &songs);
         }
+        self.sounds.receive_near_misses(request, songs.len());
     }
 
-    /// Returns whether the failure is one the tab explains by itself.
-    pub(super) fn suggestions_failed(&mut self, request: RequestId) -> bool {
-        let Some(list) = &mut self.tag_tabs.suggestions else {
-            return false;
-        };
-        list.not_saved(request);
-        list.nothing_to_compare(request)
+    /// A sound tag's answers show once its songs are read, not the library.
+    pub(super) fn suggestions_after_sound_read(&mut self) {
+        if let Some(list) = &mut self.tag_tabs.suggestions {
+            list.library_read();
+        }
     }
 
     pub(super) fn suggestions_after_library_read(&mut self) {
-        let Some(list) = &mut self.tag_tabs.suggestions else {
+        let Area::PersonalTag(tag) = self.navigation.current().clone() else {
             return;
         };
-        list.library_read();
-        if !list.gives_way_to_guesses(&self.tracks) {
+        if let Some(list) = &mut self.tag_tabs.suggestions {
+            list.library_read();
+        }
+        let gives_way = self
+            .open_suggestions()
+            .zip(self.saved_answers())
+            .is_some_and(|(list, saved)| list.gives_way_to_guesses(saved));
+        if !gives_way {
             return;
         }
-        let Some(tag) = self.open_personal_tag().map(str::to_string) else {
-            return;
-        };
         let guesses = suggested_for(&tag, self.tracks.all());
         if !guesses.is_empty() {
-            self.tag_tabs.suggestions = Some(SuggestionList::of_guesses(tag, guesses));
+            self.tag_tabs.suggestions = Some(SuggestionList::of_guesses(guesses));
         }
     }
 }

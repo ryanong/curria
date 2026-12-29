@@ -404,6 +404,11 @@ impl Answerer {
                     Event::SoundSongs { request, songs }
                 })
             }
+            QueryCommand::NearMisses { request, term } => reply(
+                request,
+                library.sound_tags().near_misses(&term, SUGGESTION_LIMIT),
+                |songs| Event::NearMisses { request, songs },
+            ),
             QueryCommand::ChangeSound { request, change } => {
                 reply(request, change_sound(library, change), |()| {
                     Event::SoundChanged { request }

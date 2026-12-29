@@ -1,12 +1,13 @@
-//! What a personal tag's Songs and Suggestions tabs list, and in what order.
+//! What a tag's Songs and Suggestions tabs list, in what order, and how
+//! answers there are taken back.
 
 use curria::catalog::TrackId;
-use curria::{ListedTrack, Suggestions};
+use curria::{ListedTrack, SoundSong, Suggestions};
 
 use super::suggestion_list::{SuggestionList, SuggestionSource};
 use super::test_tracks::{listed, with_fit, with_score, with_suggestion};
 use super::tests::{state, with_tracks};
-use super::{Answer, Area, LibraryState, NextStep, TagTab};
+use super::{Answer, AnswerKey, Area, LibraryState, NextStep, TagTab};
 use crate::workers::{Event, RequestId};
 
 const TAG: &str = "FLOWING";
@@ -254,6 +255,230 @@ fn first_suggestions_wait_once_a_closest_song_is_answered() {
     );
 
     assert_eq!(shown(&state), [1]);
+}
+
+// ── Skip, clear and undo ────────────────────────────────────────────────
+
+fn answer_of(state: &LibraryState, id: i64) -> Option<Answer> {
+    state.answer_in_open_tag(TrackId(id))
+}
+
+fn press(state: &mut LibraryState, key: AnswerKey) {
+    state.press_answer_key(key);
+}
+
+fn two_suggestions() -> LibraryState {
+    showing_suggestions(vec![suggested(1, 0.55), suggested(2, 0.6)])
+}
+
+#[test]
+fn skipping_selects_the_next_song_and_answers_nothing() {
+    let mut state = two_suggestions();
+    state.select_song(TrackId(1));
+
+    press(&mut state, AnswerKey::Skip);
+
+    assert_eq!(state.selected_id(), Some(TrackId(2)));
+    assert_eq!(answer_of(&state, 1), None);
+    assert!(!state.can_undo_answer());
+}
+
+#[test]
+fn skipping_the_last_song_leaves_it_selected() {
+    let mut state = two_suggestions();
+    state.select_song(TrackId(2));
+
+    press(&mut state, AnswerKey::Skip);
+
+    assert_eq!(state.selected_id(), Some(TrackId(2)));
+    assert!(state.player().loaded().is_none());
+}
+
+#[test]
+fn clearing_a_song_without_an_answer_changes_nothing() {
+    let mut state = two_suggestions();
+    state.select_song(TrackId(1));
+
+    press(&mut state, AnswerKey::Clear);
+
+    assert_eq!(state.selected_id(), Some(TrackId(1)));
+    assert!(!state.can_undo_answer());
+}
+
+#[test]
+fn undoing_an_answer_by_key_returns_to_its_song() {
+    let mut state = two_suggestions();
+    state.select_song(TrackId(1));
+    press(&mut state, AnswerKey::Answer(Answer::No));
+
+    press(&mut state, AnswerKey::Undo);
+
+    assert_eq!(answer_of(&state, 1), None);
+    assert_eq!(state.selected_id(), Some(TrackId(1)));
+}
+
+#[test]
+fn undoing_an_answer_by_click_selects_its_song() {
+    let mut state = two_suggestions();
+    state.select_song(TrackId(2));
+    state.answer_suggested(TrackId(1), Answer::Yes);
+
+    press(&mut state, AnswerKey::Undo);
+
+    assert_eq!(answer_of(&state, 1), None);
+    assert_eq!(state.selected_id(), Some(TrackId(1)));
+}
+
+#[test]
+fn undoing_a_changed_answer_gives_the_earlier_one_again() {
+    let mut state = two_suggestions();
+    state.answer_suggested(TrackId(1), Answer::Yes);
+    state.answer_suggested(TrackId(1), Answer::No);
+
+    press(&mut state, AnswerKey::Undo);
+
+    assert_eq!(answer_of(&state, 1), Some(Answer::Yes));
+}
+
+#[test]
+fn undoing_a_clear_gives_the_answer_again() {
+    let mut state = two_suggestions();
+    state.answer_suggested(TrackId(1), Answer::Yes);
+    state.select_song(TrackId(1));
+    press(&mut state, AnswerKey::Clear);
+
+    press(&mut state, AnswerKey::Undo);
+
+    assert_eq!(answer_of(&state, 1), Some(Answer::Yes));
+}
+
+#[test]
+fn undoing_twice_takes_back_two_answers() {
+    let mut state = two_suggestions();
+    state.select_song(TrackId(1));
+    press(&mut state, AnswerKey::Answer(Answer::Yes));
+    press(&mut state, AnswerKey::Answer(Answer::Yes));
+
+    press(&mut state, AnswerKey::Undo);
+    press(&mut state, AnswerKey::Undo);
+
+    assert_eq!((answer_of(&state, 1), answer_of(&state, 2)), (None, None));
+    assert_eq!(state.selected_id(), Some(TrackId(1)));
+    assert!(!state.can_undo_answer());
+}
+
+#[test]
+fn an_answer_that_was_not_saved_cannot_be_undone() {
+    let mut state = two_suggestions();
+    state.answer_suggested(TrackId(1), Answer::Yes);
+    let request = RequestId(state.next_id);
+
+    state.apply(Event::Error {
+        request,
+        error: anyhow::anyhow!("the disk is full"),
+    });
+
+    assert_eq!(answer_of(&state, 1), None);
+    assert!(!state.can_undo_answer());
+}
+
+#[test]
+fn leaving_the_tab_ends_what_can_be_undone() {
+    let mut state = two_suggestions();
+    state.answer_suggested(TrackId(1), Answer::Yes);
+
+    state.open_tag_tab(TagTab::Songs);
+    state.open_tag_tab(TagTab::Suggestions);
+
+    assert!(!state.can_undo_answer());
+}
+
+// ── Sound tags ──────────────────────────────────────────────────────────
+
+const SOUND: &str = "piano";
+
+fn sound_song(id: i64, has_sound: bool, alike_enough: bool) -> SoundSong {
+    SoundSong {
+        track_id: TrackId(id),
+        likeness: 0.3,
+        has_sound,
+        alike_enough,
+        switched: has_sound != alike_enough,
+    }
+}
+
+/// A saved sound tag open on its Suggestions, songs 1 and 2 just missing it.
+fn showing_near_misses() -> LibraryState {
+    let mut state = state_with(vec![listed(1, &[]), listed(2, &[]), listed(3, &[])]);
+    state.open_area(Area::SoundTag(SOUND.into()));
+    state.open_tag_tab(TagTab::Suggestions);
+    let request = match state.open_suggestions().map(SuggestionList::source) {
+        Some(SuggestionSource::FindingNearMisses(request)) => request,
+        other => panic!("not looking for near misses: {other:?}"),
+    };
+    let songs = vec![sound_song(2, false, false), sound_song(1, false, false)];
+    state.apply(Event::NearMisses { request, songs });
+    state
+}
+
+#[test]
+fn another_sound_tag_opens_on_songs() {
+    let mut state = showing_near_misses();
+
+    state.open_area(Area::SoundTag("flute".into()));
+
+    assert_eq!(state.tag_tab(), TagTab::Songs);
+}
+
+#[test]
+fn near_misses_keep_their_order_when_others_are_found() {
+    let mut state = showing_near_misses();
+
+    state.apply(Event::NearMisses {
+        request: RequestId(state.next_id + 1),
+        songs: vec![sound_song(3, false, false)],
+    });
+
+    assert_eq!(shown(&state), [2, 1]);
+}
+
+#[test]
+fn partly_is_not_an_answer_for_a_sound_tag() {
+    let mut state = showing_near_misses();
+    state.select_song(TrackId(2));
+
+    press(&mut state, AnswerKey::Answer(Answer::Partly));
+
+    assert_eq!(answer_of(&state, 2), None);
+    assert_eq!(state.selected_id(), Some(TrackId(2)));
+}
+
+#[test]
+fn a_sound_answer_stays_shown_when_the_library_is_read_before_the_sound() {
+    let mut state = showing_near_misses();
+    state.answer_suggested(TrackId(2), Answer::Yes);
+    let request = RequestId(state.next_id);
+    state.apply(Event::SoundChanged { request });
+
+    let songs = state.tracks().all().to_vec();
+    with_tracks(&mut state, songs);
+
+    assert_eq!(answer_of(&state, 2), Some(Answer::Yes));
+}
+
+#[test]
+fn a_sound_answer_that_was_not_saved_cannot_be_undone() {
+    let mut state = showing_near_misses();
+    state.answer_suggested(TrackId(2), Answer::Yes);
+    let request = RequestId(state.next_id);
+
+    state.apply(Event::Error {
+        request,
+        error: anyhow::anyhow!("the disk is full"),
+    });
+
+    assert_eq!(answer_of(&state, 2), None);
+    assert!(!state.can_undo_answer());
 }
 
 // ── Next steps ──────────────────────────────────────────────────────────

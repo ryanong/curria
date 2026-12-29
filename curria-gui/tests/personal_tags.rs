@@ -254,14 +254,14 @@ fn next_song_follows_the_suggestions() {
 }
 
 #[test]
-fn z_makes_an_answered_song_a_suggestion_again() {
+fn backspace_makes_an_answered_song_a_suggestion_again() {
     let mut app = App::with_suggestions("clear", &["a", "b"]);
     app.answer("a", Answer::No);
     app.answer("b", Answer::Yes);
     app.saved_fit_becomes("b", Some(5));
     app.select("a");
 
-    app.press("z");
+    app.press("backspace");
 
     app.saved_fit_becomes("a", None);
     app.saved_fit_becomes("b", Some(5));
@@ -269,16 +269,71 @@ fn z_makes_an_answered_song_a_suggestion_again() {
 }
 
 #[test]
-fn z_clears_a_changed_answer_completely() {
+fn backspace_clears_a_changed_answer_completely() {
     let mut app = App::with_suggestions("clear-changed", &["a", "b"]);
     app.answer("a", Answer::No);
     app.answer("a", Answer::Yes);
     app.saved_fit_becomes("a", Some(5));
     app.select("a");
 
+    app.press("backspace");
+
+    app.saved_fit_becomes("a", None);
+}
+
+#[test]
+fn s_plays_the_next_song_and_saves_nothing() {
+    let mut app = App::with_suggestions("skip", &["a", "b"]);
+    app.select("a");
+
+    app.press("s");
+
+    app.until_plays("b");
+    assert!((app.position() - SONG_SECS / 3.0).abs() < 0.1);
+    assert_eq!(app.selected(), Some("b".into()));
+    app.saved_fit_becomes("a", None);
+}
+
+#[test]
+fn z_after_a_slip_takes_the_answer_back_and_returns_to_its_song() {
+    let mut app = App::with_suggestions("undo", &["a", "b"]);
+    app.select("a");
+    app.press("3");
+    app.until_plays("b");
+    app.saved_fit_becomes("a", Some(1));
+
     app.press("z");
 
     app.saved_fit_becomes("a", None);
+    assert_eq!(app.selected(), Some("a".into()));
+    let b = app.song("b");
+    assert!(app.state.player().has_loaded(b));
+}
+
+#[test]
+fn z_gives_a_changed_answer_back() {
+    let mut app = App::with_suggestions("undo-changed", &["a", "b"]);
+    app.answer("a", Answer::Yes);
+    app.answer("a", Answer::No);
+    app.saved_fit_becomes("a", Some(1));
+
+    app.press("z");
+
+    app.saved_fit_becomes("a", Some(5));
+}
+
+#[test]
+fn z_gives_a_cleared_answer_back() {
+    let mut app = App::with_suggestions("undo-cleared", &["a", "b"]);
+    app.answer("a", Answer::Yes);
+    app.saved_fit_becomes("a", Some(5));
+    app.select("a");
+    app.press("backspace");
+    app.saved_fit_becomes("a", None);
+
+    app.press("z");
+
+    app.saved_fit_becomes("a", Some(5));
 }
 
 #[test]

@@ -51,6 +51,11 @@ impl Area {
         }
     }
 
+    /// Whether the area is one tag, with its songs and suggestions on tabs.
+    pub fn is_a_tag(&self) -> bool {
+        matches!(self, Self::PersonalTag(_) | Self::SoundTag(_))
+    }
+
     /// Whether the area lists songs, so the song details panel sits beside it.
     pub fn lists_songs(&self) -> bool {
         matches!(

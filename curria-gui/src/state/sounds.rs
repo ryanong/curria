@@ -25,6 +25,8 @@ pub struct Sounds {
     open: Option<String>,
     songs_request: Option<RequestId>,
     songs: Vec<SoundSong>,
+    near_misses_request: Option<RequestId>,
+    near_misses: usize,
 }
 
 impl Sounds {
@@ -75,16 +77,35 @@ impl Sounds {
     pub fn open(&mut self, request: RequestId, term: String) {
         if self.open.as_deref() != Some(term.as_str()) {
             self.songs.clear();
+            self.near_misses = 0;
         }
         self.open = Some(term);
         self.songs_request = Some(request);
     }
 
-    pub fn receive_songs(&mut self, request: RequestId, songs: Vec<SoundSong>) {
-        if self.songs_request == Some(request) {
+    /// Returns whether these are the songs asked for last.
+    pub fn receive_songs(&mut self, request: RequestId, songs: Vec<SoundSong>) -> bool {
+        let is_latest = self.songs_request == Some(request);
+        if is_latest {
             self.songs = songs;
             self.songs_request = None;
         }
+        is_latest
+    }
+
+    pub fn awaiting_near_misses(&mut self, request: RequestId) {
+        self.near_misses_request = Some(request);
+    }
+
+    pub fn receive_near_misses(&mut self, request: RequestId, songs: usize) {
+        if self.near_misses_request == Some(request) {
+            self.near_misses = songs;
+        }
+    }
+
+    /// How many songs the open sound tag's Suggestions would list.
+    pub fn near_misses(&self) -> usize {
+        self.near_misses
     }
 
     /// The saved sound tags, as the terms last listed them.
@@ -120,13 +141,37 @@ impl Sounds {
     }
 
     /// The open term's songs, most alike first. A saved sound tag also lists
-    /// the songs switched off, so they can be switched on again.
+    /// the songs alike enough to have it but switched off, so they can be
+    /// switched on again.
     pub fn songs(&self) -> Vec<&SoundSong> {
         let saved = self.opened_is_saved();
         self.songs
             .iter()
-            .filter(|song| saved || song.has_sound)
+            .filter(|song| song.has_sound || (saved && song.alike_enough))
             .collect()
+    }
+
+    pub fn songs_with_sound(&self) -> usize {
+        self.songs.iter().filter(|song| song.has_sound).count()
+    }
+
+    pub fn likeness_of(&self, song: TrackId) -> Option<f32> {
+        self.find(song).map(|found| found.likeness)
+    }
+
+    pub fn has_sound(&self, song: TrackId) -> bool {
+        self.find(song).is_some_and(|found| found.has_sound)
+    }
+
+    /// How the user switched the open sound for a song, if they did.
+    pub fn switch_of(&self, song: TrackId) -> Option<bool> {
+        self.find(song)
+            .filter(|found| found.switched)
+            .map(|found| found.has_sound)
+    }
+
+    fn find(&self, song: TrackId) -> Option<&SoundSong> {
+        self.songs.iter().find(|found| found.track_id == song)
     }
 
     pub fn order(&self) -> SongOrder {
@@ -207,6 +252,7 @@ impl LibraryState {
         if let Some(term) = self.sounds.opened().map(str::to_string) {
             self.open_sound(term);
         }
+        self.recount_near_misses();
     }
 }
 
@@ -232,6 +278,7 @@ mod tests {
             track_id: TrackId(id),
             likeness: 0.4,
             has_sound,
+            alike_enough: true,
             switched: !has_sound,
         }
     }
@@ -291,6 +338,22 @@ mod tests {
         sounds.receive_songs(RequestId(2), vec![song(1, true), song(2, false)]);
 
         assert_eq!(sounds.songs().len(), 2);
+    }
+
+    #[test]
+    fn a_near_miss_switched_off_is_not_listed() {
+        let mut sounds = Sounds::default();
+        sounds.awaiting_terms(RequestId(1), String::new());
+        sounds.receive_terms(RequestId(1), vec![summary("piano", "Instruments", true)]);
+        sounds.open(RequestId(2), "piano".into());
+        let near_miss = SoundSong {
+            alike_enough: false,
+            ..song(2, false)
+        };
+
+        sounds.receive_songs(RequestId(2), vec![song(1, true), near_miss]);
+
+        assert_eq!(sounds.order().to_vec(), [TrackId(1)]);
     }
 
     #[test]

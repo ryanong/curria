@@ -528,3 +528,124 @@ fn a_song_not_heard_yet_stays_listed_when_switched_off() {
     assert!(!sound_tags.of_song(new_song).unwrap()[0].has_sound);
     assert!(sound_tags.members("tribal drums").unwrap().is_empty());
 }
+
+// ── Songs that just miss ────────────────────────────────────────────────
+
+fn ids(songs: &[curria::SoundSong]) -> Vec<TrackId> {
+    songs.iter().map(|song| song.track_id).collect()
+}
+
+#[test]
+fn near_misses_are_the_songs_below_the_threshold_most_alike_first() {
+    let library = Library::in_memory().unwrap();
+    add_song(&library, "drummed", [0.9, 0.0, 0.436]);
+    let far = add_song(&library, "far", [0.1, 0.0, 0.995]);
+    let near = add_song(&library, "near", [0.4, 0.0, 0.917]);
+    add_unheard_song(&library, "unheard");
+
+    let songs = sound_tags(&library)
+        .near_misses("tribal drums", 20)
+        .unwrap();
+
+    assert_eq!(ids(&songs), [near, far]);
+    assert!((songs[0].likeness - 0.4).abs() < 0.01);
+}
+
+#[test]
+fn no_more_near_misses_are_listed_than_the_limit() {
+    let library = Library::in_memory().unwrap();
+    add_song(&library, "far", [0.1, 0.0, 0.995]);
+    let near = add_song(&library, "near", [0.4, 0.0, 0.917]);
+
+    let songs = sound_tags(&library).near_misses("tribal drums", 1).unwrap();
+
+    assert_eq!(ids(&songs), [near]);
+}
+
+#[test]
+fn a_song_switched_by_hand_is_not_a_near_miss() {
+    let library = Library::in_memory().unwrap();
+    let on = add_song(&library, "on", [0.4, 0.0, 0.917]);
+    let off = add_song(&library, "off", [0.3, 0.0, 0.954]);
+    let unswitched = add_song(&library, "unswitched", [0.2, 0.0, 0.98]);
+    let sound_tags = sound_tags(&library);
+    sound_tags.save("tribal drums").unwrap();
+    sound_tags.switch("tribal drums", on, true).unwrap();
+    sound_tags.switch("tribal drums", off, false).unwrap();
+
+    let songs = sound_tags.near_misses("tribal drums", 20).unwrap();
+
+    assert_eq!(ids(&songs), [unswitched]);
+}
+
+fn add_copy(library: &Library, folder: &str, title: &str, embedding: [f32; 3]) -> TrackId {
+    let metadata = TrackMetadata {
+        path: format!("/{folder}/{title}.mp3"),
+        title: Some(title.to_string()),
+        ..Default::default()
+    };
+    let id = library.catalog().upsert_track(&metadata).unwrap();
+    hear(library, id, embedding);
+    id
+}
+
+#[test]
+fn two_copies_of_a_near_miss_are_listed_once_as_the_most_alike() {
+    let library = Library::in_memory().unwrap();
+    add_copy(&library, "old", "Vernal", [0.3, 0.0, 0.954]);
+    let nearest = add_copy(&library, "new", "Vernal", [0.4, 0.0, 0.917]);
+
+    let songs = sound_tags(&library)
+        .near_misses("tribal drums", 20)
+        .unwrap();
+
+    assert_eq!(ids(&songs), [nearest]);
+}
+
+#[test]
+fn a_near_miss_with_a_switched_copy_is_not_listed() {
+    let library = Library::in_memory().unwrap();
+    let switched = add_copy(&library, "old", "Vernal", [0.3, 0.0, 0.954]);
+    add_copy(&library, "new", "Vernal", [0.4, 0.0, 0.917]);
+    let sound_tags = sound_tags(&library);
+    sound_tags.save("tribal drums").unwrap();
+    sound_tags.switch("tribal drums", switched, false).unwrap();
+
+    let songs = sound_tags.near_misses("tribal drums", 20).unwrap();
+
+    assert!(songs.is_empty());
+}
+
+#[test]
+fn a_song_follows_its_likeness_again_once_its_switch_is_cleared() {
+    let library = Library::in_memory().unwrap();
+    let quiet = add_song(&library, "quiet", [0.1, 0.0, 0.995]);
+    let sound_tags = sound_tags(&library);
+    sound_tags.save("tribal drums").unwrap();
+    sound_tags.switch("tribal drums", quiet, true).unwrap();
+
+    let change = sound_tags.clear_switch("tribal drums", quiet).unwrap();
+
+    assert_eq!(change.left, BTreeSet::from([quiet]));
+    assert!(sound_tags.members("tribal drums").unwrap().is_empty());
+    assert_eq!(
+        ids(&sound_tags.near_misses("tribal drums", 20).unwrap()),
+        [quiet]
+    );
+}
+
+#[test]
+fn clearing_a_switch_writes_the_songs_genre_again() {
+    let library = Library::in_memory().unwrap();
+    let (song, file) = add_unheard_song_with_file(&library, "quiet", "Ambient");
+    hear(&library, song, [0.0, 0.0, 1.0]);
+    let sound_tags = sound_tags(&library);
+    sound_tags.save("piano").unwrap();
+    sound_tags.switch("piano", song, true).unwrap();
+    library.rewrite_genres().run_queued().unwrap();
+
+    sound_tags.clear_switch("piano", song).unwrap();
+    library.rewrite_genres().run_queued().unwrap();
+
+    assert_eq!(read_file_genre(&file).as_deref(), Some("Ambient"));
+}

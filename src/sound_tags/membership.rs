@@ -5,6 +5,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use anyhow::{Result, anyhow, bail};
 
 use crate::catalog::genre_write_queue::GenreWriteQueue;
+use crate::catalog::song_key::SongKey;
 use crate::catalog::tag_names::TagNames;
 use crate::catalog::{CatalogRepository, LabelRepository, TrackId};
 use crate::embedding::repository::EmbeddingRepository;
@@ -27,6 +28,8 @@ pub struct SoundSong {
     pub track_id: TrackId,
     pub likeness: f32,
     pub has_sound: bool,
+    /// Whether it is alike enough to have the sound unless switched off.
+    pub alike_enough: bool,
     /// Whether the user switched it on or off by hand.
     pub switched: bool,
 }
@@ -38,6 +41,7 @@ impl SoundSong {
             track_id,
             likeness: 0.0,
             has_sound: is_on,
+            alike_enough: false,
             switched: true,
         }
     }
@@ -152,6 +156,30 @@ impl<'a> SoundTags<'a> {
         self.songs_from(term, &self.library_means()?)
     }
 
+    /// Up to `limit` different songs that are not quite alike enough to have
+    /// `term`, most alike first. Copies of one song are listed once, and not
+    /// at all when the user has switched any of them for it.
+    pub fn near_misses(&self, term: &str, limit: usize) -> Result<Vec<SoundSong>> {
+        let term = self.term(term)?;
+        let song_keys = CatalogRepository::new(self.db.conn()).song_keys()?;
+        let mut spoken_for: HashSet<SongKey> = self
+            .repository()
+            .switches(&term.text)?
+            .keys()
+            .filter_map(|track_id| song_keys.get(track_id).cloned())
+            .collect();
+        let mut songs = self.heard_songs(term, &self.library_means()?)?;
+        songs.retain(|song| !song.alike_enough);
+        sort_most_alike_first(&mut songs);
+        songs.retain(|song| {
+            song_keys
+                .get(&song.track_id)
+                .is_some_and(|key| spoken_for.insert(key.clone()))
+        });
+        songs.truncate(limit);
+        Ok(songs)
+    }
+
     /// Every saved sound tag with the song's likeness to it, most alike
     /// first. A song not heard yet has only those switched by hand for it.
     pub fn of_song(&self, track_id: TrackId) -> Result<Vec<SongSound>> {
@@ -245,6 +273,18 @@ impl<'a> SoundTags<'a> {
         Ok(change)
     }
 
+    /// Forget how a song was switched for a saved sound tag, so it has the
+    /// sound by its likeness again.
+    pub fn clear_switch(&self, term: &str, track_id: TrackId) -> Result<MembershipChange> {
+        let term = self.saved_term(term)?;
+        let tx = self.db.transaction()?;
+        let repository = SoundTagRepository::new(&tx);
+        repository.remove_switch(&term, track_id)?;
+        let change = self.record_members(&repository, &term)?;
+        tx.commit()?;
+        Ok(change)
+    }
+
     /// Switch a saved sound tag on for a song. `None`, changing nothing, when
     /// the song has the sound already.
     pub fn give(&self, term: &str, track_id: TrackId) -> Result<Option<GivenSound>> {
@@ -321,28 +361,32 @@ impl<'a> SoundTags<'a> {
     }
 
     fn songs_from(&self, term: &Term, means: &[(TrackId, Vec<f32>)]) -> Result<Vec<SoundSong>> {
+        let mut songs = self.heard_songs(term, means)?;
+        songs.retain(|song| song.has_sound || song.switched);
+        let switches = self.repository().switches(&term.text)?;
+        songs.extend(self.switched_unheard(&switches, means)?);
+        sort_most_alike_first(&mut songs);
+        Ok(songs)
+    }
+
+    /// Every song curria has heard, beside `term`.
+    fn heard_songs(&self, term: &Term, means: &[(TrackId, Vec<f32>)]) -> Result<Vec<SoundSong>> {
         let embedding = self.term_embedding(&term.text)?;
         let switches = self.repository().switches(&term.text)?;
-        let mut songs: Vec<SoundSong> = whole_track_similarities(&embedding, means)
+        Ok(whole_track_similarities(&embedding, means)
             .into_iter()
             .map(|similarity| {
                 let switch = switches.get(&similarity.track_id).copied();
+                let alike_enough = similarity.score >= term.threshold;
                 SoundSong {
                     track_id: similarity.track_id,
                     likeness: similarity.score,
-                    has_sound: switch.unwrap_or(similarity.score >= term.threshold),
+                    has_sound: switch.unwrap_or(alike_enough),
+                    alike_enough,
                     switched: switch.is_some(),
                 }
             })
-            .filter(|song| song.has_sound || song.switched)
-            .collect();
-        songs.extend(self.switched_unheard(&switches, means)?);
-        songs.sort_by(|a, b| {
-            b.likeness
-                .total_cmp(&a.likeness)
-                .then(a.track_id.cmp(&b.track_id))
-        });
-        Ok(songs)
+            .collect())
     }
 
     /// Songs switched on or off before curria has heard them, so with no
@@ -412,6 +456,14 @@ impl<'a> SoundTags<'a> {
     fn repository(&self) -> SoundTagRepository<'_> {
         SoundTagRepository::new(self.db.conn())
     }
+}
+
+fn sort_most_alike_first(songs: &mut [SoundSong]) {
+    songs.sort_by(|a, b| {
+        b.likeness
+            .total_cmp(&a.likeness)
+            .then(a.track_id.cmp(&b.track_id))
+    });
 }
 
 /// Songs that joined or left a sound tag need their file genre rewritten.

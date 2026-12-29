@@ -68,8 +68,9 @@ impl Place {
 pub enum ListKind {
     /// The Library, or the songs of a tag.
     Songs,
-    /// Feel holds the answer buttons, which always stay.
-    Suggestions,
+    /// Feel holds buttons for each song, its answers or a sound tag's switch,
+    /// which always stay.
+    WithButtons,
 }
 
 impl ListKind {
@@ -77,7 +78,7 @@ impl ListKind {
     fn leaves_out(self) -> [Place; 4] {
         match self {
             Self::Songs => [Place::Tempo, Place::Key, Place::Feel, Place::Shape],
-            Self::Suggestions => [Place::Tempo, Place::Key, Place::Shape, Place::Length],
+            Self::WithButtons => [Place::Tempo, Place::Key, Place::Shape, Place::Length],
         }
     }
 }
@@ -162,7 +163,7 @@ mod tests {
     #[test]
     fn answers_stay_at_364_points_and_length_goes() {
         assert_eq!(
-            Columns::fitting(364.0, ListKind::Suggestions).places(),
+            Columns::fitting(364.0, ListKind::WithButtons).places(),
             [Place::Play, Place::Song, Place::Feel]
         );
     }
@@ -176,7 +177,7 @@ mod tests {
 
     #[test]
     fn the_song_gives_way_to_the_answers() {
-        let columns = Columns::fitting(364.0, ListKind::Suggestions);
+        let columns = Columns::fitting(364.0, ListKind::WithButtons);
 
         assert_eq!(columns.width_of(Place::Song), 136.0);
     }

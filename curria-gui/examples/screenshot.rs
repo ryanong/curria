@@ -17,7 +17,8 @@
 //! those of another with `suggestions=TAG`; `tags`, which opens the Personal tags overview;
 //! with `ignored`, its ignored genres unfolded; `rename` or `delete`, which
 //! start that for the first personal tag;
-//! `soundtag`, which opens the first saved sound tag;
+//! `soundtag`, which opens the first saved sound tag, and `soundsuggestions`,
+//! which opens its Suggestions;
 //! `new`, which opens New songs; `import`, which opens the import review
 //! (with `genres`, on its second page); `point`, which points at the
 //! middle of the set's second section's first song; `set`, which opens the
@@ -43,7 +44,7 @@ use curria::UpdateStep;
 use curria::catalog::{TrackId, TrackTags};
 use curria::sets::{Direction, Set};
 use curria::{Config, DownloadProgress, Library, SongTarget};
-use curria_gui::state::{Area, Confirming, LibraryState, RunningJob, Scope, WhatNext};
+use curria_gui::state::{Area, Confirming, LibraryState, RunningJob, Scope, TagTab, WhatNext};
 use curria_gui::ui::MainWindow;
 use curria_gui::workers::{
     Event, GenreWriteWorker, JobId, JobKind, JobUpdate, JobWorker, ModelDownloadWorker,
@@ -173,10 +174,13 @@ fn main() -> Result<()> {
             state.open_suggestions_of(tag.expect("no tag"));
         });
     }
-    if has("soundtag") {
+    if has("soundtag") || has("soundsuggestions") {
         act(&mut cx, &|state| {
             let term = state.saved_sound_tags().first().cloned();
             state.open_area(Area::SoundTag(term.expect("no sound tag")));
+            if has("soundsuggestions") {
+                state.open_tag_tab(TagTab::Suggestions);
+            }
         });
     }
     if has("tags") {

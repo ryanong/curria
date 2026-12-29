@@ -10,11 +10,12 @@ use gpui_kit::{
 };
 
 use crate::look::{self, TEXT, TEXT_MUTED};
-use crate::state::{LibraryState, SongOrder, TrackRow};
+use crate::state::{LibraryState, SongOrder, TrackRow, percent};
 use crate::track_column::{Sorting, TrackColumn};
-use crate::ui::answer_buttons::{OnAnswer, answer_buttons};
+use crate::ui::answer_buttons::{AnswerButtons, OnAnswer};
 use crate::ui::song_columns::{Columns, GAP, ListKind, Place};
 use crate::ui::song_row::{SongRow, cell};
+use crate::ui::sound_switch::sound_switch;
 use crate::ui::tag_chip::{tag_pill, tag_pill_in_words};
 
 pub const HEADER_HEIGHT: f32 = 36.0;
@@ -40,9 +41,11 @@ pub enum FeelColumn {
     Tags,
     /// Its tags, this one first, as the list is about it.
     TagsFrom(String),
-    /// Yes, Partly and No for this tag. The list then keeps its own order, as
-    /// the answer keys go from row to row.
+    /// The answers for a tag, under this question. The list then keeps its
+    /// own order, as the answer keys go from row to row.
     Answers(String),
+    /// Whether it has the open sound tag, as a switch.
+    Switch,
 }
 
 impl SongList {
@@ -159,7 +162,14 @@ impl SongList {
     }
 
     fn answers(&self, row: &TrackRow, cx: &App) -> AnyElement {
-        let given = self.state.read(cx).answer_in_open_tag(row.id);
+        let library = self.state.read(cx);
+        let buttons = AnswerButtons {
+            song: row.id,
+            title: &row.title,
+            offered: library.answers_offered(),
+            given: library.answer_in_open_tag(row.id),
+            shows_keys: library.navigation().selected() == Some(row.id),
+        };
         let state = self.state.clone();
         let on_answer: OnAnswer = Rc::new(move |song, answer, cx| {
             state.update(cx, |state, cx| {
@@ -170,7 +180,7 @@ impl SongList {
         div()
             .flex()
             .gap_x(px(4.))
-            .children(answer_buttons(row.id, &row.title, given, &on_answer, cx))
+            .children(buttons.render(&on_answer, cx))
             .into_any_element()
     }
 
@@ -224,11 +234,14 @@ impl TableDelegate for SongList {
         _: &mut Window,
         cx: &mut Context<TableState<Self>>,
     ) -> impl IntoElement {
-        if let FeelColumn::Answers(tag) = &self.feel {
-            let words = match self.columns.places()[col_ix] {
-                Place::Feel => format!("Feels {tag}?"),
-                place => place.name(),
-            };
+        let place = self.columns.places()[col_ix];
+        let fixed_words = match (&self.feel, place) {
+            (FeelColumn::Answers(question), Place::Feel) => Some(question.clone()),
+            (FeelColumn::Answers(_), place) => Some(place.name()),
+            (FeelColumn::Switch, Place::Feel) => Some("Sound tag".into()),
+            _ => None,
+        };
+        if let Some(words) = fixed_words {
             return div()
                 .size_full()
                 .flex()
@@ -237,7 +250,7 @@ impl TableDelegate for SongList {
                 .text_color(rgb(TEXT_MUTED))
                 .child(words);
         }
-        let buttons: Vec<_> = self.columns.places()[col_ix]
+        let buttons: Vec<_> = place
             .sorts_by()
             .iter()
             .map(|&column| self.sort_button(column, cx))
@@ -272,11 +285,15 @@ impl TableDelegate for SongList {
         cell().child(match place {
             Place::Play => song.play_button(cx),
             Place::Song => {
-                let why_found = self.state.read(cx).why_found(row.id);
-                song.song(why_found.and_then(|reason| reason.likeness.as_deref()))
+                let library = self.state.read(cx);
+                let to_sound = library.likeness_to_open_sound(row.id).map(percent);
+                let why_found = library.why_found(row.id);
+                let to_search = why_found.and_then(|reason| reason.likeness.as_deref());
+                song.song(to_sound.as_deref().or(to_search))
             }
             Place::Feel => match &self.feel {
                 FeelColumn::Answers(_) => self.answers(row, cx),
+                FeelColumn::Switch => sound_switch(&self.state, row.id, &row.title, cx),
                 FeelColumn::Tags | FeelColumn::TagsFrom(_) => self.tags(row, cx),
             },
             Place::Shape => song.shape(cx),

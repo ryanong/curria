@@ -63,6 +63,10 @@ name = "setting_tempo"
 harness = false
 
 [[test]]
+name = "answer_keys"
+harness = false
+
+[[test]]
 name = "shortcuts"
 harness = false
 

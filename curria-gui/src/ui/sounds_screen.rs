@@ -17,6 +17,7 @@ use crate::look::{
 };
 use crate::state::{LibraryState, TermGroup, TrackRow, songs};
 use crate::ui::controls::{PlayButton, filled_button, outlined_button};
+use crate::ui::sound_switch::sound_switch;
 
 const TERMS_WIDTH: f32 = 320.0;
 
@@ -277,7 +278,7 @@ fn song_row(
         .border_color(rgb(RAISED))
         .child(play_button(state, row, cx))
         .child(title_and_artist(row))
-        .children(saved.then(|| switch(state, song, &row.title, cx)))
+        .children(saved.then(|| sound_switch(state, song.track_id, &row.title, cx)))
         .child(
             div()
                 .flex_none()
@@ -294,23 +295,6 @@ fn song_row(
                 .text_color(rgb(TEXT_MUTED))
                 .child(row.length()),
         )
-        .into_any_element()
-}
-
-/// Turns the open sound tag off or on for one song.
-fn switch(state: &Entity<LibraryState>, song: &SoundSong, title: &str, cx: &App) -> AnyElement {
-    let (track, is_on) = (song.track_id, song.has_sound);
-    let (words, fill, ink) = if is_on {
-        ("On", ACCENT, ON_ACCENT)
-    } else {
-        ("Off", RAISED, TEXT_MUTED)
-    };
-    let state = state.clone();
-    filled_button(element_id("switch", track), words, fill, ink, cx)
-        .w(px(56.))
-        .toggled(is_on)
-        .accessibility_label(format!("Sound tag on {title}"))
-        .on_click(move |_, _, cx| change(&state, cx, |state| state.switch_sound(track, !is_on)))
         .into_any_element()
 }
 

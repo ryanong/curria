@@ -15,7 +15,7 @@ use crate::look::{
 };
 use crate::state::SoundSwitch;
 use crate::state::{Answer, KeyPress, LibraryState, ReviewAction, ReviewedSong, Standing};
-use crate::ui::controls::{filled_button, plain_button, variant};
+use crate::ui::controls::{filled_button, key_mark, plain_button, variant};
 use crate::ui::words::headline;
 
 const CONFIRM_HEIGHT: f32 = 48.0;
@@ -416,15 +416,6 @@ fn tag_row(
                 .text_color(rgb(ink))
                 .child(word),
         )
-}
-
-fn key_mark(key: String) -> impl IntoElement {
-    div()
-        .flex_none()
-        .text_size(px(11.))
-        .font_weight(FontWeight::NORMAL)
-        .text_color(rgb(OUTLINE))
-        .child(key)
 }
 
 fn confirm_words(song: &ReviewedSong) -> &'static str {

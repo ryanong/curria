@@ -5,6 +5,7 @@
 mod add_choices;
 mod adding_songs;
 mod answer_key;
+mod answering_suggestions;
 mod answers;
 mod apply_event;
 mod approvals;

@@ -168,6 +168,7 @@ pub(super) fn change_sound(library: &Library, change: SoundChange) -> Result<()>
         SoundChange::Switch { term, track, is_on } => {
             sound_tags.switch(&term, track, is_on).map(drop)
         }
+        SoundChange::ClearSwitch { term, track } => sound_tags.clear_switch(&term, track).map(drop),
     }
 }
 

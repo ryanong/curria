@@ -188,6 +188,11 @@ pub enum Event {
         request: RequestId,
         songs: Vec<SoundSong>,
     },
+    /// The songs that just miss a sound tag, most alike first.
+    NearMisses {
+        request: RequestId,
+        songs: Vec<SoundSong>,
+    },
     SongDetails {
         request: RequestId,
         details: curria::SongDetails,

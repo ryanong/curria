@@ -22,6 +22,8 @@ use curria_gui::workers::{
 };
 
 pub const TAG: &str = "LYRICAL";
+/// A sound tag that `library_with_near_misses` has saved.
+pub const SOUND: &str = "piano";
 pub const SONG_SECS: f64 = 300.0;
 
 struct SilentSong;
@@ -140,6 +142,22 @@ pub fn library_with_yes(name: &str, songs: &[&str]) -> PathBuf {
             .assign(track, TAG, Fit::new(5).unwrap())
             .unwrap();
     }
+    path
+}
+
+/// The same library, with a saved sound tag that every song just misses:
+/// "example" is the closest, then `songs` in their order.
+pub fn library_with_near_misses(name: &str, songs: &[&str]) -> PathBuf {
+    let path = library_of(name, songs);
+    let library = open(&path);
+    let encode = |_: &str| {
+        let mut embedding = vec![0.0; 512];
+        embedding[0] = 0.1;
+        embedding[2] = 1.0;
+        Ok(embedding)
+    };
+    library.sound_tags().cache_term_embeddings(&encode).unwrap();
+    library.sound_tags().save(SOUND).unwrap();
     path
 }
 
