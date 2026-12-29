@@ -83,9 +83,9 @@ impl LibraryState {
             .unwrap_or_default()
     }
 
+    /// Start on an empty tag, once any answers for the open one are saved.
     pub fn start_new_tag(&mut self) {
-        self.begin_draft(TagDraft::new());
-        self.refresh_playlists();
+        self.put_draft_away(AfterSaving::StartAnother);
     }
 
     /// Teach a tag the library has by describing it.
@@ -261,16 +261,30 @@ impl LibraryState {
 
     /// Leave the tag for later, keeping any answers.
     pub fn leave_tag(&mut self) {
-        let Some(draft) = &self.tag_draft else {
-            return;
-        };
-        if draft.is_saving() {
-            return;
+        self.put_draft_away(AfterSaving::Leave);
+    }
+
+    /// The draft stays, with its answers, until they are in the library.
+    fn put_draft_away(&mut self, then: AfterSaving) {
+        match &self.tag_draft {
+            Some(draft) if draft.is_saving() => {}
+            Some(draft) if draft.has_unsaved_answers() => {
+                if self.draft_name_is_free() {
+                    self.save_draft(then);
+                }
+            }
+            _ => self.go_on(then),
         }
-        if !draft.has_unsaved_answers() {
-            self.tag_draft = None;
-        } else if self.draft_name_is_free() {
-            self.save_draft(AfterSaving::Leave);
+    }
+
+    fn go_on(&mut self, then: AfterSaving) {
+        match then {
+            AfterSaving::ShowCreated => {}
+            AfterSaving::Leave => self.tag_draft = None,
+            AfterSaving::StartAnother => {
+                self.begin_draft(TagDraft::new());
+                self.refresh_playlists();
+            }
         }
     }
 
@@ -341,9 +355,8 @@ impl LibraryState {
     }
 
     fn draft_saved(&mut self) {
-        let then = self.tag_draft.as_mut().and_then(TagDraft::saved);
-        if then == Some(AfterSaving::Leave) {
-            self.tag_draft = None;
+        if let Some(then) = self.tag_draft.as_mut().and_then(TagDraft::saved) {
+            self.go_on(then);
         }
     }
 

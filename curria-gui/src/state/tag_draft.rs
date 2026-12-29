@@ -31,6 +31,8 @@ pub enum TeachWay {
 pub enum AfterSaving {
     ShowCreated,
     Leave,
+    /// To an empty tag.
+    StartAnother,
 }
 
 /// What to save so the library holds the answers as they are now.

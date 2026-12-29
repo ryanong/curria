@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use curria::catalog::TrackId;
 use curria::sets::FolderId;
-use curria_gui::state::{Area, LibraryState, Shelved};
+use curria_gui::state::{Answer, Area, LibraryState, Shelved};
 use gpui_kit::{SharedString, point, px};
 use support::window::Ui;
 use support::{TAG, library_of, open};
@@ -490,6 +490,22 @@ fn a_half_typed_name_survives_a_change_elsewhere() {
     assert!(typed_name(&mut ui, "Dawn"));
 }
 
+fn plus_while_teaching_a_tag_ends_on_an_empty_name() {
+    let mut ui = Ui::with_songs("plus-teaching", &["a"]);
+    let a = ui.song("a");
+    ui.click(PLUS);
+    ui.type_words("Dawn");
+    ui.press("enter");
+    ui.act(|state| state.answer_for_tag(a, Answer::Yes));
+
+    ui.click(PLUS);
+    ui.until(|state| state.tag_draft().unwrap().tag().is_empty());
+    ui.type_words("Dusk");
+
+    assert!(is_naming(&mut ui));
+    assert!(typed_name(&mut ui, "Dusk"));
+}
+
 fn create_a_tag_on_the_tags_page_opens_a_new_tag() {
     let mut ui = Ui::with_songs("create-a-tag", &["a"]);
     ui.press("cmd-3");
@@ -552,6 +568,7 @@ fn main() {
         plus_opens_a_new_tag_from_the_tags_page,
         plus_on_a_half_typed_tag_starts_an_empty_one,
         a_half_typed_name_survives_a_change_elsewhere,
+        plus_while_teaching_a_tag_ends_on_an_empty_name,
         create_a_tag_on_the_tags_page_opens_a_new_tag,
         the_menu_bars_new_tag_opens_a_new_tag,
     ];

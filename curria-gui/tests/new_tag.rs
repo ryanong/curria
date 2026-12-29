@@ -63,6 +63,26 @@ impl App {
         self.until(|state| state.tag_draft().is_none());
     }
 
+    fn until_empty_tag(&mut self) {
+        self.until(|state| {
+            state
+                .tag_draft()
+                .is_some_and(|draft| draft.tag().is_empty())
+        });
+    }
+
+    /// Tell the state that saving failed, where the worker says it is done.
+    fn fail_saving(&mut self) {
+        loop {
+            let event = self.events.recv_timeout(Duration::from_secs(10)).unwrap();
+            if let Event::TracksRated { request, .. } = event {
+                let error = anyhow::anyhow!("The disk is full.");
+                return self.state.apply(Event::Error { request, error });
+            }
+            self.state.apply(event);
+        }
+    }
+
     fn answer(&mut self, song: &str, answer: Answer) {
         let track = self.track(song);
         self.state.answer_for_tag(track, answer);
@@ -155,6 +175,91 @@ fn keeping_on_teaching_starts_from_the_answers_given_before() {
     app.until_left();
     assert_eq!(app.fit_of("one", NEW_TAG), None);
     assert_eq!(app.fit_of("two", NEW_TAG), Some(5));
+}
+
+// ── Starting another tag ────────────────────────────────────────────────
+
+#[test]
+fn starting_another_tag_saves_the_answers_and_opens_an_empty_one() {
+    let mut app = App::teaching_new_tag("another", &["one", "two"]);
+    app.answer("one", Answer::Yes);
+    app.answer("two", Answer::Yes);
+
+    app.state.open_new_tag();
+
+    app.until_empty_tag();
+    assert_eq!(app.fit_of("one", NEW_TAG), Some(5));
+    assert_eq!(app.fit_of("two", NEW_TAG), Some(5));
+    assert!(!app.state.tag_draft().unwrap().has_unsaved_answers());
+}
+
+#[test]
+fn starting_another_tag_with_no_answers_creates_nothing() {
+    let mut app = App::teaching_new_tag("another-none", &["one"]);
+
+    app.state.open_new_tag();
+
+    assert_eq!(app.state.tag_draft().unwrap().tag(), "");
+    assert_eq!(app.tags(), [TAG]);
+}
+
+#[test]
+fn a_tag_whose_name_was_taken_stays_open_with_its_answers() {
+    let mut app = App::teaching_new_tag("another-taken", &["one"]);
+    app.answer("one", Answer::Yes);
+    let example = app.track("example");
+    let elsewhere = open(&app.path);
+    let fit = Fit::new(5).unwrap();
+    elsewhere.labels().assign(example, NEW_TAG, fit).unwrap();
+    app.state.refresh_tracks();
+    app.until(|state| state.tag_colours().names().len() == 2);
+
+    app.state.open_new_tag();
+
+    let draft = app.state.tag_draft().unwrap();
+    let problem = "You already have a tag called SUNRISE.";
+    assert_eq!(draft.problem(), Some(problem));
+    assert_eq!(draft.step(), TagStep::Naming);
+    assert_eq!(draft.count(Answer::Yes), 1);
+}
+
+#[test]
+fn a_tag_that_could_not_be_saved_stays_open_with_its_answers() {
+    let mut app = App::teaching_new_tag("another-failed", &["one"]);
+    app.answer("one", Answer::Yes);
+
+    app.state.open_new_tag();
+    app.fail_saving();
+
+    let draft = app.state.tag_draft().unwrap();
+    assert_eq!(draft.tag(), NEW_TAG);
+    assert_eq!(draft.count(Answer::Yes), 1);
+    assert!(draft.has_unsaved_answers());
+    assert!(!app.state.take_notices().is_empty());
+}
+
+#[test]
+fn starting_another_tag_saves_new_answers_for_one_the_library_has() {
+    let mut app = App::on(library_of("another-existing", &["one"]));
+    app.state.keep_teaching(TAG.into());
+    app.answer("one", Answer::Yes);
+
+    app.state.open_new_tag();
+
+    app.until_empty_tag();
+    assert_eq!(app.fit_of("one", TAG), Some(5));
+}
+
+#[test]
+fn starting_another_tag_twice_while_it_saves_keeps_the_answers() {
+    let mut app = App::teaching_new_tag("another-twice", &["one"]);
+    app.answer("one", Answer::Yes);
+
+    app.state.open_new_tag();
+    app.state.open_new_tag();
+
+    app.until_empty_tag();
+    assert_eq!(app.fit_of("one", NEW_TAG), Some(5));
 }
 
 // ── Teaching from a playlist ────────────────────────────────────────────
