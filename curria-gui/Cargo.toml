@@ -43,6 +43,10 @@ name = "artist_views"
 harness = false
 
 [[test]]
+name = "beside_a_set"
+harness = false
+
+[[test]]
 name = "keyboard_layouts"
 harness = false
 

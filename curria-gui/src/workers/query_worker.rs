@@ -371,7 +371,7 @@ impl Answerer {
                 })
             }
             QueryCommand::RankNextSongs { request, set, key } => {
-                let ranked = library.rank_next_songs(&set, key.selected, key.mode());
+                let ranked = library.rank_next_songs(&set, key.selected, key.mode);
                 reply(request, ranked, |ranked| Event::NextSongsRanked {
                     request,
                     key,

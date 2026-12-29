@@ -380,12 +380,15 @@ impl Toolbar {
 }
 
 impl Render for Toolbar {
-    /// Beside a set the box keeps its switch, without Filters.
+    /// Beside a set there are no Filters, and the switch shows only while
+    /// searching, to leave the height to the songs.
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let in_set = matches!(self.state.read(cx).navigation().current(), Area::Set(_));
         self.show_placeholder(in_set, window, cx);
         let filters = (!in_set).then(|| self.render_filters_button(cx));
         let scopes_below = in_set || self.narrow;
+        let is_searching = self.state.read(cx).search().is_active();
+        let shows_scopes_below = scopes_below && (is_searching || !in_set);
         v_flex()
             .flex_none()
             .child(
@@ -394,7 +397,7 @@ impl Render for Toolbar {
                     .child(self.render_search_box(!scopes_below, cx))
                     .children(filters),
             )
-            .children(scopes_below.then(|| div().mt(px(8.)).child(self.render_scopes(cx))))
+            .children(shows_scopes_below.then(|| div().mt(px(8.)).child(self.render_scopes(cx))))
             .children(self.render_filters(cx).filter(|_| !in_set))
             .children(self.render_leaving_out(cx))
             .children(self.render_search_status(cx))

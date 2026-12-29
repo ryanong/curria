@@ -8,21 +8,13 @@ use curria::ListedTrack;
 use curria::catalog::TrackId;
 use curria::sets::{Direction, KeyFit, NextMode, RankedSong, Set};
 
-/// What a ranking was asked for: the song to follow and, between two songs,
-/// the one after it.
+/// What a ranking was asked for: the song to go before or after and, between
+/// two songs, the one after it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RankingKey {
     pub selected: TrackId,
+    pub mode: NextMode,
     pub next: Option<TrackId>,
-}
-
-impl RankingKey {
-    pub fn mode(self) -> NextMode {
-        match self.next {
-            Some(_) => NextMode::Between,
-            None => NextMode::After,
-        }
-    }
 }
 
 /// How well each song not in the set fits, from the library.
@@ -167,6 +159,7 @@ mod tests {
         ];
         let key = RankingKey {
             selected: TrackId(1),
+            mode: NextMode::After,
             next: None,
         };
         let ranking = Ranking::new(
@@ -204,6 +197,7 @@ mod tests {
         let library = vec![song(2, 30.0, ""), song(3, 70.0, ""), song(4, 20.0, "")];
         let key = RankingKey {
             selected: TrackId(1),
+            mode: NextMode::After,
             next: None,
         };
         let ranking = Ranking::new(

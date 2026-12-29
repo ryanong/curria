@@ -73,6 +73,9 @@ mod track_list;
 mod track_row;
 mod update_steps;
 mod upkeep;
+mod what_next;
+#[cfg(test)]
+mod what_next_tests;
 
 use std::sync::Arc;
 
@@ -117,6 +120,7 @@ pub use teaching_playlists::{NewTeacher, Teacher, TeacherChange};
 pub use track_list::{SongFilter, TrackList};
 pub use track_row::{RowTag, SHAPE_PARTS, Suggestion, TrackRow};
 pub use update_steps::{StepRow, StepState};
+pub use what_next::WhatNext;
 
 pub use sidebar::{
     FoundNames, FoundSet, MoveTarget, ShelfRow, Shelved, SidebarChoice, SidebarView,

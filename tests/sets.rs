@@ -277,6 +277,27 @@ fn songs_after_a_song_are_ranked_alike_first_and_leave_out_the_set() {
 }
 
 #[test]
+fn songs_before_a_song_are_ranked_by_how_they_lead_into_it() {
+    let path = temp_db("rank-before");
+    let library = Library::open_with(&path, Default::default()).unwrap();
+    let ke_ahi = add_track(&library, "/music/ke-ahi.mp3");
+    let different = add_track(&library, "/music/different.mp3");
+    let leads_in = add_track(&library, "/music/leads-in.mp3");
+    sounds_like(&library, ke_ahi, [1.0, 0.0]);
+    sounds_like(&library, different, [0.0, 1.0]);
+    sounds_like(&library, leads_in, [0.99, 0.1]);
+    let mut set = library.sets().create("Sunday Wave").unwrap();
+    set.place(ke_ahi, Place::new(0, 0)).unwrap();
+
+    let ranked = library
+        .rank_next_songs(&set, ke_ahi, NextMode::Before)
+        .unwrap();
+
+    let ids: Vec<TrackId> = ranked.iter().map(|song| song.id).collect();
+    assert_eq!(ids, [leads_in, different]);
+}
+
+#[test]
 fn between_after_the_last_song_ranks_as_after() {
     let path = temp_db("rank-last");
     let library = Library::open_with(&path, Default::default()).unwrap();

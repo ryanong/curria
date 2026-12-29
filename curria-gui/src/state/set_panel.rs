@@ -8,7 +8,7 @@ use curria::sets::{
 };
 
 use super::next_songs::{Comparison, Ranking, RankingKey};
-use super::{Area, LibraryState, Moment, Notice, SetView, SongName, TrackRow, describe};
+use super::{Area, LibraryState, Moment, Notice, SetView, SongName, TrackRow, WhatNext, describe};
 use crate::track_column::{Sorting, TrackColumn};
 use crate::workers::{QueryCommand, RequestId};
 
@@ -37,8 +37,8 @@ pub struct SetPanel {
     menu_open: bool,
     /// Which way from the selected song the library is narrowed, if any.
     direction: Option<Direction>,
-    /// Songs to go between the selected song and the next, not after it.
-    between: bool,
+    /// What the user chose to list beside the set.
+    what_next: WhatNext,
     /// The library has the window to itself.
     hidden: bool,
     /// The song the keyboard acts on. It follows the song wherever it moves.
@@ -76,8 +76,12 @@ impl SetPanel {
         self.direction
     }
 
-    pub fn is_between(&self) -> bool {
-        self.between
+    pub(super) fn what_next(&self) -> WhatNext {
+        self.what_next
+    }
+
+    pub(super) fn choose_what_next(&mut self, what_next: WhatNext) {
+        self.what_next = what_next;
     }
 
     pub fn is_hidden(&self) -> bool {
@@ -125,10 +129,12 @@ impl SetPanel {
         Ok(saved)
     }
 
-    /// Where an added song goes: after the selected song, or else at the end.
+    /// Where an added song goes: before the selected song when songs to go
+    /// there are listed, otherwise after it, or at the end with none selected.
     fn place_for_added(&self, set: &Set) -> Place {
-        let after_selected = self.selected.and_then(|song| set.place_of(song));
-        match after_selected {
+        let selected = self.selected.and_then(|song| set.place_of(song));
+        match selected {
+            Some(place) if self.what_next == WhatNext::Before => place,
             Some(place) => Place::new(place.section, place.index + 1),
             None => {
                 let last = set.sections().len() - 1;
@@ -137,7 +143,7 @@ impl SetPanel {
         }
     }
 
-    /// Add a library song after the selected one, or at the end, and select
+    /// Add a library song beside the selected one, or at the end, and select
     /// it. Returns the set to save, or `None` when it has the song.
     pub(super) fn add(&mut self, song: TrackId) -> Result<Option<Set>> {
         let Some(set) = self.set() else {
@@ -208,7 +214,7 @@ impl SetPanel {
         self.selected = None;
         self.sorted = None;
         self.direction = None;
-        self.between = false;
+        self.what_next = self.what_next.in_another_set();
         self.landing = None;
         self.menu_open = false;
     }
@@ -481,7 +487,7 @@ impl LibraryState {
         });
     }
 
-    /// The button on a library row: add the song after the selected one, or
+    /// The button on a library row: add the song beside the selected one, or
     /// take it out when the set has it.
     pub fn add_or_remove_song(&mut self, song: TrackId) {
         let has_it = self.set.set().is_some_and(|set| set.contains(song));
@@ -494,32 +500,10 @@ impl LibraryState {
         self.saved_or_told(saved);
     }
 
-    /// The set's selected song, when the set is in sight. Everywhere else
-    /// songs are listed for themselves, not for what they could follow.
-    pub fn compared_song(&self) -> Option<&curria::ListedTrack> {
-        if self.set.hidden || !matches!(self.navigation.current(), Area::Set(_)) {
-            return None;
-        }
-        self.tracks.find(self.set.selected?)
-    }
-
     /// Narrow the library to songs going `direction` from the selected song,
     /// or show every song again with `None`.
     pub fn choose_direction(&mut self, direction: Option<Direction>) {
         self.set.direction = direction;
-        self.rebuild_shown();
-    }
-
-    /// The song after the selected one, when suggesting songs to go between.
-    pub fn song_after_compared(&self) -> Option<&curria::ListedTrack> {
-        let selected = self.compared_song()?.track.id();
-        let next = self.set.set()?.song_beside(selected, true)?;
-        self.tracks.find(next)
-    }
-
-    /// Suggest songs to go between the selected song and the next, or after it.
-    pub fn choose_between(&mut self, between: bool) {
-        self.set.between = between;
         self.rebuild_shown();
     }
 
@@ -549,11 +533,15 @@ impl LibraryState {
     fn wanted_ranking(&self) -> Option<RankingKey> {
         let selected = self.compared_song()?.track.id();
         let next = self
-            .set
-            .between
-            .then(|| self.set.set()?.song_beside(selected, true))
-            .flatten();
-        Some(RankingKey { selected, next })
+            .song_after_selected()
+            .filter(|_| self.what_next() == WhatNext::Between)
+            .map(|next| next.track.id());
+        let mode = self.what_next().ranking_mode()?;
+        Some(RankingKey {
+            selected,
+            mode,
+            next,
+        })
     }
 
     /// Ask the library to rank, unless it has or is already asked to.

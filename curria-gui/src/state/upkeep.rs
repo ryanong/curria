@@ -18,6 +18,7 @@ impl LibraryState {
     pub fn keep_settings_in(&mut self, config_file: PathBuf) {
         self.settings.config_file = Some(config_file);
         self.reload_settings_file();
+        self.restore_whole_library();
     }
 
     pub fn settings(&self) -> &Settings {
@@ -100,7 +101,7 @@ impl LibraryState {
             .ok_or_else(|| "there is no config file".to_string())
     }
 
-    fn reload_settings_file(&mut self) {
+    pub(super) fn reload_settings_file(&mut self) {
         if let Err(error) = self.settings.reload_config() {
             self.warn(format!("{error:#}"));
         }

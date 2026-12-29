@@ -21,6 +21,19 @@ pub struct Config {
     /// The `[sound]` section.
     #[serde(default)]
     pub sound: SoundConfig,
+    /// The `[sets]` section.
+    #[serde(default)]
+    pub sets: SetsConfig,
+}
+
+/// The `[sets]` section: what is listed beside a set.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetsConfig {
+    /// List the whole library beside a set, not suggestions for its selected
+    /// song; absent means suggestions.
+    #[serde(default)]
+    pub whole_library: bool,
 }
 
 /// The `[sound]` section: where songs are played.
@@ -104,5 +117,17 @@ mod tests {
     fn no_sound_section_means_the_system_default() {
         let config: Config = toml::from_str("").unwrap();
         assert_eq!(config.sound.output, None);
+    }
+
+    #[test]
+    fn parses_whole_library_beside_a_set() {
+        let config: Config = toml::from_str("[sets]\nwhole_library = true\n").unwrap();
+        assert!(config.sets.whole_library);
+    }
+
+    #[test]
+    fn whole_library_is_off_when_absent() {
+        let config: Config = toml::from_str("").unwrap();
+        assert!(!config.sets.whole_library);
     }
 }

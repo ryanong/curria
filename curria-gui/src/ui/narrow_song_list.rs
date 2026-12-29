@@ -11,7 +11,7 @@ use gpui_kit::{
 };
 
 use crate::look::{self, BORDER, TEXT_MUTED};
-use crate::state::{LibraryState, TrackRow};
+use crate::state::{LibraryState, TrackRow, WhatNext};
 use crate::ui::narrow_song_row::{ADD, FIT, NUMBER, NarrowSongRow, SHAPE, cell};
 
 pub const HEADER_HEIGHT: f32 = 28.0;
@@ -70,9 +70,10 @@ impl Render for NarrowSongList {
                 .child(self.state.read(cx).nothing_listed())
                 .into_any_element();
         }
+        let shows_fit = self.state.read(cx).what_next() != WhatNext::WholeLibrary;
         v_flex()
             .size_full()
-            .child(header(self.narrow))
+            .child(header(self.narrow, shows_fit))
             .child(
                 uniform_list(
                     "narrow-songs",
@@ -87,7 +88,7 @@ impl Render for NarrowSongList {
 }
 
 /// Title, Intensity, BPM, Key and Fit over their columns.
-fn header(narrow: bool) -> impl IntoElement {
+fn header(narrow: bool, shows_fit: bool) -> impl IntoElement {
     h_flex()
         .flex_none()
         .h(px(HEADER_HEIGHT))
@@ -104,6 +105,8 @@ fn header(narrow: bool) -> impl IntoElement {
                 .child(cell(NUMBER, "BPM".into(), TEXT_MUTED))
         })
         .child(cell(NUMBER, "Key".into(), TEXT_MUTED))
-        .child(cell(FIT, "Fit".into(), TEXT_MUTED))
+        .when(shows_fit, |header| {
+            header.child(cell(FIT, "Fit".into(), TEXT_MUTED))
+        })
         .child(div().w(px(ADD)).flex_none())
 }

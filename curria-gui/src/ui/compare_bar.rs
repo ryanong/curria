@@ -1,17 +1,21 @@
-//! Beside a set, with one of its songs selected: the library narrowed to songs that could come
-//! after it (similar, more intense or calmer) or between it and the next.
+//! Beside a set, on one line: a menu to choose between songs that could go
+//! before or after its selected song, songs to go between it and the next, and
+//! the whole library; the song itself; and a menu to narrow by intensity.
 
-use curria::ListedTrack;
 use curria::sets::Direction;
-use gpui_kit::base::{h_flex, v_flex};
+use gpui_kit::base::h_flex;
+use gpui_kit::component::button::Button;
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::{
-    AnyElement, Context, Entity, FontWeight, IntoElement, ParentElement as _, Render, SharedString,
-    Styled as _, Window, div, prelude::FluentBuilder as _, px, rgb,
+    Anchor, App, Context, Entity, IntoElement, ParentElement as _, Render, SharedString,
+    Styled as _, Window, div, px, rgb,
 };
 
-use crate::look::{BACKGROUND, RAISED, TEXT, TEXT_MUTED, TEXT_SOFT};
-use crate::state::LibraryState;
+use crate::look::{self, RAISED, TEXT, TEXT_SOFT};
+use crate::state::{LibraryState, WhatNext};
 use crate::ui::controls::filled_button;
+
+const HEIGHT: f32 = 32.0;
 
 pub struct CompareBar {
     state: Entity<LibraryState>,
@@ -23,121 +27,121 @@ impl CompareBar {
         Self { state }
     }
 
-    fn choice(&self, direction: Option<Direction>, cx: &mut Context<Self>) -> AnyElement {
-        let chosen = self.state.read(cx).set_panel().direction() == direction;
-        let (fill, ink) = if chosen {
-            (TEXT, BACKGROUND)
-        } else {
-            (RAISED, TEXT_SOFT)
-        };
-        let name = direction.map_or("Any", Direction::name);
-        filled_button(
-            SharedString::from(format!("compare-{name}")),
-            name,
-            fill,
-            ink,
-            cx,
-        )
-        .rounded(px(9.))
-        .on_click(cx.listener(move |this, _, _, cx| {
-            this.state.update(cx, |state, cx| {
+    fn what_next_menu(&self, cx: &App) -> impl IntoElement + use<> {
+        let chosen = self.state.read(cx).what_next().short_name();
+        let state = self.state.clone();
+        menu_button("what-next", chosen, cx)
+            .accessibility_label(format!("What to list: {chosen}"))
+            .dropdown_menu(move |menu, _, cx| {
+                WhatNext::ALL.into_iter().fold(menu, |menu, choice| {
+                    menu.item(what_next_item(choice, &state, cx))
+                })
+            })
+    }
+
+    fn direction_menu(&self, cx: &App) -> impl IntoElement + use<> {
+        let direction = self.state.read(cx).set_panel().direction();
+        let state = self.state.clone();
+        menu_button("direction", short_direction_name(direction), cx)
+            .accessibility_label(format!("Intensity: {}", direction_name(direction)))
+            .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, cx| {
+                std::iter::once(None)
+                    .chain(Direction::ALL.into_iter().map(Some))
+                    .fold(menu, |menu, direction| {
+                        menu.item(direction_item(direction, &state, cx))
+                    })
+            })
+    }
+}
+
+fn what_next_item(choice: WhatNext, state: &Entity<LibraryState>, cx: &App) -> PopupMenuItem {
+    let now = state.read(cx);
+    let state = state.clone();
+    PopupMenuItem::new(choice.name())
+        .checked(now.what_next() == choice)
+        .disabled(!now.can_choose(choice))
+        .on_click(move |_, _, cx| {
+            state.update(cx, |state, cx| {
+                state.choose_what_next(choice);
+                cx.notify();
+            })
+        })
+}
+
+fn direction_item(
+    direction: Option<Direction>,
+    state: &Entity<LibraryState>,
+    cx: &App,
+) -> PopupMenuItem {
+    let chosen = state.read(cx).set_panel().direction() == direction;
+    let state = state.clone();
+    PopupMenuItem::new(direction_name(direction))
+        .checked(chosen)
+        .on_click(move |_, _, cx| {
+            state.update(cx, |state, cx| {
                 state.choose_direction(direction);
                 cx.notify();
             })
-        }))
-        .into_any_element()
+        })
+}
+
+fn direction_name(direction: Option<Direction>) -> &'static str {
+    direction.map_or("Any", Direction::name)
+}
+
+/// Short enough to leave the song's name some room in the smallest window.
+fn short_direction_name(direction: Option<Direction>) -> &'static str {
+    match direction {
+        Some(Direction::MoreIntense) => "Intense",
+        other => direction_name(other),
     }
 }
 
-impl CompareBar {
-    fn mode(&self, between: bool, cx: &mut Context<Self>) -> AnyElement {
-        let chosen = self.state.read(cx).set_panel().is_between() == between;
-        let (fill, ink) = if chosen {
-            (TEXT, BACKGROUND)
-        } else {
-            (RAISED, TEXT_SOFT)
-        };
-        let words = if between {
-            "Between this and next"
-        } else {
-            "After this song"
-        };
-        filled_button(
-            SharedString::from(format!("compare-mode-{between}")),
-            words,
-            fill,
-            ink,
-            cx,
-        )
+fn menu_button(id: &'static str, words: &'static str, cx: &App) -> Button {
+    filled_button(id, words, RAISED, TEXT, cx)
+        .dropdown_caret(true)
+        .flex_none()
+        .h(px(HEIGHT))
+        .px(px(10.))
         .rounded(px(9.))
-        .on_click(cx.listener(move |this, _, _, cx| {
-            this.state.update(cx, |state, cx| {
-                state.choose_between(between);
-                cx.notify();
-            })
-        }))
-        .into_any_element()
-    }
+        .text_size(px(look::size::SMALL))
 }
 
-/// `Kora Dawn · 8A · 122 BPM`.
-fn song_line(song: &ListedTrack) -> String {
-    let key = song.camelot.clone();
-    let bpm = song.tempo.map(|tempo| format!("{} BPM", tempo.words()));
-    std::iter::once(song.track.display_title().to_string())
-        .chain(key)
-        .chain(bpm)
-        .collect::<Vec<_>>()
-        .join(" · ")
+/// `Ke Ahi`, or `Ke Ahi → Odo` between two songs.
+fn fitting_to(state: &LibraryState) -> SharedString {
+    if state.what_next() == WhatNext::WholeLibrary {
+        return SharedString::default();
+    }
+    let Some(from) = state.compared_song() else {
+        return "Choose a song in the set".into();
+    };
+    let from = from.track.display_title();
+    let next = state
+        .song_after_selected()
+        .filter(|_| state.what_next() == WhatNext::Between);
+    match next {
+        Some(next) => format!("{from} → {}", next.track.display_title()).into(),
+        None => from.to_string().into(),
+    }
 }
 
 impl Render for CompareBar {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let state = self.state.read(cx);
-        let Some(from) = state.compared_song().map(song_line) else {
-            return v_flex()
-                .gap(px(6.))
-                .child(heading())
-                .child(
-                    div()
-                        .text_color(rgb(TEXT_MUTED))
-                        .child("Choose a song in the set to see what could follow it."),
-                )
-                .into_any_element();
-        };
-        let between = state.set_panel().is_between();
-        let next = state.song_after_compared().map(song_line);
-        let has_next = next.is_some();
-        let fitting_to: Vec<String> = std::iter::once(from)
-            .chain(next.filter(|_| between))
-            .collect();
-        let modes: Vec<_> = std::iter::once(false)
-            .chain(has_next.then_some(true))
-            .map(|between| self.mode(between, cx))
-            .collect();
-        let choices: Vec<_> = std::iter::once(None)
-            .chain(Direction::ALL.into_iter().map(Some))
-            .map(|direction| self.choice(direction, cx))
-            .collect();
-        v_flex()
-            .gap(px(6.))
-            .child(heading())
-            .child(h_flex().flex_wrap().gap(px(6.)).children(modes))
-            .children(
-                fitting_to
-                    .into_iter()
-                    .map(|line| div().truncate().text_color(rgb(TEXT_MUTED)).child(line)),
+        let narrows = state.what_next() != WhatNext::Between && state.compared_song().is_some();
+        h_flex()
+            .h(px(HEIGHT))
+            .gap(px(8.))
+            .child(self.what_next_menu(cx))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(look::size::SMALL))
+                    .text_color(rgb(TEXT_SOFT))
+                    .child(fitting_to(state)),
             )
-            .when(!between, |bar| {
-                bar.child(h_flex().flex_wrap().gap(px(6.)).children(choices))
-            })
-            .into_any_element()
+            .children(narrows.then(|| self.direction_menu(cx)))
     }
-}
-
-fn heading() -> impl IntoElement {
-    div()
-        .text_size(px(crate::look::size::SECTION))
-        .font_weight(FontWeight::BOLD)
-        .child("What comes next?")
 }

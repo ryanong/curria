@@ -3,8 +3,11 @@
 //! `cargo run -p curria-gui --example screenshot -- LIBRARY.db OUT.png [WIDTH HEIGHT [WORDS…]]`
 //!
 //! WORDS: `similar`, `more` or `calmer`, which also select the
-//! first song of the set's second section; `library`, which then goes back
-//! to Library; `menu`, which opens the
+//! first song of the set's second section, or of the set when that is empty; `library`, which then goes back
+//! to Library; `whole`, which selects the same song and chooses Whole library
+//! beside the open set; `before`, which chooses Before this song instead;
+//! `choices`, which opens the menu of what to list beside a set;
+//! `menu`, which opens the
 //! Sets menu; `sounds`, which opens the Sounds screen on "tribal drums";
 //! `collapsed`, which collapses the sidebar; `folder=NAME`, which shows that
 //! folder of sets on its own; `find=WORDS`, which finds sets and tags by name
@@ -34,9 +37,9 @@ use std::time::{Duration, Instant};
 use anyhow::{Context as _, Result};
 use curria::UpdateStep;
 use curria::catalog::{TrackId, TrackTags};
-use curria::sets::Direction;
+use curria::sets::{Direction, Set};
 use curria::{Config, DownloadProgress, Library, SongTarget};
-use curria_gui::state::{Area, Confirming, LibraryState, RunningJob, Scope};
+use curria_gui::state::{Area, Confirming, LibraryState, RunningJob, Scope, WhatNext};
 use curria_gui::ui::MainWindow;
 use curria_gui::workers::{
     Event, GenreWriteWorker, JobId, JobKind, JobUpdate, JobWorker, ModelDownloadWorker,
@@ -234,12 +237,33 @@ fn main() -> Result<()> {
         cx.update(|cx| {
             state.update(cx, |state, cx| {
                 let set = state.set_panel().set().expect("no set");
-                let song = set.sections()[1].songs[0];
+                let song = middle_song(set);
                 state.select_set_song(song);
                 state.choose_direction(Some(direction));
                 cx.notify();
             })
         });
+        settle(&mut cx);
+    }
+    let what_next = match (has("whole"), has("before")) {
+        (true, _) => Some(WhatNext::WholeLibrary),
+        (_, true) => Some(WhatNext::Before),
+        _ => None,
+    };
+    if let Some(what_next) = what_next {
+        act(&mut cx, &|state| {
+            let set = state.set_panel().set().expect("no set");
+            let (set, song) = (set.id, middle_song(set));
+            state.open_area(Area::Set(set));
+            state.select_set_song(song);
+            state.choose_what_next(what_next);
+        });
+    }
+    if has("choices") {
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.click("what-next", cx);
+        })?;
         settle(&mut cx);
     }
     if has("library") {
@@ -334,7 +358,7 @@ fn main() -> Result<()> {
         cx.update(|cx| {
             state.update(cx, |state, cx| {
                 let set = state.set_panel().set().expect("no set");
-                let song = set.sections()[1].songs[0];
+                let song = middle_song(set);
                 state.point_at_set(Some((song, 0.5)));
                 cx.notify();
             })
@@ -345,6 +369,14 @@ fn main() -> Result<()> {
     cx.capture_screenshot(handle)?.save(&out)?;
     println!("wrote {}", out.display());
     Ok(())
+}
+
+/// The first song of the set's second section, or of the set when that has none.
+fn middle_song(set: &Set) -> TrackId {
+    let second = set.sections().get(1);
+    let song = second.and_then(|section| section.songs.first().copied());
+    song.or_else(|| set.songs().next())
+        .expect("no song in the set")
 }
 
 /// The first song whose tags say so.

@@ -11,7 +11,7 @@ use gpui_kit::{
 };
 
 use crate::look::{self, ACCENT, SURFACE, TEXT, TEXT_MUTED, TEXT_SOFT};
-use crate::state::{LibraryState, SongOrder, TrackRow};
+use crate::state::{LibraryState, SongOrder, TrackRow, WhatNext};
 use crate::ui::controls::outlined_button;
 use crate::ui::set_drag::{DragPreview, DraggedSong};
 use crate::ui::shape::{IntensityShape, Pick, Progress};
@@ -59,7 +59,7 @@ impl NarrowSongRow<'_> {
                     .child(cell(NUMBER, row.tempo_words(), TEXT_SOFT))
             })
             .child(self.key(cx))
-            .child(self.fit(cx))
+            .children(self.fit(cx))
             .child(self.set_button(cx))
             .on_drag(dragged, |song, grabbed_at, _, cx| {
                 cx.new(|_| DragPreview::beside_pointer(song.title.clone(), grabbed_at))
@@ -122,15 +122,16 @@ impl NarrowSongRow<'_> {
         cell(NUMBER, self.row.key.clone(), ink).into_any_element()
     }
 
-    /// How well the song fits beside the set's selected song, as "72%".
-    fn fit(&self, cx: &App) -> AnyElement {
-        let fit = self.state.read(cx).suggestion_fit(self.row.id);
-        cell(
-            FIT,
-            fit.map(|fit| format!("{fit}%")).unwrap_or_default(),
-            TEXT,
-        )
-        .into_any_element()
+    /// How well the song fits beside the set's selected song, as "72%". The
+    /// whole library has no such column.
+    fn fit(&self, cx: &App) -> Option<AnyElement> {
+        let state = self.state.read(cx);
+        if state.what_next() == WhatNext::WholeLibrary {
+            return None;
+        }
+        let fit = state.suggestion_fit(self.row.id);
+        let words = fit.map(|fit| format!("{fit}%")).unwrap_or_default();
+        Some(cell(FIT, words, TEXT).into_any_element())
     }
 
     fn shape(&self, cx: &App) -> AnyElement {

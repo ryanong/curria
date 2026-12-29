@@ -54,7 +54,7 @@ The player MUST let the user add any existing tag or a new one to the playing so
 - **THEN** the player bar does not ask about it
 
 ### Requirement: Choose what a search shows
-The search box MUST offer All, Name and Feel, with the number of name matches on Name and of sound results on Feel. Choosing one MUST change only what is shown, not run the search again. The choice MUST be All each time the app opens.
+The search box MUST offer All, Name and Feel, with the number of name matches on Name and of sound results on Feel. Beside a set it MUST offer them only while there is a search. Choosing one MUST change only what is shown, not run the search again. The choice MUST be All each time the app opens.
 
 #### Scenario: Name only
 - **WHEN** the user searches "sunday drums" and chooses Name
@@ -63,6 +63,10 @@ The search box MUST offer All, Name and Feel, with the number of name matches on
 #### Scenario: Back to All
 - **WHEN** the user chose Feel and reopens the app
 - **THEN** All is chosen
+
+#### Scenario: Beside a set
+- **WHEN** a set is open and the search is empty
+- **THEN** All, Name and Feel are not shown until the user types
 
 ### Requirement: Name matches above sound results
 With All chosen, the screen MUST list up to five name matches under NAMES, then the sound results under SOUNDS LIKE and the wanted words. When the window is too short for five and a sound result, it MUST list fewer names, but at least one. When there are more name matches than listed, it MUST offer "+N more", which chooses Name. With no name match, the NAMES section MUST NOT be shown. With Name chosen, every name match MUST be listed.

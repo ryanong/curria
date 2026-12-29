@@ -58,7 +58,7 @@ pub(super) fn state_with_set() -> LibraryState {
     state
 }
 
-fn answer_ranking(state: &mut LibraryState, fits: &[(i64, u8)]) {
+pub(super) fn answer_ranking(state: &mut LibraryState, fits: &[(i64, u8)]) {
     let (request, key) = state.set.ranking_asked.expect("a ranking was asked for");
     let ranked = fits
         .iter()
@@ -79,7 +79,7 @@ fn choosing_between_asks_for_songs_to_go_between_the_selected_song_and_the_next(
     let mut state = state_with_set();
     answer_ranking(&mut state, &[(3, 80), (4, 40)]);
 
-    state.choose_between(true);
+    state.choose_what_next(WhatNext::Between);
 
     let (_, key) = state
         .set
@@ -89,6 +89,7 @@ fn choosing_between_asks_for_songs_to_go_between_the_selected_song_and_the_next(
         key,
         RankingKey {
             selected: TrackId(1),
+            mode: curria::sets::NextMode::Between,
             next: Some(TrackId(2))
         }
     );
@@ -211,7 +212,7 @@ pub(super) fn titled(id: i64, title: &str, intensity: f32) -> ListedTrack {
     song
 }
 
-fn named_songs(state: &LibraryState) -> Vec<&NamedSong> {
+pub(super) fn named_songs(state: &LibraryState) -> Vec<&NamedSong> {
     state
         .name_rows()
         .iter()

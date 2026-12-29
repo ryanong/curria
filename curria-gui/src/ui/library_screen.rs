@@ -248,7 +248,7 @@ impl LibraryScreen {
             false => div()
                 .flex_1()
                 .min_h_0()
-                .mt(px(14.))
+                .mt(px(8.))
                 .child(narrow_list)
                 .into_any_element(),
         };
@@ -261,8 +261,8 @@ impl LibraryScreen {
             .px(px(24.))
             .pt(px(24.))
             .bg(rgb(ASIDE))
-            .child(self.compare_bar.clone())
-            .child(div().mt(px(14.)).child(self.toolbar.clone()))
+            .child(self.toolbar.clone())
+            .child(div().mt(px(10.)).child(self.compare_bar.clone()))
             .child(found);
         h_flex()
             .size_full()

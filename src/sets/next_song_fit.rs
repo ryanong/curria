@@ -40,6 +40,11 @@ pub fn fit_after(after: &SongTraits, song: &SongTraits) -> u8 {
     ))
 }
 
+/// How well `song` ends where `before` opens, to play before it.
+pub fn fit_before(before: &SongTraits, song: &SongTraits) -> u8 {
+    as_percent(join(song, before))
+}
+
 /// How well `song` opens where `after` ends and ends where `before` opens.
 /// The weaker join counts as much as the two together, so a song that meets
 /// only one side ranks low.
@@ -180,6 +185,18 @@ mod tests {
     #[test]
     fn double_time_counts_as_the_same_tempo() {
         assert_eq!(tempo_likeness(Some(70.0), Some(140.0)), 1.0);
+    }
+
+    #[test]
+    fn a_song_ending_like_the_next_opens_fits_before_it_better_than_one_opening_like_it() {
+        let ke_ahi = ends([1.0, 0.0], [0.0, 1.0], "8A");
+        let leads_in = ends([0.0, 1.0], [1.0, 0.0], "8A");
+        let opens_alike = ends([1.0, 0.0], [0.0, 1.0], "8A");
+
+        let leading = fit_before(&ke_ahi, &leads_in);
+        let alike = fit_before(&ke_ahi, &opens_alike);
+
+        assert!(leading > alike, "{leading} vs {alike}");
     }
 
     #[test]
