@@ -158,3 +158,14 @@ When a tag's next useful step is to answer songs or listen to new finds, choosin
 #### Scenario: Answer songs
 - **WHEN** LYRICAL's next step is to answer songs and the user chooses it
 - **THEN** LYRICAL opens on Suggestions
+
+### Requirement: Start a tag from anywhere
+The + beside Personal tags in the sidebar MUST open the first step of creating a tag, with nothing filled in, as Create a tag and the menu bar do, whichever screen is open.
+
+#### Scenario: From another screen
+- **WHEN** a set is open and the user presses the + beside Personal tags
+- **THEN** the first step of creating a tag is shown
+
+#### Scenario: From the tags page
+- **WHEN** the tags page is open and the user presses the +
+- **THEN** the first step of creating a tag is shown

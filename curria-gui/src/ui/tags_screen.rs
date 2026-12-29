@@ -28,7 +28,8 @@ pub struct TagsScreen {
     /// The window is too narrow for the tags' explanations beside the panel.
     narrow: bool,
     state: Entity<LibraryState>,
-    new_tag: Option<Entity<NewTagScreen>>,
+    /// The screen of the draft with this id.
+    new_tag: Option<(u64, Entity<NewTagScreen>)>,
     /// The tag whose panel shows beside the list; the first when none is.
     selected: Option<String>,
     actions: Entity<TagActions>,
@@ -37,10 +38,8 @@ pub struct TagsScreen {
 
 impl TagsScreen {
     pub fn new(state: Entity<LibraryState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let state_changes = cx.observe(&state, |this, state, cx| {
-            if state.read(cx).tag_draft().is_none() {
-                this.new_tag = None;
-            }
+        let state_changes = cx.observe_in(&state, window, |this, _, window, cx| {
+            this.follow_draft(window, cx);
             cx.notify();
         });
         Self {
@@ -53,43 +52,32 @@ impl TagsScreen {
         }
     }
 
-    /// Begin on a tag with empty inputs, whichever tag was open before.
-    /// Show a new tag's first step, as the New tag button does.
-    pub fn start_new_tag(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.open_tag(LibraryState::open_new_tag, window, cx);
+    /// Whoever started the draft, it has its screen, with empty inputs. The
+    /// same draft keeps its screen, and what is typed there.
+    fn follow_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let draft = self.state.read(cx).tag_draft_id();
+        let shown = self.new_tag.as_ref().map(|(shown, _)| *shown);
+        if draft == shown {
+            return;
+        }
+        self.new_tag = draft.map(|draft| {
+            let state = self.state.clone();
+            (draft, cx.new(|cx| NewTagScreen::new(state, window, cx)))
+        });
     }
 
-    fn open_tag(
-        &mut self,
-        start: impl FnOnce(&mut LibraryState),
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn change(&self, cx: &mut Context<Self>, change: impl FnOnce(&mut LibraryState)) {
         self.state.update(cx, |state, cx| {
-            start(state);
+            change(state);
             cx.notify();
         });
-        let state = self.state.clone();
-        self.new_tag = Some(cx.new(|cx| NewTagScreen::new(state, window, cx)));
-        cx.notify();
     }
 
-    fn take_step(
-        &mut self,
-        step: NextStep,
-        tag: String,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        match step {
-            NextStep::KeepTeaching => self.open_tag(|state| state.keep_teaching(tag), window, cx),
-            NextStep::AnswerSongs | NextStep::ListenToNewFinds => {
-                self.state.update(cx, |state, cx| {
-                    state.open_suggestions_of(tag);
-                    cx.notify();
-                })
-            }
-        }
+    fn take_step(&self, step: NextStep, tag: String, cx: &mut Context<Self>) {
+        self.change(cx, |state| match step {
+            NextStep::KeepTeaching => state.keep_teaching(tag),
+            NextStep::AnswerSongs | NextStep::ListenToNewFinds => state.open_suggestions_of(tag),
+        });
     }
 
     fn render_heading(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -118,9 +106,9 @@ impl TagsScreen {
                 filled_button("new-tag", "Create a tag", TEXT, BACKGROUND, cx)
                     .h(px(BUTTON_HEIGHT))
                     .px(px(24.))
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.open_tag(LibraryState::start_new_tag, window, cx)
-                    })),
+                    .on_click(
+                        cx.listener(|this, _, _, cx| this.change(cx, LibraryState::start_new_tag)),
+                    ),
             )
     }
 
@@ -139,11 +127,7 @@ impl TagsScreen {
             .accessibility_label(format!("{} for {tag}", step.words()))
             .h(px(BUTTON_HEIGHT))
             .px(px(24.))
-            .on_click(
-                cx.listener(move |this, _, window, cx| {
-                    this.take_step(step, tag.clone(), window, cx)
-                }),
-            )
+            .on_click(cx.listener(move |this, _, _, cx| this.take_step(step, tag.clone(), cx)))
     }
 
     fn render_tag(
@@ -399,7 +383,7 @@ fn render_songs(count: SongCount) -> impl IntoElement {
 impl Render for TagsScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.narrow = f32::from(window.viewport_size().width) < NARROW_WINDOW;
-        if let Some(new_tag) = &self.new_tag {
+        if let Some((_, new_tag)) = &self.new_tag {
             return new_tag.clone().into_any_element();
         }
         let standings = self.state.read(cx).tag_standings();

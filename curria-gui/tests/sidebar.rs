@@ -423,6 +423,91 @@ fn the_collapsed_sidebar_names_the_set_a_song_is_over() {
     assert_eq!(ui.bounds("song-is-over"), None);
 }
 
+// ── The + beside Personal tags ──────────────────────────────────────────
+
+const PLUS: &str = "New tag";
+
+fn is_naming(ui: &mut Ui) -> bool {
+    ui.bounds("accept-name").is_some()
+}
+
+fn typed_name(ui: &mut Ui, name: &str) -> bool {
+    ui.press("enter");
+    ui.read(|state| state.tag_draft().unwrap().tag() == name)
+}
+
+fn plus_opens_a_new_tag_from_library_ready_to_type_its_name() {
+    let mut ui = Ui::with_songs("plus-library", &["a"]);
+
+    ui.click(PLUS);
+    ui.type_words("Dawn");
+
+    assert_eq!(ui.area(), Area::Tags);
+    assert!(is_naming(&mut ui));
+    assert!(typed_name(&mut ui, "Dawn"));
+}
+
+fn plus_opens_a_new_tag_from_a_set() {
+    let (mut ui, _, _) = ui_with_folders("plus-set");
+    let set = my_set(&mut ui);
+    ui.click(set_row(set));
+
+    ui.click(PLUS);
+
+    assert_eq!(ui.area(), Area::Tags);
+    assert!(is_naming(&mut ui));
+}
+
+fn plus_opens_a_new_tag_from_the_tags_page() {
+    let mut ui = Ui::with_songs("plus-tags", &["a"]);
+    ui.press("cmd-3");
+
+    ui.click(PLUS);
+
+    assert!(is_naming(&mut ui));
+}
+
+fn plus_on_a_half_typed_tag_starts_an_empty_one() {
+    let mut ui = Ui::with_songs("plus-again", &["a"]);
+    ui.click(PLUS);
+    ui.type_words("Dawn");
+
+    ui.click(PLUS);
+    ui.type_words("Dusk");
+
+    assert!(typed_name(&mut ui, "Dusk"));
+}
+
+fn a_half_typed_name_survives_a_change_elsewhere() {
+    let mut ui = Ui::with_songs("plus-survives", &["a"]);
+    ui.click(PLUS);
+    ui.type_words("Da");
+
+    ui.act(LibraryState::refresh_tracks);
+    ui.settle();
+    ui.type_words("wn");
+
+    assert!(typed_name(&mut ui, "Dawn"));
+}
+
+fn create_a_tag_on_the_tags_page_opens_a_new_tag() {
+    let mut ui = Ui::with_songs("create-a-tag", &["a"]);
+    ui.press("cmd-3");
+
+    ui.click("new-tag");
+
+    assert!(is_naming(&mut ui));
+}
+
+fn the_menu_bars_new_tag_opens_a_new_tag() {
+    let mut ui = Ui::with_songs("menu-bar-tag", &["a"]);
+
+    ui.press("shift-cmd-n");
+
+    assert_eq!(ui.area(), Area::Tags);
+    assert!(is_naming(&mut ui));
+}
+
 macro_rules! run {
     ($($case:ident),* $(,)?) => {
         $(
@@ -462,6 +547,13 @@ fn main() {
         a_song_carried_across_a_closed_folder_leaves_it_closed,
         a_song_held_near_the_bottom_scrolls_to_the_last_set,
         the_collapsed_sidebar_names_the_set_a_song_is_over,
+        plus_opens_a_new_tag_from_library_ready_to_type_its_name,
+        plus_opens_a_new_tag_from_a_set,
+        plus_opens_a_new_tag_from_the_tags_page,
+        plus_on_a_half_typed_tag_starts_an_empty_one,
+        a_half_typed_name_survives_a_change_elsewhere,
+        create_a_tag_on_the_tags_page_opens_a_new_tag,
+        the_menu_bars_new_tag_opens_a_new_tag,
     ];
 }
 

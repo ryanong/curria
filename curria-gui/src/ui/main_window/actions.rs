@@ -57,7 +57,9 @@ impl MainWindow {
             .on_action(cx.listener(|this, _: &OpenSettings, _, cx| this.open(Area::Settings, cx)))
             .on_action(cx.listener(Self::find_songs))
             .on_action(cx.listener(Self::find_in_sidebar))
-            .on_action(cx.listener(Self::new_tag))
+            .on_action(
+                cx.listener(|this, _: &NewTag, _, cx| this.change(cx, LibraryState::open_new_tag)),
+            )
             .on_action(
                 cx.listener(|this, _: &NewSet, _, cx| this.change(cx, LibraryState::create_set)),
             )
@@ -157,11 +159,6 @@ impl MainWindow {
     fn find_in_sidebar(&mut self, _: &FindInSidebar, window: &mut Window, cx: &mut Context<Self>) {
         self.sidebar
             .update(cx, |sidebar, cx| sidebar.focus_find(window, cx));
-    }
-
-    fn new_tag(&mut self, _: &NewTag, window: &mut Window, cx: &mut Context<Self>) {
-        self.tags
-            .update(cx, |tags, cx| tags.start_new_tag(window, cx));
     }
 
     fn change(&self, cx: &mut Context<Self>, change: impl FnOnce(&mut LibraryState)) {

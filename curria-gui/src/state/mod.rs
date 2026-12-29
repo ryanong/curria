@@ -159,6 +159,8 @@ pub struct LibraryState {
     new_songs: NewSongs,
     tag_readiness: TagReadiness,
     tag_draft: Option<TagDraft>,
+    /// Tells the latest draft from those before it.
+    tag_draft_id: u64,
     playlists: Playlists,
     sources: Sources,
     sounds: Sounds,
@@ -212,6 +214,7 @@ impl LibraryState {
             new_songs: NewSongs::default(),
             tag_readiness: TagReadiness::default(),
             tag_draft: None,
+            tag_draft_id: 0,
             playlists: Playlists::default(),
             sources: Sources::default(),
             sounds: Sounds::default(),

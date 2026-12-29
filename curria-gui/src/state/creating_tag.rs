@@ -65,6 +65,16 @@ impl LibraryState {
         self.tag_draft.as_ref()
     }
 
+    /// Changes only when another draft starts, so its screen can follow it.
+    pub fn tag_draft_id(&self) -> Option<u64> {
+        self.tag_draft.as_ref().map(|_| self.tag_draft_id)
+    }
+
+    fn begin_draft(&mut self, draft: TagDraft) {
+        self.tag_draft_id = self.take_id();
+        self.tag_draft = Some(draft);
+    }
+
     /// The songs shown as closest to the new tag's description.
     pub fn closest_songs_order(&self) -> SongOrder {
         self.tag_draft
@@ -74,7 +84,7 @@ impl LibraryState {
     }
 
     pub fn start_new_tag(&mut self) {
-        self.tag_draft = Some(TagDraft::new());
+        self.begin_draft(TagDraft::new());
         self.refresh_playlists();
     }
 
@@ -89,7 +99,7 @@ impl LibraryState {
                 Some((listed.track.id(), answer_held_by(label)?))
             })
             .collect();
-        self.tag_draft = Some(TagDraft::of_existing(tag, answers));
+        self.begin_draft(TagDraft::of_existing(tag, answers));
     }
 
     pub fn typing_tag_name(&mut self) {
