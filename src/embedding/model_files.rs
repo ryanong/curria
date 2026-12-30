@@ -3,6 +3,7 @@
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use anyhow::{Context, Result, ensure};
 use sha2::{Digest, Sha256};
@@ -78,6 +79,10 @@ pub struct DownloadProgress {
     /// `None` when the server does not say how big the file is.
     pub total_bytes: Option<u64>,
 }
+
+/// How long the server may stay silent before a download fails. A slow
+/// download that keeps moving is never cut off.
+const LONGEST_SILENCE: Duration = Duration::from_secs(30);
 
 /// A response body, with its length when the server gives one.
 struct Download<R> {
@@ -276,12 +281,18 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 fn fetch(url: &str) -> Result<Download<impl Read + use<>>> {
+    fetch_within(url, LONGEST_SILENCE)
+}
+
+fn fetch_within(url: &str, longest_silence: Duration) -> Result<Download<impl Read + use<>>> {
     let tls = TlsConfig::builder()
         .provider(TlsProvider::NativeTls)
         .root_certs(RootCerts::PlatformVerifier)
         .build();
     let agent = ureq::Agent::config_builder()
         .tls_config(tls)
+        .timeout_connect(Some(longest_silence))
+        .timeout_per_read(Some(longest_silence))
         .build()
         .new_agent();
     let body = agent.get(url).call()?.into_body();
@@ -304,6 +315,9 @@ fn cache_dir() -> Result<PathBuf> {
 
 #[cfg(test)]
 mod tests {
+    use std::net::TcpListener;
+    use std::thread;
+
     use super::*;
 
     const TEST_REPO: ModelRepo = ModelRepo {
@@ -437,6 +451,40 @@ mod tests {
                 .is_err()
         );
 
+        let directory = HELLO.path_in(&cache).parent().unwrap().to_path_buf();
+        assert_eq!(fs::read_dir(directory).unwrap().count(), 0);
+    }
+
+    /// The address of a server that sends `start` of a longer file, then nothing.
+    fn server_that_goes_silent_after(start: &'static [u8]) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        thread::spawn(move || {
+            let (mut connection, _) = listener.accept().unwrap();
+            let _ = connection.read(&mut [0; 1024]).unwrap();
+            connection
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\n")
+                .unwrap();
+            connection.write_all(start).unwrap();
+            thread::park();
+        });
+        url
+    }
+
+    #[test]
+    fn a_download_that_goes_silent_fails_and_leaves_nothing_behind() {
+        let cache = empty_cache("silent");
+        let url = server_that_goes_silent_after(b"hel");
+
+        let error = HELLO
+            .locate_in(
+                &cache,
+                |_| fetch_within(&url, Duration::from_millis(200)),
+                ignore_progress,
+            )
+            .unwrap_err();
+
+        assert!(format!("{error:#}").contains("timeout"), "{error:#}");
         let directory = HELLO.path_in(&cache).parent().unwrap().to_path_buf();
         assert_eq!(fs::read_dir(directory).unwrap().count(), 0);
     }

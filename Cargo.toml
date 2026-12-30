@@ -45,7 +45,7 @@ lab = []
 candle-core = "0.11"
 candle-nn = "0.11"
 # With the TLS `ort` already builds it with, so it adds next to nothing.
-ureq = { version = "3", default-features = false, features = ["native-tls"] }
+ureq = { version = "3.6", default-features = false, features = ["native-tls"] }
 rusty-chromaprint = "0.3"
 symphonia = { version = "0.6", features = ["mp3", "wav", "aiff", "flac", "isomp4", "aac", "alac"] }
 # Held at 0.40: rbox needs the SQLite it bundles, and only one can be linked.
