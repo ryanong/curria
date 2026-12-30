@@ -13,17 +13,6 @@ Each model file MUST be downloaded from a fixed repository revision. Its SHA-256
 - **WHEN** a downloaded model file's SHA-256 does not match the expected value
 - **THEN** the file is discarded and the download is reported as failed
 
-### Requirement: MuQ downloads like CLAP
-The MuQ log-mel and encoder files MUST be downloaded on first use, the same way as the CLAP files, and stored in the Hugging Face cache. The user MUST NOT need to run an export script.
-
-#### Scenario: First ingest without MuQ files
-- **WHEN** the MuQ files are not on the machine and an analysis needs them
-- **THEN** they are downloaded, verified and used
-
-#### Scenario: Files already cached
-- **WHEN** the MuQ files are already in the cache
-- **THEN** nothing is downloaded
-
 ### Requirement: No model weights ship in the app
 The app bundle and the disk image MUST NOT contain model weights.
 
@@ -43,11 +32,11 @@ When model files are missing, the app MUST show which files are downloading and 
 - **THEN** the app shows the error with a retry action, and the rest of the library stays usable
 
 ### Requirement: Model sources and licences are credited
-The README MUST list each model with its source, the pinned revision and its licence. The hosted MuQ repository MUST carry a model card that credits the original MuQ authors and states their licence.
+The README MUST list each model with its source, the pinned revision and its licence. A model repository hosted for Curria MUST carry a model card that credits the original authors, states their licence and says what was changed.
 
 #### Scenario: README credits
 - **WHEN** the README is read
-- **THEN** it names CLAP and MuQ with their licences and links
+- **THEN** it names MuQ-MuLan with its licence and link
 
 ### Requirement: Downloaded models can be deleted
 The user MUST be able to delete the downloaded model files after confirming. Only Curria's own model files MUST be deleted, never other files in a shared cache. Deleting MUST NOT start while a model download or training runs. Deleted files MUST be downloaded again the next time they are needed.
@@ -59,3 +48,14 @@ The user MUST be able to delete the downloaded model files after confirming. Onl
 #### Scenario: Training running
 - **WHEN** training is running and the user chooses Delete models
 - **THEN** the app says to wait for it to finish, and nothing is deleted
+
+### Requirement: The listening model downloads on first use
+The listening model's files MUST be downloaded on first use and stored in the Hugging Face cache. The user MUST NOT need to run an export script.
+
+#### Scenario: First update without the files
+- **WHEN** the model files are not on the machine and an update needs them
+- **THEN** they are downloaded, verified and used
+
+#### Scenario: Files already cached
+- **WHEN** the model files are already in the cache
+- **THEN** nothing is downloaded

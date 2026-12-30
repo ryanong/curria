@@ -9,7 +9,7 @@ overwrites prior results, and the summary reported afterwards.
 ## Requirements
 
 ### Requirement: Batch classification of unlabeled tracks
-Classification MUST apply the trained classifier to every track in the database, using their stored CLAP and tagging embeddings combined with their standardized computed audio features. It MUST record the model's score for every label on every track it classifies, keyed by the model, whether or not the score clears the threshold. For each label whose score clears its threshold, it MUST create a `suggested` row only when the track has no row for that label. It MUST NOT change the fit or provenance of any existing row: a label the user has rated is already the answer. The standardization statistics persisted with the model MUST be applied; statistics MUST NOT be recomputed from the tracks being classified.
+Classification MUST apply the trained classifier to every track in the database, using their stored matching and tagging embeddings combined with their standardized computed audio features. It MUST record the model's score for every label on every track it classifies, keyed by the model, whether or not the score clears the threshold. For each label whose score clears its threshold, it MUST create a `suggested` row only when the track has no row for that label. It MUST NOT change the fit or provenance of any existing row: a label the user has rated is already the answer. The standardization statistics persisted with the model MUST be applied; statistics MUST NOT be recomputed from the tracks being classified.
 
 #### Scenario: Classify unbucketed tracks
 - **WHEN** classification is run and a trained model exists
@@ -36,7 +36,7 @@ Classification MUST apply the trained classifier to every track in the database,
 - **THEN** an actionable error directs the user to run the analysis pass, and those tracks are not classified against substituted feature values
 
 #### Scenario: Track missing an embedding
-- **WHEN** classification is run and some tracks lack a CLAP embedding or a tagging embedding
+- **WHEN** classification is run and some tracks lack embeddings at the current version
 - **THEN** those tracks are not scored, the number skipped is reported as not yet listened to, and every other track is classified
 
 ### Requirement: Configurable confidence threshold

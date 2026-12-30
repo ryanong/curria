@@ -20,10 +20,10 @@ The system MUST load audio files in MP3, WAV, AIFF, FLAC, M4A/AAC and ALAC forma
 - **WHEN** ingest encounters a file whose container or codec cannot be decoded
 - **THEN** a warning naming that file is reported, the file is counted as a failure, and ingestion continues with the remaining files
 
-### Requirement: Multi-chunk CLAP embedding generation
+### Requirement: Multi-chunk embedding generation
 For each track, the system MUST extract `clamp(floor(duration_secs / 45), 4, 16)` audio chunks, evenly spaced across the span from 5% to 95% of the track's total duration. Each chunk MUST be exactly 10 seconds long. `duration_secs` MUST be derived from the duration reported by the audio container; when the container reports no duration, the system MUST fall back to decoding the file in full to determine it.
 
-The system MUST decode only the audio spans it embeds, rather than decoding a whole file and discarding the unused portion. Each chunk MUST be resampled to 48kHz mono before processing. Each chunk MUST be converted to a log-mel spectrogram and passed through the CLAP audio encoder. Each resulting 512-dimensional chunk embedding MUST be stored individually with its `chunk_index` and `offset_secs`. A track-level mean embedding MUST be derived from the chunk embeddings and stored alongside them.
+The system MUST decode only the audio spans it embeds, rather than decoding a whole file and discarding the unused portion. Each chunk MUST be resampled to 24kHz mono, converted to a log-mel spectrogram and passed once through the listening model's audio encoder. That pass MUST give two vectors: a 512-dimensional matching embedding, comparable with text, and a 1024-dimensional tagging embedding, from the encoder's middle layers. Both MUST be stored for each chunk with its `chunk_index` and `offset_secs`. A track-level mean of each, scaled to unit length, MUST be derived from the chunks and stored alongside them.
 
 #### Scenario: Chunk count derived from duration
 - **WHEN** a track of 369 seconds is ingested
@@ -47,33 +47,33 @@ The system MUST decode only the audio spans it embeds, rather than decoding a wh
 
 #### Scenario: Per-chunk embeddings persisted
 - **WHEN** a track is successfully ingested
-- **THEN** one embedding row per chunk is stored, each carrying `chunk_index` and `offset_secs`, and a derived track-level mean embedding is stored
+- **THEN** one row per chunk is stored, each carrying both embeddings, `chunk_index` and `offset_secs`, and a derived track-level mean of each embedding is stored
 
 #### Scenario: Track shorter than the minimum chunk span
 - **WHEN** a track is too short to place 4 non-overlapping 10-second chunks within the 5%-95% span
 - **THEN** the system extracts as many non-overlapping chunks as fit, warns the user, and proceeds
 
 ### Requirement: Incremental ingest with skip-existing
-The ingest pipeline MUST check the database before processing each file, separately for the CLAP embedding and the tagging embedding. A file MUST be skipped only when both are present at their current versions. Where one is missing or at an older version, that one MUST be computed without being asked, and the other MUST NOT be recomputed. Recomputation MUST be resumable. An option MUST force recomputation of both embeddings regardless of version.
+The ingest pipeline MUST check the database before processing each file. A file MUST be skipped when its embeddings are present at the current analyzer version. Where they are missing or at an older version, they MUST be computed without being asked. Recomputation MUST be resumable. An option MUST force recomputation regardless of version.
 
 #### Scenario: Resumable ingest
 - **WHEN** ingest is interrupted and re-run
-- **THEN** tracks with both embeddings at their current versions are skipped, and only the missing embeddings are computed
+- **THEN** tracks with embeddings at the current version are skipped, and only the others are listened to
 
 #### Scenario: Analyzer version upgrade
 - **WHEN** ingest is run after an upgrade that changed chunk placement, the mel front-end, or the encoder
-- **THEN** all CLAP embeddings at the older analyzer version are recomputed automatically, the one-time cost is reported to the user before work begins, and the operation is resumable
+- **THEN** all embeddings at the older analyzer version are recomputed automatically, the one-time cost is reported to the user before work begins, and the operation is resumable
 
 #### Scenario: Force reprocess
 - **WHEN** ingest is run with reprocessing forced
 - **THEN** all tracks are re-embedded, overwriting existing embeddings
 
 #### Scenario: Existing library gains tagging embeddings
-- **WHEN** ingest is run on a library whose tracks have current CLAP embeddings and no tagging embeddings
-- **THEN** the number of tracks and the amount of audio to process are reported before work begins, a tagging embedding is computed for every track, and the stored CLAP embeddings are unchanged
+- **WHEN** ingest is run on a library listened to with CLAP and MuQ
+- **THEN** the number of tracks and the amount of audio to process are reported before work begins, and every track is listened to again
 
 ### Requirement: Concurrent track processing
-The ingest pipeline MAY process multiple tracks concurrently. The number of tracks in flight MUST be bounded and user-configurable by the client, defaulting to a value derived from `std::thread::available_parallelism`. A failure on one track MUST NOT abort the run or affect the result of any other track. Because ONNX Runtime's inference call is not thread-safe, no encoder session, for either embedding, may be executed by more than one thread at a time; the implementation MUST enforce this through the type system rather than by convention.
+The ingest pipeline MAY process multiple tracks concurrently. The number of tracks in flight MUST be bounded and user-configurable by the client, defaulting to a value derived from `std::thread::available_parallelism`. A failure on one track MUST NOT abort the run or affect the result of any other track. Because ONNX Runtime's inference call is not thread-safe, no encoder session may be executed by more than one thread at a time; the implementation MUST enforce this through the type system rather than by convention.
 
 #### Scenario: Default concurrency
 - **WHEN** ingest is run without a worker count
@@ -155,11 +155,11 @@ For each ingested track, the system MUST compute a homogeneity score defined as 
 - **THEN** the homogeneity score is stored as `NULL` and no error is raised
 
 ### Requirement: Band-limited resampling
-Resampling to the model's 48kHz input rate MUST apply a band-limiting filter, so that content above the target Nyquist frequency is attenuated rather than aliased into the audible band. Resampler quality parameters MUST be fixed in the implementation rather than inherited from library defaults, and MUST be treated as part of the analyzer version.
+Resampling to the model's 24kHz input rate MUST apply a band-limiting filter, so that content above the target Nyquist frequency is attenuated rather than aliased into the audible band. Resampler quality parameters MUST be fixed in the implementation rather than inherited from library defaults, and MUST be treated as part of the analyzer version.
 
 #### Scenario: High-frequency content does not alias
-- **WHEN** audio containing a tone above 24kHz is resampled from a higher rate to 48kHz
-- **THEN** that tone is attenuated, and no mirrored alias of it appears below 24kHz
+- **WHEN** audio containing a tone above 12kHz is resampled from a higher rate to 24kHz
+- **THEN** that tone is attenuated, and no mirrored alias of it appears below 12kHz
 
 #### Scenario: Resampler settings are pinned
 - **WHEN** the resampling dependency is upgraded without an intentional change to resampling behaviour
@@ -189,18 +189,22 @@ A change that is intended only to improve performance MUST NOT alter the log-mel
 
 #### Scenario: Parallel execution preserves output
 - **WHEN** a track's chunks have their spectrograms computed concurrently
-- **THEN** the resulting embeddings and their ordering are identical to serial execution
+- **THEN** the resulting spectrograms and their ordering are identical to serial execution
 
 ### Requirement: Stored embeddings independent of concurrency
-Stored embeddings MUST be a function of the track alone, never of the worker count, the scheduling order, or which worker processed the track. For any given track, the chunk embeddings, chunk offsets, chunk indices, track-level mean embedding and homogeneity score produced under any worker count MUST be bit-identical to those produced by a serial run. Because no chunk's contents change, this requirement MUST NOT cause `ANALYZER_VERSION` to be incremented.
+Stored embeddings MUST be a function of the track alone, never of the worker count, the scheduling order, or which worker processed the track. For any given track, chunk offsets and chunk indices MUST be identical under any worker count. Because hardware acceleration prevents bit-identical output, embeddings of the same track under any configuration MUST have a cosine similarity of at least 0.9999.
 
 #### Scenario: Identical embeddings across worker counts
 - **WHEN** the same library is ingested with one worker and again with four
-- **THEN** every stored chunk embedding, chunk offset, chunk index, track-level mean embedding and homogeneity score is bit-identical between the two runs
+- **THEN** every chunk offset and chunk index is identical between the two runs, and each pair of embeddings has a cosine similarity of at least 0.9999
 
 #### Scenario: Analyzer version unchanged
-- **WHEN** this change is released
-- **THEN** `ANALYZER_VERSION` is unchanged, embeddings computed by the previous release are not recomputed, and previously trained models remain valid
+- **WHEN** only the worker count changes
+- **THEN** the analyzer version stays the same, no embedding is recomputed and trained models remain valid
+
+#### Scenario: Acceleration unavailable
+- **WHEN** hardware acceleration cannot load the listening model
+- **THEN** ingest continues on the CPU, reports that it did so, and produces embeddings within the same tolerance
 
 #### Scenario: Chunk ordering preserved
 - **WHEN** a track is ingested concurrently with others
@@ -217,64 +221,31 @@ Any claim that a hardware configuration or thread setting is faster MUST be supp
 - **WHEN** a hardware acceleration path cannot be shown to be faster than the CPU path by measurement
 - **THEN** it MUST NOT be enabled by default, and the measured result MUST be recorded
 
-### Requirement: Tagging embedding generation
-For each track, ingest MUST compute a tagging embedding with a music-trained encoder (MuQ), in addition to the CLAP embedding. It MUST be computed from the same audio windows as the CLAP chunk embeddings, resampled to the encoder's input rate with a band-limiting filter whose quality parameters are fixed in the implementation. One 1024-dimensional vector MUST be stored per track: the mean of its window embeddings, scaled to unit length.
-
-#### Scenario: Both embeddings produced
-- **WHEN** a new track is successfully ingested
-- **THEN** its CLAP chunk embeddings, its CLAP track-level embedding and its tagging embedding are all stored
-
-#### Scenario: Same windows
-- **WHEN** a track yields 8 chunks for CLAP
-- **THEN** the tagging embedding is the mean over those same 8 windows
-
-#### Scenario: Interrupted ingest
-- **WHEN** ingest is interrupted while a track is in flight
-- **THEN** either everything computed for that track in this run is stored or none of it is
-
-### Requirement: Tagging embedding versioned independently
-Every tagging embedding MUST record the version of the encoder and front end that produced it. This version MUST be separate from the CLAP `analyzer_version`, so that changing one encoder does not cause the other's embeddings to be recomputed. A change to window placement affects both and MUST increment both.
-
-#### Scenario: Tagging encoder changes
-- **WHEN** the tagging encoder's version is incremented and ingest is run
-- **THEN** every tagging embedding is recomputed and no CLAP embedding is
-
-### Requirement: Tagging embedding used only for tagging
-The tagging embedding MUST be used only to train and apply the classifier. Semantic search, deduplication, track homogeneity, label separability and label candidate suggestions MUST continue to use CLAP embeddings, and their results MUST be unaffected by the presence or absence of tagging embeddings.
-
-#### Scenario: Other features unaffected
-- **WHEN** tagging embeddings are added to a library that already has CLAP embeddings
-- **THEN** search rankings, duplicate reports, homogeneity scores, separability values and candidate suggestions are identical to those produced before
-
-### Requirement: Missing tagging model reported before work begins
-When an operation needs the tagging model file and it is not present, the operation MUST fail before processing any track, with an error naming the expected location and how to produce the file. Operations that do not need it MUST work without it.
-
-#### Scenario: Ingest without the model file
-- **WHEN** ingest has tagging embeddings to compute and the model file is absent
-- **THEN** an error names the expected path and the script that creates it, and no track is processed
-
-#### Scenario: Search without the model file
-- **WHEN** a search is run and the model file is absent
-- **THEN** the search completes normally
-
-### Requirement: Tagging embedding reproducible
-A track's tagging embedding MUST NOT depend on the worker count, the scheduling order or which other tracks are processed. Where hardware acceleration prevents bit-identical output, embeddings of the same track under any configuration MUST have a cosine similarity of at least 0.9999. This tolerance MUST NOT apply to CLAP embeddings.
-
-#### Scenario: Worker count does not matter
-- **WHEN** the same library is ingested with one worker and again with four
-- **THEN** each track's two tagging embeddings have a cosine similarity of at least 0.9999
-
-#### Scenario: Acceleration unavailable
-- **WHEN** hardware acceleration cannot load the tagging model
-- **THEN** ingest continues on the CPU, reports that it did so, and produces embeddings within the same tolerance
-
 ### Requirement: Listen to every song again on request
 A client MUST be able to request that every song be listened to again. From then on the ingest pass MUST treat each song whose listening embeddings were made before the request as needing them, until they are made again. Its old embeddings MUST stay in use until then. The request MUST survive a stopped update and a restart.
 
 #### Scenario: Request then update
 - **WHEN** every song has embeddings, a re-listen is requested, and the update runs
-- **THEN** every song's embeddings from both listening models are made again
+- **THEN** every song's embeddings are made again
 
 #### Scenario: Stopped partway
 - **WHEN** the update is stopped after some songs are redone, and runs again later
 - **THEN** only the songs not yet redone are listened to
+
+### Requirement: Each vector has its own use
+The matching embedding MUST be used for search, sound tags, similar songs, homogeneity, label separability and suggestions. The tagging embedding MUST be used only to train and apply the classifier, which also reads the matching embedding.
+
+#### Scenario: Similar songs
+- **WHEN** songs are ranked by how alike they sound
+- **THEN** only their matching embeddings are compared
+
+### Requirement: Missing listening model reported before work begins
+When an operation needs the listening model and its files are neither present nor downloadable, it MUST fail before processing any track, with an error saying that the model could not be downloaded. Operations that do not need the model MUST work without it.
+
+#### Scenario: Update without the model
+- **WHEN** an update has songs to listen to, the model files are absent and there is no network
+- **THEN** an error says the listening model could not be downloaded, and no song is listened to
+
+#### Scenario: Name search without the model
+- **WHEN** the model files are absent and the user searches for a title
+- **THEN** its name matches are listed

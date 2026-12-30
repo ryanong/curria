@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Give the user tags that describe a plain sound, found by CLAP likeness to a vetted term with a threshold set by curria, so that they apply instantly and need no teaching.
+Give the user tags that describe a plain sound, found by likeness to a vetted term with a threshold set by curria, so that they apply instantly and need no teaching.
 
 ## Requirements
 
@@ -13,8 +13,8 @@ Sound tags MUST come only from a vocabulary of terms shipped with the app, each 
 - **WHEN** the user tries to save a sound tag for text that is not a vocabulary term
 - **THEN** no sound tag is created
 
-### Requirement: Membership by CLAP likeness
-A song MUST have a sound tag exactly when its CLAP likeness to the term is at or above the term's threshold, unless the user switched that sound tag on or off for that song. Membership MUST apply as soon as the sound tag is saved, and to a new song as soon as its embedding exists.
+### Requirement: Membership by likeness
+A song MUST have a sound tag exactly when its likeness to the term is at or above the term's threshold, unless the user switched that sound tag on or off for that song. Membership MUST apply as soon as the sound tag is saved, and to a new song as soon as its embedding exists.
 
 #### Scenario: Saved
 - **WHEN** the user saves "tribal drums" and 214 songs are at or above its threshold

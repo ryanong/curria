@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Define how a natural-language query is matched against stored CLAP embeddings:
+Define how a natural-language query is matched against stored song embeddings:
 the two ranking modes (track-level mean and per-section), the filters and result
 presentation offered, and the in-memory latency budget the 10k-track scale must
 meet.
@@ -10,7 +10,7 @@ meet.
 ## Requirements
 
 ### Requirement: Natural language query search
-Search MUST accept a free-text natural language query, encode it using the CLAP text encoder, and return ranked results by cosine similarity against stored audio embeddings. Ranking MUST default to cosine similarity against the track-level mean embedding. An option to match sections MUST rank instead by the maximum cosine similarity across a track's individual chunk embeddings.
+Search MUST accept a free-text natural language query, encode it using the listening model's text encoder, and return ranked results by cosine similarity against stored matching embeddings. Ranking MUST default to cosine similarity against the track-level mean embedding. An option to match sections MUST rank instead by the maximum cosine similarity across a track's individual chunk embeddings.
 
 #### Scenario: Semantic search query
 - **WHEN** "flowing ethereal piano with no vocals" is searched for
@@ -241,3 +241,14 @@ When the whole of the wanted words equals the name of a personal tag or a saved 
 #### Scenario: A tag's name within a description
 - **WHEN** the user searches "still water at night"
 - **THEN** songs are ranked by similarity alone
+
+### Requirement: Words the model cannot read
+When the listening model cannot read any of a query's wanted words, search MUST give no sound results and say so, rather than rank songs by a meaningless likeness. Name matches MUST still be listed.
+
+#### Scenario: Another script
+- **WHEN** the model's text half reads only Latin script and the user searches for a title written in Japanese
+- **THEN** songs with that title are name matches, and the app says the words cannot be searched by sound
+
+#### Scenario: Accented words
+- **WHEN** the user searches "días de sueño"
+- **THEN** songs are ranked by sound as they are for any other query

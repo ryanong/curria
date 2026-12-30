@@ -10,7 +10,7 @@ metadata confined to validation data.
 ## Requirements
 
 ### Requirement: Multi-label linear classifier training
-The system MUST train a linear classifier head (feature_dim → num_labels, sigmoid activation) using binary cross-entropy loss over the stored track-level CLAP embeddings and tagging embeddings of labeled tracks, concatenated with standardized computed audio features. Both embeddings MUST enter the feature vector at unit length, without fitted standardization. The classifier feature vector MUST consist solely of audio-derived values. Tag-derived metadata — including but not limited to BPM, musical key, genre, year and loudness read from file tags — MUST NOT be included in the classifier feature vector under any option or configuration.
+The system MUST train a linear classifier head (feature_dim → num_labels, sigmoid activation) using binary cross-entropy loss over the stored track-level matching embeddings and tagging embeddings of labeled tracks, concatenated with standardized computed audio features. Both embeddings MUST enter the feature vector at unit length, without fitted standardization. The classifier feature vector MUST consist solely of audio-derived values. Tag-derived metadata — including but not limited to BPM, musical key, genre, year and loudness read from file tags — MUST NOT be included in the classifier feature vector under any option or configuration.
 
 A feature MAY be included in the classifier feature vector only if it is available for every track by construction. Computed audio features satisfy this condition because audio is present for every track. Tag-derived fields do not, because their availability is determined by file provenance.
 
@@ -20,7 +20,7 @@ No constant sentinel value may stand in for an absent or undefined computed feat
 
 #### Scenario: Successful training
 - **WHEN** training is run with labeled tracks that all have stored embeddings and feature records
-- **THEN** a linear classifier is trained over feature vectors combining the 512-dimensional CLAP embedding and the 1024-dimensional tagging embedding with standardized computed audio features, and saved to the database with per-label training accuracy reported
+- **THEN** a linear classifier is trained over feature vectors combining the 512-dimensional matching embedding and the 1024-dimensional tagging embedding with standardized computed audio features, and saved to the database with per-label training accuracy reported
 
 #### Scenario: Tag metadata excluded from features
 - **WHEN** the feature vector is constructed for a track that has BPM, key and genre tags present
@@ -51,7 +51,7 @@ No constant sentinel value may stand in for an absent or undefined computed feat
 - **THEN** every tempo band reads as no evidence, and no band is filled from a cohort statistic or from a tag value
 
 #### Scenario: Missing embeddings warning
-- **WHEN** some labeled tracks lack a CLAP embedding or a tagging embedding
+- **WHEN** some labeled tracks lack embeddings
 - **THEN** an error says how many tracks have not been listened to; training is aborted
 
 #### Scenario: Missing feature records warning
@@ -59,7 +59,7 @@ No constant sentinel value may stand in for an absent or undefined computed feat
 - **THEN** the user is warned and directed to run the analysis pass; training is aborted
 
 #### Scenario: Stale embeddings rejected
-- **WHEN** some labeled tracks have CLAP embeddings, tagging embeddings or feature records at an older version
+- **WHEN** some labeled tracks have embeddings or feature records at an older version
 - **THEN** the user is warned and directed to bring them current; training is aborted
 
 ### Requirement: Stratified accuracy reporting
@@ -104,7 +104,7 @@ The system MUST report, for every label, whether it has enough examples to be us
 - **THEN** no warning is printed for that label
 
 ### Requirement: Zero-shot baseline
-Before training, the system MUST optionally compute zero-shot accuracy using CLAP's text encoder with the label names as prompts, providing a baseline to compare trained classifier performance against.
+Before training, the system MUST optionally compute zero-shot accuracy using the listening model's text encoder with the label names as prompts, providing a baseline to compare trained classifier performance against.
 
 #### Scenario: Zero-shot baseline report
 - **WHEN** training is run with the zero-shot baseline
@@ -144,7 +144,7 @@ Any change to the training objective intended to help under-represented labels M
 - **THEN** it is not adopted, and the measurement is reported
 
 ### Requirement: Feature layout recorded with the model
-The trained model MUST record the feature layout it was trained under, including the version of the tagging embedding. Classification MUST refuse to apply a model whose recorded layout does not match the layout the current build produces, or that records no layout. The check MUST run before the model's weights are read.
+The trained model MUST record the feature layout it was trained under, including the version of the embeddings. Classification MUST refuse to apply a model whose recorded layout does not match the layout the current build produces, or that records no layout. The check MUST run before the model's weights are read.
 
 #### Scenario: Layout recorded at training time
 - **WHEN** a model is trained
