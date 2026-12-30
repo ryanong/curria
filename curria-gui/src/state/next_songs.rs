@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 use curria::ListedTrack;
 use curria::catalog::TrackId;
-use curria::sets::{Direction, KeyFit, NextMode, RankedSong, Set};
+use curria::sets::{IntensityStep, KeyFit, NextMode, RankedSong, Set};
 
 /// What a ranking was asked for: the song to go before or after and, between
 /// two songs, the one after it.
@@ -39,7 +39,7 @@ impl Ranking {
 /// must go between the two, and how the library ranked them.
 pub struct Comparison<'a> {
     pub from: &'a ListedTrack,
-    pub direction: Option<Direction>,
+    pub step: Option<IntensityStep>,
     pub to: Option<&'a ListedTrack>,
     pub ranking: Option<&'a Ranking>,
 }
@@ -86,17 +86,17 @@ impl Comparison<'_> {
         if self.ranking.is_some() && self.fit(song).is_none() {
             return false;
         }
-        let Some(direction) = self.direction else {
+        let Some(step) = self.step else {
             return true;
         };
         match (overall(self.from), overall(song)) {
-            (Some(from), Some(next)) => direction.fits(from, next),
+            (Some(from), Some(next)) => step.fits(from, next),
             _ => false,
         }
     }
 
     /// Best fit first; until the library has ranked them, best key and then
-    /// closest in intensity.
+    /// closest to the intensity asked for.
     fn rank(&self, a: &ListedTrack, b: &ListedTrack) -> Ordering {
         if self.ranking.is_some() {
             return self.fit(b).cmp(&self.fit(a));
@@ -108,7 +108,10 @@ impl Comparison<'_> {
 
     fn distance(&self, song: &ListedTrack) -> f32 {
         match (overall(self.from), overall(song)) {
-            (Some(from), Some(next)) => (next - from).abs(),
+            (Some(from), Some(next)) => {
+                let wanted = self.step.map_or(from, |step| step.target(from));
+                (next - wanted).abs()
+            }
             _ => f32::INFINITY,
         }
     }
@@ -179,7 +182,7 @@ mod tests {
         );
         let comparison = Comparison {
             from: &from,
-            direction: None,
+            step: None,
             to: None,
             ranking: Some(&ranking),
         };
@@ -190,9 +193,9 @@ mod tests {
     }
 
     #[test]
-    fn a_direction_narrows_the_ranked_songs_keeping_their_order() {
+    fn a_step_narrows_the_ranked_songs_keeping_their_order() {
         let from = song(1, 50.0, "8A");
-        let library = vec![song(2, 30.0, ""), song(3, 70.0, ""), song(4, 20.0, "")];
+        let library = vec![song(2, 30.0, ""), song(3, 70.0, ""), song(4, 25.0, "")];
         let key = RankingKey {
             selected: TrackId(1),
             mode: NextMode::After,
@@ -217,7 +220,7 @@ mod tests {
         );
         let comparison = Comparison {
             from: &from,
-            direction: Some(Direction::Calmer),
+            step: IntensityStep::new(-5),
             to: None,
             ranking: Some(&ranking),
         };
@@ -233,14 +236,14 @@ mod tests {
         let library = vec![
             from.clone(),
             song(2, 30.0, "3B"),
-            song(3, 40.0, "8A"),
-            song(4, 20.0, "9A"),
+            song(3, 34.0, "8A"),
+            song(4, 26.0, "9A"),
             song(5, 60.0, "8A"),
             song(6, 35.0, "8A"),
         ];
         let comparison = Comparison {
             from: &from,
-            direction: Some(Direction::Calmer),
+            step: IntensityStep::new(-5),
             to: None,
             ranking: None,
         };
@@ -256,7 +259,7 @@ mod tests {
         let hits = vec![song(2, 54.0, ""), song(3, 80.0, "8A"), song(4, 47.0, "8A")];
         let comparison = Comparison {
             from: &from,
-            direction: Some(Direction::Similar),
+            step: IntensityStep::new(0),
             to: None,
             ranking: None,
         };
@@ -267,10 +270,10 @@ mod tests {
     #[test]
     fn more_intense_within_a_search_keeps_only_more_intense_hits() {
         let from = song(1, 50.0, "8A");
-        let hits = vec![song(2, 54.0, ""), song(3, 80.0, "8A")];
+        let hits = vec![song(2, 54.0, ""), song(3, 70.0, "8A")];
         let comparison = Comparison {
             from: &from,
-            direction: Some(Direction::MoreIntense),
+            step: IntensityStep::new(5),
             to: None,
             ranking: None,
         };
@@ -281,10 +284,10 @@ mod tests {
     #[test]
     fn more_intense_without_a_search_lists_only_more_intense_songs() {
         let from = song(1, 50.0, "8A");
-        let library = vec![song(2, 54.0, ""), song(3, 80.0, ""), song(4, 70.0, "")];
+        let library = vec![song(2, 54.0, ""), song(3, 75.0, ""), song(4, 70.0, "")];
         let comparison = Comparison {
             from: &from,
-            direction: Some(Direction::MoreIntense),
+            step: IntensityStep::new(5),
             to: None,
             ranking: None,
         };
@@ -296,12 +299,29 @@ mod tests {
     }
 
     #[test]
+    fn unranked_songs_closest_to_the_step_come_first() {
+        let from = song(1, 50.0, "");
+        let library = vec![song(2, 65.0, ""), song(3, 72.0, "")];
+        let comparison = Comparison {
+            from: &from,
+            step: IntensityStep::new(5),
+            to: None,
+            ranking: None,
+        };
+
+        assert_eq!(
+            ids(&comparison.across_library(&library, &set_with(&[1]))),
+            [3, 2]
+        );
+    }
+
+    #[test]
     fn similar_without_a_search_puts_closest_first_when_keys_say_nothing() {
         let from = song(1, 50.0, "");
         let library = vec![song(2, 55.0, ""), song(3, 49.0, ""), song(4, 70.0, "")];
         let comparison = Comparison {
             from: &from,
-            direction: Some(Direction::Similar),
+            step: IntensityStep::new(0),
             to: None,
             ranking: None,
         };
@@ -318,7 +338,7 @@ mod tests {
         let unmeasured = listed(2, &[]);
         let comparison = Comparison {
             from: &from,
-            direction: Some(Direction::Similar),
+            step: IntensityStep::new(0),
             to: None,
             ranking: None,
         };

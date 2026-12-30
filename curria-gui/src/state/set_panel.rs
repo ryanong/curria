@@ -4,7 +4,7 @@
 use anyhow::Result;
 use curria::catalog::TrackId;
 use curria::sets::{
-    Direction, EditedSet, KeyFit, Place, RankedSong, Set, SetEntry, SetFolder, SetId,
+    EditedSet, IntensityStep, KeyFit, Place, RankedSong, Set, SetEntry, SetFolder, SetId,
 };
 
 use super::next_songs::{Comparison, Ranking, RankingKey};
@@ -37,8 +37,9 @@ pub struct SetPanel {
     /// Every set, to choose one from.
     entries: Vec<SetEntry>,
     menu_open: bool,
-    /// Which way from the selected song the library is narrowed, if any.
-    direction: Option<Direction>,
+    /// How far from the selected song's intensity the library is narrowed to,
+    /// if at all.
+    intensity_step: Option<IntensityStep>,
     /// What the user chose to list beside the set.
     what_next: WhatNext,
     /// The library has the window to itself.
@@ -82,8 +83,8 @@ impl SetPanel {
         self.menu_open
     }
 
-    pub fn direction(&self) -> Option<Direction> {
-        self.direction
+    pub fn intensity_step(&self) -> Option<IntensityStep> {
+        self.intensity_step
     }
 
     pub(super) fn what_next(&self) -> WhatNext {
@@ -223,7 +224,7 @@ impl SetPanel {
         self.edited = Some(EditedSet::new(set));
         self.selected = None;
         self.sorted = None;
-        self.direction = None;
+        self.intensity_step = None;
         self.what_next = self.what_next.in_another_set();
         self.landing = None;
         self.menu_open = false;
@@ -510,15 +511,15 @@ impl LibraryState {
         self.saved_or_told(saved);
     }
 
-    /// Narrow the library to songs going `direction` from the selected song,
+    /// Narrow the library to songs about `step` from the selected song,
     /// or show every song again with `None`.
-    pub fn choose_direction(&mut self, direction: Option<Direction>) {
-        self.set.direction = direction;
+    pub fn choose_intensity_step(&mut self, step: Option<IntensityStep>) {
+        self.set.intensity_step = step;
         self.rebuild_shown();
     }
 
     /// The selected song compared with the library, once the library has
-    /// ranked the songs for it or a direction is chosen.
+    /// ranked the songs for it or an intensity step is chosen.
     pub(super) fn comparison(&self) -> Option<Comparison<'_>> {
         let from = self.compared_song()?;
         let key = self.wanted_ranking()?;
@@ -527,13 +528,13 @@ impl LibraryState {
             .ranking
             .as_ref()
             .filter(|ranking| ranking.key == key);
-        if ranking.is_none() && self.set.direction.is_none() {
+        if ranking.is_none() && self.set.intensity_step.is_none() {
             return None;
         }
         let to = key.next.and_then(|next| self.tracks.find(next));
         Some(Comparison {
             from,
-            direction: self.set.direction,
+            step: self.set.intensity_step,
             to,
             ranking,
         })

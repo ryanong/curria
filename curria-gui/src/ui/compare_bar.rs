@@ -2,7 +2,7 @@
 //! before or after its selected song, songs to go between it and the next, and
 //! the whole library; the song itself; and a menu to narrow by intensity.
 
-use curria::sets::Direction;
+use curria::sets::IntensityStep;
 use gpui_kit::base::h_flex;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
@@ -16,6 +16,11 @@ use crate::state::{LibraryState, WhatNext};
 use crate::ui::controls::filled_button;
 
 const HEIGHT: f32 = 32.0;
+
+/// Left between the intensity menu and the window's edges, at the top and the
+/// bottom together. Every step then shows at once, even in the smallest window:
+/// a menu that scrolls opens on its ticked line, with Any out of sight.
+const AROUND_MENU: f32 = 16.0;
 
 pub struct CompareBar {
     state: Entity<LibraryState>,
@@ -39,17 +44,17 @@ impl CompareBar {
             })
     }
 
-    fn direction_menu(&self, cx: &App) -> impl IntoElement + use<> {
-        let direction = self.state.read(cx).set_panel().direction();
+    fn intensity_menu(&self, cx: &App) -> impl IntoElement + use<> {
+        let step = self.state.read(cx).set_panel().intensity_step();
         let state = self.state.clone();
-        menu_button("direction", short_direction_name(direction), cx)
-            .accessibility_label(format!("Intensity: {}", direction_name(direction)))
-            .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, cx| {
+        menu_button("intensity", short_step_name(step), cx)
+            .accessibility_label(format!("Intensity: {}", step_name(step)))
+            .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, window, cx| {
+                let tallest = window.viewport_size().height - px(AROUND_MENU);
+                let menu = menu.scrollable(true).max_h(tallest);
                 std::iter::once(None)
-                    .chain(Direction::ALL.into_iter().map(Some))
-                    .fold(menu, |menu, direction| {
-                        menu.item(direction_item(direction, &state, cx))
-                    })
+                    .chain(IntensityStep::all().map(Some))
+                    .fold(menu, |menu, step| menu.item(step_item(step, &state, cx)))
             })
     }
 }
@@ -68,36 +73,33 @@ fn what_next_item(choice: WhatNext, state: &Entity<LibraryState>, cx: &App) -> P
         })
 }
 
-fn direction_item(
-    direction: Option<Direction>,
-    state: &Entity<LibraryState>,
-    cx: &App,
-) -> PopupMenuItem {
-    let chosen = state.read(cx).set_panel().direction() == direction;
+fn step_item(step: Option<IntensityStep>, state: &Entity<LibraryState>, cx: &App) -> PopupMenuItem {
+    let chosen = state.read(cx).set_panel().intensity_step() == step;
     let state = state.clone();
-    PopupMenuItem::new(direction_name(direction))
+    PopupMenuItem::new(step_name(step))
         .checked(chosen)
         .on_click(move |_, _, cx| {
             state.update(cx, |state, cx| {
-                state.choose_direction(direction);
+                state.choose_intensity_step(step);
                 cx.notify();
             })
         })
 }
 
-fn direction_name(direction: Option<Direction>) -> &'static str {
-    direction.map_or("Any", Direction::name)
-}
-
-/// Short enough to leave the song's name some room in the smallest window.
-fn short_direction_name(direction: Option<Direction>) -> &'static str {
-    match direction {
-        Some(Direction::MoreIntense) => "Intense",
-        other => direction_name(other),
+/// `+5 · More intense`, or only the number for a step without a meaning.
+fn step_name(step: Option<IntensityStep>) -> String {
+    match step.and_then(IntensityStep::meaning) {
+        Some(meaning) => format!("{} · {meaning}", short_step_name(step)),
+        None => short_step_name(step),
     }
 }
 
-fn menu_button(id: &'static str, words: &'static str, cx: &App) -> Button {
+/// Short enough to leave the song's name some room in the smallest window.
+fn short_step_name(step: Option<IntensityStep>) -> String {
+    step.map_or("Any".into(), IntensityStep::number)
+}
+
+fn menu_button(id: &'static str, words: impl Into<SharedString>, cx: &App) -> Button {
     filled_button(id, words, RAISED, TEXT, cx)
         .dropdown_caret(true)
         .flex_none()
@@ -142,6 +144,6 @@ impl Render for CompareBar {
                     .text_color(rgb(TEXT_SOFT))
                     .child(fitting_to(state)),
             )
-            .children(narrows.then(|| self.direction_menu(cx)))
+            .children(narrows.then(|| self.intensity_menu(cx)))
     }
 }

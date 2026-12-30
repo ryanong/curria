@@ -4,7 +4,7 @@
 
 mod support;
 
-use curria::sets::Direction;
+use curria::sets::IntensityStep;
 use curria_gui::state::{Area, WhatNext};
 use support::window::Ui;
 use support::{library_of, open};
@@ -43,16 +43,41 @@ fn the_last_choice_is_the_whole_library() {
     assert_eq!(ui.read(|state| state.what_next()), WhatNext::WholeLibrary);
 }
 
-fn the_other_menu_narrows_by_intensity() {
-    let mut ui = beside_friday("menu-similar");
+fn the_intensity_menu_starts_with_the_most_intense_step() {
+    let mut ui = beside_friday("menu-most-intense");
 
-    ui.click("direction");
+    ui.click("intensity");
     ui.press("down");
     ui.press("down");
     ui.press("enter");
 
-    let direction = ui.read(|state| state.set_panel().direction());
-    assert_eq!(direction, Some(Direction::Similar));
+    let step = ui.read(|state| state.set_panel().intensity_step());
+    assert_eq!(step, Some(IntensityStep::HIGHEST));
+    assert_eq!(
+        ui.label("intensity").as_deref(),
+        Some("Intensity: +10 · Much more intense")
+    );
+}
+
+fn the_intensity_menu_ends_with_the_calmest_step() {
+    let mut ui = beside_friday("menu-calmest");
+
+    ui.click("intensity");
+    ui.press("up");
+    ui.press("enter");
+
+    let step = ui.read(|state| state.set_panel().intensity_step());
+    assert_eq!(step, Some(IntensityStep::LOWEST));
+}
+
+fn any_stops_narrowing_by_intensity() {
+    let mut ui = beside_friday("menu-any");
+    ui.act(|state| state.choose_intensity_step(IntensityStep::new(5)));
+
+    ui.click("intensity");
+    ui.click_labelled("Any");
+
+    assert_eq!(ui.read(|state| state.set_panel().intensity_step()), None);
 }
 
 fn the_whole_library_is_not_narrowed_by_intensity() {
@@ -60,7 +85,7 @@ fn the_whole_library_is_not_narrowed_by_intensity() {
 
     ui.act(|state| state.choose_what_next(WhatNext::WholeLibrary));
 
-    assert!(ui.bounds("direction").is_none());
+    assert!(ui.bounds("intensity").is_none());
 }
 
 fn name_and_feel_are_offered_only_while_searching() {
@@ -86,7 +111,9 @@ fn main() {
     run![
         the_first_choice_is_before_this_song,
         the_last_choice_is_the_whole_library,
-        the_other_menu_narrows_by_intensity,
+        the_intensity_menu_starts_with_the_most_intense_step,
+        the_intensity_menu_ends_with_the_calmest_step,
+        any_stops_narrowing_by_intensity,
         the_whole_library_is_not_narrowed_by_intensity,
         name_and_feel_are_offered_only_while_searching,
     ];
