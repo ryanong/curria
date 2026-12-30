@@ -14,6 +14,9 @@ mod bpm_offers;
 mod clock;
 mod counts;
 mod creating_tag;
+mod filtering;
+#[cfg(test)]
+mod filtering_tests;
 mod hiding_songs;
 mod ignored_genres;
 mod import_review;
@@ -56,6 +59,7 @@ mod settings_tests;
 mod shortcuts;
 mod shown_songs;
 mod sidebar;
+mod song_filters;
 mod song_panel;
 mod song_tempo;
 mod sounds;
@@ -118,6 +122,10 @@ pub use selection::SoundSwitch;
 pub use set_panel::{Landing, SetPanel};
 pub use set_view::{Moment, SectionView, SetSong, SetView, SongName, TagRun};
 pub use settings::{Confirming, OutputChoice, Redo, Settings, SettingsFacts};
+pub use song_filters::{
+    BpmChoice, BpmFilter, BpmRange, FilterKind, FittedTo, KeyFilter, LengthFilter, SongFilters,
+    TagFilter, TagMatch, close_words,
+};
 pub use song_panel::{Likeness, SongPanel, percent, personal_suggestions, sound_suggestions};
 pub use sounds::{SAVED_GROUP, Sounds, TermGroup};
 pub use sources::{HomeFolders, Sources, tilde};
@@ -129,7 +137,7 @@ pub use tag_standing::{NextStep, SongCount, TagStanding, TagStatus};
 pub use tag_tabs::TagTab;
 pub use tap_tempo::TapTempo;
 pub use teaching_playlists::{NewTeacher, Teacher, TeacherChange};
-pub use track_list::{SongFilter, TrackList};
+pub use track_list::TrackList;
 pub use track_row::{RowTag, SHAPE_PARTS, Suggestion, TrackRow};
 pub use update_steps::{StepRow, StepState};
 pub use what_next::WhatNext;
@@ -282,6 +290,16 @@ impl LibraryState {
 
     /// Fetch the list again; an older list still in flight is dropped.
     pub fn refresh_tracks(&mut self) {
+        self.list_songs_again();
+        let request = self.take_request_id();
+        self.queries.send(QueryCommand::ListTags { request });
+        let request = self.take_request_id();
+        self.new_songs.awaiting(request);
+        self.queries.send(QueryCommand::ListUnrated { request });
+    }
+
+    /// Fetch the songs alone, as when only what they carry has changed.
+    fn list_songs_again(&mut self) {
         let request = self.take_request_id();
         self.tracks.awaiting(request);
         self.queries.send(QueryCommand::ListTracks {
@@ -289,11 +307,6 @@ impl LibraryState {
             label: None,
             order: TrackOrder::Id,
         });
-        let request = self.take_request_id();
-        self.queries.send(QueryCommand::ListTags { request });
-        let request = self.take_request_id();
-        self.new_songs.awaiting(request);
-        self.queries.send(QueryCommand::ListUnrated { request });
     }
 
     pub fn refresh_playlists(&mut self) {
@@ -309,7 +322,7 @@ impl LibraryState {
         self.refresh_readiness();
         self.open_latest_set();
         self.refresh_sources();
-        self.filter_sounds(String::new());
+        self.read_sound_terms();
     }
 
     /// The user is working, so a check that waited for them to leave stops.

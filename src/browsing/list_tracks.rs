@@ -12,6 +12,7 @@ use crate::features::repository::FeatureRepository;
 use crate::infra::db::Db;
 use crate::modeling::scores::{LabelScore, ScoreRepository};
 use crate::song_tempo::{ShownBpm, TempoRepository};
+use crate::sound_tags::repository::SoundTagRepository;
 
 /// The order tracks are listed in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,6 +31,8 @@ pub struct ListedTrack {
     pub track: Track,
     pub labels: Vec<Label>,
     pub scores: HashMap<String, LabelScore>,
+    /// The saved sound tags it has, by name.
+    pub sound_tags: Vec<String>,
     /// How intense the track is from start to end; `None` until measured.
     pub intensity: Option<IntensityCurve>,
     /// Its measured key, where the analysis is confident of it.
@@ -92,6 +95,7 @@ impl<'a> ListTracks<'a> {
         let mut keys = FeatureRepository::new(self.db.conn()).sure_keys()?;
         let tempos = TempoRepository::new(self.db.conn()).shown()?;
         let mut hidden = CatalogRepository::new(self.db.conn()).hidden()?;
+        let mut sound_tags = SoundTagRepository::new(self.db.conn()).terms_by_song()?;
 
         tracks
             .into_iter()
@@ -104,10 +108,12 @@ impl<'a> ListTracks<'a> {
                     .map(|measured| measured.at_tempo(tempo.bpm()));
                 let key = keys.remove(&track.id());
                 let hidden_at = hidden.remove(&track.id());
+                let sound_tags = sound_tags.remove(&track.id()).unwrap_or_default();
                 Ok(ListedTrack {
                     track,
                     labels,
                     scores,
+                    sound_tags,
                     intensity,
                     key,
                     tempo,

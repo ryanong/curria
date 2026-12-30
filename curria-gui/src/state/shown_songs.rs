@@ -7,7 +7,7 @@ use std::sync::Arc;
 use curria::ListedTrack;
 use curria::catalog::TrackId;
 
-use super::{Area, LibraryState, NameRow, Scope, Search, SongFilter, TrackList, names};
+use super::{Area, LibraryState, NameRow, Scope, Search, names};
 use crate::workers::{QueryCommand, SearchReach};
 
 impl LibraryState {
@@ -16,7 +16,7 @@ impl LibraryState {
     }
 
     /// The tracks the list shows: search hits while a search is active,
-    /// otherwise the library, in both cases within the tag filter.
+    /// otherwise the library, in both cases within the filters.
     pub fn shown_tracks(&self) -> Arc<Vec<ListedTrack>> {
         self.shown.clone()
     }
@@ -24,16 +24,6 @@ impl LibraryState {
     /// The search's name matches, best first, within the filters.
     pub fn name_rows(&self) -> &[NameRow] {
         &self.name_rows
-    }
-
-    pub fn filter_by_label(&mut self, label: Option<String>) {
-        self.tracks.filter_by_label(label);
-        self.rebuild_shown();
-    }
-
-    pub fn filter_songs(&mut self, filter: SongFilter) {
-        self.tracks.filter_songs(filter);
-        self.rebuild_shown();
     }
 
     /// Show names, sounds or both; nothing is searched again.
@@ -78,7 +68,7 @@ impl LibraryState {
         self.search_typed_by_sound();
     }
 
-    /// Search within the label filter in force; an empty query clears the search.
+    /// Search by sound; an empty query clears the search.
     pub fn search_for(&mut self, query: String) {
         let query = query.trim().to_string();
         if query.is_empty() {
@@ -86,15 +76,15 @@ impl LibraryState {
             return;
         }
         let request = self.take_request_id();
-        let label = self.tracks.label_filter_in_force().map(str::to_string);
+        let reach = self.search_reach();
         self.search.awaiting(request, query.clone());
+        self.search.reaching(reach);
         self.match_names();
         self.rebuild_shown();
         self.queries.send(QueryCommand::Search {
             request,
             query,
-            label,
-            reach: self.search_reach(),
+            reach,
         });
     }
 
@@ -142,27 +132,20 @@ impl LibraryState {
         );
     }
 
-    /// The Filters button is only in the Library, so its filters are too.
-    fn pause_filters_beside_a_set(&mut self) {
-        let beside_a_set = matches!(self.navigation.current(), Area::Set(_));
-        if self.tracks.pause_filters(beside_a_set) {
-            self.search_again_if_filtered();
-        }
-    }
-
-    /// Few of an artist's songs would be among the closest in the library.
+    /// Few of an artist's songs, or of those that pass the filters, would be
+    /// among the closest in the library.
     fn search_reach(&self) -> SearchReach {
-        if self.tracks.is_narrowed() {
+        let is_narrowed = !self.is_beside_a_set() && self.tracks.is_narrowed();
+        if is_narrowed || self.has_filters_on() {
             SearchReach::EverySong
         } else {
             SearchReach::Closest
         }
     }
 
-    /// The library returns only the closest songs, so hits found with the tag
-    /// filter or a narrowing cannot stand for those found without it.
-    fn search_again_if_filtered(&mut self) {
-        if self.tracks.label_filter().is_some() || self.tracks.narrowing().is_some() {
+    /// Hits found for one reach cannot stand for those of the other.
+    fn search_as_far_as_needed(&mut self) {
+        if self.search.reach() != self.search_reach() {
             self.search_again();
         }
     }
@@ -174,29 +157,42 @@ impl LibraryState {
     }
 
     pub(super) fn rebuild_shown(&mut self) {
-        self.pause_filters_beside_a_set();
+        self.search_as_far_as_needed();
         self.tracks.songs_in_sets(self.songs_in_sets());
         self.rebuild_name_rows();
         self.ask_for_ranking();
-        self.shown = match self.comparison() {
-            Some(comparison) => Arc::new(match self.search.hits() {
-                Some(hits) => comparison.within_search(&self.tracks.within_filter(hits)),
-                None => {
-                    let set = self.set.set().expect("comparing needs a set");
-                    comparison.across_library(self.tracks.shown(), set)
-                }
-            }),
-            None => shown_tracks_of(&self.tracks, &self.search),
+        self.shown = if self.is_beside_a_set() {
+            self.sorted_beside_set(self.songs_beside_set())
+        } else {
+            self.songs_in_library()
         };
     }
-}
 
-/// Search hits while a search is active, otherwise the library, within the
-/// tag filter either way.
-fn shown_tracks_of(tracks: &TrackList, search: &Search) -> Arc<Vec<ListedTrack>> {
-    match search.hits() {
-        Some(hits) => tracks.within_filter(hits),
-        None if search.is_active() => Arc::default(),
-        None => tracks.shown().clone(),
+    /// Search hits while a search is active, otherwise the library, narrowed
+    /// either way.
+    fn songs_in_library(&self) -> Arc<Vec<ListedTrack>> {
+        match self.search.hits() {
+            Some(hits) => self.tracks.within_filter(hits),
+            None if self.search.is_active() => Arc::default(),
+            None => self.tracks.shown().clone(),
+        }
+    }
+
+    /// The same beside a set, leaving out what does not fit it.
+    fn songs_beside_set(&self) -> Arc<Vec<ListedTrack>> {
+        let Some(comparison) = self.comparison() else {
+            return match self.search.hits() {
+                Some(hits) => self.within_set_filters(hits),
+                None if self.search.is_active() => Arc::default(),
+                None => self.within_set_filters(self.tracks.all()),
+            };
+        };
+        Arc::new(match self.search.hits() {
+            Some(hits) => comparison.within_search(&self.within_set_filters(hits)),
+            None => {
+                let set = self.set.set().expect("comparing needs a set");
+                comparison.across_library(&self.within_set_filters(self.tracks.all()), set)
+            }
+        })
     }
 }

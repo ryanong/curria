@@ -30,6 +30,10 @@ impl Ui {
     }
 
     pub fn on(library: PathBuf) -> Self {
+        Self::sized(library, 1280., 860.)
+    }
+
+    pub fn sized(library: PathBuf, width: f32, height: f32) -> Self {
         let (state, events) = state_on(&library);
         let mut cx = HeadlessAppContext::with_platform(
             gpui_kit::platform::current_platform(true).text_system(),
@@ -44,7 +48,7 @@ impl Ui {
         let state = cx.update(|cx| cx.new(|_| state));
         let opening = cx.update(|cx| {
             let state = state.clone();
-            gpui_kit::open_window(window_options(), cx, move |window, cx| {
+            gpui_kit::open_window(window_options(width, height), cx, move |window, cx| {
                 cx.new(|cx| MainWindow::new(state, window, cx))
             })
         });
@@ -348,11 +352,11 @@ fn carried_to(position: Point<Pixels>) -> PlatformInput {
     })
 }
 
-fn window_options() -> WindowOptions {
+fn window_options(width: f32, height: f32) -> WindowOptions {
     WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds {
             origin: Default::default(),
-            size: size(px(1280.), px(860.)),
+            size: size(px(width), px(height)),
         })),
         focus: false,
         show: false,

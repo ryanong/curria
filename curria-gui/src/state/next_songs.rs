@@ -6,7 +6,9 @@ use std::collections::HashMap;
 
 use curria::ListedTrack;
 use curria::catalog::TrackId;
-use curria::sets::{IntensityLevel, KeyFit, NextMode, RankedSong, Set};
+use curria::sets::{KeyFit, NextMode, RankedSong, Set};
+
+use super::row_key::shown_key;
 
 /// What a ranking was asked for: the song to go before or after and, between
 /// two songs, the one after it.
@@ -39,7 +41,6 @@ impl Ranking {
 /// must go between the two, and how the library ranked them.
 pub struct Comparison<'a> {
     pub from: &'a ListedTrack,
-    pub level: Option<IntensityLevel>,
     pub to: Option<&'a ListedTrack>,
     pub ranking: Option<&'a Ranking>,
 }
@@ -66,7 +67,7 @@ impl Comparison<'_> {
 
     /// Between two songs, the worse of how it mixes with each.
     pub fn key_fit(&self, song: &ListedTrack) -> KeyFit {
-        let fit = |other: &ListedTrack| KeyFit::between(other.key, song.key);
+        let fit = |other: &ListedTrack| KeyFit::between(shown_key(other), shown_key(song));
         match self.to {
             Some(to) => fit(self.from).max(fit(to)),
             None => fit(self.from),
@@ -83,11 +84,7 @@ impl Comparison<'_> {
         if is_either(self.from) || self.to.is_some_and(is_either) {
             return false;
         }
-        if self.ranking.is_some() && self.fit(song).is_none() {
-            return false;
-        }
-        self.level
-            .is_none_or(|level| overall(song).map(IntensityLevel::of) == Some(level))
+        self.ranking.is_none() || self.fit(song).is_some()
     }
 
     /// Best fit first; until the library has ranked them, best key and then
@@ -174,7 +171,6 @@ mod tests {
         );
         let comparison = Comparison {
             from: &from,
-            level: None,
             to: None,
             ranking: Some(&ranking),
         };
@@ -185,57 +181,17 @@ mod tests {
     }
 
     #[test]
-    fn a_level_narrows_the_ranked_songs_keeping_their_order() {
-        let from = song(1, 50.0, "8A");
-        let library = vec![song(2, 30.0, ""), song(3, 70.0, ""), song(4, 25.0, "")];
-        let key = RankingKey {
-            selected: TrackId(1),
-            mode: NextMode::After,
-            next: None,
-        };
-        let ranking = Ranking::new(
-            key,
-            &[
-                RankedSong {
-                    id: TrackId(2),
-                    fit: 40,
-                },
-                RankedSong {
-                    id: TrackId(3),
-                    fit: 90,
-                },
-                RankedSong {
-                    id: TrackId(4),
-                    fit: 70,
-                },
-            ],
-        );
-        let comparison = Comparison {
-            from: &from,
-            level: IntensityLevel::new(3),
-            to: None,
-            ranking: Some(&ranking),
-        };
-
-        let listed = comparison.across_library(&library, &set_with(&[1]));
-
-        assert_eq!(ids(&listed), [4, 2]);
-    }
-
-    #[test]
-    fn a_level_without_a_search_lists_its_songs_outside_the_set_best_key_first() {
+    fn unranked_songs_outside_the_set_are_listed_best_key_first() {
         let from = song(1, 50.0, "8A");
         let library = vec![
             from.clone(),
             song(2, 30.0, "3B"),
             song(3, 31.0, "8A"),
             song(4, 26.0, "9A"),
-            song(5, 60.0, "8A"),
             song(6, 32.0, "8A"),
         ];
         let comparison = Comparison {
             from: &from,
-            level: IntensityLevel::new(3),
             to: None,
             ranking: None,
         };
@@ -246,78 +202,31 @@ mod tests {
     }
 
     #[test]
-    fn a_level_within_a_search_keeps_the_search_order() {
+    fn a_search_keeps_its_order() {
         let from = song(1, 50.0, "8A");
         let hits = vec![song(2, 54.0, ""), song(3, 80.0, "8A"), song(4, 48.0, "8A")];
         let comparison = Comparison {
             from: &from,
-            level: IntensityLevel::new(6),
             to: None,
             ranking: None,
         };
 
-        assert_eq!(ids(&comparison.within_search(&hits)), [2, 4]);
+        assert_eq!(ids(&comparison.within_search(&hits)), [2, 3, 4]);
     }
 
     #[test]
-    fn a_level_within_a_search_leaves_out_other_levels() {
-        let from = song(1, 50.0, "8A");
-        let hits = vec![song(2, 54.0, ""), song(3, 70.0, "8A")];
-        let comparison = Comparison {
-            from: &from,
-            level: IntensityLevel::new(9),
-            to: None,
-            ranking: None,
-        };
-
-        assert_eq!(ids(&comparison.within_search(&hits)), [3]);
-    }
-
-    #[test]
-    fn a_level_without_a_search_leaves_out_other_levels() {
-        let from = song(1, 50.0, "8A");
-        let library = vec![song(2, 54.0, ""), song(3, 75.0, ""), song(4, 70.0, "")];
-        let comparison = Comparison {
-            from: &from,
-            level: IntensityLevel::new(9),
-            to: None,
-            ranking: None,
-        };
-
-        assert_eq!(
-            ids(&comparison.across_library(&library, &set_with(&[1]))),
-            [4, 3]
-        );
-    }
-
-    #[test]
-    fn a_level_without_a_search_puts_closest_first_when_keys_say_nothing() {
+    fn unranked_songs_are_listed_closest_first_when_keys_say_nothing() {
         let from = song(1, 50.0, "");
         let library = vec![song(2, 54.0, ""), song(3, 49.0, ""), song(4, 70.0, "")];
         let comparison = Comparison {
             from: &from,
-            level: IntensityLevel::new(6),
             to: None,
             ranking: None,
         };
 
         assert_eq!(
             ids(&comparison.across_library(&library, &set_with(&[1]))),
-            [3, 2]
+            [3, 2, 4]
         );
-    }
-
-    #[test]
-    fn a_song_with_no_intensity_is_at_no_level() {
-        let from = song(1, 50.0, "8A");
-        let unmeasured = listed(2, &[]);
-        let comparison = Comparison {
-            from: &from,
-            level: IntensityLevel::new(6),
-            to: None,
-            ranking: None,
-        };
-
-        assert!(comparison.within_search(&[unmeasured]).is_empty());
     }
 }

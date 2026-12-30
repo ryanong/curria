@@ -67,7 +67,7 @@ fn a_chosen_level_stays_as_it_is_when_another_song_is_selected() {
             titled(4, "Peak", 80.0),
         ],
     );
-    state.choose_intensity_level(IntensityLevel::new(7));
+    state.change_filters(|filters| filters.intensity = IntensityLevel::new(7));
     assert_eq!(state.compared_level(), IntensityLevel::new(5));
 
     state.select_set_song(TrackId(2));
@@ -77,20 +77,9 @@ fn a_chosen_level_stays_as_it_is_when_another_song_is_selected() {
 }
 
 #[test]
-fn opening_another_set_goes_back_to_any_intensity() {
-    let mut state = state_with_set();
-    state.choose_intensity_level(IntensityLevel::new(7));
-
-    open_another_set(&mut state);
-
-    assert_eq!(state.set_panel().intensity_level(), None);
-}
-
-#[test]
 fn whole_library_lists_every_song_in_the_librarys_order() {
     let mut state = state_with_set();
     answer_ranking(&mut state, &[(4, 90), (3, 60)]);
-    state.choose_intensity_level(IntensityLevel::new(3));
 
     state.choose_what_next(WhatNext::WholeLibrary);
 

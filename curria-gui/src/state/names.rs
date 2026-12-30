@@ -89,9 +89,10 @@ pub struct BesideSet<'a> {
     pub fit: &'a dyn Fn(TrackId) -> Option<u8>,
 }
 
-/// Rows for `hits`, within the filters. No set is by an artist or on an album,
+/// Rows for `hits`, within the Library's filters. No set is by an artist or on an album,
 /// so a narrowed Library lists none. Beside a set, sets are left out too and
-/// songs carry how they fit, but nothing is left out for fitting badly.
+/// songs carry how they fit, but no song is left out: someone who types its
+/// name wants that song.
 pub fn name_rows(
     hits: &[NameHit],
     tracks: &TrackList,
@@ -109,7 +110,7 @@ pub fn name_rows(
             NameSubject::Song(id) => {
                 let listed = tracks
                     .find_unhidden(id)
-                    .filter(|listed| tracks.keeps(listed))?;
+                    .filter(|listed| beside.is_some() || tracks.keeps(listed))?;
                 Some(NameRow::Song(Box::new(named_song(listed, beside))))
             }
         })

@@ -5,33 +5,14 @@ use std::sync::Arc;
 use curria::ListedTrack;
 use curria::catalog::TrackId;
 
-use super::Narrowing;
 use super::tag_songs::has_tag;
+use super::{FittedTo, Narrowing, SongFilters};
 use crate::workers::RequestId;
 
-/// Which songs the Filters menu keeps, beside the tag filter.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum SongFilter {
-    #[default]
-    Every,
-    /// No personal tag the song belongs to, fully or partly, or is suggested for.
-    Untagged,
-    NotInASet,
-}
+/// The Library's songs stand for themselves, not for what they could follow.
+const NOTHING_TO_FIT: FittedTo = FittedTo::NOTHING;
 
-impl SongFilter {
-    pub const ALL: [SongFilter; 3] = [Self::Every, Self::Untagged, Self::NotInASet];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Every => "Every song",
-            Self::Untagged => "Untagged",
-            Self::NotInASet => "Not in a set",
-        }
-    }
-}
-
-/// Every track in the library, and the subset the filters show.
+/// Every track in the library, and the subset the Library's filters show.
 #[derive(Default)]
 pub struct TrackList {
     request: Option<RequestId>,
@@ -40,10 +21,7 @@ pub struct TrackList {
     all: Arc<Vec<ListedTrack>>,
     /// The artist or album the filters then work within.
     narrowing: Option<Narrowing>,
-    label_filter: Option<String>,
-    song_filter: SongFilter,
-    /// The narrowing and filters are kept but hide nothing, as beside a set.
-    filters_paused: bool,
+    filters: SongFilters,
     /// The songs in any set, for the Not in a set filter.
     in_sets: HashSet<TrackId>,
     shown: Arc<Vec<ListedTrack>>,
@@ -53,6 +31,11 @@ impl TrackList {
     /// Expect the list `request` will return, dropping any older one.
     pub fn awaiting(&mut self, request: RequestId) {
         self.request = Some(request);
+    }
+
+    #[cfg(test)]
+    pub(super) fn expects(&self, request: RequestId) -> bool {
+        self.request == Some(request)
     }
 
     /// Returns whether the list was the one expected.
@@ -76,9 +59,8 @@ impl TrackList {
         self.narrowing.as_ref()
     }
 
-    /// Whether only an artist's or album's songs are listed just now.
     pub fn is_narrowed(&self) -> bool {
-        self.narrowing.is_some() && !self.filters_paused
+        self.narrowing.is_some()
     }
 
     /// Every song of the artist or album, whatever the filters hide.
@@ -88,38 +70,13 @@ impl TrackList {
         Some(songs.filter(|song| narrowing.holds(&song.track)).collect())
     }
 
-    pub fn filter_by_label(&mut self, label: Option<String>) {
-        self.label_filter = label;
+    pub fn filters(&self) -> &SongFilters {
+        &self.filters
+    }
+
+    pub fn change_filters(&mut self, change: impl FnOnce(&mut SongFilters)) {
+        change(&mut self.filters);
         self.refilter();
-    }
-
-    pub fn label_filter(&self) -> Option<&str> {
-        self.label_filter.as_deref()
-    }
-
-    pub fn filter_songs(&mut self, filter: SongFilter) {
-        self.song_filter = filter;
-        self.refilter();
-    }
-
-    pub fn song_filter(&self) -> SongFilter {
-        self.song_filter
-    }
-
-    /// Pause the filters or let them hide songs again. Returns whether that
-    /// was a change.
-    pub fn pause_filters(&mut self, paused: bool) -> bool {
-        if self.filters_paused == paused {
-            return false;
-        }
-        self.filters_paused = paused;
-        self.refilter();
-        true
-    }
-
-    /// The tag filter, unless it is paused.
-    pub fn label_filter_in_force(&self) -> Option<&str> {
-        self.label_filter().filter(|_| !self.filters_paused)
     }
 
     /// Keep the songs in sets current; refilters only when they changed.
@@ -137,10 +94,7 @@ impl TrackList {
 
     /// `tracks` without those the narrowing and filters hide, in the same order.
     pub fn within_filter(&self, tracks: &Arc<Vec<ListedTrack>>) -> Arc<Vec<ListedTrack>> {
-        let hides_nothing = self.narrowing.is_none()
-            && self.label_filter.is_none()
-            && self.song_filter == SongFilter::Every;
-        if self.filters_paused || hides_nothing {
+        if self.narrowing.is_none() && !self.filters.is_on(&NOTHING_TO_FIT) {
             return tracks.clone();
         }
         Arc::new(
@@ -154,7 +108,8 @@ impl TrackList {
 
     /// Whether the narrowing and filters show this song.
     pub fn keeps(&self, listed: &ListedTrack) -> bool {
-        self.filters_paused || (self.is_within_narrowing(listed) && self.passes_filters(listed))
+        self.is_within_narrowing(listed)
+            && self.filters.keeps(listed, &NOTHING_TO_FIT, &self.in_sets)
     }
 
     fn is_within_narrowing(&self, listed: &ListedTrack) -> bool {
@@ -163,24 +118,8 @@ impl TrackList {
             .is_none_or(|narrowing| narrowing.holds(&listed.track))
     }
 
-    fn passes_filters(&self, listed: &ListedTrack) -> bool {
-        let tagged = self
-            .label_filter
-            .as_ref()
-            .is_none_or(|label| carries(listed, label));
-        tagged && self.keeps_by_song_filter(listed)
-    }
-
-    fn keeps_by_song_filter(&self, listed: &ListedTrack) -> bool {
-        match self.song_filter {
-            SongFilter::Every => true,
-            SongFilter::Untagged => !listed.labels.iter().any(|label| label.belongs()),
-            SongFilter::NotInASet => !self.in_sets.contains(&listed.track.id()),
-        }
-    }
-
     /// Every song but the hidden ones.
-    pub fn all(&self) -> &[ListedTrack] {
+    pub fn all(&self) -> &Arc<Vec<ListedTrack>> {
         &self.all
     }
 
@@ -262,14 +201,10 @@ fn without_hidden(tracks: &Arc<Vec<ListedTrack>>) -> Arc<Vec<ListedTrack>> {
     Arc::new(unhidden.cloned().collect())
 }
 
-fn carries(listed: &ListedTrack, label: &str) -> bool {
-    listed.labels.iter().any(|l| l.name == label)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::state::test_tracks::listed;
+    use crate::state::test_tracks::{listed, with_fit};
 
     #[test]
     fn the_summary_counts_whole_hours_of_songs() {
@@ -290,10 +225,13 @@ mod tests {
         list.awaiting(RequestId(1));
         list.receive(
             RequestId(1),
-            vec![listed(1, &["techno"]), listed(2, &["house"])],
+            vec![
+                with_fit(listed(1, &[]), "techno", 5),
+                with_fit(listed(2, &[]), "house", 5),
+            ],
         );
 
-        list.filter_by_label(Some("techno".into()));
+        list.change_filters(|filters| filters.tags.choose_personal("techno"));
 
         let shown: Vec<_> = list.shown().iter().map(|l| l.track.id()).collect();
         assert_eq!(shown, vec![TrackId(1)]);
@@ -306,16 +244,16 @@ mod tests {
         list.receive(
             RequestId(1),
             vec![
-                listed(1, &["techno"]),
-                listed(2, &["house"]),
-                listed(3, &["techno"]),
+                with_fit(listed(1, &[]), "techno", 5),
+                with_fit(listed(2, &[]), "house", 5),
+                with_fit(listed(3, &[]), "techno", 5),
             ],
         );
-        list.filter_by_label(Some("techno".into()));
+        list.change_filters(|filters| filters.tags.choose_personal("techno"));
         let hits = Arc::new(vec![
-            listed(3, &["techno"]),
-            listed(2, &["house"]),
-            listed(1, &["techno"]),
+            with_fit(listed(3, &[]), "techno", 5),
+            with_fit(listed(2, &[]), "house", 5),
+            with_fit(listed(1, &[]), "techno", 5),
         ]);
 
         let shown: Vec<_> = list
@@ -329,7 +267,7 @@ mod tests {
 
     #[test]
     fn untagged_keeps_songs_that_belong_to_no_personal_tag() {
-        use crate::state::test_tracks::{with_fit, with_suggestion};
+        use crate::state::test_tracks::with_suggestion;
         let mut list = TrackList::default();
         list.awaiting(RequestId(1));
         list.receive(
@@ -342,10 +280,10 @@ mod tests {
             ],
         );
 
-        list.filter_songs(SongFilter::Untagged);
+        list.change_filters(|filters| filters.tags.choose_no_personal_tag());
 
         let shown: Vec<_> = list.shown().iter().map(|l| l.track.id()).collect();
-        assert_eq!(shown, vec![TrackId(2), TrackId(4)]);
+        assert_eq!(shown, vec![TrackId(2), TrackId(3), TrackId(4)]);
     }
 
     #[test]
@@ -355,7 +293,7 @@ mod tests {
         list.receive(RequestId(1), vec![listed(1, &[]), listed(2, &[])]);
         list.songs_in_sets(HashSet::from([TrackId(1)]));
 
-        list.filter_songs(SongFilter::NotInASet);
+        list.change_filters(|filters| filters.not_in_a_set = true);
 
         let shown: Vec<_> = list.shown().iter().map(|l| l.track.id()).collect();
         assert_eq!(shown, vec![TrackId(2)]);
@@ -369,12 +307,12 @@ mod tests {
         list.receive(
             RequestId(1),
             vec![
-                by(listed(1, &["techno"]), "Kora"),
-                by(listed(2, &["house"]), "KORA"),
-                by(listed(3, &["techno"]), "Harold Budd"),
+                by(with_fit(listed(1, &[]), "techno", 5), "Kora"),
+                by(with_fit(listed(2, &[]), "house", 5), "KORA"),
+                by(with_fit(listed(3, &[]), "techno", 5), "Harold Budd"),
             ],
         );
-        list.filter_by_label(Some("techno".into()));
+        list.change_filters(|filters| filters.tags.choose_personal("techno"));
 
         list.narrow_to(Some(Narrowing::Artist("Kora".into())));
 

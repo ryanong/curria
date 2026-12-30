@@ -4,7 +4,7 @@ use curria::catalog::TrackId;
 
 use super::*;
 use crate::playback::PlaybackEvent;
-use crate::state::test_tracks::{listed, report_ranking};
+use crate::state::test_tracks::{listed, report_ranking, with_fit};
 use crate::workers::Event;
 
 /// A state whose workers run on empty in-memory libraries. Their events
@@ -114,7 +114,7 @@ fn suggestions_beside_the_set_come_best_fit_first_with_their_fit() {
 fn library_lists_every_song_whatever_is_selected_in_a_set() {
     let mut state = state_with_set();
     answer_ranking(&mut state, &[(4, 90)]);
-    state.choose_intensity_level(curria::sets::IntensityLevel::new(3));
+    state.change_filters(|filters| filters.intensity = curria::sets::IntensityLevel::new(3));
 
     state.open_area(Area::Library);
 
@@ -181,19 +181,20 @@ fn search_hits_are_shown_within_the_tag_filter() {
     with_tracks(
         &mut state,
         vec![
-            listed(1, &["techno"]),
-            listed(2, &["house"]),
-            listed(3, &["techno"]),
+            with_fit(listed(1, &[]), "techno", 5),
+            with_fit(listed(2, &[]), "house", 5),
+            with_fit(listed(3, &[]), "techno", 5),
         ],
     );
+    state.change_filters(|filters| filters.tags.choose_personal("techno"));
+    state.search_for("dark".into());
     state.search.awaiting(RequestId(2), "dark".into());
-    state.search.receive(
-        RequestId(2),
-        report_ranking(&state.tracks, &[2, 3, 1]),
-        &state.tracks,
-    );
+    let report = report_ranking(&state.tracks, &[2, 3, 1]);
 
-    state.filter_by_label(Some("techno".into()));
+    state.apply(Event::SearchResults {
+        request: RequestId(2),
+        report,
+    });
 
     let shown: Vec<_> = state
         .shown_tracks()
@@ -296,7 +297,7 @@ fn a_name_match_beside_a_set_is_listed_though_it_does_not_fit() {
     );
     state.open_area(Area::Set(curria::sets::SetId(1)));
     state.select_set_song(TrackId(1));
-    state.choose_intensity_level(curria::sets::IntensityLevel::new(9));
+    state.change_filters(|filters| filters.intensity = curria::sets::IntensityLevel::new(9));
 
     state.type_query("orion".into());
 
@@ -321,65 +322,4 @@ fn a_name_match_already_in_the_set_is_marked_with_its_place() {
     state.type_query("orion".into());
 
     assert_eq!(named_songs(&state)[0].song_in_set, Some(2));
-}
-
-fn shown_ids(state: &LibraryState) -> Vec<i64> {
-    let mut ids: Vec<i64> = state
-        .shown_tracks()
-        .iter()
-        .map(|listed| listed.track.id().0)
-        .collect();
-    ids.sort_unstable();
-    ids
-}
-
-#[test]
-fn the_librarys_filters_hide_nothing_beside_a_set() {
-    let mut state = state_with_set();
-    state.open_area(Area::Library);
-    state.filter_songs(SongFilter::NotInASet);
-
-    state.open_area(Area::Set(curria::sets::SetId(1)));
-    state.select_set_song(TrackId(3));
-
-    assert_eq!(shown_ids(&state), vec![1, 2, 3, 4]);
-}
-
-#[test]
-fn name_matches_beside_a_set_ignore_the_librarys_filters() {
-    let mut state = state_with_set();
-    with_tracks(&mut state, vec![titled(3, "Orion", 50.0)]);
-    state.open_area(Area::Library);
-    state.filter_by_label(Some("techno".into()));
-
-    state.open_area(Area::Set(curria::sets::SetId(1)));
-    state.type_query("orion".into());
-
-    assert_eq!(state.name_rows().len(), 1);
-}
-
-#[test]
-fn the_librarys_filters_apply_again_back_in_the_library() {
-    let mut state = state_with_set();
-    state.open_area(Area::Library);
-    state.filter_songs(SongFilter::NotInASet);
-    state.open_area(Area::Set(curria::sets::SetId(1)));
-
-    state.open_area(Area::Library);
-
-    assert_eq!(shown_ids(&state), vec![3, 4]);
-}
-
-#[test]
-fn a_search_within_a_tag_is_made_again_beside_a_set() {
-    let mut state = state_with_set();
-    state.open_area(Area::Library);
-    state.filter_by_label(Some("techno".into()));
-    state.search.awaiting(RequestId(900), "dark".into());
-    let report = report_ranking(&state.tracks, &[]);
-    state.search.receive(RequestId(900), report, &state.tracks);
-
-    state.open_area(Area::Set(curria::sets::SetId(1)));
-
-    assert!(state.search().is_pending());
 }

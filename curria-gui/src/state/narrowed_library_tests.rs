@@ -53,8 +53,7 @@ fn shown(state: &LibraryState) -> Vec<i64> {
 fn going_to_an_artist_lists_all_their_songs_with_the_song_selected() {
     let mut state = library();
     search_finding(&mut state, "warm piano", &[2]);
-    state.filter_songs(SongFilter::Untagged);
-    state.filter_by_label(Some("STILL".into()));
+    state.change_filters(|filters| filters.tags.choose_personal("STILL"));
     state.open_area(Area::Tags);
 
     go_to_artist_of(&mut state, 3);

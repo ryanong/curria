@@ -3,7 +3,7 @@
 
 use curria::catalog::{Track, TrackId};
 
-use super::{Area, ArtistSummary, LibraryState, Narrowing, SongFilter};
+use super::{Area, ArtistSummary, LibraryState, Narrowing, SongFilters};
 
 impl LibraryState {
     /// The song's artist, if it says one, to narrow the Library to.
@@ -23,8 +23,8 @@ impl LibraryState {
     /// Open the Library on every song `narrowing` holds, with `song` selected.
     pub fn go_to(&mut self, narrowing: Narrowing, song: TrackId) {
         self.search.clear();
-        self.tracks.filter_songs(SongFilter::Every);
-        self.tracks.filter_by_label(None);
+        self.tracks
+            .change_filters(|filters| *filters = SongFilters::default());
         self.tracks.narrow_to(Some(narrowing));
         self.open_area(Area::Library);
         self.select_song(song);
@@ -33,7 +33,6 @@ impl LibraryState {
     /// List the whole Library again. The search and the selection stay.
     pub fn stop_narrowing(&mut self) {
         self.tracks.narrow_to(None);
-        self.search_again();
         self.rebuild_shown();
     }
 

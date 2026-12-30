@@ -15,9 +15,10 @@ use crate::state::{ImportDecisions, RankingKey, Redo};
 use crate::workers::events::RequestId;
 
 /// How far down its ranking a search goes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum SearchReach {
     /// The songs most like the query.
+    #[default]
     Closest,
     /// Every song, for the window to narrow.
     EverySong,
@@ -33,7 +34,6 @@ pub enum QueryCommand {
     Search {
         request: RequestId,
         query: String,
-        label: Option<String>,
         reach: SearchReach,
     },
     /// Load the text encoder now, so the first search does not wait for it.
@@ -234,10 +234,9 @@ pub enum QueryCommand {
         request: RequestId,
         set: Set,
     },
-    /// Vocabulary terms containing `filter`, with song counts.
+    /// Every vocabulary term, with song counts.
     SoundTerms {
         request: RequestId,
-        filter: String,
     },
     SoundSongs {
         request: RequestId,

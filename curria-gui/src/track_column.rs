@@ -87,6 +87,15 @@ impl Sorting {
         }
     }
 
+    /// The mark after `column`'s heading; none when not sorted by it.
+    pub fn arrow(current: Option<Self>, column: TrackColumn) -> &'static str {
+        match current {
+            Some(sorting) if sorting.column == column && sorting.descending => " ↓",
+            Some(sorting) if sorting.column == column => " ↑",
+            _ => "",
+        }
+    }
+
     pub fn compare(self, a: &TrackRow, b: &TrackRow) -> Ordering {
         let ascending = self.column.compare(a, b);
         if self.descending {

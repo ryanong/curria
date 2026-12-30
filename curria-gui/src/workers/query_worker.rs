@@ -100,9 +100,8 @@ impl Answerer {
             QueryCommand::Search {
                 request,
                 query,
-                label,
                 reach,
-            } => reply(request, self.search(&query, label, reach), |report| {
+            } => reply(request, self.search(&query, reach), |report| {
                 Event::SearchResults { request, report }
             }),
             QueryCommand::PrepareSearch { request } => {
@@ -407,11 +406,9 @@ impl Answerer {
                 let left = library.sets().delete(set).and_then(|()| self.latest_set());
                 self.sets_with(request, left)
             }
-            QueryCommand::SoundTerms { request, filter } => {
-                reply(request, self.sound_terms(&filter), |terms| {
-                    Event::SoundTerms { request, terms }
-                })
-            }
+            QueryCommand::SoundTerms { request } => reply(request, self.sound_terms(), |terms| {
+                Event::SoundTerms { request, terms }
+            }),
             QueryCommand::SoundSongs { request, term } => {
                 reply(request, library.sound_tags().songs(&term), |songs| {
                     Event::SoundSongs { request, songs }

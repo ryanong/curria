@@ -13,6 +13,7 @@ use crate::look::{self, TEXT, TEXT_MUTED};
 use crate::state::{LibraryState, SongOrder, TrackRow, percent};
 use crate::track_column::{Sorting, TrackColumn};
 use crate::ui::answer_buttons::{AnswerButtons, OnAnswer};
+use crate::ui::nothing_listed::nothing_listed;
 use crate::ui::song_columns::{Columns, GAP, ListKind, Place};
 use crate::ui::song_row::{SongRow, cell};
 use crate::ui::sound_switch::sound_switch;
@@ -132,20 +133,12 @@ impl SongList {
         }
     }
 
-    fn sort_arrow(&self, column: TrackColumn) -> &'static str {
-        match self.sorting {
-            Some(sorting) if sorting.column == column && sorting.descending => " ↓",
-            Some(sorting) if sorting.column == column => " ↑",
-            _ => "",
-        }
-    }
-
     fn sort_button(
         &self,
         column: TrackColumn,
         cx: &mut Context<TableState<Self>>,
     ) -> impl IntoElement + use<> {
-        let arrow = self.sort_arrow(column);
+        let arrow = Sorting::arrow(self.sorting, column);
         div()
             .id(column.name())
             .h_full()
@@ -308,11 +301,6 @@ impl TableDelegate for SongList {
         _: &mut Window,
         cx: &mut Context<TableState<Self>>,
     ) -> impl IntoElement {
-        let words = self.state.read(cx).nothing_listed();
-        div()
-            .w_full()
-            .py(px(16.))
-            .text_color(rgb(TEXT_MUTED))
-            .child(words)
+        nothing_listed(&self.state, cx)
     }
 }

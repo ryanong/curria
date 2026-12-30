@@ -11,7 +11,7 @@ use curria::embedding::VERSION;
 use curria::embedding::repository::{ChunkEmbedding, TrackEmbedding};
 use curria::sound_tags::membership::SoundTags;
 use curria::sound_tags::vocabulary::Vocabulary;
-use curria::{Library, Listener, NoProgress, Progress};
+use curria::{Library, Listener, NoProgress, Progress, TrackOrder};
 
 /// Each term points along its own axis.
 fn encode(text: &str) -> Result<Vec<f32>> {
@@ -648,4 +648,48 @@ fn clearing_a_switch_writes_the_songs_genre_again() {
     library.rewrite_genres().run_queued().unwrap();
 
     assert_eq!(read_file_genre(&file).as_deref(), Some("Ambient"));
+}
+
+fn listed_sound_tags(library: &Library, song: TrackId) -> Vec<String> {
+    let songs = library.list_tracks().run(None, TrackOrder::Id).unwrap();
+    let listed = songs.into_iter().find(|listed| listed.track.id() == song);
+    listed.unwrap().sound_tags
+}
+
+#[test]
+fn a_song_is_listed_with_the_sound_tags_it_has() {
+    let library = Library::in_memory().unwrap();
+    let both = add_song(&library, "both", [0.7, 0.7, 0.14]);
+    let neither = add_song(&library, "neither", [0.0, 0.0, 1.0]);
+    let sound_tags = sound_tags(&library);
+
+    sound_tags.save("tribal drums").unwrap();
+    sound_tags.save("piano").unwrap();
+
+    assert_eq!(listed_sound_tags(&library, both), ["piano", "tribal drums"]);
+    assert!(listed_sound_tags(&library, neither).is_empty());
+}
+
+#[test]
+fn a_song_is_listed_with_a_sound_tag_switched_on_by_hand() {
+    let library = Library::in_memory().unwrap();
+    let quiet = add_song(&library, "quiet", [0.0, 0.0, 1.0]);
+    let sound_tags = sound_tags(&library);
+    sound_tags.save("piano").unwrap();
+
+    sound_tags.switch("piano", quiet, true).unwrap();
+
+    assert_eq!(listed_sound_tags(&library, quiet), ["piano"]);
+}
+
+#[test]
+fn a_song_is_listed_without_a_sound_tag_switched_off_by_hand() {
+    let library = Library::in_memory().unwrap();
+    let keys = add_song(&library, "keys", [0.0, 1.0, 0.0]);
+    let sound_tags = sound_tags(&library);
+    sound_tags.save("piano").unwrap();
+
+    sound_tags.switch("piano", keys, false).unwrap();
+
+    assert!(listed_sound_tags(&library, keys).is_empty());
 }

@@ -136,7 +136,10 @@ impl LibraryState {
                 key,
                 ranked,
             } => self.next_songs_ranked(request, key, ranked),
-            Event::SoundTerms { request, terms } => self.sounds.receive_terms(request, terms),
+            Event::SoundTerms { request, terms } => {
+                self.sounds.receive_terms(request, terms);
+                self.sound_tags_known();
+            }
             Event::SoundSongs { request, songs } => {
                 if self.sounds.receive_songs(request, songs) {
                     self.suggestions_after_sound_read();

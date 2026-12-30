@@ -9,7 +9,7 @@ use curria::{
 use super::names::NameIndex;
 use super::search_reasons::{HitFacts, Interpretation, Reason, interpretation, reason};
 use super::track_list::TrackList;
-use crate::workers::RequestId;
+use crate::workers::{RequestId, SearchReach};
 
 /// What the search box lists: name matches, sound results, or both.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -45,6 +45,8 @@ impl Scope {
 #[derive(Default)]
 pub struct Search {
     request: Option<RequestId>,
+    /// How far down the ranking the hits go.
+    reach: SearchReach,
     query: String,
     /// What the library found, best first.
     found: Vec<SearchHit>,
@@ -81,6 +83,14 @@ impl Search {
         self.no_embeddings = false;
         self.interpretation = Interpretation::default();
         self.reasons.clear();
+    }
+
+    pub fn reaching(&mut self, reach: SearchReach) {
+        self.reach = reach;
+    }
+
+    pub fn reach(&self) -> SearchReach {
+        self.reach
     }
 
     /// No search; the scope chosen stays.

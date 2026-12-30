@@ -3,15 +3,14 @@ use std::time::Duration;
 use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Entity, FontWeight, IntoElement, ParentElement as _,
-    Render, SharedString, Styled, Subscription, Task, Window, div, px, rgb,
+    AnyElement, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
+    SharedString, Styled, Subscription, Task, Window, div, px, rgb,
 };
 
 use crate::look::{self, BACKGROUND, RAISED, TEXT, TEXT_MUTED, TEXT_SOFT};
-use crate::state::{Area, LeftOut, LibraryState, Scope, SongFilter};
+use crate::state::{Area, LeftOut, LibraryState, Scope};
 use crate::ui::controls::{filled_button, plain_button};
 
-const ANY_TAG: &str = "Any tag";
 /// Leaving-out chips: a dark red ground, light red words.
 const LEFT_OUT_FILL: u32 = 0x3a1a17;
 const LEFT_OUT_INK: u32 = 0xffc9c2;
@@ -19,8 +18,8 @@ const BOX_HEIGHT: f32 = 44.0;
 /// How long the user stops typing before sounds are searched.
 const TYPING_PAUSE: Duration = Duration::from_millis(300);
 
-/// The search box with its All | Name | Feel switch, the Filters menu, and
-/// what the search left out.
+/// The search box with its All | Name | Feel switch, and what the search left
+/// out.
 pub struct Toolbar {
     state: Entity<LibraryState>,
     search_input: Entity<InputState>,
@@ -28,7 +27,6 @@ pub struct Toolbar {
     hinting_set: bool,
     /// There was a search when the state last changed.
     was_searching: bool,
-    filters_open: bool,
     /// Too narrow for the switch inside the box: it goes under it.
     narrow: bool,
     search_after_pause: Option<Task<()>>,
@@ -48,7 +46,6 @@ impl Toolbar {
             search_input,
             hinting_set: false,
             was_searching: false,
-            filters_open: false,
             narrow: false,
             search_after_pause: None,
             _subscriptions: subscriptions,
@@ -225,84 +222,6 @@ impl Toolbar {
         .into_any_element()
     }
 
-    fn render_filters_button(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let narrowed = {
-            let tracks = self.state.read(cx).tracks();
-            tracks.song_filter() != SongFilter::Every || tracks.label_filter().is_some()
-        };
-        let (fill, ink) = if self.filters_open || narrowed {
-            (TEXT, BACKGROUND)
-        } else {
-            (RAISED, TEXT_SOFT)
-        };
-        filled_button("filters", "Filters", fill, ink, cx)
-            .h(px(BOX_HEIGHT))
-            .rounded(px(BOX_HEIGHT / 2.))
-            .toggled(self.filters_open)
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.filters_open = !this.filters_open;
-                cx.notify();
-            }))
-    }
-
-    fn render_filters(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if !self.filters_open {
-            return None;
-        }
-        let songs = SongFilter::ALL.map(|filter| self.song_filter_choice(filter, cx));
-        Some(
-            h_flex()
-                .flex_wrap()
-                .mt(px(10.))
-                .gap(px(6.))
-                .children(songs)
-                .child(div().w(px(12.)))
-                .children(self.render_tag_choices(cx))
-                .into_any_element(),
-        )
-    }
-
-    fn song_filter_choice(&self, filter: SongFilter, cx: &mut Context<Self>) -> AnyElement {
-        let chosen = self.state.read(cx).tracks().song_filter() == filter;
-        chip(
-            SharedString::from(format!("filter-{}", filter.name())),
-            filter.name().to_string(),
-            chosen,
-            cx,
-        )
-        .on_click(cx.listener(move |this, _, _, cx| {
-            this.state.update(cx, |state, cx| {
-                state.filter_songs(filter);
-                cx.notify();
-            });
-        }))
-        .into_any_element()
-    }
-
-    fn tag_choice(&self, tag: Option<String>, cx: &mut Context<Self>) -> AnyElement {
-        let chosen = self.state.read(cx).tracks().label_filter() == tag.as_deref();
-        let name = tag.clone().unwrap_or_else(|| ANY_TAG.to_string());
-        chip(SharedString::from(format!("tag-{name}")), name, chosen, cx)
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.state.update(cx, |state, cx| {
-                    state.filter_by_label(tag.clone());
-                    cx.notify();
-                });
-            }))
-            .into_any_element()
-    }
-
-    fn render_tag_choices(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let tags = self.state.read(cx).tag_colours().names().to_vec();
-        if tags.is_empty() {
-            return Vec::new();
-        }
-        std::iter::once(None)
-            .chain(tags.into_iter().map(Some))
-            .map(|tag| self.tag_choice(tag, cx))
-            .collect()
-    }
-
     /// `Leaving out  [no vocal ×]  names with "vocal" left out · songs with vocal rank lower`.
     fn render_leaving_out(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let leaving_out = self
@@ -409,25 +328,18 @@ impl Toolbar {
 }
 
 impl Render for Toolbar {
-    /// Beside a set there are no Filters, and the switch shows only while
-    /// searching, to leave the height to the songs.
+    /// Beside a set the switch shows only while searching, to leave the height
+    /// to the songs.
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let in_set = matches!(self.state.read(cx).navigation().current(), Area::Set(_));
         self.show_placeholder(in_set, window, cx);
-        let filters = (!in_set).then(|| self.render_filters_button(cx));
         let scopes_below = in_set || self.narrow;
         let is_searching = self.state.read(cx).search().is_active();
         let shows_scopes_below = scopes_below && (is_searching || !in_set);
         v_flex()
             .flex_none()
-            .child(
-                h_flex()
-                    .gap(px(8.))
-                    .child(self.render_search_box(!scopes_below, cx))
-                    .children(filters),
-            )
+            .child(h_flex().child(self.render_search_box(!scopes_below, cx)))
             .children(shows_scopes_below.then(|| div().mt(px(8.)).child(self.render_scopes(cx))))
-            .children(self.render_filters(cx).filter(|_| !in_set))
             .children(self.render_leaving_out(cx))
             .children(self.render_search_status(cx))
     }
@@ -444,21 +356,4 @@ fn scope_count(state: &LibraryState, scope: Scope) -> Option<usize> {
         Scope::Name => Some(state.name_rows().len()),
         Scope::Feel => search.hits().map(|_| state.shown_tracks().len()),
     }
-}
-
-fn chip(
-    id: SharedString,
-    name: String,
-    chosen: bool,
-    cx: &App,
-) -> gpui_kit::component::button::Button {
-    let (fill, ink) = if chosen {
-        (TEXT, BACKGROUND)
-    } else {
-        (RAISED, TEXT_SOFT)
-    };
-    filled_button(id, name, fill, ink, cx)
-        .rounded(px(9.))
-        .toggled(chosen)
-        .font_weight(FontWeight::MEDIUM)
 }

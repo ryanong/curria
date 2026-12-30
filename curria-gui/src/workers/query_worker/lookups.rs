@@ -60,13 +60,13 @@ impl Answerer {
     }
 
     /// Terms are encoded once, the first time the screen is opened.
-    pub(super) fn sound_terms(&mut self, filter: &str) -> Result<Vec<TermSummary>> {
+    pub(super) fn sound_terms(&mut self) -> Result<Vec<TermSummary>> {
         let sound_tags = self.library.sound_tags();
         if sound_tags.needs_term_embeddings()? {
             let text_encoder = loaded(&mut self.text_encoder)?;
             sound_tags.cache_term_embeddings(&|text| text_encoder.encode_text(text))?;
         }
-        sound_tags.terms(filter)
+        sound_tags.terms("")
     }
 
     pub(super) fn latest_set(&self) -> Result<Set> {
@@ -94,7 +94,7 @@ impl Answerer {
     /// `None` when no song can be searched yet. Copies of one song are listed
     /// once, as the closest copy.
     pub(super) fn closest_songs(&mut self, description: &str) -> Result<Option<Vec<TrackId>>> {
-        let report = self.search(description, None, SearchReach::Closest)?;
+        let report = self.search(description, SearchReach::Closest)?;
         let SearchOutcome::Ranked(hits) = report.outcome else {
             return Ok(None);
         };
@@ -112,26 +112,17 @@ impl Answerer {
         loaded(&mut self.text_encoder).map(|_| ())
     }
 
-    pub(super) fn search(
-        &mut self,
-        query: &str,
-        label: Option<String>,
-        reach: SearchReach,
-    ) -> Result<SearchReport> {
+    pub(super) fn search(&mut self, query: &str, reach: SearchReach) -> Result<SearchReport> {
         let limit = match reach {
             SearchReach::Closest => CLOSEST_LIMIT,
             SearchReach::EverySong => usize::MAX,
-        };
-        let filters = SearchFilters {
-            label,
-            ..SearchFilters::default()
         };
         let text_encoder = loaded(&mut self.text_encoder)?;
         self.library.search().run_with_encoder(
             text_encoder,
             query,
             limit,
-            &filters,
+            &SearchFilters::default(),
             RankMode::MeanPool,
         )
     }

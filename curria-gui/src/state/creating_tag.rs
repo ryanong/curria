@@ -187,6 +187,7 @@ impl LibraryState {
         {
             self.open_tag_renamed(to.clone());
         }
+        self.change_every_filter(|filters| filters.tags.tag_renamed(from, &to));
         self.inform(format!("{from} is now {to}."));
         self.tag_names_changed();
     }
@@ -196,6 +197,7 @@ impl LibraryState {
             self.navigation.open(Area::Tags);
             self.area_opened();
         }
+        self.change_every_filter(|filters| filters.tags.tag_deleted(tag));
         self.inform(format!("{tag} was taken off {}.", super::songs(songs)));
         self.tag_names_changed();
     }

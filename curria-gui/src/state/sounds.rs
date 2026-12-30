@@ -30,8 +30,11 @@ pub struct Sounds {
 }
 
 impl Sounds {
-    pub fn awaiting_terms(&mut self, request: RequestId, filter: String) {
+    pub fn awaiting_terms(&mut self, request: RequestId) {
         self.terms_request = Some(request);
+    }
+
+    pub fn filter_by(&mut self, filter: String) {
         self.filter = filter;
     }
 
@@ -41,17 +44,15 @@ impl Sounds {
         }
     }
 
-    pub fn filter(&self) -> &str {
-        &self.filter
-    }
-
     /// With nothing typed, saved sound tags first, then the vocabulary in its
     /// groups. While filtering, one list of the matching terms.
     pub fn groups(&self) -> Vec<TermGroup> {
-        if !self.filter.trim().is_empty() {
+        let filter = self.filter.trim().to_lowercase();
+        if !filter.is_empty() {
+            let matches = |t: &&TermSummary| t.term.text.to_lowercase().contains(&filter);
             return vec![TermGroup {
                 name: "Sounds".into(),
-                terms: self.terms.clone(),
+                terms: self.terms.iter().filter(matches).cloned().collect(),
             }];
         }
         let saved: Vec<_> = self.terms.iter().filter(|t| t.saved).cloned().collect();
@@ -204,12 +205,22 @@ impl LibraryState {
         &self.sounds
     }
 
-    /// List the vocabulary's terms containing `filter`, with song counts.
+    /// Show the vocabulary's terms containing `filter` on the Sounds screen.
     pub fn filter_sounds(&mut self, filter: String) {
+        self.sounds.filter_by(filter);
+    }
+
+    /// Read every term of the vocabulary, with its song count.
+    pub(super) fn read_sound_terms(&mut self) {
         let request = self.take_request_id();
-        self.sounds.awaiting_terms(request, filter.clone());
-        self.queries
-            .send(QueryCommand::SoundTerms { request, filter });
+        self.sounds.awaiting_terms(request);
+        self.queries.send(QueryCommand::SoundTerms { request });
+    }
+
+    /// A filter by a sound tag that is no longer saved would list nothing.
+    pub(super) fn sound_tags_known(&mut self) {
+        let saved = self.sounds.saved_terms();
+        self.change_every_filter(|filters| filters.tags.keep_sounds(&saved));
     }
 
     /// Show a term's songs, most alike first.
@@ -248,12 +259,13 @@ impl LibraryState {
     pub(super) fn sound_changed(&mut self) {
         self.genre_writes.write_queued();
         self.refresh_selected_details();
+        self.list_songs_again();
         self.reread_sounds();
     }
 
     /// List the terms and the open one's songs again.
     pub(super) fn reread_sounds(&mut self) {
-        self.filter_sounds(self.sounds.filter().to_string());
+        self.read_sound_terms();
         if let Some(term) = self.sounds.opened().map(str::to_string) {
             self.open_sound(term);
         }
@@ -295,7 +307,7 @@ mod tests {
     #[test]
     fn with_nothing_typed_saved_sound_tags_come_first_then_the_groups() {
         let mut sounds = Sounds::default();
-        sounds.awaiting_terms(RequestId(1), String::new());
+        sounds.awaiting_terms(RequestId(1));
         sounds.receive_terms(
             RequestId(1),
             vec![
@@ -313,30 +325,38 @@ mod tests {
     #[test]
     fn while_typing_the_matching_terms_are_one_list() {
         let mut sounds = Sounds::default();
-        sounds.awaiting_terms(RequestId(1), "trib".into());
+        sounds.awaiting_terms(RequestId(1));
         sounds.receive_terms(
             RequestId(1),
-            vec![summary("tribal drums", "Instruments", true)],
+            vec![
+                summary("tribal drums", "Instruments", true),
+                summary("piano", "Instruments", true),
+            ],
         );
 
-        assert_eq!(names(&sounds.groups()), ["Sounds"]);
+        sounds.filter_by("Trib".into());
+
+        let groups = sounds.groups();
+        assert_eq!(names(&groups), ["Sounds"]);
+        assert_eq!(groups[0].terms.len(), 1);
+        assert_eq!(sounds.saved_terms(), ["tribal drums", "piano"]);
     }
 
     #[test]
-    fn terms_from_an_older_filter_are_dropped() {
+    fn terms_from_an_older_request_are_dropped() {
         let mut sounds = Sounds::default();
-        sounds.awaiting_terms(RequestId(1), "t".into());
-        sounds.awaiting_terms(RequestId(2), "tr".into());
+        sounds.awaiting_terms(RequestId(1));
+        sounds.awaiting_terms(RequestId(2));
 
         sounds.receive_terms(RequestId(1), vec![summary("piano", "Instruments", false)]);
 
-        assert!(sounds.groups()[0].terms.is_empty());
+        assert!(sounds.groups().is_empty());
     }
 
     #[test]
     fn a_saved_sound_tag_lists_its_switched_off_songs_too() {
         let mut sounds = Sounds::default();
-        sounds.awaiting_terms(RequestId(1), String::new());
+        sounds.awaiting_terms(RequestId(1));
         sounds.receive_terms(RequestId(1), vec![summary("piano", "Instruments", true)]);
         sounds.open(RequestId(2), "piano".into());
 
@@ -348,7 +368,7 @@ mod tests {
     #[test]
     fn a_near_miss_switched_off_is_not_listed() {
         let mut sounds = Sounds::default();
-        sounds.awaiting_terms(RequestId(1), String::new());
+        sounds.awaiting_terms(RequestId(1));
         sounds.receive_terms(RequestId(1), vec![summary("piano", "Instruments", true)]);
         sounds.open(RequestId(2), "piano".into());
         let near_miss = SoundSong {
@@ -364,7 +384,7 @@ mod tests {
     #[test]
     fn a_previewed_term_lists_only_the_songs_that_have_it() {
         let mut sounds = Sounds::default();
-        sounds.awaiting_terms(RequestId(1), String::new());
+        sounds.awaiting_terms(RequestId(1));
         sounds.receive_terms(RequestId(1), vec![summary("piano", "Instruments", false)]);
         sounds.open(RequestId(2), "piano".into());
 

@@ -29,11 +29,18 @@ pub fn listed(id: i64, labels: &[&str]) -> ListedTrack {
             })
             .collect(),
         scores: HashMap::new(),
+        sound_tags: Vec::new(),
         intensity: None,
         key: None,
         tempo: ShownBpm::Unknown,
         hidden_at: None,
     }
+}
+
+/// `track`, with the saved sound tag `term`.
+pub fn sounding(mut track: ListedTrack, term: &str) -> ListedTrack {
+    track.sound_tags.push(term.to_string());
+    track
 }
 
 /// `track`, hidden by the user.

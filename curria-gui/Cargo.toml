@@ -47,6 +47,10 @@ name = "beside_a_set"
 harness = false
 
 [[test]]
+name = "filters"
+harness = false
+
+[[test]]
 name = "hiding_songs"
 harness = false
 

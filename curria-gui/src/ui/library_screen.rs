@@ -12,6 +12,7 @@ use gpui_kit::{
 
 use crate::look::{self, ASIDE, PAGE_MARGIN, TEXT_MUTED};
 use crate::ui::compare_bar::CompareBar;
+use crate::ui::filter_row::FilterRow;
 use crate::ui::name_matches::{NameMatches, section_heading};
 use crate::ui::narrow_song_list::NarrowSongList;
 use crate::ui::narrowed_heading::NarrowedHeading;
@@ -23,6 +24,9 @@ const SWITCH_INSIDE_BOX: f32 = 600.0;
 
 /// The widest the library gets beside a set.
 pub const NARROW_LIBRARY: f32 = 420.0;
+const NARROWEST_SUGGESTIONS: f32 = 300.0;
+const SUGGESTIONS_SHARE: f32 = 0.4;
+const SUGGESTIONS_MARGIN: f32 = 24.0;
 use crate::state::{Area, LibraryState, SongOrder};
 use crate::ui::set_panel::SetPanel;
 use crate::ui::song_columns::ListKind;
@@ -30,7 +34,7 @@ use crate::ui::song_list::{HEADER_HEIGHT, SongList};
 use crate::ui::song_row::ROW_HEIGHT;
 use crate::ui::toolbar::Toolbar;
 
-/// Search, the tag filter and the song list.
+/// Search, the filters and the song list.
 pub struct LibraryScreen {
     state: Entity<LibraryState>,
     toolbar: Entity<Toolbar>,
@@ -39,6 +43,7 @@ pub struct LibraryScreen {
     narrowed: Entity<NarrowedHeading>,
     names: Entity<NameMatches>,
     compare_bar: Entity<CompareBar>,
+    filters: Entity<FilterRow>,
     table: Entity<TableState<SongList>>,
     welcome: Entity<WelcomePanel>,
     _subscriptions: Vec<Subscription>,
@@ -62,6 +67,7 @@ impl LibraryScreen {
             narrowed: cx.new(|cx| NarrowedHeading::new(state.clone(), cx)),
             names: cx.new(|cx| NameMatches::new(state.clone(), cx)),
             compare_bar: cx.new(|cx| CompareBar::new(state.clone(), cx)),
+            filters: cx.new(|cx| FilterRow::new(state.clone(), window, cx)),
             welcome: cx.new(|cx| WelcomePanel::new(state.clone(), cx)),
             state,
             table,
@@ -107,6 +113,12 @@ impl LibraryScreen {
         self.toolbar.update(cx, |toolbar, cx| {
             toolbar.fit_to(width < SWITCH_INSIDE_BOX, cx)
         });
+        let filters_width = match self.state.read(cx).is_beside_a_set() {
+            true => suggestions_width(width + 2. * PAGE_MARGIN) - 2. * SUGGESTIONS_MARGIN,
+            false => width,
+        };
+        self.filters
+            .update(cx, |filters, cx| filters.fit_to(filters_width, cx));
         self.narrow_list
             .update(cx, |list, cx| list.fit_to(narrow, cx));
         self.narrowed
@@ -119,6 +131,11 @@ impl LibraryScreen {
             }
         });
     }
+}
+
+/// How wide the songs beside a set are, on a page this wide.
+fn suggestions_width(page: f32) -> f32 {
+    (page * SUGGESTIONS_SHARE).clamp(NARROWEST_SUGGESTIONS, NARROW_LIBRARY)
 }
 
 /// `SOUNDS LIKE SUNDAY DRUMS · 48`, with no count until the sounds arrive.
@@ -235,6 +252,7 @@ impl Render for LibraryScreen {
         }
         let is_narrowed = self.state.read(cx).tracks().is_narrowed();
         page.child(self.toolbar.clone())
+            .child(div().mt(px(10.)).child(self.filters.clone()))
             .children(is_narrowed.then(|| self.narrowed.clone()))
             .child(self.render_sections(self.render_table(), cx))
             .into_any_element()
@@ -256,15 +274,16 @@ impl LibraryScreen {
         };
         let suggestions = v_flex()
             .flex_shrink(1.)
-            .w(relative(0.4))
-            .min_w(px(300.))
+            .w(relative(SUGGESTIONS_SHARE))
+            .min_w(px(NARROWEST_SUGGESTIONS))
             .max_w(px(NARROW_LIBRARY))
             .h_full()
-            .px(px(24.))
+            .px(px(SUGGESTIONS_MARGIN))
             .pt(px(24.))
             .bg(rgb(ASIDE))
             .child(self.toolbar.clone())
             .child(div().mt(px(10.)).child(self.compare_bar.clone()))
+            .child(div().mt(px(8.)).child(self.filters.clone()))
             .child(found);
         h_flex()
             .size_full()

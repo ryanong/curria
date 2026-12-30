@@ -1,15 +1,20 @@
 //! The set beside the library: the one being edited, and where a song or
 //! section being dragged would land.
 
+use std::sync::Arc;
+
 use anyhow::Result;
+use curria::ListedTrack;
 use curria::catalog::TrackId;
 use curria::sets::{
     EditedSet, IntensityLevel, KeyFit, Place, RankedSong, Set, SetEntry, SetFolder, SetId,
 };
 
 use super::next_songs::{Comparison, Ranking, RankingKey};
+use super::row_key::shown_key;
 use super::{
-    Area, LibraryState, Moment, Notice, RowKey, SetView, SongName, TrackRow, WhatNext, describe,
+    Area, LibraryState, Moment, Notice, RowKey, SetView, SongFilters, SongName, TrackRow, WhatNext,
+    describe,
 };
 use crate::track_column::{Sorting, TrackColumn};
 use crate::workers::{QueryCommand, RequestId};
@@ -37,8 +42,10 @@ pub struct SetPanel {
     /// Every set, to choose one from.
     entries: Vec<SetEntry>,
     menu_open: bool,
-    /// The intensity the library is narrowed to, if any.
-    intensity_level: Option<IntensityLevel>,
+    /// What the songs listed beside the set are narrowed by.
+    filters: SongFilters,
+    /// How they are sorted, unless in their usual order.
+    listed_sorting: Option<Sorting>,
     /// What the user chose to list beside the set.
     what_next: WhatNext,
     /// The library has the window to itself.
@@ -82,8 +89,16 @@ impl SetPanel {
         self.menu_open
     }
 
-    pub fn intensity_level(&self) -> Option<IntensityLevel> {
-        self.intensity_level
+    pub(super) fn filters(&self) -> &SongFilters {
+        &self.filters
+    }
+
+    pub(super) fn filters_mut(&mut self) -> &mut SongFilters {
+        &mut self.filters
+    }
+
+    pub fn listed_sorting(&self) -> Option<Sorting> {
+        self.listed_sorting
     }
 
     pub(super) fn what_next(&self) -> WhatNext {
@@ -223,7 +238,8 @@ impl SetPanel {
         self.edited = Some(EditedSet::new(set));
         self.selected = None;
         self.sorted = None;
-        self.intensity_level = None;
+        self.filters = SongFilters::default();
+        self.listed_sorting = None;
         self.what_next = self.what_next.in_another_set();
         self.landing = None;
         self.menu_open = false;
@@ -510,11 +526,29 @@ impl LibraryState {
         self.saved_or_told(saved);
     }
 
-    /// Narrow the library to songs at an intensity `level`,
-    /// or show every song again with `None`.
-    pub fn choose_intensity_level(&mut self, level: Option<IntensityLevel>) {
-        self.set.intensity_level = level;
+    /// Sort the songs beside the set by `column`, then the other way round,
+    /// then return to their usual order.
+    pub fn sort_beside_set(&mut self, column: TrackColumn) {
+        self.set.listed_sorting = Sorting::choose(self.set.listed_sorting, column);
         self.rebuild_shown();
+    }
+
+    /// Best fit first, or the library's or search's own order.
+    pub fn stop_sorting_beside_set(&mut self) {
+        self.set.listed_sorting = None;
+        self.rebuild_shown();
+    }
+
+    pub(super) fn sorted_beside_set(&self, songs: Arc<Vec<ListedTrack>>) -> Arc<Vec<ListedTrack>> {
+        let Some(sorting) = self.set.listed_sorting else {
+            return songs;
+        };
+        let mut rows: Vec<_> = songs
+            .iter()
+            .map(|song| (TrackRow::of(song), song))
+            .collect();
+        rows.sort_by(|(a, _), (b, _)| sorting.compare(a, b));
+        Arc::new(rows.into_iter().map(|(_, song)| song.clone()).collect())
     }
 
     /// How intense the song the others are compared with is, once measured.
@@ -524,7 +558,7 @@ impl LibraryState {
     }
 
     /// The selected song compared with the library, once the library has
-    /// ranked the songs for it or an intensity level is chosen.
+    /// ranked the songs for it or a filter is on.
     pub(super) fn comparison(&self) -> Option<Comparison<'_>> {
         let from = self.compared_song()?;
         let key = self.wanted_ranking()?;
@@ -533,16 +567,11 @@ impl LibraryState {
             .ranking
             .as_ref()
             .filter(|ranking| ranking.key == key);
-        if ranking.is_none() && self.set.intensity_level.is_none() {
+        if ranking.is_none() && !self.has_filters_on() {
             return None;
         }
         let to = key.next.and_then(|next| self.tracks.find(next));
-        Some(Comparison {
-            from,
-            level: self.set.intensity_level,
-            to,
-            ranking,
-        })
+        Some(Comparison { from, to, ranking })
     }
 
     /// The ranking the selected song and the chosen mode call for.
@@ -623,14 +652,14 @@ impl LibraryState {
     }
 
     /// How a library song's key mixes with the selected song's.
-    pub fn key_fit(&self, song: &curria::ListedTrack) -> KeyFit {
+    pub fn key_fit(&self, song: &ListedTrack) -> KeyFit {
         if let Some(comparison) = self.comparison() {
             return comparison.key_fit(song);
         }
         let Some(from) = self.compared_song() else {
             return KeyFit::Apart;
         };
-        KeyFit::between(from.key, song.key)
+        KeyFit::between(shown_key(from), shown_key(song))
     }
 
     /// A song's key as the lists show it: one line for each notation chosen.
@@ -663,13 +692,16 @@ impl LibraryState {
         if let Some(words) = self.nothing_in_open_tag() {
             return words;
         }
+        if self.filters_hide_every_song() {
+            return "No song passes the filters.";
+        }
         match (
             self.search.is_pending(),
             self.search.is_active(),
             self.is_comparing(),
         ) {
             (true, _, _) => "Searching…",
-            (false, _, true) => "No song fits. Choose Any to see every song.",
+            (false, _, true) => "No song fits.",
             (false, true, false) => {
                 "Nothing like that in this search. Clear the search to look through your whole library."
             }

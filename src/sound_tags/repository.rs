@@ -92,6 +92,21 @@ impl<'a> SoundTagRepository<'a> {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// The saved terms each song has as last recorded, switches by hand
+    /// applied. Songs with none are left out.
+    pub fn terms_by_song(&self) -> Result<HashMap<TrackId, Vec<String>>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT track_id, term FROM sound_tag_members ORDER BY term")?;
+        let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        let mut terms: HashMap<TrackId, Vec<String>> = HashMap::new();
+        for row in rows {
+            let (track_id, term) = row?;
+            terms.entry(track_id).or_default().push(term);
+        }
+        Ok(terms)
+    }
+
     pub fn replace_members(&self, term: &str, members: &BTreeSet<TrackId>) -> Result<()> {
         self.conn
             .execute("DELETE FROM sound_tag_members WHERE term = ?1", [term])?;

@@ -6,6 +6,7 @@ mod support;
 
 use curria::sets::IntensityLevel;
 use curria_gui::state::{Area, WhatNext};
+use curria_gui::track_column::TrackColumn;
 use support::window::Ui;
 use support::{library_of, open};
 
@@ -46,46 +47,65 @@ fn the_last_choice_is_the_whole_library() {
 fn the_intensity_menu_starts_with_the_calmest_level() {
     let mut ui = beside_friday("menu-first-level");
 
-    ui.click("intensity");
+    ui.click("filter-Intensity");
     ui.press("down");
     ui.press("down");
     ui.press("enter");
 
-    let level = ui.read(|state| state.set_panel().intensity_level());
+    let level = ui.read(|state| state.filters().intensity);
     assert_eq!(level, Some(IntensityLevel::LOWEST));
     assert_eq!(
-        ui.label("intensity").as_deref(),
-        Some("Intensity: 1 · Calmest")
+        ui.label("filter-Intensity").as_deref(),
+        Some("Intensity: Level 1")
     );
 }
 
 fn the_intensity_menu_ends_with_the_most_intense_level() {
     let mut ui = beside_friday("menu-last-level");
 
-    ui.click("intensity");
+    ui.click("filter-Intensity");
     ui.press("up");
     ui.press("enter");
 
-    let level = ui.read(|state| state.set_panel().intensity_level());
+    let level = ui.read(|state| state.filters().intensity);
     assert_eq!(level, Some(IntensityLevel::HIGHEST));
 }
 
 fn any_stops_narrowing_by_intensity() {
     let mut ui = beside_friday("menu-any");
-    ui.act(|state| state.choose_intensity_level(IntensityLevel::new(5)));
+    ui.act(|state| state.change_filters(|filters| filters.intensity = IntensityLevel::new(5)));
 
-    ui.click("intensity");
+    ui.click("filter-Intensity");
     ui.click_labelled("Any");
 
-    assert_eq!(ui.read(|state| state.set_panel().intensity_level()), None);
+    assert_eq!(ui.read(|state| state.filters().intensity), None);
 }
 
-fn the_whole_library_is_not_narrowed_by_intensity() {
-    let mut ui = beside_friday("menu-whole-direction");
+fn the_filters_show_beside_the_whole_library() {
+    let mut ui = beside_friday("menu-whole-filters");
 
     ui.act(|state| state.choose_what_next(WhatNext::WholeLibrary));
 
-    assert!(ui.bounds("intensity").is_none());
+    assert!(ui.bounds("filter-Intensity").is_some());
+}
+
+fn a_heading_sorts_the_songs_and_fit_restores_their_order() {
+    let mut ui = beside_friday("sort-beside");
+    let usual = ui.read(|state| state.shown_order());
+
+    ui.click("sort-beside-Title");
+    let title = ui.read(|state| state.set_panel().listed_sorting());
+    assert_eq!(
+        title.map(|sorting| sorting.column),
+        Some(TrackColumn::Title)
+    );
+
+    ui.click("sort-beside-Fit");
+    assert_eq!(ui.read(|state| state.shown_order()), usual);
+    assert!(
+        ui.read(|state| state.set_panel().listed_sorting())
+            .is_none()
+    );
 }
 
 fn name_and_feel_are_offered_only_while_searching() {
@@ -114,7 +134,8 @@ fn main() {
         the_intensity_menu_starts_with_the_calmest_level,
         the_intensity_menu_ends_with_the_most_intense_level,
         any_stops_narrowing_by_intensity,
-        the_whole_library_is_not_narrowed_by_intensity,
+        the_filters_show_beside_the_whole_library,
+        a_heading_sorts_the_songs_and_fit_restores_their_order,
         name_and_feel_are_offered_only_while_searching,
     ];
 }

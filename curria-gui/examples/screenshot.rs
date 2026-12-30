@@ -7,7 +7,11 @@
 //! to Library; `whole`, which selects the same song and chooses Whole library
 //! beside the open set; `before`, which chooses Before this song instead;
 //! `choices`, which opens the menu of what to list beside a set;
-//! `intensities`, which opens the intensity menu, with `intensity=LEVEL`;
+//! `filter=NAME`, which opens that filter's menu (Key, BPM, Intensity, Length,
+//! Tags or More); `key=8A` or `key=blends`, `bpm=95-105` or `bpm=close`,
+//! `length=under4`, `4to7` or `over7`, `personal=TAG`, `sound=TAG` and
+//! `notinset`, which set filters; `sort=COLUMN`, which sorts the songs beside a
+//! set;
 //! `menu`, which opens the
 //! Sets menu; `sounds`, which opens the Sounds screen on "tribal drums";
 //! `collapsed`, which collapses the sidebar; `folder=NAME`, which shows that
@@ -47,10 +51,15 @@ use std::time::{Duration, Instant};
 use anyhow::{Context as _, Result};
 use curria::UpdateStep;
 use curria::catalog::{TrackId, TrackTags};
+use curria::features::MusicalKey;
 use curria::infra::config::{KeyNotation, SoundConfig, Volume};
 use curria::sets::{IntensityLevel, Set};
 use curria::{Config, DownloadProgress, Library, SongTarget};
-use curria_gui::state::{Area, Confirming, LibraryState, RunningJob, Scope, TagTab, WhatNext};
+use curria_gui::state::{
+    Area, BpmChoice, BpmRange, Confirming, KeyFilter, LengthFilter, LibraryState, RunningJob,
+    Scope, TagTab, WhatNext,
+};
+use curria_gui::track_column::TrackColumn;
 use curria_gui::ui::MainWindow;
 use curria_gui::workers::{
     Event, GenreWriteWorker, JobId, JobKind, JobUpdate, JobWorker, ModelDownloadWorker,
@@ -295,7 +304,7 @@ fn main() -> Result<()> {
                 let set = state.set_panel().set().expect("no set");
                 let song = middle_song(set);
                 state.select_set_song(song);
-                state.choose_intensity_level(intensity_level);
+                state.change_filters(|filters| filters.intensity = intensity_level);
                 cx.notify();
             })
         });
@@ -319,13 +328,6 @@ fn main() -> Result<()> {
         cx.update_window(handle, |_, window, cx| {
             window.render_frame(cx);
             window.click("what-next", cx);
-        })?;
-        settle(&mut cx);
-    }
-    if has("intensities") {
-        cx.update_window(handle, |_, window, cx| {
-            window.render_frame(cx);
-            window.click("intensity", cx);
         })?;
         settle(&mut cx);
     }
@@ -371,6 +373,14 @@ fn main() -> Result<()> {
     }
     if let Some(words) = given("find=") {
         act(&mut cx, &|state| state.find_in_sidebar(words.clone()));
+    }
+    act(&mut cx, &|state| set_filters(state, words));
+    if let Some(name) = given("filter=") {
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.click(SharedString::from(format!("filter-{name}")), cx);
+        })?;
+        settle(&mut cx);
     }
     if has("select") || has("tag") {
         act(&mut cx, &|state| {
@@ -484,6 +494,49 @@ fn main() -> Result<()> {
     cx.capture_screenshot(handle)?.save(&out)?;
     println!("wrote {}", out.display());
     Ok(())
+}
+
+/// The filters and sorting that `words` ask for.
+fn set_filters(state: &mut LibraryState, words: &[String]) {
+    for word in words {
+        let (name, value) = word.split_once('=').unwrap_or((word, ""));
+        state.change_filters(|filters| match (name, value) {
+            ("key", "blends") => filters.key = KeyFilter::Blends,
+            ("key", key) => {
+                filters.key = KeyFilter::Is(MusicalKey::read(key).expect("no such key"))
+            }
+            ("bpm", "close") => filters.bpm.choose(BpmChoice::Close),
+            ("bpm", range) => {
+                let (from, to) = range.split_once('-').expect("give bpm=FROM-TO");
+                let range = BpmRange::new(from.parse().ok(), to.parse().ok());
+                filters.bpm.choose(BpmChoice::Within(range))
+            }
+            ("length", length) => filters.length = Some(length_called(length)),
+            ("personal", tag) => filters.tags.choose_personal(tag),
+            ("sound", term) => filters.tags.choose_sound(term),
+            ("notinset", _) => filters.not_in_a_set = true,
+            _ => {}
+        });
+        if name == "sort" {
+            let columns = [
+                TrackColumn::Title,
+                TrackColumn::Shape,
+                TrackColumn::Tempo,
+                TrackColumn::Key,
+            ];
+            let column = columns.into_iter().find(|column| column.name() == value);
+            state.sort_beside_set(column.expect("no such column"));
+        }
+    }
+}
+
+fn length_called(name: &str) -> LengthFilter {
+    match name {
+        "under4" => LengthFilter::Under4,
+        "4to7" => LengthFilter::From4To7,
+        "over7" => LengthFilter::Over7,
+        _ => panic!("length is under4, 4to7 or over7"),
+    }
 }
 
 /// The first song of the set's second section, or of the set when that has none.

@@ -42,6 +42,14 @@ impl RowKey {
     }
 }
 
+/// The key a song's row shows, where it can be read as one.
+pub(super) fn shown_key(listed: &ListedTrack) -> Option<MusicalKey> {
+    match RowKey::of(listed)? {
+        RowKey::Known(key) => Some(key),
+        RowKey::Unread(_) => None,
+    }
+}
+
 fn lines_of(key: MusicalKey, notation: KeyNotation) -> Vec<String> {
     match notation {
         KeyNotation::Camelot => vec![key.camelot()],

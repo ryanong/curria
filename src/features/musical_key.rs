@@ -26,6 +26,11 @@ impl MusicalKey {
         }
     }
 
+    /// Every key, round the Camelot wheel: 1A, 1B, 2A and so on to 12B.
+    pub fn all() -> impl Iterator<Item = Self> {
+        (1..=12).flat_map(|hour| [false, true].map(|major| Self::at_hour(hour, major)))
+    }
+
     /// Read "8A", "Am", "G#m" or "A minor"; `None` when `words` are no key.
     pub fn read(words: &str) -> Option<Self> {
         let words = words.trim();
@@ -186,6 +191,13 @@ mod tests {
         for (camelot, musical) in WHEEL {
             assert_eq!(key(musical).camelot(), camelot, "{musical}");
         }
+    }
+
+    #[test]
+    fn all_keys_go_round_the_wheel() {
+        let codes: Vec<_> = MusicalKey::all().map(MusicalKey::camelot).collect();
+
+        assert_eq!(codes, WHEEL.map(|(camelot, _)| camelot));
     }
 
     #[test]
