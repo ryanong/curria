@@ -11,9 +11,10 @@ use gpui_kit::{
 };
 
 use crate::look::{self, OUTLINE, TEXT, TEXT_MUTED};
-use crate::state::{LibraryState, SectionView, SetSong, SetView, TagColours};
+use crate::state::{LibraryState, Moment, SectionView, SetSong, SetView, TagColours};
 use crate::ui::set_size::Measures;
 use crate::ui::shape::{IntensityShape, Pick, Progress};
+use crate::ui::times_beside_line::times_beside_line;
 
 pub struct SetPicture<'a> {
     pub view: &'a SetView,
@@ -21,6 +22,8 @@ pub struct SetPicture<'a> {
     pub colours: &'a TagColours,
     pub state: Entity<LibraryState>,
     pub measures: Measures,
+    /// The point under the pointer, if it is on the picture.
+    pub pointed: Option<Moment>,
 }
 
 impl SetPicture<'_> {
@@ -30,7 +33,7 @@ impl SetPicture<'_> {
             return div().into_any_element();
         }
         let sections = self.view.sections.iter().filter(|s| !s.songs.is_empty());
-        h_flex()
+        let songs = h_flex()
             .w_full()
             .items_end()
             .gap(px(4.))
@@ -67,7 +70,16 @@ impl SetPicture<'_> {
                                     .child(section.minutes()),
                             ),
                     )
-            }))
+            }));
+        div()
+            .relative()
+            .w_full()
+            .child(songs)
+            .children(
+                self.pointed
+                    .as_ref()
+                    .map(|moment| times_beside_line(moment, self.measures.picture_height)),
+            )
             .into_any_element()
     }
 
@@ -86,7 +98,7 @@ impl SetPicture<'_> {
             played: None,
             progress: Progress::Playhead,
             height: self.measures.picture_height,
-            on_pick,
+            on_pick: Some(on_pick),
         };
         let state = self.state.clone();
         let on_point: Pick = Rc::new(move |fraction, _, cx| {

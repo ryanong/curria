@@ -22,7 +22,8 @@
 //! which opens its Suggestions;
 //! `new`, which opens New songs; `import`, which opens the import review
 //! (with `genres`, on its second page); `point`, which points at the
-//! middle of the set's second section's first song; `set`, which opens the
+//! middle of the set's second section's first song; `point=ID@FRACTION`, which
+//! points that far along a graph, such as `player-shape@0.75`; `set`, which opens the
 //! open set; `analyzeagain` or `listenagain`, which open that
 //! confirmation in Settings; `updating`, which shows a made-up update
 //! partway through listening, with its time left; `added`, which adds the
@@ -457,15 +458,14 @@ fn main() -> Result<()> {
         settle(&mut cx);
     }
     if has("point") {
-        cx.update(|cx| {
-            state.update(cx, |state, cx| {
-                let set = state.set_panel().set().expect("no set");
-                let song = middle_song(set);
-                state.point_at_set(Some((song, 0.5)));
-                cx.notify();
-            })
+        let song = cx.read_entity(&state, |state, _| {
+            middle_song(state.set_panel().set().expect("no set"))
         });
-        cx.run_until_parked();
+        point_along(&mut cx, handle, format!("bar-{}", song.0), 0.5)?;
+    }
+    if let Some(place) = given("point=") {
+        let (graph, fraction) = place.split_once('@').context("give point=ID@FRACTION")?;
+        point_along(&mut cx, handle, graph.into(), fraction.parse()?)?;
     }
     if let Some(points) = given("down=") {
         let points: f32 = points.parse().context("down= takes a number")?;
@@ -483,6 +483,28 @@ fn main() -> Result<()> {
     cx.update_window(handle, |_, window, cx| window.render_frame(cx))?;
     cx.capture_screenshot(handle)?.save(&out)?;
     println!("wrote {}", out.display());
+    Ok(())
+}
+
+/// Rest the pointer a `fraction` of the way along a graph.
+fn point_along(
+    cx: &mut HeadlessAppContext,
+    window: AnyWindowHandle,
+    graph: String,
+    fraction: f32,
+) -> Result<()> {
+    cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        let graph = window.find(SharedString::from(graph)).bounds();
+        let across = (graph.size.width * fraction).min(graph.size.width - px(1.));
+        let position = point(graph.left() + across, graph.center().y);
+        let moved = MouseMoveEvent {
+            position,
+            ..Default::default()
+        };
+        window.dispatch_event(PlatformInput::MouseMove(moved), cx);
+    })?;
+    cx.run_until_parked();
     Ok(())
 }
 

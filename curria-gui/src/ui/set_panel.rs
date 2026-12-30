@@ -471,7 +471,7 @@ impl SetPanel {
             played: None,
             progress: Progress::Playhead,
             height: m.shape_height,
-            on_pick,
+            on_pick: Some(on_pick),
         };
         div()
             .w(px(m.shape))
@@ -493,14 +493,13 @@ impl SetPanel {
 
     // ── The whole ───────────────────────────────────────────────────────
 
-    /// The song under the pointer on the picture, and the time either side;
-    /// a blank line of the same height otherwise.
+    /// The song under the pointer on the picture; a blank line of the same height otherwise.
     fn render_moment(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let words = self
             .state
             .read(cx)
             .pointed_moment()
-            .map(|moment| moment.words())
+            .map(|moment| moment.song_words())
             .unwrap_or_default();
         div()
             .h(px(20.))
@@ -519,6 +518,7 @@ impl SetPanel {
             colours: state.tag_colours(),
             state: self.state.clone(),
             measures: SET,
+            pointed: state.pointed_moment(),
         }
         .render();
         let only = view.sections.len() == 1;

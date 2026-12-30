@@ -55,6 +55,7 @@ mod tag_songs;
 mod tags_screen;
 mod teaching_playlists;
 mod tempo_editor;
+mod times_beside_line;
 mod toolbar;
 mod waiting_changes;
 mod welcome;

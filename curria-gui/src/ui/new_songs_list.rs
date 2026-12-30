@@ -1,5 +1,4 @@
 use std::ops::Range;
-use std::rc::Rc;
 
 use curria::catalog::TrackId;
 use gpui_kit::base::{h_flex, v_flex};
@@ -165,7 +164,7 @@ impl NewSongsList {
             played: None,
             progress: Progress::Playhead,
             height: 18.0,
-            on_pick: Rc::new(|_, _, _| {}),
+            on_pick: None,
         };
         div()
             .w(px(SHAPE))

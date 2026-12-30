@@ -155,6 +155,23 @@ impl Ui {
         self.cx.run_until_parked();
     }
 
+    /// Rest the pointer a fraction of the way along something.
+    pub fn point_along(&mut self, id: impl Into<ElementId>, fraction: f32) {
+        self.cx
+            .update_window(self.window, |_, window, cx| {
+                window.render_frame(cx);
+                let along = window.find(id).bounds();
+                let position = point(along.left() + along.size.width * fraction, along.center().y);
+                let moved = MouseMoveEvent {
+                    position,
+                    ..Default::default()
+                };
+                window.dispatch_event(PlatformInput::MouseMove(moved), cx);
+            })
+            .unwrap();
+        self.cx.run_until_parked();
+    }
+
     pub fn scroll_down(&mut self, id: impl Into<ElementId>, by: Pixels) {
         let delta = ScrollDelta::Pixels(point(px(0.), -by));
         self.cx
