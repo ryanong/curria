@@ -1,4 +1,4 @@
-//! Getting the listening models: each missing file and how far it has come.
+//! Getting the listening model: each missing file and how far it has come.
 
 use curria::DownloadProgress;
 

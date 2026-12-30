@@ -8,7 +8,7 @@ use curria::{HomePlaylistEntry, ListedTrack, MarkOutcome, PlaylistKind};
 use super::tag_draft::AfterSaving;
 use super::tag_standing::SongCount;
 use super::{Answer, AnswerKey, Area, LibraryState, SongOrder, TagDraft, TagStanding, TeachWay};
-use crate::workers::{JobKind, JobReport, QueryCommand, RequestId, UpdateSignal};
+use crate::workers::{ClosestSongs, JobKind, JobReport, QueryCommand, RequestId, UpdateSignal};
 
 impl LibraryState {
     /// Every tag, those with the most left to learn first.
@@ -363,13 +363,8 @@ impl LibraryState {
             .is_some_and(|draft| draft.owns(request))
     }
 
-    pub(super) fn closest_songs_found(
-        &mut self,
-        request: RequestId,
-        songs: Vec<TrackId>,
-        searchable: bool,
-    ) {
-        self.change_draft(|draft| draft.receive_songs(request, songs, searchable));
+    pub(super) fn closest_songs_found(&mut self, request: RequestId, closest: ClosestSongs) {
+        self.change_draft(|draft| draft.receive_songs(request, closest));
     }
 
     pub(super) fn draft_answers_saved(&mut self, request: RequestId, tracks: Vec<TrackId>) {

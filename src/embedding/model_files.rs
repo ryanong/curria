@@ -15,16 +15,11 @@ pub struct ModelRepo {
     revision: &'static str,
 }
 
-const CLAP: ModelRepo = ModelRepo {
-    id: "Xenova/clap-htsat-unfused",
-    revision: "c28f2883575e590e04d3146ff0713c2448d691ba",
-};
-
-/// MuQ exported to ONNX by `scripts/export_muq.py`: layers 4-8, averaged.
-/// Changing the export changes every embedding: bump `MUQ_VERSION` and the repo.
-const MUQ: ModelRepo = ModelRepo {
-    id: "ryanong7/curria-muq-large-l4-8-v1",
-    revision: "0071201059bd70d50fd5df3e1ad6fece977f13d8",
+/// MuQ-MuLan exported to ONNX by `scripts/export_muq_mulan.py`. Changing the
+/// export changes every embedding: bump `VERSION` and the repo.
+const MUQ_MULAN: ModelRepo = ModelRepo {
+    id: "ryanong7/curria-muq-mulan-large-l4-8-v1",
+    revision: "13a99de36a2ba0ee647da1f194ceaf1b277291a4",
 };
 
 /// Where a model comes from and the licence it is under, as the README
@@ -39,20 +34,12 @@ pub struct ModelCredit {
     pub licence: &'static str,
 }
 
-pub const MODEL_CREDITS: [ModelCredit; 2] = [
-    ModelCredit {
-        name: "CLAP",
-        used_for: "sound tags and search",
-        source: CLAP.id,
-        licence: "Apache-2.0",
-    },
-    ModelCredit {
-        name: "MuQ",
-        used_for: "personal tags",
-        source: MUQ.id,
-        licence: "CC BY-NC 4.0, for non-commercial use only",
-    },
-];
+pub const MODEL_CREDITS: [ModelCredit; 1] = [ModelCredit {
+    name: "MuQ-MuLan",
+    used_for: "search, sound tags and personal tags",
+    source: MUQ_MULAN.id,
+    licence: "CC BY-NC 4.0, for non-commercial use only",
+}];
 
 pub struct ModelFile {
     repo: &'static ModelRepo,
@@ -60,21 +47,29 @@ pub struct ModelFile {
     sha256: &'static str,
 }
 
-pub const AUDIO_MODEL: ModelFile = ModelFile {
-    repo: &CLAP,
-    name: "onnx/audio_model.onnx",
-    sha256: "a1c2b43c44f71e0fa841a4b86700886c199bf87699ea45632c4d831bc6c88957",
+pub const LOG_MEL: ModelFile = ModelFile {
+    repo: &MUQ_MULAN,
+    name: "log_mel.onnx",
+    sha256: "c985471e627a2395cccb9411ec9a24cb31f4a91b7aff802b5ae85349632fdcb6",
 };
-pub const TEXT_MODEL: ModelFile = ModelFile {
-    repo: &CLAP,
-    name: "onnx/text_model.onnx",
-    sha256: "6df7c51f2d78e236a03f2b816e613d538c815639d13644fe7c2124f439da9648",
+pub const AUDIO_ENCODER: ModelFile = ModelFile {
+    repo: &MUQ_MULAN,
+    name: "encoder.onnx",
+    sha256: "6acebee490680077376e3d568fcb8e0015cb05df47b7bcfe6350a5d0cd70f27e",
+};
+pub const TEXT_ENCODER: ModelFile = ModelFile {
+    repo: &MUQ_MULAN,
+    name: "text.onnx",
+    sha256: "3bdcc2e288578771a3ca72122bcbf17366f6cf9b713460ceb864dd469af21f3f",
 };
 pub const TOKENIZER: ModelFile = ModelFile {
-    repo: &CLAP,
+    repo: &MUQ_MULAN,
     name: "tokenizer.json",
-    sha256: "dc239041d98de27ffc3975473a1a23e3db4c937b23c138c38bbc66588bd247e5",
+    sha256: "731e1996faabac80f811f7f93ece9503167b394c56f4cbb9b20e4d7ac351be33",
 };
+
+/// Every file the app needs before it can listen to music and search by sound.
+pub const ALL: [&ModelFile; 4] = [&TOKENIZER, &TEXT_ENCODER, &LOG_MEL, &AUDIO_ENCODER];
 
 /// How far a download has got.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -89,26 +84,6 @@ struct Download<R> {
     body: R,
     total_bytes: Option<u64>,
 }
-
-pub const MUQ_LOG_MEL: ModelFile = ModelFile {
-    repo: &MUQ,
-    name: "log_mel.onnx",
-    sha256: "c985471e627a2395cccb9411ec9a24cb31f4a91b7aff802b5ae85349632fdcb6",
-};
-pub const MUQ_ENCODER: ModelFile = ModelFile {
-    repo: &MUQ,
-    name: "encoder.onnx",
-    sha256: "2fe9cd381cdbd8d306062a985280b82e3c2543bcf31498a6c25ab6fa3ec8238e",
-};
-
-/// Every file the app needs before it can analyse music.
-pub const ALL: [&ModelFile; 5] = [
-    &AUDIO_MODEL,
-    &TEXT_MODEL,
-    &TOKENIZER,
-    &MUQ_LOG_MEL,
-    &MUQ_ENCODER,
-];
 
 /// Whether every model file is on this machine.
 pub fn all_present() -> Result<bool> {
@@ -176,10 +151,14 @@ fn delete_in(cache: &Path) -> Result<()> {
     Ok(())
 }
 
-/// The folder holding both MuQ files, downloading them the first time.
-pub fn muq_model_dir() -> Result<PathBuf> {
-    MUQ_LOG_MEL.locate()?;
-    let encoder = MUQ_ENCODER.locate()?;
+/// The folder holding the audio half's files, downloading them the first time.
+pub fn audio_model_dir() -> Result<PathBuf> {
+    let locate = |file: &ModelFile| {
+        file.locate()
+            .context("The listening model could not be downloaded")
+    };
+    locate(&LOG_MEL)?;
+    let encoder = locate(&AUDIO_ENCODER)?;
     Ok(encoder
         .parent()
         .context("a model file has a directory")?
@@ -197,7 +176,7 @@ impl ModelFile {
         self.locate_in(&cache_dir()?, fetch, on_progress)
     }
 
-    /// The file's path inside its repository, such as `onnx/audio_model.onnx`.
+    /// The file's path inside its repository, such as `encoder.onnx`.
     pub fn name(&self) -> &'static str {
         self.name
     }
@@ -393,7 +372,7 @@ mod tests {
     fn the_size_counts_only_curria_files() {
         let cache = empty_cache("size");
         place(&cache, &TOKENIZER, b"four");
-        place(&cache, &MUQ_ENCODER, b"six!!!");
+        place(&cache, &AUDIO_ENCODER, b"six!!!");
         place(&cache, &HELLO, b"not counted");
 
         assert_eq!(size_in(&cache), 10);
@@ -505,7 +484,7 @@ mod tests {
     /// CI runs this before the tests, so tests that analyse music find
     /// every model file in the cache.
     #[test]
-    #[ignore = "downloads every model file, about 1.5 GB, from Hugging Face"]
+    #[ignore = "downloads every model file, about 2.2 GB, from Hugging Face"]
     fn every_model_file_downloads() {
         for file in ALL {
             assert!(file.locate().unwrap().is_file(), "{}", file.name);

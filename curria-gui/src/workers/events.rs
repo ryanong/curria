@@ -23,6 +23,16 @@ pub struct RequestId(pub u64);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct JobId(pub u64);
 
+/// The songs that sound most like a description, or why there are none.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ClosestSongs {
+    Found(Vec<TrackId>),
+    /// No song can be searched yet.
+    NoneHeard,
+    /// The listening model cannot read the description.
+    UnreadableWords,
+}
+
 /// Everything a worker reports back to the UI.
 pub enum Event {
     Tracks {
@@ -66,9 +76,7 @@ pub enum Event {
     /// The different songs closest to a description, closest first.
     ClosestSongs {
         request: RequestId,
-        songs: Vec<TrackId>,
-        /// Whether the library has any song that can be searched.
-        searchable: bool,
+        closest: ClosestSongs,
     },
     /// Songs were rated for one label at once.
     TracksRated {

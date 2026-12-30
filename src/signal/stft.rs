@@ -12,12 +12,8 @@ fn hann_window(n_fft: usize) -> Vec<f64> {
 /// A short-time Fourier transform: periodic Hann window, reflect padding,
 /// one-sided power spectrum in `f64`.
 ///
-/// This is the transform the CLAP front-end ([`crate::embedding::mel`]) is built on, factored out so
-/// that the feature estimators in [`crate::features`] consume the *same*
-/// implementation rather than a second, subtly different one. They run it at
-/// their own `n_fft`/`hop` — a tempogram and a CLAP mel want different time
-/// resolutions — but every frame any estimator sees is windowed, padded and
-/// squared by this code.
+/// Every frame a feature estimator in [`crate::features`] sees is windowed,
+/// padded and squared by this code.
 ///
 /// Immutable after construction and `Send + Sync`: one instance can serve
 /// every thread, each carrying its own [`StftScratch`].

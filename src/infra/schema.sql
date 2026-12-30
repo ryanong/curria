@@ -50,6 +50,7 @@ CREATE TABLE embeddings (
                 chunk_index      INTEGER NOT NULL,
                 offset_secs      REAL NOT NULL,
                 embedding        BLOB NOT NULL,
+                tagging          BLOB NOT NULL,
                 analyzer_version INTEGER NOT NULL,
                 created_at       TEXT NOT NULL DEFAULT (datetime('now')),
                 PRIMARY KEY (track_id, chunk_index)
@@ -130,14 +131,6 @@ CREATE TABLE models (
                 weights     BLOB NOT NULL,
                 trained_at  TEXT NOT NULL DEFAULT (datetime('now'))
             , analyzer_version INTEGER, feature_stats TEXT, thresholds TEXT, feature_layout TEXT, trained_as_of TEXT, quick INTEGER NOT NULL DEFAULT 0);
-
-CREATE TABLE muq_track_embeddings (
-                track_id     INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
-                embedding    BLOB NOT NULL,
-                window_count INTEGER NOT NULL,
-                muq_version  INTEGER NOT NULL,
-                created_at   TEXT NOT NULL DEFAULT (datetime('now'))
-            );
 
 CREATE TABLE pending_genre_writes (
                 track_id  INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
@@ -244,6 +237,7 @@ CREATE TABLE tempo_reference (
 CREATE TABLE track_embeddings (
                 track_id         INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
                 mean_embedding   BLOB NOT NULL,
+                tagging          BLOB NOT NULL,
                 homogeneity      REAL,
                 chunk_count      INTEGER NOT NULL,
                 analyzer_version INTEGER NOT NULL,

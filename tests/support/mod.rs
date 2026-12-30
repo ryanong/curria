@@ -21,6 +21,7 @@ pub fn store_mean_embedding_at(library: &Library, track_id: TrackId, mean: &[f32
     let embedding = TrackEmbedding {
         chunks: Vec::new(),
         mean: mean.to_vec(),
+        mean_tagging: vec![0.1; embedding::TAGGING_DIM],
         homogeneity: None,
     };
     library
@@ -43,6 +44,7 @@ pub fn store_chunks(library: &Library, track_id: TrackId, chunks: &[(f64, Vec<f3
             chunk_index: i,
             offset_secs: *offset,
             embedding: embedding.clone(),
+            tagging: vec![0.1; embedding::TAGGING_DIM],
         })
         .collect();
     library

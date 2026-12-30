@@ -26,13 +26,13 @@ fn fixture(name: &str) -> std::path::PathBuf {
         .join(name)
 }
 
-/// A track with the fingerprint of `fixture` and the CLAP embedding `clap`.
+/// A track with the fingerprint of `fixture` and the matching embedding `matching`.
 fn heard_song(
     library: &Library,
     home_id: &str,
     path: &str,
     fixture_name: &str,
-    clap: [f32; 2],
+    matching: [f32; 2],
 ) -> TrackId {
     let meta = TrackMetadata {
         path: path.into(),
@@ -48,7 +48,8 @@ fn heard_song(
     let chunk = ChunkEmbedding {
         chunk_index: 0,
         offset_secs: 0.0,
-        embedding: clap.to_vec(),
+        embedding: matching.to_vec(),
+        tagging: Vec::new(),
     };
     library
         .embeddings()
@@ -58,7 +59,7 @@ fn heard_song(
 }
 
 /// A missing folder song, tagged and in a set, and its re-encode now in Music.
-fn missing_and_imported(new_clap: [f32; 2]) -> (Library, TrackId, TrackId) {
+fn missing_and_imported(new_sound: [f32; 2]) -> (Library, TrackId, TrackId) {
     let library = Library::in_memory().unwrap();
     let missing = heard_song(
         &library,
@@ -83,7 +84,7 @@ fn missing_and_imported(new_clap: [f32; 2]) -> (Library, TrackId, TrackId) {
         "MUSIC-1",
         "/music/Intro.m4a",
         "audio/intro_96k.m4a",
-        new_clap,
+        new_sound,
     );
     (library, missing, new)
 }

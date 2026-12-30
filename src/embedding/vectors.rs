@@ -28,8 +28,7 @@ pub fn cosine_similarity(a: &[f32], b: &[f32]) -> f32 {
 
 /// L2-normalized mean of a set of chunk embeddings.
 ///
-/// This is the derived track-level vector: the classifier and mean-pool search
-/// read it exactly as they read the old single stored vector.
+/// This is the derived track-level vector, for either embedding.
 pub fn mean_embedding(embeddings: &[Vec<f32>]) -> Vec<f32> {
     if embeddings.is_empty() {
         return Vec::new();

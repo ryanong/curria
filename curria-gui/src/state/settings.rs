@@ -33,7 +33,7 @@ pub enum Confirming {
     AnalyzeAgain {
         songs: usize,
     },
-    /// Run both listening models on every one of the library's songs again.
+    /// Run the listening model on every one of the library's songs again.
     ListenAgain {
         songs: usize,
     },
@@ -42,8 +42,8 @@ pub enum Confirming {
 /// Rough cost of measuring one song again: 1,011 songs took 107 s on a
 /// 10-core Mac.
 const ANALYSIS_PER_SONG: Duration = Duration::from_millis(110);
-/// Rough cost of listening to one song again with both models: about one
-/// song a second on the same Mac.
+/// Rough cost of listening to one song again: about one song a
+/// second on the same Mac.
 const LISTENING_PER_SONG: Duration = Duration::from_secs(1);
 
 impl Confirming {

@@ -34,6 +34,7 @@ fn add_song(library: &Library, path: &str, file_bpm: Option<f64>, sound: [f32; 2
         chunk_index: 0,
         offset_secs: 0.0,
         embedding,
+        tagging: Vec::new(),
     };
     library
         .embeddings()

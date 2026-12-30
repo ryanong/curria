@@ -167,6 +167,7 @@ mod tests {
             chunk_index: 0,
             offset_secs: 0.0,
             embedding,
+            tagging: Vec::new(),
         };
         library
             .embeddings()

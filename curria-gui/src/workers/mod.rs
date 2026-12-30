@@ -14,13 +14,13 @@ mod update_schedule;
 mod update_worker;
 
 pub use channel_progress::{CancelFlag, ChannelProgress};
-pub use events::{Event, JobId, JobReport, JobUpdate, RequestId};
+pub use events::{ClosestSongs, Event, JobId, JobReport, JobUpdate, RequestId};
 pub use genre_write_worker::GenreWriteWorker;
 pub use job_worker::{JobCommand, JobKind, JobWorker};
 pub use model_download_worker::ModelDownloadWorker;
 pub use playback_worker::{PlaybackCommand, PlaybackWorker};
 pub use query_worker::{
-    ChosenHome, FolderChange, QueryCommand, QueryWorker, SearchReach, SoundChange,
+    ChosenHome, EncodeText, FolderChange, QueryCommand, QueryWorker, SearchReach, SoundChange,
 };
 pub use update_schedule::{UpdateSignal, UpdateTiming};
 pub use update_worker::UpdateWorker;

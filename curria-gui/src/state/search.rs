@@ -52,6 +52,7 @@ pub struct Search {
     found: Vec<SearchHit>,
     hits: Option<Arc<Vec<ListedTrack>>>,
     no_embeddings: bool,
+    unreadable_words: bool,
     interpretation: Interpretation,
     /// Why each hit matched.
     reasons: HashMap<TrackId, Reason>,
@@ -81,6 +82,7 @@ impl Search {
         self.found.clear();
         self.hits = None;
         self.no_embeddings = false;
+        self.unreadable_words = false;
         self.interpretation = Interpretation::default();
         self.reasons.clear();
     }
@@ -136,6 +138,10 @@ impl Search {
         self.found = match report.outcome {
             SearchOutcome::NoEmbeddings => {
                 self.no_embeddings = true;
+                Vec::new()
+            }
+            SearchOutcome::UnreadableWords => {
+                self.unreadable_words = true;
                 Vec::new()
             }
             SearchOutcome::Ranked(hits) => hits,
@@ -212,6 +218,11 @@ impl Search {
         self.no_embeddings
     }
 
+    /// Whether the words cannot be searched by sound, only as names.
+    pub fn has_unreadable_words(&self) -> bool {
+        self.unreadable_words
+    }
+
     pub fn interpretation(&self) -> &Interpretation {
         &self.interpretation
     }
@@ -274,6 +285,22 @@ mod tests {
             .map(|l| l.track.id().0)
             .collect();
         assert_eq!(shown, vec![2]);
+    }
+
+    #[test]
+    fn words_that_cannot_be_searched_by_sound_are_said_to_be_so() {
+        let mut search = Search::default();
+        search.awaiting(RequestId(1), "ピアノ".into());
+        let report = SearchReport {
+            unwanted: Vec::new(),
+            unwanted_tracks: HashSet::new(),
+            outcome: SearchOutcome::UnreadableWords,
+        };
+
+        search.receive(RequestId(1), report, &TrackList::default());
+
+        assert!(search.has_unreadable_words());
+        assert!(!search.found_no_embeddings());
     }
 
     #[test]

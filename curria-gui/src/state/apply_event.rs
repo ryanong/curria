@@ -22,11 +22,7 @@ impl LibraryState {
                 self.match_names();
             }
             Event::SearchReady => self.search_ready(),
-            Event::ClosestSongs {
-                request,
-                songs,
-                searchable,
-            } => self.closest_songs_found(request, songs, searchable),
+            Event::ClosestSongs { request, closest } => self.closest_songs_found(request, closest),
             Event::TracksRated { request, tracks } => self.draft_answers_saved(request, tracks),
             Event::Readiness {
                 request,

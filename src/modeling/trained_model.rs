@@ -33,7 +33,7 @@ pub struct TrainedModel {
     pub thresholds: Option<Vec<f64>>,
     /// The feature-layout descriptor the weights assume.
     pub feature_layout: String,
-    /// The analyzer version of the CLAP embeddings it was fit to.
+    /// The analyzer version of the embeddings it was fit to.
     pub analyzer_version: i64,
 }
 

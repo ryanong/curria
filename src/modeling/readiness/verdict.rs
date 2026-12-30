@@ -208,9 +208,9 @@ mod tests {
     }
 
     #[test]
-    fn separability_is_measured_on_clap_alone() {
-        // CLAP cannot tell the labels apart; MuQ separates them perfectly.
-        let with_muq: Vec<EvalSample> = (0..40)
+    fn separability_is_measured_on_the_matching_embedding_alone() {
+        // Only the tagging embedding tells the labels apart, and perfectly.
+        let with_tagging: Vec<EvalSample> = (0..40)
             .map(|i| {
                 let label = if i % 2 == 0 {
                     vec![1.0, 0.0]
@@ -219,15 +219,15 @@ mod tests {
                 };
                 let roles = if i % 2 == 0 { &[YES, NO] } else { &[NO, YES] };
                 EvalSample {
-                    muq: label,
+                    tagging: label,
                     ..sample(vec![1.0, i as f32 / 40.0], roles)
                 }
             })
             .collect();
-        let without_muq: Vec<EvalSample> = with_muq
+        let without_tagging: Vec<EvalSample> = with_tagging
             .iter()
             .map(|s| EvalSample {
-                muq: Vec::new(),
+                tagging: Vec::new(),
                 ..s.clone()
             })
             .collect();
@@ -247,6 +247,6 @@ mod tests {
                 .collect()
         };
 
-        assert_eq!(scores(&with_muq), scores(&without_muq));
+        assert_eq!(scores(&with_tagging), scores(&without_tagging));
     }
 }

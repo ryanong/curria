@@ -80,8 +80,7 @@ impl<'a> ReviewStanding<'a> {
             waiting: waiting.len(),
             listened_on: last_date(
                 conn,
-                "SELECT created_at AS at FROM muq_track_embeddings
-                 UNION ALL SELECT created_at FROM track_embeddings
+                "SELECT created_at AS at FROM track_embeddings
                  UNION ALL SELECT created_at FROM intensity_curves",
             )?,
             models_ready: model_files::all_present()?,

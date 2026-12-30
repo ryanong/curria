@@ -3,7 +3,7 @@
 //! Structured like ingest: workers own no database handle and hand their
 //! results to a single writer on the calling thread, so there is only one
 //! concurrency pattern in the codebase to reason about. The work differs — one
-//! streamed decode and an STFT per track rather than CLAP inference.
+//! streamed decode and an STFT per track rather than model inference.
 
 use anyhow::Result;
 use std::path::Path;

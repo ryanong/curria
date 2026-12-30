@@ -3,22 +3,15 @@
 
 use curria::Library;
 use curria::catalog::{TrackId, TrackMetadata};
-use curria::embedding::muq::MUQ_EMBEDDING_DIM;
-use curria::embedding::muq_repository::MuqEmbedding;
 use curria::embedding::repository::{ChunkEmbedding, TrackEmbedding};
-use curria::embedding::{MUQ_VERSION, VERSION};
+use curria::embedding::{TAGGING_DIM, VERSION};
 use curria::features::{
     self, AudioFeatures, INTENSITY_PARTS, INTENSITY_VERSION, IntensityCurve, LevelIngredients,
     MeasuredIntensity,
 };
 
 const LONG_AGO: &str = "2000-01-01 00:00:00";
-const RESULT_TABLES: [&str; 4] = [
-    "audio_features",
-    "intensity_curves",
-    "track_embeddings",
-    "muq_track_embeddings",
-];
+const RESULT_TABLES: [&str; 3] = ["audio_features", "intensity_curves", "track_embeddings"];
 
 fn add_song(library: &Library, name: &str) -> TrackId {
     let metadata = TrackMetadata {
@@ -79,18 +72,11 @@ fn listen_by_hand(library: &Library, track: TrackId) {
         chunk_index: 0,
         offset_secs: 1.5,
         embedding: vec![0.1; 512],
+        tagging: vec![0.03125; TAGGING_DIM],
     };
     library
         .embeddings()
         .write(track, &TrackEmbedding::from_chunks(vec![chunk]), VERSION)
-        .unwrap();
-    let muq = MuqEmbedding {
-        vector: vec![0.03125; MUQ_EMBEDDING_DIM],
-        window_count: 10,
-    };
-    library
-        .muq_embeddings()
-        .write(track, &muq, MUQ_VERSION)
         .unwrap();
 }
 
@@ -125,7 +111,7 @@ fn planned_for_analysis(library: &Library) -> Vec<TrackId> {
 
 fn planned_for_listening(library: &Library) -> Vec<TrackId> {
     let plan = library.ingest().plan(false).unwrap();
-    let mut ids: Vec<TrackId> = plan.tracks.iter().map(|t| t.source.id).collect();
+    let mut ids: Vec<TrackId> = plan.tracks.iter().map(|t| t.id).collect();
     ids.sort();
     ids
 }

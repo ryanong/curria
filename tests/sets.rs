@@ -259,6 +259,7 @@ fn sounds_like(library: &Library, id: TrackId, direction: [f32; 2]) {
         chunk_index: index,
         offset_secs,
         embedding: direction.to_vec(),
+        tagging: Vec::new(),
     };
     let embedding = TrackEmbedding::from_chunks(vec![chunk(0, 0.0), chunk(1, 60.0)]);
     EmbeddingRepository::new(library.db().conn())

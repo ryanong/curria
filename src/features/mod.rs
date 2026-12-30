@@ -43,7 +43,7 @@ pub use pass::analyze_file;
 /// `audio_features` row.
 ///
 /// Separate from [`crate::embedding::VERSION`] because the two invalidate different
-/// work at very different prices. Re-embedding the library means running CLAP
+/// work at very different prices. Re-embedding the library means running the listening model
 /// over every chunk; recomputing features means one much cheaper STFT pass.
 /// Folding them into one number would make a tempo-estimator tweak trigger a
 /// full re-embed, which is the kind of cost that stops people from improving

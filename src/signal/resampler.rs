@@ -14,7 +14,7 @@ use rubato::{Fft, FixedSync, Indexing, Resampler, WindowFunction};
 ///
 /// Chosen by measurement — see task 1.5 in the change's `tasks.md`. Against
 /// the linear interpolation this replaces, a 40 kHz tone downsampled from
-/// 96 kHz folds into CLAP's mel range at −159.7 dB rather than −0.6 dB, the
+/// 96 kHz folds into the audible range at −159.7 dB rather than −0.6 dB, the
 /// 14 kHz passband is flat to −0.63 dB rather than −3.61 dB, and it costs
 /// ~3 ms per 10 s chunk.
 const RESAMPLER_CHUNK_FRAMES: usize = 1024;
@@ -217,15 +217,15 @@ mod tests {
     }
 
     #[test]
-    fn resampling_does_not_alias_ultrasonic_content() {
-        // A 30 kHz tone at 96 kHz is entirely above the 24 kHz Nyquist of the
+    fn a_tone_the_listening_model_cannot_hear_leaves_no_alias() {
+        // An 18 kHz tone at 48 kHz is entirely above the 12 kHz Nyquist of the
         // output, so *everything* the resampled signal contains is alias
         // energy. Edges are skipped: start-up and run-out transients are an
         // artefact of resampling a finite clip.
-        let rate = 96_000u32;
+        let rate = 48_000u32;
         let n = rate as usize * 2;
         let tone: Vec<f32> = (0..n)
-            .map(|i| (2.0 * std::f64::consts::PI * 30_000.0 * i as f64 / rate as f64).sin() as f32)
+            .map(|i| (2.0 * std::f64::consts::PI * 18_000.0 * i as f64 / rate as f64).sin() as f32)
             .collect();
 
         let peak = |samples: &[f32]| {
@@ -237,9 +237,8 @@ mod tests {
         let band_limited = peak(&resample(&tone, rate, TARGET_SAMPLE_RATE).unwrap());
         let linear = peak(&linear_resample(&tone, rate, TARGET_SAMPLE_RATE));
 
-        // Measured: the band-limited resampler leaves 3.7e-8 (-148 dB) where
-        // linear interpolation passes 1.0 (0 dB) of the 30 kHz tone straight
-        // into the band CLAP listens to -- a 2.7e7x difference.
+        // Linear interpolation folds the whole tone down to 6 kHz, where the
+        // listening model would hear it.
         assert!(
             band_limited < 1.0e-5,
             "alias residual {band_limited} is not attenuated"
@@ -321,8 +320,8 @@ mod tests {
             .flat_map(|c| resample(c, src, TARGET_SAMPLE_RATE).unwrap())
             .collect();
 
-        // A 440 Hz tone at 48 kHz turns over slowly, so its second difference
-        // is ~3e-3 per sample. A splice breaks that; the size of the break is
+        // A 440 Hz tone at 24 kHz turns over slowly, so its second difference
+        // is ~1.3e-2 per sample. A splice breaks that; the size of the break is
         // the size of the discontinuity. Skip each signal's run-in and run-out.
         let worst_jump = |s: &[f32]| {
             let skip = TARGET_SAMPLE_RATE as usize / 10;
@@ -335,7 +334,7 @@ mod tests {
         let streamed_jump = worst_jump(&streamed);
         let spliced_jump = worst_jump(&per_packet);
         assert!(
-            streamed_jump < 0.01,
+            streamed_jump < 0.015,
             "the streamed tone jumps by {streamed_jump}, so a boundary left a discontinuity"
         );
         assert!(

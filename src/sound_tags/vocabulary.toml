@@ -1,4 +1,4 @@
-# The sound tag vocabulary: term, group and the CLAP likeness a song needs
+# The sound tag vocabulary: term, group and the likeness a song needs
 # to have the sound. Thresholds are set by vetting with
 # `cargo run --release --example vet_sound_terms -- <db>`, never by the user.
 # Each release's thresholds are fixed; changing one rewrites song genres.
@@ -6,144 +6,144 @@
 [[term]]
 text = "tribal drums"
 group = "Instruments"
-threshold = 0.4
+threshold = 0.15
 
 [[term]]
 text = "congas and bongos"
 group = "Instruments"
-threshold = 0.36
+threshold = 0.07
 
 [[term]]
 text = "djembe"
 group = "Instruments"
-threshold = 0.22
+threshold = 0.19
 
 [[term]]
 text = "piano"
 group = "Instruments"
-threshold = 0.35
+threshold = 0.29
 
 [[term]]
 text = "solo piano"
 group = "Instruments"
-threshold = 0.36
+threshold = -0.01
 
 [[term]]
 text = "acoustic guitar"
 group = "Instruments"
-threshold = 0.33
+threshold = 0.14
 
 [[term]]
 text = "strings"
 group = "Instruments"
-threshold = 0.36
+threshold = 0.27
 
 [[term]]
 text = "cello"
 group = "Instruments"
-threshold = 0.28
+threshold = 0.34
 
 [[term]]
 text = "harp"
 group = "Instruments"
-threshold = 0.28
+threshold = 0.12
 
 [[term]]
 text = "sitar"
 group = "Instruments"
-threshold = 0.36
+threshold = 0.29
 
 [[term]]
 text = "didgeridoo"
 group = "Instruments"
-threshold = 0.33
+threshold = 0.28
 
 [[term]]
 text = "singing bowls"
 group = "Instruments"
-threshold = 0.2
+threshold = 0.15
 
 [[term]]
 text = "marimba"
 group = "Instruments"
-threshold = 0.31
+threshold = 0.05
 
 [[term]]
 text = "kalimba"
 group = "Instruments"
-threshold = 0.32
+threshold = 0.09
 
 [[term]]
 text = "acoustic bass"
 group = "Instruments"
-threshold = 0.34
+threshold = 0.19
 
 [[term]]
 text = "analog synth pads"
 group = "Instruments"
-threshold = 0.32
+threshold = 0.17
 
 [[term]]
 text = "female vocal"
 group = "Vocals"
-threshold = 0.34
+threshold = 0.35
 
 [[term]]
 text = "breathy female vocal"
 group = "Vocals"
-threshold = 0.44
+threshold = 0.35
 
 [[term]]
 text = "male vocal"
 group = "Vocals"
-threshold = 0.28
+threshold = 0.41
 
 [[term]]
 text = "choir"
 group = "Vocals"
-threshold = 0.23
+threshold = 0.17
 
 [[term]]
 text = "chanting"
 group = "Vocals"
-threshold = 0.26
+threshold = 0.33
 
 [[term]]
 text = "ambient drone"
 group = "Texture"
-threshold = 0.23
+threshold = 0.21
 
 [[term]]
 text = "reverb-heavy"
 group = "Texture"
-threshold = 0.16
+threshold = 0.31
 
 [[term]]
 text = "crackling vinyl"
 group = "Texture"
-threshold = 0.14
+threshold = 0.25
 
 [[term]]
 text = "lo-fi"
 group = "Texture"
-threshold = 0.4
+threshold = 0.09
 
 [[term]]
 text = "birdsong"
 group = "Texture"
-threshold = 0.23
+threshold = 0.35
 
 [[term]]
 text = "breakbeat"
 group = "Rhythm"
-threshold = 0.42
+threshold = 0.27
 
 [[term]]
 text = "four on the floor kick"
 group = "Rhythm"
-threshold = 0.2
+threshold = 0.26
 
 [[term]]
 text = "shuffle groove"
 group = "Rhythm"
-threshold = 0.32
+threshold = 0.22

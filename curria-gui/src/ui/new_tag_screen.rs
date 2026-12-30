@@ -19,6 +19,7 @@ use crate::state::{Answer, LibraryState, TagDraft, TagStep, TeachWay, songs};
 use crate::ui::controls::{filled_button, plain_button, progress_bar};
 use crate::ui::new_tag_songs::closest_songs;
 use crate::ui::words::headline;
+use crate::workers::ClosestSongs;
 
 /// How long the user stops typing before their description is searched for.
 const TYPING_PAUSE: Duration = Duration::from_millis(400);
@@ -276,8 +277,10 @@ impl NewTagScreen {
     fn render_describing(&self, draft: &TagDraft, cx: &mut Context<Self>) -> AnyElement {
         let hint = if draft.is_searching() {
             "Looking for the closest songs…".to_string()
-        } else if !draft.is_searchable() {
+        } else if *draft.closest() == ClosestSongs::NoneHeard {
             "No songs can be searched yet. Update in Sources first.".to_string()
+        } else if *draft.closest() == ClosestSongs::UnreadableWords {
+            "These words cannot be searched by sound. Try describing it in English.".to_string()
         } else if draft.shown_songs().is_empty() {
             "Say how it sounds, and the closest songs in your library are listed here.".to_string()
         } else {

@@ -14,7 +14,7 @@ const SHIPPED: &str = include_str!("vocabulary.toml");
 pub struct Term {
     pub text: String,
     pub group: String,
-    /// The CLAP likeness at or above which a song has this sound.
+    /// The likeness at or above which a song has this sound.
     pub threshold: f32,
 }
 

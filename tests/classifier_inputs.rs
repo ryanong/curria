@@ -3,10 +3,8 @@
 
 use candle_core::Device;
 use curria::catalog::{TrackId, TrackMetadata};
-use curria::embedding::muq::MUQ_EMBEDDING_DIM;
-use curria::embedding::muq_repository::MuqEmbedding;
 use curria::embedding::repository::{ChunkEmbedding, TrackEmbedding};
-use curria::embedding::{MUQ_VERSION, VERSION};
+use curria::embedding::{TAGGING_DIM, VERSION};
 use curria::features::{self, AudioFeatures, TempoCandidate};
 use curria::modeling::classifier::MultiLabelClassifier;
 use curria::modeling::featurization::{EMBEDDING_BLOCK_DIM, FeatureStandardizer, RETAINED_GROUPS};
@@ -25,26 +23,16 @@ fn add_track(library: &Library, path: &str) -> TrackId {
         .unwrap()
 }
 
-fn store_clap_at(library: &Library, track: TrackId, version: i64) {
+fn store_embeddings_at(library: &Library, track: TrackId, version: i64) {
     let chunk = ChunkEmbedding {
         chunk_index: 0,
         offset_secs: 0.0,
         embedding: vec![0.1; 512],
+        tagging: vec![0.03125; TAGGING_DIM],
     };
     library
         .embeddings()
         .write(track, &TrackEmbedding::from_chunks(vec![chunk]), version)
-        .unwrap();
-}
-
-fn store_muq_at(library: &Library, track: TrackId, version: i64) {
-    let embedding = MuqEmbedding {
-        vector: vec![0.03125; MUQ_EMBEDDING_DIM],
-        window_count: 1,
-    };
-    library
-        .muq_embeddings()
-        .write(track, &embedding, version)
         .unwrap();
 }
 
@@ -86,8 +74,7 @@ fn store_features_at(library: &Library, track: TrackId, version: i64) {
 /// A track with everything the classifier reads.
 fn complete_track(library: &Library, path: &str) -> TrackId {
     let track = add_track(library, path);
-    store_clap_at(library, track, VERSION);
-    store_muq_at(library, track, MUQ_VERSION);
+    store_embeddings_at(library, track, VERSION);
     store_features_at(library, track, features::VERSION);
     track
 }
@@ -112,7 +99,7 @@ fn library_with_an_incomplete_labeled_track() -> (Library, TrackId) {
     (library, incomplete)
 }
 
-fn is_missing_one_embedding(error: &TrainingError) -> bool {
+fn is_missing_embeddings(error: &TrainingError) -> bool {
     matches!(
         error,
         TrainingError::MissingEmbeddings { count: 1, example } if example == "/music/incomplete.mp3"
@@ -120,45 +107,31 @@ fn is_missing_one_embedding(error: &TrainingError) -> bool {
 }
 
 #[test]
-fn training_aborts_when_a_labeled_track_lacks_a_muq_embedding() {
+fn training_aborts_when_a_labeled_track_has_not_been_listened_to() {
     let (library, track) = library_with_an_incomplete_labeled_track();
-    store_clap_at(&library, track, VERSION);
     store_features_at(&library, track, features::VERSION);
 
     let error = training_error(&library);
 
-    assert!(is_missing_one_embedding(&error), "{error:?}");
+    assert!(is_missing_embeddings(&error), "{error:?}");
     assert!(error.to_string().contains("listened to first"));
-}
-
-#[test]
-fn training_aborts_when_a_labeled_track_lacks_a_clap_embedding() {
-    let (library, track) = library_with_an_incomplete_labeled_track();
-    store_muq_at(&library, track, MUQ_VERSION);
-    store_features_at(&library, track, features::VERSION);
-
-    let error = training_error(&library);
-
-    assert!(is_missing_one_embedding(&error), "{error:?}");
 }
 
 #[test]
 fn training_aborts_when_a_labeled_track_has_a_stale_embedding() {
     let (library, track) = library_with_an_incomplete_labeled_track();
-    store_clap_at(&library, track, VERSION - 1);
-    store_muq_at(&library, track, MUQ_VERSION);
+    store_embeddings_at(&library, track, VERSION - 1);
     store_features_at(&library, track, features::VERSION);
 
     let error = training_error(&library);
 
-    assert!(is_missing_one_embedding(&error), "{error:?}");
+    assert!(is_missing_embeddings(&error), "{error:?}");
 }
 
 #[test]
 fn training_aborts_when_a_labeled_track_has_stale_features() {
     let (library, track) = library_with_an_incomplete_labeled_track();
-    store_clap_at(&library, track, VERSION);
-    store_muq_at(&library, track, MUQ_VERSION);
+    store_embeddings_at(&library, track, VERSION);
     store_features_at(&library, track, features::VERSION - 1);
 
     let error = training_error(&library);
@@ -233,7 +206,7 @@ fn classify(library: &Library) -> Result<ClassifyReport, ModelError> {
 }
 
 #[test]
-fn a_clap_only_model_is_refused_with_what_to_do_about_it() {
+fn a_model_with_another_layout_is_refused_with_what_to_do_about_it() {
     let library = Library::in_memory().unwrap();
     let track = complete_track(&library, "/music/a.mp3");
     store_old_model(&library, 512, Some("embedding:512"));
@@ -263,7 +236,7 @@ fn a_model_with_no_recorded_layout_is_refused() {
 }
 
 #[test]
-fn a_model_trained_on_an_older_muq_version_is_refused() {
+fn a_model_trained_on_older_embeddings_is_refused() {
     let library = Library::in_memory().unwrap();
     let model = save_model(&library, &["STILL"]);
     library
@@ -271,7 +244,7 @@ fn a_model_trained_on_an_older_muq_version_is_refused() {
         .conn()
         .execute(
             "UPDATE models SET feature_layout = replace(feature_layout, ?1, '@v0') WHERE id = ?2",
-            rusqlite::params![format!("@v{MUQ_VERSION}"), model],
+            rusqlite::params![format!("@v{VERSION}"), model],
         )
         .unwrap();
 
@@ -287,22 +260,18 @@ fn a_model_trained_on_an_older_muq_version_is_refused() {
 fn classify_skips_and_counts_tracks_missing_an_input() {
     let library = Library::in_memory().unwrap();
     let complete = complete_track(&library, "/music/complete.mp3");
-    let clap_only = add_track(&library, "/music/clap-only.mp3");
-    store_clap_at(&library, clap_only, VERSION);
-    store_features_at(&library, clap_only, features::VERSION);
-    let muq_only = add_track(&library, "/music/muq-only.mp3");
-    store_muq_at(&library, muq_only, MUQ_VERSION);
+    let unheard = add_track(&library, "/music/unheard.mp3");
+    store_features_at(&library, unheard, features::VERSION);
     let unanalysed = add_track(&library, "/music/unanalysed.mp3");
-    store_clap_at(&library, unanalysed, VERSION);
-    store_muq_at(&library, unanalysed, MUQ_VERSION);
+    store_embeddings_at(&library, unanalysed, VERSION);
     save_model(&library, &["STILL"]);
 
     let report = classify(&library).unwrap();
 
     let classified: Vec<TrackId> = report.classified.iter().map(|t| t.track_id).collect();
     assert_eq!(classified, vec![complete]);
-    assert_eq!((report.missing_embeddings, report.missing_features), (2, 1));
-    assert!(library.scores().latest_for(clap_only).unwrap().is_empty());
+    assert_eq!((report.missing_embeddings, report.missing_features), (1, 1));
+    assert!(library.scores().latest_for(unheard).unwrap().is_empty());
 }
 
 #[test]
@@ -318,10 +287,10 @@ fn an_explanation_adds_up_to_the_labels_logit() {
     for prediction in predictions {
         let why = prediction.attribution.as_ref().unwrap();
         let logit = (prediction.confidence / (1.0 - prediction.confidence)).ln();
-        let total = why.clap + why.muq + why.computed + why.bias;
+        let total = why.matching + why.tagging + why.computed + why.bias;
         assert!((total - logit).abs() < 1e-3, "{total} against {logit}");
-        assert_ne!(why.clap, 0.0);
-        assert_ne!(why.muq, 0.0);
+        assert_ne!(why.matching, 0.0);
+        assert_ne!(why.tagging, 0.0);
     }
 }
 

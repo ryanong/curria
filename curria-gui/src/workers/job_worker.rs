@@ -2,7 +2,7 @@ use std::thread;
 
 use anyhow::Result;
 use curria::backups::Backup;
-use curria::{ChangeId, Library};
+use curria::{ChangeId, Library, LibraryUpdateReport};
 
 use super::channel_progress::{CancelFlag, ChannelProgress};
 use super::events::{Event, JobId, JobReport};
@@ -33,6 +33,9 @@ pub struct JobCommand {
     pub cancel: CancelFlag,
 }
 
+/// Brings the whole library up to date.
+pub type RunUpdate = fn(&Library, &ChannelProgress) -> Result<LibraryUpdateReport>;
+
 /// Runs long jobs one at a time on a thread that owns its own library,
 /// reporting progress as they go and ending each with one terminal event.
 pub struct JobWorker {
@@ -41,10 +44,17 @@ pub struct JobWorker {
 
 impl JobWorker {
     pub fn spawn(library: Library, events: flume::Sender<Event>) -> Self {
+        Self::spawn_with(library, events, |library, progress| {
+            library.update().run(progress)
+        })
+    }
+
+    /// `update` lets a test update without loading the listening model.
+    pub fn spawn_with(library: Library, events: flume::Sender<Event>, update: RunUpdate) -> Self {
         let (commands, inbox) = flume::unbounded();
         thread::Builder::new()
             .name("curria-jobs".into())
-            .spawn(move || serve(&library, &inbox, &events))
+            .spawn(move || serve(&library, &inbox, &events, update))
             .expect("failed to spawn the job worker");
         Self { commands }
     }
@@ -56,11 +66,16 @@ impl JobWorker {
     }
 }
 
-fn serve(library: &Library, inbox: &flume::Receiver<JobCommand>, events: &flume::Sender<Event>) {
+fn serve(
+    library: &Library,
+    inbox: &flume::Receiver<JobCommand>,
+    events: &flume::Sender<Event>,
+    update: RunUpdate,
+) {
     for JobCommand { job, kind, cancel } in inbox.iter() {
         let progress = ChannelProgress::new(job, events.clone(), cancel.clone());
         let awake = KeepAwake::start();
-        let result = run(library, kind, &progress);
+        let result = run(library, kind, &progress, update);
         drop(awake);
         if events.send(conclude(job, &cancel, result)).is_err() {
             return;
@@ -80,9 +95,14 @@ fn conclude(job: JobId, cancel: &CancelFlag, result: Result<JobReport>) -> Event
     }
 }
 
-fn run(library: &Library, kind: JobKind, progress: &ChannelProgress) -> Result<JobReport> {
+fn run(
+    library: &Library,
+    kind: JobKind,
+    progress: &ChannelProgress,
+    update: RunUpdate,
+) -> Result<JobReport> {
     Ok(match kind {
-        JobKind::Update => JobReport::Updated(Box::new(library.update().run(progress)?)),
+        JobKind::Update => JobReport::Updated(Box::new(update(library, progress)?)),
         JobKind::Sync => JobReport::Synced(library.sync().run()?),
         JobKind::Approve(changes) => JobReport::Approved(library.approve_changes().run(&changes)?),
         JobKind::BackUp => {

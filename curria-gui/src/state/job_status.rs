@@ -104,7 +104,7 @@ pub fn job_name(kind: &JobKind) -> &'static str {
         JobKind::BackUp => "Backing up the library",
         JobKind::Restore(_) => "Restoring the library",
         JobKind::DeleteLibrary => "Deleting the library",
-        JobKind::DeleteModels => "Deleting the models",
+        JobKind::DeleteModels => "Deleting the listening model",
     }
 }
 

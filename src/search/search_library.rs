@@ -4,8 +4,8 @@ use anyhow::{Result, bail};
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use crate::catalog::{CatalogRepository, Label, LabelRepository, Track, TrackId};
-use crate::embedding::encoder::{ClapTextEncoder, describe_device, detect_device};
 use crate::embedding::repository::EmbeddingRepository;
+use crate::embedding::text_encoder::{TextEncoder, UnreadableWords};
 use crate::features::AudioFeatures;
 use crate::features::repository::FeatureRepository;
 use crate::infra::db::Db;
@@ -38,15 +38,14 @@ pub struct SearchHit {
 pub enum SearchOutcome {
     /// No stored embeddings survived the filters for this ranking mode.
     NoEmbeddings,
+    /// The listening model cannot read the words, so no song was ranked.
+    UnreadableWords,
     Ranked(Vec<SearchHit>),
 }
 
-/// What a search found, and how the session was set up.
+/// What a search found, and how its query was read.
 #[derive(Debug)]
 pub struct SearchReport {
-    /// Where the classifier head and text encoder run, and any session
-    /// fallbacks.
-    pub notes: Vec<String>,
     /// How each unwanted term in the query was read.
     pub unwanted: Vec<Unwanted>,
     /// The songs an unwanted tag or sound tag leaves out, for name matches.
@@ -75,28 +74,9 @@ impl<'a> SearchLibrary<'a> {
         filters: &SearchFilters,
         mode: RankMode,
     ) -> Result<SearchReport> {
-        let device = detect_device()?;
-        let text_encoder = ClapTextEncoder::new(&device)?;
-        let mut report = self.run_with_encoder(&text_encoder, query, limit, filters, mode)?;
-        report.notes.insert(0, describe_device(&device).to_string());
-        Ok(report)
-    }
-
-    /// As [`run`](Self::run), with a text encoder the caller has already
-    /// loaded. Loading takes seconds, so a client that searches repeatedly
-    /// keeps one encoder and passes it to every search.
-    pub fn run_with_encoder(
-        &self,
-        text_encoder: &ClapTextEncoder,
-        query: &str,
-        limit: usize,
-        filters: &SearchFilters,
-        mode: RankMode,
-    ) -> Result<SearchReport> {
+        let text_encoder = TextEncoder::load()?;
         let encode = |text: &str| text_encoder.encode_text(text);
-        let mut report = self.run_with_encoding(&encode, query, limit, filters, mode)?;
-        report.notes = text_encoder.notes().to_vec();
-        Ok(report)
+        self.run_with_encoding(&encode, query, limit, filters, mode)
     }
 
     /// As [`run`](Self::run), with text encoded by `encode`.
@@ -122,22 +102,29 @@ impl<'a> SearchLibrary<'a> {
         let mut computed = self.computed_features()?;
         let unwanted_tracks = self.tracks_with_unwanted_tags(&unwanted)?;
         let candidates = self.candidates(filters, &unwanted_tracks, &computed)?;
-        let unwanted_sounds = self.unwanted_similarities(encode, &sounds)?;
-        let results = if only_unwanted {
-            rank_by_least_unwanted(&unwanted_sounds, &candidates, limit)
-        } else {
+        let rank = || -> Result<Vec<SearchResult>> {
+            let unwanted_sounds = self.unwanted_similarities(encode, &sounds)?;
+            if only_unwanted {
+                return Ok(rank_by_least_unwanted(&unwanted_sounds, &candidates, limit));
+            }
             let wanted = self.similarities(&encode(&query.wanted)?, mode)?;
             let wanted_tag = self.wanted_tag(&query)?;
-            rank_by_similarity(&wanted, &unwanted_sounds, &wanted_tag, &candidates, limit)
+            Ok(rank_by_similarity(
+                &wanted,
+                &unwanted_sounds,
+                &wanted_tag,
+                &candidates,
+                limit,
+            ))
         };
 
-        let outcome = if results.is_empty() && limit > 0 {
-            SearchOutcome::NoEmbeddings
-        } else {
-            SearchOutcome::Ranked(self.hits(results, &mut computed)?)
+        let outcome = match rank() {
+            Ok(results) if results.is_empty() && limit > 0 => SearchOutcome::NoEmbeddings,
+            Ok(results) => SearchOutcome::Ranked(self.hits(results, &mut computed)?),
+            Err(error) if error.is::<UnreadableWords>() => SearchOutcome::UnreadableWords,
+            Err(error) => return Err(error),
         };
         Ok(SearchReport {
-            notes: Vec::new(),
             unwanted,
             unwanted_tracks,
             outcome,
@@ -336,6 +323,12 @@ mod tests {
             "piano" => vec![1.0, 0.0, 0.0, 0.0],
             "vocals" => vec![0.0, 1.0, 0.0, 0.0],
             "drums" => vec![0.0, 0.0, 1.0, 0.0],
+            "ピアノ" => {
+                return Err(UnreadableWords {
+                    text: text.to_string(),
+                }
+                .into());
+            }
             _ => panic!("unexpected text {text:?}"),
         })
     }
@@ -353,6 +346,7 @@ mod tests {
                 chunk_index: index,
                 offset_secs: index as f64 * 60.0,
                 embedding: section.to_vec(),
+                tagging: Vec::new(),
             })
             .collect();
         library
@@ -389,12 +383,22 @@ mod tests {
                 .iter()
                 .map(|hit| (hit.result.track.id(), hit.result.score))
                 .collect(),
-            SearchOutcome::NoEmbeddings => Vec::new(),
+            SearchOutcome::NoEmbeddings | SearchOutcome::UnreadableWords => Vec::new(),
         }
     }
 
     fn ids(report: SearchReport) -> Vec<TrackId> {
         results(report).into_iter().map(|(id, _)| id).collect()
+    }
+
+    #[test]
+    fn words_the_model_cannot_read_rank_no_song() {
+        let library = Library::in_memory().unwrap();
+        add_track(&library, "piano", &[[1.0, 0.0, 0.0, 0.0]]);
+
+        let report = search(&library, "ピアノ");
+
+        assert!(matches!(report.outcome, SearchOutcome::UnreadableWords));
     }
 
     #[test]

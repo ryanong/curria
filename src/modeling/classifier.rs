@@ -275,25 +275,25 @@ impl MultiLabelClassifier {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::embedding::encoder::EMBEDDING_DIM;
+    use crate::embedding::MATCHING_DIM;
 
     /// Build a trivially separable two-label dataset: label 0 fires when the
     /// first embedding dimension is positive, label 1 when it is negative.
     fn synthetic_dataset(device: &Device) -> Result<(Tensor, TrainingTargets)> {
         let samples = 40;
-        let mut features = Vec::with_capacity(samples * EMBEDDING_DIM);
+        let mut features = Vec::with_capacity(samples * MATCHING_DIM);
         let mut roles: Vec<&[Option<Example>]> = Vec::with_capacity(samples);
 
         for i in 0..samples {
             let positive = i % 2 == 0;
-            let mut row = vec![0.0f32; EMBEDDING_DIM];
+            let mut row = vec![0.0f32; MATCHING_DIM];
             row[0] = if positive { 1.0 } else { -1.0 };
             features.extend_from_slice(&row);
             roles.push(if positive { &[YES, NO] } else { &[NO, YES] });
         }
 
         Ok((
-            Tensor::from_vec(features, &[samples, EMBEDDING_DIM], device)?,
+            Tensor::from_vec(features, &[samples, MATCHING_DIM], device)?,
             TrainingTargets::new(&roles, 2, device)?,
         ))
     }
@@ -367,7 +367,7 @@ mod tests {
         let device = Device::Cpu;
         let (features, labels) = synthetic_dataset(&device)?;
 
-        let classifier = MultiLabelClassifier::new(EMBEDDING_DIM, 2, &device)?;
+        let classifier = MultiLabelClassifier::new(MATCHING_DIM, 2, &device)?;
         let before = classifier.serialize_weights()?;
         let accuracies = classifier.train(
             &features,
@@ -388,7 +388,7 @@ mod tests {
         }
 
         // Reloading the saved weights must reproduce the trained predictions.
-        let reloaded = MultiLabelClassifier::from_weights(&after, EMBEDDING_DIM, 2, &device)?;
+        let reloaded = MultiLabelClassifier::from_weights(&after, MATCHING_DIM, 2, &device)?;
         let original = classifier
             .predict(&features)?
             .flatten_all()?
@@ -422,7 +422,7 @@ mod tests {
     fn a_cancelled_training_stops_with_cancelled() -> Result<()> {
         let device = Device::Cpu;
         let (features, labels) = synthetic_dataset(&device)?;
-        let classifier = MultiLabelClassifier::new(EMBEDDING_DIM, 2, &device)?;
+        let classifier = MultiLabelClassifier::new(MATCHING_DIM, 2, &device)?;
 
         let error = classifier
             .train(&features, &labels, 300, 0.05, 0.0, &Cancelled)

@@ -4,14 +4,13 @@ use std::collections::HashSet;
 
 use anyhow::Result;
 use curria::catalog::TrackId;
-use curria::embedding::encoder::{ClapTextEncoder, detect_device};
 use curria::search::{RankMode, SearchFilters};
 use curria::sets::{Set, SetEntry, SetFolder};
 use curria::{Library, SearchOutcome, SearchReport, TermSummary, UsedLatest};
 
-use super::{Answerer, FolderChange, SearchReach, SoundChange, reply};
+use super::{Answerer, EncodeText, FolderChange, SearchReach, SoundChange, reply};
 use crate::state::{ImportDecisions, SettingsFacts, SongName};
-use crate::workers::events::{Event, RequestId};
+use crate::workers::events::{ClosestSongs, Event, RequestId};
 
 /// What the set made for a user who has none is called.
 const FIRST_SET: &str = "My set";
@@ -63,8 +62,8 @@ impl Answerer {
     pub(super) fn sound_terms(&mut self) -> Result<Vec<TermSummary>> {
         let sound_tags = self.library.sound_tags();
         if sound_tags.needs_term_embeddings()? {
-            let text_encoder = loaded(&mut self.text_encoder)?;
-            sound_tags.cache_term_embeddings(&|text| text_encoder.encode_text(text))?;
+            let encode = loaded(&mut self.text_encoder, &self.load_text_encoder)?;
+            sound_tags.cache_term_embeddings(encode)?;
         }
         sound_tags.terms("")
     }
@@ -91,16 +90,17 @@ impl Answerer {
         })
     }
 
-    /// `None` when no song can be searched yet. Copies of one song are listed
-    /// once, as the closest copy.
-    pub(super) fn closest_songs(&mut self, description: &str) -> Result<Option<Vec<TrackId>>> {
+    /// Copies of one song are listed once, as the closest copy.
+    pub(super) fn closest_songs(&mut self, description: &str) -> Result<ClosestSongs> {
         let report = self.search(description, SearchReach::Closest)?;
-        let SearchOutcome::Ranked(hits) = report.outcome else {
-            return Ok(None);
+        let hits = match report.outcome {
+            SearchOutcome::Ranked(hits) => hits,
+            SearchOutcome::NoEmbeddings => return Ok(ClosestSongs::NoneHeard),
+            SearchOutcome::UnreadableWords => return Ok(ClosestSongs::UnreadableWords),
         };
         let songs = self.library.catalog().song_keys()?;
         let mut listed = HashSet::new();
-        Ok(Some(
+        Ok(ClosestSongs::Found(
             hits.iter()
                 .map(|hit| hit.result.track.id())
                 .filter(|id| songs.get(id).is_none_or(|song| listed.insert(song.clone())))
@@ -109,7 +109,7 @@ impl Answerer {
     }
 
     pub(super) fn prepare_search(&mut self) -> Result<()> {
-        loaded(&mut self.text_encoder).map(|_| ())
+        loaded(&mut self.text_encoder, &self.load_text_encoder).map(|_| ())
     }
 
     pub(super) fn search(&mut self, query: &str, reach: SearchReach) -> Result<SearchReport> {
@@ -117,9 +117,9 @@ impl Answerer {
             SearchReach::Closest => CLOSEST_LIMIT,
             SearchReach::EverySong => usize::MAX,
         };
-        let text_encoder = loaded(&mut self.text_encoder)?;
-        self.library.search().run_with_encoder(
-            text_encoder,
+        let encode = loaded(&mut self.text_encoder, &self.load_text_encoder)?;
+        self.library.search().run_with_encoding(
+            encode,
             query,
             limit,
             &SearchFilters::default(),
@@ -129,9 +129,12 @@ impl Answerer {
 }
 
 /// The text encoder, loading it on first use.
-fn loaded(text_encoder: &mut Option<ClapTextEncoder>) -> Result<&ClapTextEncoder> {
+fn loaded<'a>(
+    text_encoder: &'a mut Option<EncodeText>,
+    load: &dyn Fn() -> Result<EncodeText>,
+) -> Result<&'a EncodeText> {
     if text_encoder.is_none() {
-        *text_encoder = Some(ClapTextEncoder::new(&detect_device()?)?);
+        *text_encoder = Some(load()?);
     }
     Ok(text_encoder.as_ref().expect("text encoder was just loaded"))
 }

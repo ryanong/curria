@@ -2,8 +2,8 @@
 //!
 //! `pooling_strategies` can only ever *subset* the chunks already stored: it
 //! answers "which of the audio we heard carries the label", never "would
-//! different audio have been better". Placement questions need new CLAP
-//! passes, which is what this does.
+//! different audio have been better". Placement questions need
+//! listening again, which is what this does.
 //!
 //! It rewrites the `embeddings` rows of the database it is pointed at, so it
 //! must be pointed at a **copy**. The variant is then measured by running
@@ -41,8 +41,9 @@ use std::path::Path;
 use curria::Library;
 use curria::catalog::TrackId;
 use curria::embedding;
-use curria::embedding::encoder::{ClapAudioEncoder, detect_device};
+use curria::embedding::audio_encoder::{Accelerator, AudioEncoder};
 use curria::embedding::repository::{ChunkEmbedding, TrackEmbedding};
+use curria::lab::audio_model_dir;
 use curria::signal::{
     CHUNK_DURATION_SECS, MAX_CHUNKS, MIN_CHUNKS, SPAN_END, SPAN_START, TARGET_SAMPLE_RATE,
     load_audio, resample,
@@ -155,8 +156,7 @@ fn main() -> Result<()> {
     }
 
     let library = Library::open_with(Path::new(&db), Default::default())?;
-    let device = detect_device()?;
-    let mut encoder = ClapAudioEncoder::new(&device)?;
+    let mut encoder = AudioEncoder::load(&audio_model_dir()?, Accelerator::platform_default())?;
 
     let mut tracks: Vec<_> = library
         .labels()
@@ -246,7 +246,7 @@ fn already_at_variant(
 
 fn rechunk(
     library: &Library,
-    encoder: &mut ClapAudioEncoder,
+    encoder: &mut AudioEncoder,
     track_id: TrackId,
     path: &Path,
     variant: &Variant,
@@ -281,7 +281,7 @@ fn rechunk(
     }
 
     let waveforms: Vec<Vec<f32>> = placed.iter().map(|(_, s)| s.clone()).collect();
-    let embeddings = encoder.encode_chunks_individually(&waveforms)?;
+    let embeddings = encoder.encode_windows(&waveforms)?;
 
     let rows: Vec<ChunkEmbedding> = placed
         .iter()
@@ -290,7 +290,8 @@ fn rechunk(
         .map(|(index, ((offset, _), embedding))| ChunkEmbedding {
             chunk_index: index,
             offset_secs: *offset,
-            embedding,
+            embedding: embedding.matching,
+            tagging: embedding.tagging,
         })
         .collect();
     let written = rows.len();

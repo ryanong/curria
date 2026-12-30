@@ -21,9 +21,11 @@
 //! cargo run --release --example feature_integration -- --db <db>
 //! ```
 //!
-//! `--compare-muq` instead measures what MuQ adds to CLAP: both are trained
-//! with the production settings on the same [`COMPARISON_SPLITS`] splits, and
-//! every label's recall and precision are reported side by side.
+//! `--compare-tagging` instead measures what the tagging embedding adds to the
+//! matching one: both are trained with the production settings on the same [`COMPARISON_SPLITS`] splits, and
+//! every label's recall and precision are reported side by side. With
+//! `--against OTHER.db` the other side is that library's embeddings, which must
+//! hold the same songs and ratings.
 
 use anyhow::{Context, Result};
 use candle_core::Device;
@@ -31,9 +33,6 @@ use std::path::PathBuf;
 
 use curria::Library;
 use curria::NoProgress;
-use curria::embedding::MUQ_VERSION;
-use curria::embedding::encoder::EMBEDDING_DIM;
-use curria::embedding::muq::MUQ_EMBEDDING_DIM;
 use curria::lab::StderrProgress;
 use curria::lab::eval_report::print_eval_report;
 use curria::lab::repository::LabRepository;
@@ -41,7 +40,9 @@ use curria::modeling::classifier;
 use curria::modeling::evaluation::{
     self, EvalReport, EvalSample, Evaluation, SPLIT_SEED, TrainingSettings,
 };
-use curria::modeling::featurization::{FeatureGroup, RETAINED_GROUPS, columns_of};
+use curria::modeling::featurization::{
+    EMBEDDING_BLOCK_DIM, FeatureGroup, RETAINED_GROUPS, columns_of,
+};
 use curria::modeling::readiness::calibrate_thresholds;
 use curria::modeling::train_model;
 
@@ -58,7 +59,7 @@ const DEFAULT_WEIGHT_DECAY: f64 = 0.01;
 /// Split seeds over which the headline number is averaged.
 const DEFAULT_SEEDS: usize = 5;
 
-/// Paired splits [`compare_muq`] averages over.
+/// Paired splits [`compare_tagging`] averages over.
 const COMPARISON_SPLITS: u64 = 31;
 
 struct Config {
@@ -127,8 +128,16 @@ fn main() -> Result<()> {
     }
     let num_labels = label_names.len();
 
-    if args.iter().any(|a| a == "--compare-muq") {
-        return compare_muq(&samples, &label_names);
+    if args.iter().any(|a| a == "--compare-tagging") {
+        return compare_tagging(&samples, &label_names);
+    }
+    if let Some(other) = flag("--against") {
+        let (others, _, _) = load_samples(&Library::open_with(
+            &PathBuf::from(other),
+            Default::default(),
+        )?)?;
+        anyhow::ensure!(others.len() == samples.len(), "not the same songs");
+        return compare(&others, &samples, &label_names);
     }
 
     // The final-accuracy report (task 10.3) must be measured on the same split
@@ -217,7 +226,7 @@ fn main() -> Result<()> {
 
     let mut rows = Vec::new();
     for (name, groups) in &ladder {
-        let dim = EMBEDDING_DIM + MUQ_EMBEDDING_DIM + columns_of(groups).len();
+        let dim = EMBEDDING_BLOCK_DIM + columns_of(groups).len();
         let averages = average_over_seeds(
             &samples,
             &label_names,
@@ -302,23 +311,29 @@ struct LabelScores {
     calibrated_precision: Vec<f64>,
 }
 
-/// CLAP + tempo against CLAP + MuQ + tempo, on identical splits.
-fn compare_muq(samples: &[EvalSample], label_names: &[String]) -> Result<()> {
-    let clap_only: Vec<EvalSample> = samples
+/// Matching + tempo against matching + tagging + tempo, on identical splits.
+fn compare_tagging(samples: &[EvalSample], label_names: &[String]) -> Result<()> {
+    let without_tagging: Vec<EvalSample> = samples
         .iter()
         .map(|s| EvalSample {
-            muq: Vec::new(),
+            tagging: Vec::new(),
             ..s.clone()
         })
         .collect();
 
-    let (before, before_top1) = score_over_splits(&clap_only, label_names)?;
-    let (after, after_top1) = score_over_splits(samples, label_names)?;
+    compare(&without_tagging, samples, label_names)
+}
 
-    println!(
-        "{} tracks, {COMPARISON_SPLITS} paired splits",
-        samples.len()
-    );
+/// Two inputs for the same songs, trained and scored on identical splits.
+fn compare(before: &[EvalSample], after: &[EvalSample], label_names: &[String]) -> Result<()> {
+    println!("{} tracks, {COMPARISON_SPLITS} paired splits", after.len());
+    let (scored_before, scored_after) = std::thread::scope(|scope| {
+        let first = scope.spawn(|| score_over_splits(before, label_names));
+        let second = score_over_splits(after, label_names);
+        (first.join().expect("scoring panicked"), second)
+    });
+    let (before, before_top1) = scored_before?;
+    let (after, after_top1) = scored_after?;
     println!(
         "Overall top-1: {:.1}% -> {:.1}%",
         mean(&before_top1) * 100.0,
@@ -446,7 +461,7 @@ fn calibrated_scores(probs: &[Vec<f32>], test: &[&EvalSample], label: usize) -> 
 fn print_paired(label: &str, metric: &str, before: &[f64], after: &[f64]) {
     let changes: Vec<f64> = after.iter().zip(before).map(|(a, b)| a - b).collect();
     println!(
-        "{label:<10} {metric:<10} {:>5.1}% -> {:>5.1}%  {:>+5.1} pp  (higher on {} of {})",
+        "{label:<10} {metric:<10} {:>5.1}% -> {:>5.1}%  {:>+6.2} pp  (higher on {} of {})",
         mean(before) * 100.0,
         mean(after) * 100.0,
         mean(&changes) * 100.0,
@@ -666,9 +681,9 @@ fn load_samples(library: &Library) -> Result<(Vec<EvalSample>, Vec<String>, Vec<
 
     let mut songs = library.catalog().song_keys()?;
     for (track, examples) in &labeled {
-        let clap = library.embeddings().mean_embedding(track.id)?;
-        let muq = library.muq_embeddings().get(track.id, MUQ_VERSION)?;
-        let (Some(clap), Some(muq)) = (clap, muq) else {
+        let matching = library.embeddings().mean_embedding(track.id)?;
+        let tagging = library.embeddings().mean_tagging(track.id)?;
+        let (Some(matching), Some(tagging)) = (matching, tagging) else {
             missing_embeddings += 1;
             continue;
         };
@@ -681,8 +696,8 @@ fn load_samples(library: &Library) -> Result<(Vec<EvalSample>, Vec<String>, Vec<
             song: songs
                 .remove(&track.id)
                 .context("labeled track is not in the catalog")?,
-            clap,
-            muq: muq.vector,
+            matching,
+            tagging,
             computed,
             roles: label_names
                 .iter()
@@ -695,7 +710,7 @@ fn load_samples(library: &Library) -> Result<(Vec<EvalSample>, Vec<String>, Vec<
     }
 
     if missing_embeddings > 0 {
-        eprintln!("Skipped {missing_embeddings} labeled tracks lacking a CLAP or MuQ embedding.");
+        eprintln!("Skipped {missing_embeddings} labeled tracks that have not been listened to.");
     }
     if missing_features > 0 {
         eprintln!(

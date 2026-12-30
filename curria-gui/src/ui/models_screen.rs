@@ -9,7 +9,7 @@ use crate::state::{FileState, LibraryState, ModelFileRow};
 use crate::ui::controls::{filled_button, progress_bar};
 use crate::ui::words::headline;
 
-/// The listening models downloading, a bar for each file, and Retry when the
+/// The listening model downloading, a bar for each file, and Retry when the
 /// download stops.
 pub struct ModelsScreen {
     state: Entity<LibraryState>,
@@ -92,11 +92,11 @@ impl Render for ModelsScreen {
                     v_flex()
                         .gap(px(8.))
                         .child(headline(
-                            "Getting the listening models".into(),
+                            "Getting the listening model".into(),
                             look::size::TAG,
                         ))
                         .child(div().text_color(rgb(TEXT_MUTED)).child(
-                            "Curria needs these to listen to your songs: about 1.5 GB, \
+                            "Curria needs this to listen to your songs: about 2.2 GB, \
                              downloaded once. You can use your library meanwhile.",
                         )),
                 )

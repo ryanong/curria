@@ -7,7 +7,7 @@ pub mod traktor;
 pub mod eval_report;
 pub mod repository;
 
-pub use crate::embedding::model_files::muq_model_dir;
+pub use crate::embedding::model_files::audio_model_dir;
 use crate::infra::progress::Progress;
 
 /// Progress printed straight to stderr, so a harness shows the same training

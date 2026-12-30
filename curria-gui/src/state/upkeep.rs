@@ -219,7 +219,7 @@ impl LibraryState {
         let models_busy = matches!(self.learning, Learning::Updating(_))
             || (self.models.is_needed() && self.models.failure().is_none());
         (action == &Confirming::DeleteModels && models_busy)
-            .then(|| "Wait for the models to finish downloading or learning first.".to_string())
+            .then(|| "Wait for the model to finish downloading or learning first.".to_string())
     }
 
     pub(super) fn upkeep_reported(&mut self, report: &JobReport) {
@@ -235,7 +235,8 @@ impl LibraryState {
                 self.open_area(Area::Library);
             }
             JobReport::ModelsDeleted => self.inform(
-                "The models are deleted. They download again the next time they are needed.".into(),
+                "The listening model is deleted. It downloads again the next time it is needed."
+                    .into(),
             ),
             _ => {}
         }

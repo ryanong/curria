@@ -8,11 +8,12 @@ use anyhow::Result;
 use crate::catalog::home::HomeRepository;
 use crate::catalog::sync_library::{SyncLibrary, SyncReport};
 use crate::catalog::unreadable_song::UnreadableSong;
-use crate::embedding::encoder::detect_device;
 use crate::embedding::model_files;
+use crate::embedding::text_encoder::TextEncoder;
 use crate::infra::db::Db;
 use crate::infra::progress::{NoProgress, Progress};
 use crate::modeling::classify_tracks::{ClassifyOptions, ClassifyReport, ClassifyTracks};
+use crate::modeling::device::detect_device;
 use crate::modeling::errors::TrainingError;
 use crate::modeling::readiness::ReadinessBar;
 use crate::modeling::train_model::{TrainModel, TrainOptions, TrainOutcome};
@@ -132,7 +133,7 @@ impl<'a> UpdateLibrary<'a> {
             UpdateStep::Listen => {
                 report.listened = Some(self.listen(progress, report)?);
                 report.matched = Some(MatchSongs::new(self.db).run()?);
-                report.sound_tag_changes = SoundTags::new(self.db).refresh()?;
+                report.sound_tag_changes = self.refresh_sound_tags()?;
                 MeasureTempo::new(self.db).run()?;
             }
             UpdateStep::Learn => report.learned = self.learn(progress)?,
@@ -154,6 +155,20 @@ impl<'a> UpdateLibrary<'a> {
             heard: waiting.len().saturating_sub(remaining),
             remaining,
         })
+    }
+
+    /// Saved sound tags need their terms' embeddings, which are gone after the
+    /// listening model changed.
+    fn refresh_sound_tags(&self) -> Result<Vec<MembershipChange>> {
+        let sound_tags = SoundTags::new(self.db);
+        if sound_tags.saved()?.is_empty() {
+            return Ok(Vec::new());
+        }
+        if sound_tags.needs_term_embeddings()? {
+            let text_encoder = TextEncoder::load()?;
+            sound_tags.cache_term_embeddings(&|text| text_encoder.encode_text(text))?;
+        }
+        sound_tags.refresh()
     }
 
     /// `None` when the user stopped it: an unfinished model is not kept.

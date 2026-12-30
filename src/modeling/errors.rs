@@ -42,7 +42,7 @@ pub enum TrainingError {
 
     /// Training on the rest would silently drop examples the user labeled.
     #[error(
-        "{count} labeled tracks lack a current CLAP or MuQ embedding, including {example}. \
+        "{count} labeled tracks have not been listened to, including {example}. \
          They must be listened to first."
     )]
     MissingEmbeddings { count: usize, example: String },

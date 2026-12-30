@@ -324,7 +324,7 @@ fn test_ranking_latency_at_10k_tracks() {
 
     let track_count = 10_000;
     let chunks_per_track = 8;
-    let dim = curria::embedding::encoder::EMBEDDING_DIM;
+    let dim = curria::embedding::MATCHING_DIM;
 
     let synthetic = |seed: usize| -> Vec<f32> {
         (0..dim)

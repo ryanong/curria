@@ -29,6 +29,7 @@ fn add_song(library: &Library, name: &str, embedding: [f32; 3]) -> TrackId {
         chunk_index: 0,
         offset_secs: 0.0,
         embedding: embedding.to_vec(),
+        tagging: Vec::new(),
     }];
     library
         .embeddings()
@@ -53,7 +54,7 @@ fn search(library: &Library, query: &str, filters: &SearchFilters) -> Vec<TrackI
         .unwrap();
     match report.outcome {
         SearchOutcome::Ranked(hits) => hits.iter().map(|hit| hit.result.track.id()).collect(),
-        SearchOutcome::NoEmbeddings => Vec::new(),
+        SearchOutcome::NoEmbeddings | SearchOutcome::UnreadableWords => Vec::new(),
     }
 }
 

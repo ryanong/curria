@@ -4,7 +4,6 @@ mod support;
 
 use candle_core::Device;
 use curria::catalog::{Provenance, TrackId};
-use curria::embedding::muq_repository::MuqEmbedding;
 use curria::modeling::classifier::MultiLabelClassifier;
 use curria::modeling::featurization::{EMBEDDING_BLOCK_DIM, FeatureStandardizer, RETAINED_GROUPS};
 use curria::modeling::trained_model::TrainedModel;
@@ -58,14 +57,6 @@ fn embedded_track(library: &Library, path: &str) -> TrackId {
         .upsert_track(&sample_metadata(path))
         .unwrap();
     store_mean_embedding(library, id, &vec![0.1; 512]);
-    let muq = MuqEmbedding {
-        vector: vec![0.1; 1024],
-        window_count: 1,
-    };
-    library
-        .muq_embeddings()
-        .write(id, &muq, embedding::MUQ_VERSION)
-        .unwrap();
     library
         .features()
         .upsert(id, &features_at(120.0), curria::features::VERSION)

@@ -8,12 +8,12 @@ pub const YES: Option<Example> = Some(Example::Positive);
 pub const PARTLY: Option<Example> = Some(Example::Partly);
 pub const NO: Option<Example> = Some(Example::Negative);
 
-/// A sample of a song of its own, hearing `clap` and playing `roles`.
-pub fn sample(clap: Vec<f32>, roles: &[Option<Example>]) -> EvalSample {
+/// A sample of a song of its own, hearing `matching` and playing `roles`.
+pub fn sample(matching: Vec<f32>, roles: &[Option<Example>]) -> EvalSample {
     EvalSample {
-        song: SongKey::from(format!("{clap:?}")),
-        clap,
-        muq: Vec::new(),
+        song: SongKey::from(format!("{matching:?}")),
+        matching,
+        tagging: Vec::new(),
         computed: None,
         roles: roles.to_vec(),
         format: "mp3".into(),
@@ -21,7 +21,7 @@ pub fn sample(clap: Vec<f32>, roles: &[Option<Example>]) -> EvalSample {
     }
 }
 
-/// Forty songs of two labels that CLAP tells apart.
+/// Forty songs of two labels that sound different.
 pub fn separable_samples() -> Vec<EvalSample> {
     (0..40)
         .map(|i| {

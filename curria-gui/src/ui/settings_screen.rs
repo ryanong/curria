@@ -302,16 +302,16 @@ impl SettingsScreen {
         let folder = curria::model_files_folder().ok();
         card()
             .child(muted(match bytes {
-                Some(0) => "No models are downloaded.".to_string(),
-                Some(bytes) => format!("The listening models use {}.", size(bytes)),
-                None => "Reading the models…".to_string(),
+                Some(0) => "The listening model is not downloaded.".to_string(),
+                Some(bytes) => format!("The listening model uses {}.", size(bytes)),
+                None => "Reading the model…".to_string(),
             }))
             .child(
                 h_flex()
                     .gap(px(10.))
                     .children(folder.map(|folder| show_in_finder("models-in-finder", folder, cx)))
                     .child(
-                        plain_button("delete-models", "Delete models…", WARNING, cx).on_click(
+                        plain_button("delete-models", "Delete model…", WARNING, cx).on_click(
                             cx.listener(|this, _, _, cx| {
                                 this.change(cx, |state| state.ask_to(Confirming::DeleteModels))
                             }),
@@ -331,10 +331,10 @@ impl SettingsScreen {
         let estimate = action.estimate().map(roughly).unwrap_or_default();
         let (question, button, fill) = match action {
             Confirming::DeleteModels if in_models => (
-                "Delete the listening models? They download again, about 1.5 GB, the next time \
-                 they are needed."
+                "Delete the listening model? It downloads again, about 2.2 GB, the next time \
+                 it is needed."
                     .to_string(),
-                "Delete models",
+                "Delete model",
                 WARNING,
             ),
             Confirming::DeleteLibrary if !in_models => (
@@ -364,7 +364,7 @@ impl SettingsScreen {
             ),
             Confirming::ListenAgain { songs } if !in_models => (
                 format!(
-                    "Listen to all {} again with both listening models? It takes {estimate}. \
+                    "Listen to all {} again with the listening model? It takes {estimate}. \
                      You can stop the update and it carries on next time.",
                     counted(*songs, "song")
                 ),
@@ -443,7 +443,7 @@ impl Render for SettingsScreen {
                         self.render_library(cx),
                     ))
                     .child(group(
-                        section("Models", "What Curria listens with."),
+                        section("Listening model", "What Curria listens with."),
                         self.render_models(cx),
                     )),
             )

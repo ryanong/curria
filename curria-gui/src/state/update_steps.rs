@@ -57,7 +57,7 @@ fn what_is_new(standing: &LibraryStanding) -> String {
     if standing.songs == 0 && standing.home_read_on.is_none() {
         "No songs yet".into()
     } else if !standing.models_ready {
-        "The listening models are not here yet".into()
+        "The listening model is not here yet".into()
     } else if standing.waiting > 0 {
         format!("{} to listen to", songs(standing.waiting))
     } else if standing.learning_is_due {
@@ -137,7 +137,7 @@ fn standing_of(step: UpdateStep, standing: &LibraryStanding) -> String {
         },
         UpdateStep::Listen if standing.waiting > 0 && !standing.models_ready => {
             format!(
-                "{} waiting for the listening models",
+                "{} waiting for the listening model",
                 songs(standing.waiting)
             )
         }
@@ -328,7 +328,7 @@ mod tests {
 
         let rows = step_rows(&standing, None, None);
 
-        assert_eq!(rows[1].detail, "12 songs waiting for the listening models");
+        assert_eq!(rows[1].detail, "12 songs waiting for the listening model");
     }
 
     #[test]
@@ -340,7 +340,7 @@ mod tests {
 
         assert_eq!(
             headline(&standing, None, None),
-            "The listening models are not here yet"
+            "The listening model is not here yet"
         );
     }
 

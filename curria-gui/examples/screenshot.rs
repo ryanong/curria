@@ -632,8 +632,6 @@ fn finished<T: 'static>(task: gpui_kit::Task<T>) -> T {
     }
 }
 
-/// Two CLAP files here, the MuQ encoder a third of the way, and the rest
-/// waiting; or, failing, stopped at the encoder.
 /// An update a quarter of the way through listening, two minutes in.
 fn made_up_update() -> RunningJob {
     let started = Instant::now() - Duration::from_secs(120);
@@ -649,18 +647,20 @@ fn made_up_update() -> RunningJob {
     job
 }
 
+/// Two files here, the encoder a third of the way, and the text half waiting;
+/// or, failing, stopped at the encoder.
 fn made_up_download(fails: bool) -> Vec<Event> {
     let mut events = vec![
         Event::ModelFilesMissing {
             names: vec![
-                "onnx/audio_model.onnx",
+                "log_mel.onnx",
                 "tokenizer.json",
                 "encoder.onnx",
-                "log_mel.onnx",
+                "text.onnx",
             ],
         },
         Event::ModelFileDownloaded {
-            name: "onnx/audio_model.onnx",
+            name: "log_mel.onnx",
         },
         Event::ModelFileDownloaded {
             name: "tokenizer.json",

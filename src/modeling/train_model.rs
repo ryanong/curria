@@ -8,12 +8,13 @@ use rusqlite::Connection;
 use std::collections::BTreeSet;
 
 use crate::catalog::{CatalogRepository, Example, LabelRepository};
-use crate::embedding::encoder::{ClapTextEncoder, describe_device, detect_device};
+use crate::embedding::text_encoder::TextEncoder;
 use crate::embedding::vectors::cosine_similarity;
 use crate::features::AudioFeatures;
 use crate::infra::db::Db;
 use crate::infra::progress::Progress;
 use crate::modeling::classifier::{DEFAULT_WEIGHT_DECAY, MultiLabelClassifier, TrainingTargets};
+use crate::modeling::device::{describe_device, detect_device};
 use crate::modeling::errors::TrainingError;
 use crate::modeling::evaluation::{self, EvalSample};
 use crate::modeling::featurization::{FeatureStandardizer, RETAINED_GROUPS, build_feature_vector};
@@ -53,7 +54,7 @@ impl Check {
 pub struct TrainOptions {
     pub epochs: usize,
     pub learning_rate: f64,
-    /// Also measure how well CLAP's text encoder alone matches each label.
+    /// Also measure how well the listening model's text half alone matches each label.
     pub zero_shot_baseline: bool,
     /// Train on the fits as they stood at this time rather than now.
     pub as_of: Option<String>,
@@ -297,8 +298,8 @@ impl<'a> TrainModel<'a> {
                 song: songs
                     .remove(&source.id)
                     .expect("a training track is in the catalog"),
-                clap: inputs.clap,
-                muq: inputs.muq,
+                matching: inputs.matching,
+                tagging: inputs.tagging,
                 computed: Some(inputs.computed),
                 roles: label_names
                     .iter()
@@ -364,7 +365,9 @@ fn fit(
 ) -> Result<(MultiLabelClassifier, Vec<f64>)> {
     let features: Vec<f32> = samples
         .iter()
-        .flat_map(|s| build_feature_vector(&s.clap, &s.muq, s.computed.as_ref(), standardizer))
+        .flat_map(|s| {
+            build_feature_vector(&s.matching, &s.tagging, s.computed.as_ref(), standardizer)
+        })
         .collect();
     let roles: Vec<&[Option<Example>]> = samples.iter().map(|s| s.roles.as_slice()).collect();
     let feature_dim = features.len() / samples.len();
@@ -383,20 +386,15 @@ fn fit(
     Ok((head, accuracies))
 }
 
-/// How often each label's own name, read by CLAP's text encoder, is the
-/// closest label to a track that carries it.
+/// How often each label's own name, read by the listening model's text
+/// half, is the closest label to a track that carries it.
 fn zero_shot_baseline(
     samples: &[EvalSample],
     label_names: &[String],
     progress: &dyn Progress,
 ) -> Result<Vec<f64>> {
     progress.note("\nComputing zero-shot baseline...");
-    let device = detect_device()?;
-    progress.note(describe_device(&device));
-    let text_encoder = ClapTextEncoder::new(&device)?;
-    for note in text_encoder.notes() {
-        progress.note(note);
-    }
+    let text_encoder = TextEncoder::load()?;
 
     let label_embeddings: Vec<Vec<f32>> = label_names
         .iter()
@@ -409,7 +407,7 @@ fn zero_shot_baseline(
         let best = label_embeddings
             .iter()
             .enumerate()
-            .map(|(i, label)| (i, cosine_similarity(&sample.clap, label)))
+            .map(|(i, label)| (i, cosine_similarity(&sample.matching, label)))
             .fold((0, f32::NEG_INFINITY), |best, next| {
                 if next.1 > best.1 { next } else { best }
             })

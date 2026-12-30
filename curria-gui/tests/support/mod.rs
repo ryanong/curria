@@ -7,19 +7,20 @@
 #[cfg(target_os = "macos")]
 pub mod window;
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use curria::Library;
 use curria::catalog::{Fit, TrackId, TrackMetadata};
-use curria::embedding::VERSION;
 use curria::embedding::repository::{ChunkEmbedding, TrackEmbedding};
+use curria::embedding::{MATCHING_DIM, VERSION};
 use curria::infra::config::Volume;
+use curria::{Library, Listener, Progress, UnreadableSong};
 use curria_gui::playback::{Engine, OpenError, Output, OutputInUse, Song, SongOpener};
 use curria_gui::state::LibraryState;
 use curria_gui::workers::{
-    Event, GenreWriteWorker, JobWorker, ModelDownloadWorker, PlaybackWorker, QueryWorker,
-    UpdateTiming, UpdateWorker,
+    EncodeText, Event, GenreWriteWorker, JobWorker, ModelDownloadWorker, PlaybackWorker,
+    QueryWorker, UpdateTiming, UpdateWorker,
 };
 
 pub const TAG: &str = "LYRICAL";
@@ -175,8 +176,10 @@ pub fn state_on(path: &Path) -> (LibraryState, flume::Receiver<Event>) {
         idle: Duration::from_secs(3600),
     };
     let state = LibraryState::new(
-        QueryWorker::spawn(open(path), sender.clone()),
-        JobWorker::spawn(open(path), sender.clone()),
+        QueryWorker::spawn_with(open(path), sender.clone(), dummy_text_encoder),
+        JobWorker::spawn_with(open(path), sender.clone(), |library, progress| {
+            library.update().with_listener(HearsNothing).run(progress)
+        }),
         UpdateWorker::spawn(open(path), sender.clone(), never),
         GenreWriteWorker::spawn(open(path), sender.clone()),
         PlaybackWorker::spawn_with(sender.clone(), || {
@@ -185,6 +188,27 @@ pub fn state_on(path: &Path) -> (LibraryState, flume::Receiver<Event>) {
         ModelDownloadWorker::spawn(sender),
     );
     (state, events)
+}
+
+/// Finds no song to listen to, so an update never loads the listening model.
+struct HearsNothing;
+
+impl Listener for HearsNothing {
+    fn waiting(&self) -> anyhow::Result<BTreeSet<TrackId>> {
+        Ok(BTreeSet::new())
+    }
+
+    fn listen(&self, _: &dyn Progress) -> anyhow::Result<Vec<UnreadableSong>> {
+        Ok(Vec::new())
+    }
+}
+
+/// Stands in for the listening model's text half, which takes over a gigabyte
+/// of memory. Every text is unlike every song.
+pub fn dummy_text_encoder() -> anyhow::Result<EncodeText> {
+    let mut unlike_every_song = vec![0.0; MATCHING_DIM];
+    unlike_every_song[0] = -1.0;
+    Ok(Box::new(move |_| Ok(unlike_every_song.clone())))
 }
 
 pub fn path_of(song: &str) -> String {
@@ -206,6 +230,7 @@ fn add_song(library: &Library, title: &str, distance: f32) -> TrackId {
         chunk_index: 0,
         offset_secs: 0.0,
         embedding,
+        tagging: Vec::new(),
     };
     library
         .embeddings()

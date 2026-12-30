@@ -20,10 +20,9 @@ use crate::signal::stft::{Stft, StftScratch};
 
 /// Sample rate the analysis runs at.
 ///
-/// Half of CLAP's 48 kHz. Every feature here is defined below 11 kHz —
-/// tempo, chroma and the harmonic/percussive balance are, and the spectral
-/// descriptors are ratios that a consistent band limit does not distort — so
-/// the analysis pays half the FFT cost of the embedding front-end for them.
+/// Every feature here is defined below 11 kHz: tempo, chroma and the
+/// harmonic/percussive balance are, and the spectral descriptors are ratios
+/// that a consistent band limit does not distort.
 pub const ANALYSIS_SAMPLE_RATE: u32 = 22_050;
 
 /// FFT size for the analysis transform.

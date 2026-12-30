@@ -25,13 +25,12 @@ const HOME_COLUMNS: &str = "path, title, artist, album, genre, bpm, key, rating,
 
 /// What was measured from a track's audio file. What the user gave a track is
 /// carried over apart, by [`carry_over_answers`].
-const MEASURED_TABLES: [&str; 6] = [
+const MEASURED_TABLES: [&str; 5] = [
     "audio_features",
     "intensity_curves",
     "fingerprints",
     "embeddings",
     "track_embeddings",
-    "muq_track_embeddings",
 ];
 
 pub struct MatchRepository<'a> {
@@ -43,7 +42,7 @@ impl<'a> MatchRepository<'a> {
         Self { conn }
     }
 
-    /// Shown tracks not yet compared, once they have a fingerprint and CLAP.
+    /// Shown tracks not yet compared, once they have a fingerprint and an embedding.
     pub fn new_tracks(&self) -> Result<Vec<PrintedTrack>> {
         self.printed("t.present_in_home = 1 AND t.id NOT IN (SELECT track_id FROM match_checked)")
     }
@@ -68,7 +67,7 @@ impl<'a> MatchRepository<'a> {
         let embeddings = EmbeddingRepository::new(self.conn);
         let mut tracks = Vec::new();
         for (id, path, duration_secs, blob) in rows {
-            let Some(clap) = embeddings.mean_embedding(id)? else {
+            let Some(matching) = embeddings.mean_embedding(id)? else {
                 continue;
             };
             let fingerprint = Fingerprint::from_blob(&blob);
@@ -78,7 +77,7 @@ impl<'a> MatchRepository<'a> {
                 print: SongPrint {
                     fingerprint,
                     duration_secs,
-                    clap,
+                    matching,
                 },
             });
         }

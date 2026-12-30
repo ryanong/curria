@@ -6,7 +6,8 @@ use crate::features::fingerprint::Fingerprint;
 
 /// Most seconds two copies may differ by; more is an edit or another mix.
 const LENGTH_TOLERANCE_SECS: f64 = 2.0;
-/// Least listening likeness; an instrumental against its vocal scores ~0.95.
+/// Least listening likeness; an instrumental against its vocal scores up to
+/// 0.98, and a faithful copy 0.998 or more.
 const SAME_SOUND: f32 = 0.99;
 
 /// What curria knows of a track's audio.
@@ -14,8 +15,8 @@ const SAME_SOUND: f32 = 0.99;
 pub struct SongPrint {
     pub fingerprint: Fingerprint,
     pub duration_secs: f64,
-    /// Mean CLAP embedding.
-    pub clap: Vec<f32>,
+    /// Mean matching embedding.
+    pub matching: Vec<f32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,7 +39,7 @@ impl SongPrint {
         {
             return Verdict::Different;
         }
-        if cosine_similarity(&self.clap, &other.clap) < SAME_SOUND {
+        if cosine_similarity(&self.matching, &other.matching) < SAME_SOUND {
             return Verdict::Unclear;
         }
         Verdict::Same
@@ -50,14 +51,14 @@ mod tests {
     use super::*;
     use crate::features::analyze_file;
 
-    fn print_of(fixture: &str, duration_secs: f64, clap: [f32; 2]) -> SongPrint {
+    fn print_of(fixture: &str, duration_secs: f64, matching: [f32; 2]) -> SongPrint {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests/fixtures")
             .join(fixture);
         SongPrint {
             fingerprint: analyze_file(&path).unwrap().fingerprint,
             duration_secs,
-            clap: clap.to_vec(),
+            matching: matching.to_vec(),
         }
     }
 

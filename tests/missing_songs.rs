@@ -76,17 +76,12 @@ fn a_missing_song_is_not_analyzed() {
 fn a_missing_song_is_not_listened_to() {
     let (library, shown, _missing) = shown_and_missing();
 
-    let clap = library
+    let unheard = library
         .embeddings()
         .tracks_needing_embeddings(embedding::VERSION)
         .unwrap();
-    let muq = library
-        .muq_embeddings()
-        .tracks_needing_embeddings(embedding::MUQ_VERSION)
-        .unwrap();
 
-    assert_eq!(ids(clap, |source| source.id), vec![shown]);
-    assert_eq!(ids(muq, |source| source.id), vec![shown]);
+    assert_eq!(ids(unheard, |source| source.id), vec![shown]);
 }
 
 fn intensity_version(library: &Library, song: TrackId) -> Option<i64> {

@@ -32,8 +32,8 @@ impl Separability {
 
 /// Per-label separability over the stored embeddings.
 ///
-/// Measured on CLAP alone: it answers "which tracks are similar?" better than
-/// MuQ does. Returns one [`Separability`] per label, each over the samples
+/// Measured on the matching embedding alone: it answers "which tracks are
+/// similar?" better than the tagging one does. Returns one [`Separability`] per label, each over the samples
 /// that are a clear example of it. A label with fewer than two positive
 /// examples has no measurable spread and reads as zero.
 pub fn separability(samples: &[EvalSample]) -> Vec<Separability> {
@@ -59,7 +59,7 @@ pub fn separability(samples: &[EvalSample]) -> Vec<Separability> {
             let nearest = clear
                 .iter()
                 .filter(|other| !std::ptr::eq(**other, *sample))
-                .map(|other| (cosine_similarity(&sample.clap, &other.clap), other))
+                .map(|other| (cosine_similarity(&sample.matching, &other.matching), other))
                 .max_by(|a, b| a.0.total_cmp(&b.0));
             agreement += usize::from(nearest.is_some_and(|(_, other)| other.is_positive(label)));
         }
@@ -108,7 +108,7 @@ fn positive_embeddings(samples: &[EvalSample], label: usize) -> Vec<Vec<f32>> {
     samples
         .iter()
         .filter(|s| s.is_positive(label))
-        .map(|s| s.clap.clone())
+        .map(|s| s.matching.clone())
         .collect()
 }
 

@@ -36,11 +36,6 @@ playlist-files = []
 apple-music = ["dep:objc2", "dep:objc2-foundation", "dep:objc2-itunes-library"]
 metal = ["candle-core/metal", "candle-nn/metal"]
 cuda = ["candle-core/cuda", "candle-nn/cuda"]
-# Offer the CLAP encoders to Apple's CoreML execution provider, where they
-# measured slower than on the CPU. `metal`/`cuda` above apply to the classifier
-# head, which is negligible work. MuQ does not consult this feature: it uses
-# CoreML on every macOS build. See `src/embedding/encoder.rs` and `muq.rs`.
-coreml = ["ort/coreml"]
 # Research-only code the `examples/` harnesses use: reference-tempo and
 # holdout access, Traktor beatgrid reading, the audit subset, and evaluation
 # variants the binary never calls.
@@ -57,8 +52,9 @@ symphonia = { version = "0.6", features = ["mp3", "wav", "aiff", "flac", "isomp4
 rusqlite = { version = "0.40", features = ["bundled", "backup"] }
 # Pinned exactly: rbox is pre-1.0 and writes to the user's Rekordbox library.
 rbox = { version = "=0.3.2", default-features = false, features = ["master-db", "bundled-vendored-openssl"], optional = true }
-# Pinned exactly: on rc.15 (ONNX Runtime 1.31), MuQ embeds to NaN on CoreML.
-# Before moving it, run `cargo test --release --lib -- --ignored muq`.
+# Pinned exactly: on rc.15 (ONNX Runtime 1.31), its encoder gave NaN
+# on CoreML. Before moving it, run
+# `cargo test --release --lib -- --ignored audio_encoder`.
 ort = "=2.0.0-rc.13"
 rustfft = "6"
 lofty = "0.26"
@@ -70,7 +66,9 @@ toml_edit = "0.25"
 anyhow = "1"
 thiserror = "2"
 sha2 = "0.11"
-tokenizers = { version = "1", default-features = false, features = ["bpe", "convert"] }
+# The version candle builds. From 1.0 on, reading this tokenizer needs an ICU that
+# conflicts with the GUI toolkit's.
+tokenizers = { version = "0.23", default-features = false, features = ["fancy-regex"] }
 rubato = "5.0.0"
 audioadapter-buffers = "5.2.0"
 rayon = "1.12.0"
@@ -85,7 +83,7 @@ realfft = "3"
 strsim = "0.11"
 deunicode = "1"
 
-# MuQ runs on CoreML by default on macOS, independently of the `coreml` feature.
+# The listening model runs on CoreML on macOS.
 [target.'cfg(target_os = "macos")'.dependencies]
 ort = { version = "=2.0.0-rc.13", features = ["coreml"] }
 # The Apple Music home reads the live Music library through iTunesLibrary.
@@ -123,7 +121,7 @@ name = "loudness_itunnorm"
 required-features = ["lab"]
 
 [[example]]
-name = "muq_encoder"
+name = "listening_speed"
 required-features = ["lab"]
 
 [[example]]
@@ -156,14 +154,6 @@ required-features = ["lab"]
 
 [[example]]
 name = "sweep_training"
-required-features = ["lab"]
-
-[[example]]
-name = "sweep_ingest_jobs"
-required-features = ["lab"]
-
-[[example]]
-name = "sweep_onnx_threads"
 required-features = ["lab"]
 
 [[example]]

@@ -14,7 +14,9 @@ pub(super) fn state() -> LibraryState {
     std::mem::forget(inbox);
     let library = || curria::Library::in_memory().unwrap();
     LibraryState::new(
-        QueryWorker::spawn(library(), events.clone()),
+        QueryWorker::spawn_with(library(), events.clone(), || {
+            Ok(Box::new(|_| Ok(vec![1.0; curria::embedding::MATCHING_DIM])))
+        }),
         JobWorker::spawn(library(), events.clone()),
         UpdateWorker::spawn(
             library(),

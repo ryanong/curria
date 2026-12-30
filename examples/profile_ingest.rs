@@ -6,15 +6,10 @@
 //! 1. hash — SHA-256 of the file (I/O bound)
 //! 2. decode — `extract_chunks_from_file`: probe the container, seek to each
 //!    chunk's window, decode only that window, and resample it
-//! 3. mel — `mel_batch`, the parallel STFT + mel front-end over the track's
-//!    whole chunk batch
-//! 4. encode — `encode_chunks_individually`, which internally redoes the mel
-//!    work and then runs ONNX. Inference is therefore reported as
-//!    `encode - mel`.
+//! 3. listen — `encode_windows`: the spectrogram, then the listening model
 //!
-//! Phases 2 and 3 call exactly what ingest calls, so the split is a
-//! property of the pipeline rather than of this harness. Only `mel` is paid
-//! twice, which the report repeats as a caveat.
+//! Every phase calls exactly what ingest calls, so the split is a property of
+//! the pipeline rather than of this harness.
 //!
 //! Each phase is timed twice: once on the wall clock and once on process CPU
 //! time (`getrusage`, user + system). Their ratio is that phase's average
@@ -22,9 +17,6 @@
 //! idle. A whole-run ratio cannot: it averages a single-threaded decode
 //! against an internally-parallel inference and reports something true of
 //! neither.
-//!
-//! Build with `--features coreml` to see how the same split shifts when the
-//! CLAP sessions are offered to CoreML; only the inference row should move.
 //!
 //! Usage:
 //!
@@ -37,8 +29,8 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use curria::Library;
-use curria::embedding::encoder::{ClapAudioEncoder, detect_device, mel_batch};
-use curria::embedding::mel::MelExtractor;
+use curria::embedding::audio_encoder::{Accelerator, AudioEncoder};
+use curria::lab::audio_model_dir;
 use curria::signal::{ExtractedChunks, extract_chunks_from_file};
 
 /// Process CPU time consumed so far (user + system, all threads).
@@ -92,8 +84,7 @@ fn measure<T>(phase: &mut Phase, f: impl FnOnce() -> T) -> T {
 struct Totals {
     hash: Phase,
     decode: Phase,
-    mel: Phase,
-    encode: Phase,
+    listen: Phase,
     tracks: usize,
     chunks: usize,
     audio_secs: f64,
@@ -116,9 +107,7 @@ fn main() -> Result<()> {
 
     let library = Library::open_with(Path::new(&db), Default::default())?;
     let tracks = library.catalog().audio_sources()?;
-    let device = detect_device()?;
-    let mut encoder = ClapAudioEncoder::new(&device)?;
-    let mel = MelExtractor::new();
+    let mut encoder = AudioEncoder::load(&audio_model_dir()?, Accelerator::platform_default())?;
 
     // Encode one chunk before timing anything: the first ONNX run pays
     // one-off allocation (and, under CoreML, model compilation) that would
@@ -126,7 +115,7 @@ fn main() -> Result<()> {
     if let Some(first) = tracks.first() {
         let chunks = extract_chunks_from_file(Path::new(&first.path))?.chunks;
         if let Some(chunk) = chunks.first() {
-            encoder.encode_chunks_individually(std::slice::from_ref(&chunk.samples))?;
+            encoder.encode_windows(std::slice::from_ref(&chunk.samples))?;
         }
     }
 
@@ -156,11 +145,7 @@ fn main() -> Result<()> {
         }
         let waveforms: Vec<&[f32]> = chunks.iter().map(|c| c.samples.as_slice()).collect();
 
-        measure(&mut totals.mel, || mel_batch(&mel, &waveforms));
-
-        measure(&mut totals.encode, || {
-            encoder.encode_chunks_individually(&waveforms)
-        })?;
+        measure(&mut totals.listen, || encoder.encode_windows(&waveforms))?;
 
         totals.tracks += 1;
         totals.chunks += waveforms.len();
@@ -174,13 +159,6 @@ fn main() -> Result<()> {
 }
 
 fn report(totals: &Totals, whole: Phase) {
-    // The mel cost is paid twice in this harness: once for the measurement
-    // above and once inside `encode`. Inference is the remainder.
-    let inference = Phase {
-        wall: totals.encode.wall.saturating_sub(totals.mel.wall),
-        cpu: totals.encode.cpu.saturating_sub(totals.mel.cpu),
-    };
-
     println!("\n{:=<78}", "");
     println!(
         "{} tracks, {} chunks, {:.1} min of audio",
@@ -197,8 +175,7 @@ fn report(totals: &Totals, whole: Phase) {
     let rows = [
         ("hash", totals.hash),
         ("decode", totals.decode),
-        ("mel", totals.mel),
-        ("inference", inference),
+        ("listen", totals.listen),
     ];
     for (name, phase) in rows {
         println!(
@@ -222,9 +199,7 @@ fn report(totals: &Totals, whole: Phase) {
         whole.parallelism()
     );
     println!(
-        "\nNote: `mel` is charged twice by this harness — once standalone to time\n\
-         it, once inside `encode` — so wall exceeds the sum of the real phases.\n\
-         Shares are of this harness's wall time, not of a real ingest.\n\
+        "\nShares are of this harness's wall time, not of a real ingest.\n\
          `decode` covers only the windows that get embedded, which is what\n\
          ingest decodes; `audio` below is the track's full duration, so a\n\
          per-minute-of-audio reading of `decode` would be meaningless.\n\

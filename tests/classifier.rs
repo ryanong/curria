@@ -20,7 +20,7 @@ fn test_classifier_train_and_predict() {
     let device = Device::Cpu;
     let num_labels = 3;
     let classifier = curria::modeling::classifier::MultiLabelClassifier::new(
-        curria::embedding::encoder::EMBEDDING_DIM,
+        curria::embedding::MATCHING_DIM,
         num_labels,
         &device,
     )
@@ -28,7 +28,7 @@ fn test_classifier_train_and_predict() {
 
     // Create synthetic training data: 20 samples, feature_dim features
     let num_samples = 20;
-    let feature_dim = curria::embedding::encoder::EMBEDDING_DIM;
+    let feature_dim = curria::embedding::MATCHING_DIM;
     let features: Vec<f32> = (0..num_samples * feature_dim)
         .map(|i| ((i % 7) as f32 - 3.0) / 3.0)
         .collect();
@@ -75,7 +75,7 @@ fn test_classifier_train_and_predict() {
 fn test_classifier_weight_serialization_roundtrip() {
     let device = candle_core::Device::Cpu;
     let num_labels = 2;
-    let feature_dim = curria::embedding::encoder::EMBEDDING_DIM;
+    let feature_dim = curria::embedding::MATCHING_DIM;
     let classifier =
         curria::modeling::classifier::MultiLabelClassifier::new(feature_dim, num_labels, &device)
             .unwrap();
@@ -99,14 +99,13 @@ fn test_build_feature_vector_is_audio_only() {
     use curria::modeling::featurization::build_feature_vector;
 
     let embedding: Vec<f32> = (0..512).map(|i| (i as f32) / 512.0).collect();
-    // With no computed-feature groups enabled, the vector is exactly the CLAP
-    // embedding: no tag-derived dimensions (BPM, key, genre) are appended, so
+    // With no computed-feature groups enabled, the vector is exactly the
+    // matching embedding: no tag-derived dimensions (BPM, key, genre) are appended, so
     // the classifier cannot read provenance.
     let standardizer = curria::modeling::featurization::FeatureStandardizer::fit(&[], &[]);
     let features = build_feature_vector(&embedding, &[], None, &standardizer);
 
-    assert_eq!(features.len(), curria::embedding::encoder::EMBEDDING_DIM);
-    assert_eq!(features.len(), curria::embedding::encoder::EMBEDDING_DIM);
+    assert_eq!(features.len(), curria::embedding::MATCHING_DIM);
     assert_eq!(features, embedding);
 }
 

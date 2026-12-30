@@ -10,7 +10,7 @@ use crate::catalog::TrackId;
 use crate::embedding::repository::{blob_to_embedding, embedding_to_blob};
 
 /// Bump when the text encoder changes, so cached term embeddings are redone.
-pub const TERM_EMBEDDING_VERSION: i64 = 1;
+pub const TERM_EMBEDDING_VERSION: i64 = 2;
 
 pub struct SoundTagRepository<'a> {
     conn: &'a Connection,

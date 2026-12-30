@@ -7,7 +7,7 @@ use std::thread::{self, JoinHandle};
 
 use anyhow::Result;
 use curria::Library;
-use curria::embedding::encoder::ClapTextEncoder;
+use curria::TextEncoder;
 use curria::modeling::suggest_candidates::SUGGESTION_LIMIT;
 use curria::sets::{SetEntry, SetFolder};
 
@@ -32,10 +32,25 @@ pub struct QueryWorker {
 
 impl QueryWorker {
     pub fn spawn(library: Library, events: flume::Sender<Event>) -> Self {
+        Self::spawn_with(library, events, || {
+            let text_encoder = TextEncoder::load()?;
+            Ok(Box::new(move |text: &str| text_encoder.encode_text(text)))
+        })
+    }
+
+    /// `load_text_encoder` is called once, when words are first to be compared
+    /// with songs: the real one takes over a gigabyte of memory.
+    pub fn spawn_with(
+        library: Library,
+        events: flume::Sender<Event>,
+        load_text_encoder: impl Fn() -> Result<EncodeText> + Send + 'static,
+    ) -> Self {
         let (commands, inbox) = flume::unbounded();
         let thread = thread::Builder::new()
             .name("curria-query".into())
-            .spawn(move || Answerer::new(library).serve(&inbox, &events))
+            .spawn(move || {
+                Answerer::new(library, Box::new(load_text_encoder)).serve(&inbox, &events)
+            })
             .expect("failed to spawn the query worker");
         Self {
             commands: Some(commands),
@@ -62,17 +77,22 @@ impl Drop for QueryWorker {
     }
 }
 
+/// Turns words into an embedding that can be compared with songs.
+pub type EncodeText = Box<dyn Fn(&str) -> Result<Vec<f32>>>;
+
 /// The query worker's state: its library, and the text encoder, loaded
 /// once and kept for every search after.
 struct Answerer {
     library: Library,
-    text_encoder: Option<ClapTextEncoder>,
+    load_text_encoder: Box<dyn Fn() -> Result<EncodeText>>,
+    text_encoder: Option<EncodeText>,
 }
 
 impl Answerer {
-    fn new(library: Library) -> Self {
+    fn new(library: Library, load_text_encoder: Box<dyn Fn() -> Result<EncodeText>>) -> Self {
         Self {
             library,
+            load_text_encoder,
             text_encoder: None,
         }
     }
@@ -111,11 +131,7 @@ impl Answerer {
                 request,
                 description,
             } => match self.closest_songs(&description) {
-                Ok(songs) => Event::ClosestSongs {
-                    request,
-                    searchable: songs.is_some(),
-                    songs: songs.unwrap_or_default(),
-                },
+                Ok(closest) => Event::ClosestSongs { request, closest },
                 Err(error) => Event::Error { request, error },
             },
             QueryCommand::Suggest { request, label } => reply(

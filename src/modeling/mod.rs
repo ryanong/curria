@@ -4,6 +4,7 @@
 pub mod assess_readiness;
 pub mod classifier;
 pub mod classify_tracks;
+pub mod device;
 pub mod errors;
 pub mod evaluation;
 pub mod featurization;

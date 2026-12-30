@@ -1,6 +1,6 @@
 //! Vet candidate sound terms against a library before they ship.
 //!
-//! For each term it prints how its CLAP likeness spreads over the library,
+//! For each term it prints how its likeness spreads over the library,
 //! how many songs a threshold would give it, and the songs most and least
 //! like it, so a threshold can be chosen by listening to both ends.
 //!
@@ -8,10 +8,12 @@
 //! cargo run --release --example vet_sound_terms -- <db> [terms.txt]
 //! ```
 //!
-//! `terms.txt` holds one candidate per line. Without it the shipped
-//! vocabulary is vetted, each term at its shipped threshold.
+//! `terms.txt` holds one candidate per line. A line such as `piano = 94` asks
+//! for the threshold that gives the term 94 songs, and lists the songs on both
+//! sides of it. Without the file the shipped vocabulary is vetted, each term at
+//! its shipped threshold.
 //!
-//! CLAP reads a phrase as one idea, so "tribal drums" is not "tribal" plus
+//! The listening model reads a phrase as one idea, so "tribal drums" is not "tribal" plus
 //! "drums". A plain word like "drums" scores almost every dance song alike: it
 //! is flagged here because its likeness barely separates songs, and should be
 //! replaced by a more specific phrase or dropped.
@@ -24,7 +26,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result, bail};
 
 use curria::catalog::TrackId;
-use curria::embedding::encoder::{ClapTextEncoder, detect_device};
+use curria::embedding::text_encoder::TextEncoder;
 use curria::embedding::vectors::cosine_similarity;
 use curria::sound_tags::vocabulary::Vocabulary;
 use curria::{Config, Library};
@@ -40,7 +42,13 @@ const SHOWN_SONGS: usize = 5;
 
 struct Candidate {
     text: String,
-    threshold: Option<f32>,
+    cut: Option<Cut>,
+}
+
+/// Where a term's songs end.
+enum Cut {
+    Threshold(f32),
+    Songs(usize),
 }
 
 struct Likeness {
@@ -64,7 +72,7 @@ fn main() -> Result<()> {
         bail!("The library has no embeddings to score against");
     }
     let titles = titles(&library)?;
-    let encoder = ClapTextEncoder::new(&detect_device()?)?;
+    let encoder = TextEncoder::load()?;
 
     println!("{} songs\n", means.len());
     for candidate in &candidates {
@@ -85,15 +93,28 @@ fn main() -> Result<()> {
 fn read_candidates(path: &PathBuf) -> Result<Vec<Candidate>> {
     let text = std::fs::read_to_string(path)
         .with_context(|| format!("Failed to read {}", path.display()))?;
-    Ok(text
-        .lines()
+    text.lines()
         .map(str::trim)
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
-        .map(|line| Candidate {
+        .map(read_candidate)
+        .collect()
+}
+
+fn read_candidate(line: &str) -> Result<Candidate> {
+    let Some((text, songs)) = line.split_once('=') else {
+        return Ok(Candidate {
             text: line.to_string(),
-            threshold: None,
-        })
-        .collect())
+            cut: None,
+        });
+    };
+    let songs = songs
+        .trim()
+        .parse()
+        .with_context(|| format!("not a number of songs: {line}"))?;
+    Ok(Candidate {
+        text: text.trim().to_string(),
+        cut: Some(Cut::Songs(songs)),
+    })
 }
 
 fn shipped_candidates() -> Vec<Candidate> {
@@ -102,7 +123,7 @@ fn shipped_candidates() -> Vec<Candidate> {
         .iter()
         .map(|term| Candidate {
             text: term.text.clone(),
-            threshold: Some(term.threshold),
+            cut: Some(Cut::Threshold(term.threshold)),
         })
         .collect()
 }
@@ -114,6 +135,20 @@ fn titles(library: &Library) -> Result<HashMap<TrackId, String>> {
         .into_iter()
         .map(|track| (track.id(), track.display_title().to_string()))
         .collect())
+}
+
+impl Cut {
+    /// `likeness` is sorted most alike first. Rounded to two decimals, so the
+    /// number of songs is close to the one asked for.
+    fn threshold(&self, likeness: &[Likeness]) -> f32 {
+        match self {
+            Cut::Threshold(threshold) => *threshold,
+            Cut::Songs(songs) => {
+                let last = (*songs).clamp(1, likeness.len()) - 1;
+                (likeness[last].score * 100.0).round() / 100.0
+            }
+        }
+    }
 }
 
 /// `likeness` is sorted most alike first.
@@ -133,9 +168,19 @@ fn report(candidate: &Candidate, likeness: &[Likeness], titles: &HashMap<TrackId
         percentile(likeness, 0.9),
         likeness[likeness.len() - 1].score,
     );
-    if let Some(threshold) = candidate.threshold {
+    if let Some(cut) = &candidate.cut {
+        let threshold = cut.threshold(likeness);
         let count = likeness.iter().filter(|l| l.score >= threshold).count();
-        println!("  {count} songs at or above {threshold:.3}");
+        println!("  {count} songs at or above {threshold:.2}");
+        let (above, below) = likeness.split_at(count);
+        println!("  just above:");
+        for entry in &above[count.saturating_sub(SHOWN_SONGS)..] {
+            print_song(entry, titles);
+        }
+        println!("  just below:");
+        for entry in below.iter().take(SHOWN_SONGS) {
+            print_song(entry, titles);
+        }
     }
     println!("  most alike:");
     for entry in likeness.iter().take(SHOWN_SONGS) {

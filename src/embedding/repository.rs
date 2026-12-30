@@ -15,10 +15,13 @@ use crate::infra::reanalysis_requests::LISTENING_REQUESTED;
 pub struct ChunkEmbedding {
     pub chunk_index: usize,
     pub offset_secs: f64,
+    /// The matching embedding.
     pub embedding: Vec<f32>,
+    /// The tagging embedding.
+    pub tagging: Vec<f32>,
 }
 
-/// A chunk embedding together with the track it belongs to.
+/// A chunk's matching embedding together with the track it belongs to.
 #[derive(Debug, Clone)]
 pub struct TrackChunkEmbedding {
     pub track_id: TrackId,
@@ -40,9 +43,11 @@ pub struct TrackEmbeddingInfo {
 #[derive(Debug, Clone)]
 pub struct TrackEmbedding {
     pub chunks: Vec<ChunkEmbedding>,
-    /// L2-normalized mean of the chunk vectors.
+    /// L2-normalized mean of the chunks' matching embeddings.
     pub mean: Vec<f32>,
-    /// Mean pairwise chunk similarity; `None` for fewer than two chunks.
+    /// L2-normalized mean of the chunks' tagging embeddings.
+    pub mean_tagging: Vec<f32>,
+    /// Mean pairwise similarity of the matching embeddings; `None` for fewer than two chunks.
     pub homogeneity: Option<f32>,
 }
 
@@ -50,8 +55,10 @@ impl TrackEmbedding {
     /// Derive the track-level summary from a track's chunks.
     pub fn from_chunks(chunks: Vec<ChunkEmbedding>) -> Self {
         let vectors: Vec<Vec<f32>> = chunks.iter().map(|c| c.embedding.clone()).collect();
+        let tagging: Vec<Vec<f32>> = chunks.iter().map(|c| c.tagging.clone()).collect();
         Self {
             mean: mean_embedding(&vectors),
+            mean_tagging: mean_embedding(&tagging),
             homogeneity: homogeneity(&vectors),
             chunks,
         }
@@ -88,8 +95,8 @@ impl<'a> EmbeddingRepository<'a> {
         )?;
         {
             let mut stmt = self.conn.prepare(
-                "INSERT INTO embeddings (track_id, chunk_index, offset_secs, embedding, analyzer_version)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                "INSERT INTO embeddings (track_id, chunk_index, offset_secs, embedding, tagging, analyzer_version)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             )?;
             for chunk in &embedding.chunks {
                 stmt.execute(params![
@@ -97,16 +104,18 @@ impl<'a> EmbeddingRepository<'a> {
                     chunk.chunk_index as i64,
                     chunk.offset_secs,
                     embedding_to_blob(&chunk.embedding),
+                    embedding_to_blob(&chunk.tagging),
                     analyzer_version,
                 ])?;
             }
         }
 
         self.conn.execute(
-            "INSERT INTO track_embeddings (track_id, mean_embedding, homogeneity, chunk_count, analyzer_version)
-             VALUES (?1, ?2, ?3, ?4, ?5)
+            "INSERT INTO track_embeddings (track_id, mean_embedding, tagging, homogeneity, chunk_count, analyzer_version)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
              ON CONFLICT(track_id) DO UPDATE SET
                 mean_embedding   = excluded.mean_embedding,
+                tagging          = excluded.tagging,
                 homogeneity      = excluded.homogeneity,
                 chunk_count      = excluded.chunk_count,
                 analyzer_version = excluded.analyzer_version,
@@ -114,6 +123,7 @@ impl<'a> EmbeddingRepository<'a> {
             params![
                 track_id,
                 embedding_to_blob(&embedding.mean),
+                embedding_to_blob(&embedding.mean_tagging),
                 embedding.homogeneity,
                 embedding.chunks.len() as i64,
                 analyzer_version,
@@ -151,7 +161,7 @@ impl<'a> EmbeddingRepository<'a> {
         )
     }
 
-    /// The derived track-level mean embedding for one track.
+    /// One track's mean matching embedding.
     pub fn mean_embedding(&self, track_id: TrackId) -> Result<Option<Vec<f32>>> {
         let blob: Option<Vec<u8>> = self
             .conn
@@ -164,9 +174,22 @@ impl<'a> EmbeddingRepository<'a> {
         Ok(blob.map(|b| blob_to_embedding(&b)))
     }
 
-    /// Track-level mean embeddings for every track that has one.
+    /// One track's mean tagging embedding.
+    pub fn mean_tagging(&self, track_id: TrackId) -> Result<Option<Vec<f32>>> {
+        let blob: Option<Vec<u8>> = self
+            .conn
+            .query_row(
+                "SELECT tagging FROM track_embeddings WHERE track_id = ?1",
+                params![track_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(blob.map(|b| blob_to_embedding(&b)))
+    }
+
+    /// Mean matching embeddings for every track that has one.
     ///
-    /// Mean-pool search and the classifier read this path, so they never touch
+    /// Mean-pool search reads this path, so it never touches
     /// the (much larger) per-chunk rows.
     pub fn all_mean_embeddings(&self) -> Result<Vec<(TrackId, Vec<f32>)>> {
         let mut stmt = self
@@ -179,7 +202,7 @@ impl<'a> EmbeddingRepository<'a> {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Every per-chunk embedding in the library (section-level search).
+    /// Every chunk's matching embedding in the library (section-level search).
     pub fn all_chunk_embeddings(&self) -> Result<Vec<TrackChunkEmbedding>> {
         let mut stmt = self.conn.prepare(
             "SELECT track_id, chunk_index, offset_secs, embedding
@@ -201,16 +224,18 @@ impl<'a> EmbeddingRepository<'a> {
     /// Chunk embeddings for a single track, ordered by chunk index.
     pub fn chunk_embeddings(&self, track_id: TrackId) -> Result<Vec<ChunkEmbedding>> {
         let mut stmt = self.conn.prepare(
-            "SELECT chunk_index, offset_secs, embedding
+            "SELECT chunk_index, offset_secs, embedding, tagging
              FROM embeddings WHERE track_id = ?1 ORDER BY chunk_index",
         )?;
         let rows = stmt.query_map(params![track_id], |row| {
             let chunk_index: i64 = row.get(0)?;
-            let blob: Vec<u8> = row.get(2)?;
+            let matching: Vec<u8> = row.get(2)?;
+            let tagging: Vec<u8> = row.get(3)?;
             Ok(ChunkEmbedding {
                 chunk_index: chunk_index as usize,
                 offset_secs: row.get(1)?,
-                embedding: blob_to_embedding(&blob),
+                embedding: blob_to_embedding(&matching),
+                tagging: blob_to_embedding(&tagging),
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)

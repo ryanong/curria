@@ -7,7 +7,6 @@ use std::collections::HashSet;
 
 use crate::catalog::{AudioSource, TrackId};
 use crate::embedding;
-use crate::embedding::muq_repository::MuqRepository;
 use crate::embedding::repository::EmbeddingRepository;
 use crate::features::repository::FeatureRepository;
 use crate::features::{self, AudioFeatures};
@@ -15,15 +14,15 @@ use crate::features::{self, AudioFeatures};
 /// The ingredients of one track's feature vector.
 #[derive(Debug, Clone)]
 pub struct TrackInputs {
-    pub clap: Vec<f32>,
-    pub muq: Vec<f32>,
+    pub matching: Vec<f32>,
+    pub tagging: Vec<f32>,
     pub computed: AudioFeatures,
 }
 
 /// What a track has to gain before the classifier can read it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MissingInput {
-    /// A current CLAP or MuQ embedding: run ingest.
+    /// Current embeddings: run ingest.
     Embedding,
     /// Current computed features: run analyze.
     Features,
@@ -32,9 +31,8 @@ pub enum MissingInput {
 /// Reads tracks' classifier inputs over a borrowed connection.
 pub struct TrackInputReader<'a> {
     embeddings: EmbeddingRepository<'a>,
-    muq: MuqRepository<'a>,
     features: FeatureRepository<'a>,
-    without_current_clap: HashSet<TrackId>,
+    without_current_embeddings: HashSet<TrackId>,
     without_current_features: HashSet<TrackId>,
 }
 
@@ -43,22 +41,23 @@ impl<'a> TrackInputReader<'a> {
         let embeddings = EmbeddingRepository::new(conn);
         let features = FeatureRepository::new(conn);
         Ok(Self {
-            without_current_clap: ids(embeddings.tracks_needing_embeddings(embedding::VERSION)?),
+            without_current_embeddings: ids(
+                embeddings.tracks_needing_embeddings(embedding::VERSION)?
+            ),
             without_current_features: ids(features.tracks_needing_features(features::VERSION)?),
             embeddings,
-            muq: MuqRepository::new(conn),
             features,
         })
     }
 
     /// A track's inputs, or the first one it is missing.
     pub fn read(&self, track: TrackId) -> Result<Result<TrackInputs, MissingInput>> {
-        if self.without_current_clap.contains(&track) {
+        if self.without_current_embeddings.contains(&track) {
             return Ok(Err(MissingInput::Embedding));
         }
-        let clap = self.embeddings.mean_embedding(track)?;
-        let muq = self.muq.get(track, embedding::MUQ_VERSION)?;
-        let (Some(clap), Some(muq)) = (clap, muq) else {
+        let matching = self.embeddings.mean_embedding(track)?;
+        let tagging = self.embeddings.mean_tagging(track)?;
+        let (Some(matching), Some(tagging)) = (matching, tagging) else {
             return Ok(Err(MissingInput::Embedding));
         };
 
@@ -69,8 +68,8 @@ impl<'a> TrackInputReader<'a> {
             return Ok(Err(MissingInput::Features));
         };
         Ok(Ok(TrackInputs {
-            clap,
-            muq: muq.vector,
+            matching,
+            tagging,
             computed,
         }))
     }

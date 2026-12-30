@@ -49,13 +49,14 @@ pub use catalog::unmark_training_playlist::UnmarkTrainingPlaylist;
 pub use catalog::unreadable_song::{UnreadableReason, UnreadableSong};
 pub use catalog::waiting_changes::{ChangeId, HomeChange, WaitingChange, WaitingChanges};
 pub use catalog::write_to_home::{PlaylistWrite, WriteReport, WriteToHome};
-pub use embedding::ingest_plan::{IngestPlan, MuqTopUpCost, PlannedTrack, UpgradeCost};
+pub use embedding::audio_encoder::ListeningModelMissing;
+pub use embedding::ingest_plan::{IngestPlan, UpgradeCost};
 pub use embedding::ingest_tracks::{IngestReport, IngestTracks};
 pub use embedding::model_files::{
     DownloadProgress, MODEL_CREDITS, ModelCredit, ModelFile, delete_all as delete_model_files,
     folder as model_files_folder, missing as missing_model_files, size_on_disk as model_files_size,
 };
-pub use embedding::muq::MuqModelMissing;
+pub use embedding::text_encoder::{TextEncoder, UnreadableWords};
 pub use features::analyze_plan::{AnalyzePlan, PlannedAnalysis};
 pub use features::analyze_tracks::{AnalyzeReport, AnalyzeTracks};
 pub use features::intensity::IntensityCurve;

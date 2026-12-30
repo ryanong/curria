@@ -5,10 +5,8 @@ use std::sync::Mutex;
 
 use candle_core::Device;
 use curria::catalog::{Fit, TrackId, TrackMetadata};
-use curria::embedding::muq::MUQ_EMBEDDING_DIM;
-use curria::embedding::muq_repository::MuqEmbedding;
 use curria::embedding::repository::{ChunkEmbedding, TrackEmbedding};
-use curria::embedding::{MUQ_VERSION, VERSION};
+use curria::embedding::{TAGGING_DIM, VERSION};
 use curria::features::{self, AudioFeatures};
 use curria::{
     Check, ClassifyOptions, Library, NoProgress, Progress, ReadinessAssessment, TrainOptions,
@@ -30,24 +28,17 @@ fn add_song(library: &Library, name: &str, sound: Sound) -> TrackId {
     };
     let track = library.catalog().upsert_track(&metadata).unwrap();
 
-    let mut clap = vec![0.0; 512];
-    clap[sound as usize] = 1.0;
+    let mut matching = vec![0.0; 512];
+    matching[sound as usize] = 1.0;
     let chunk = ChunkEmbedding {
         chunk_index: 0,
         offset_secs: 0.0,
-        embedding: clap,
+        embedding: matching,
+        tagging: vec![0.03125; TAGGING_DIM],
     };
     library
         .embeddings()
         .write(track, &TrackEmbedding::from_chunks(vec![chunk]), VERSION)
-        .unwrap();
-    let muq = MuqEmbedding {
-        vector: vec![0.03125; MUQ_EMBEDDING_DIM],
-        window_count: 1,
-    };
-    library
-        .muq_embeddings()
-        .write(track, &muq, MUQ_VERSION)
         .unwrap();
     library
         .features()

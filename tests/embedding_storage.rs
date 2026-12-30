@@ -3,19 +3,11 @@
 mod support;
 
 use curria::embedding;
-use curria::embedding::ingest_tracks::{ComputedEmbeddings, record_embeddings};
+use curria::embedding::ingest_tracks::record_embedding;
 use curria::embedding::repository::{ChunkEmbedding, TrackEmbedding};
 use support::{
     sample_metadata, store_chunks, store_mean_embedding, store_mean_embedding_at, test_library,
 };
-
-/// An ingest result holding only a CLAP embedding.
-fn clap_only(chunks: Vec<ChunkEmbedding>) -> ComputedEmbeddings {
-    ComputedEmbeddings {
-        clap: Some(TrackEmbedding::from_chunks(chunks)),
-        muq: None,
-    }
-}
 
 #[test]
 fn test_store_embedding_roundtrip() {
@@ -158,6 +150,38 @@ fn test_store_chunk_embeddings_roundtrip_and_replace() {
     assert_eq!(library.embeddings().chunk_embeddings(id).unwrap().len(), 4);
 }
 
+#[test]
+fn both_embeddings_of_every_window_and_of_the_song_are_stored() {
+    let library = test_library();
+    let id = library
+        .catalog()
+        .upsert_track(&sample_metadata("/music/two.mp3"))
+        .unwrap();
+    let window = |chunk_index: usize, embedding: [f32; 2], tagging: [f32; 2]| ChunkEmbedding {
+        chunk_index,
+        offset_secs: chunk_index as f64 * 45.0,
+        embedding: embedding.to_vec(),
+        tagging: tagging.to_vec(),
+    };
+    let song = TrackEmbedding::from_chunks(vec![
+        window(0, [1.0, 0.0], [0.0, 6.0]),
+        window(1, [1.0, 0.0], [8.0, 0.0]),
+    ]);
+
+    record_embedding(library.db(), id, "hash", &song).unwrap();
+
+    let embeddings = library.embeddings();
+    let tagging: Vec<Vec<f32>> = embeddings
+        .chunk_embeddings(id)
+        .unwrap()
+        .into_iter()
+        .map(|window| window.tagging)
+        .collect();
+    assert_eq!(tagging, vec![vec![0.0, 6.0], vec![8.0, 0.0]]);
+    assert_eq!(embeddings.mean_embedding(id).unwrap(), Some(vec![1.0, 0.0]));
+    assert_eq!(embeddings.mean_tagging(id).unwrap(), Some(vec![0.8, 0.6]));
+}
+
 /// A failed ingest write must roll back the whole per-track unit:
 /// the file-hash update, the chunk delete and the chunk inserts all live in
 /// one transaction, so a constraint failure halfway through restores the
@@ -175,8 +199,15 @@ fn test_write_track_embedding_rolls_back_atomically() {
         chunk_index: 0,
         offset_secs: 0.0,
         embedding: vec![0.1; 512],
+        tagging: vec![0.1; embedding::TAGGING_DIM],
     };
-    record_embeddings(library.db(), id, "h1", &clap_only(vec![original])).unwrap();
+    record_embedding(
+        library.db(),
+        id,
+        "h1",
+        &TrackEmbedding::from_chunks(vec![original]),
+    )
+    .unwrap();
     assert_eq!(library.embeddings().chunk_embeddings(id).unwrap().len(), 1);
     assert!(library.embeddings().mean_embedding(id).unwrap().is_some());
 
@@ -187,13 +218,20 @@ fn test_write_track_embedding_rolls_back_atomically() {
         chunk_index: 0,
         offset_secs: 5.0,
         embedding: vec![0.3; 512],
+        tagging: vec![0.1; embedding::TAGGING_DIM],
     };
     let chunk_b = ChunkEmbedding {
         chunk_index: 0, // duplicate index forces the INSERT to fail
         offset_secs: 10.0,
         embedding: vec![0.4; 512],
+        tagging: vec![0.1; embedding::TAGGING_DIM],
     };
-    let result = record_embeddings(library.db(), id, "h2", &clap_only(vec![chunk_a, chunk_b]));
+    let result = record_embedding(
+        library.db(),
+        id,
+        "h2",
+        &TrackEmbedding::from_chunks(vec![chunk_a, chunk_b]),
+    );
     assert!(result.is_err(), "duplicate chunk index must fail the write");
 
     // Rollback: the pre-existing row, track-level row and file hash survive.
@@ -241,8 +279,8 @@ fn test_partial_chunk_state_is_recomputed_not_skipped() {
         .db()
         .conn()
         .execute(
-            "INSERT INTO embeddings (track_id, chunk_index, offset_secs, embedding, analyzer_version)
-             VALUES (?1, 0, 0.0, x'00000000', ?2)",
+            "INSERT INTO embeddings (track_id, chunk_index, offset_secs, embedding, tagging, analyzer_version)
+             VALUES (?1, 0, 0.0, x'00000000', x'00000000', ?2)",
             rusqlite::params![id, embedding::VERSION],
         )
         .unwrap();
@@ -261,8 +299,9 @@ fn test_partial_chunk_state_is_recomputed_not_skipped() {
         chunk_index: 0,
         offset_secs: 0.0,
         embedding: vec![0.7; 512],
+        tagging: vec![0.1; embedding::TAGGING_DIM],
     }];
-    record_embeddings(library.db(), id, "h", &clap_only(rows)).unwrap();
+    record_embedding(library.db(), id, "h", &TrackEmbedding::from_chunks(rows)).unwrap();
     assert!(library.embeddings().mean_embedding(id).unwrap().is_some());
     assert!(
         library

@@ -53,10 +53,10 @@ pub struct EvalSample {
     /// Which song this is. Decides only which side of the held-out split the
     /// sample falls on, and never reaches a feature vector.
     pub song: SongKey,
-    /// The track-level CLAP embedding.
-    pub clap: Vec<f32>,
-    /// The MuQ embedding, read only by the classifier.
-    pub muq: Vec<f32>,
+    /// The track-level matching embedding.
+    pub matching: Vec<f32>,
+    /// The track-level tagging embedding, read only by the classifier.
+    pub tagging: Vec<f32>,
     /// Computed audio features, `None` for a track with no analysis row.
     pub computed: Option<AudioFeatures>,
     /// What the sample teaches about each label, in label order; `None` where
@@ -236,7 +236,7 @@ fn stack(
 
     let rows: Vec<Vec<f32>> = samples
         .iter()
-        .map(|s| build_feature_vector(&s.clap, &s.muq, s.computed.as_ref(), standardizer))
+        .map(|s| build_feature_vector(&s.matching, &s.tagging, s.computed.as_ref(), standardizer))
         .collect();
     let feature_dim = rows[0].len();
 
@@ -581,8 +581,8 @@ mod tests {
     fn sample(i: usize, format: &str, duration: f64) -> EvalSample {
         EvalSample {
             song: SongKey::from(format!("song {i}")),
-            clap: vec![i as f32; 4],
-            muq: Vec::new(),
+            matching: vec![i as f32; 4],
+            tagging: Vec::new(),
             computed: None,
             roles: vec![Some(Example::Positive), Some(Example::Negative)],
             format: format.to_string(),
@@ -604,7 +604,7 @@ mod tests {
             test_a.len()
         );
 
-        let ids = |v: &Vec<&EvalSample>| v.iter().map(|s| s.clap[0] as i32).collect::<Vec<_>>();
+        let ids = |v: &Vec<&EvalSample>| v.iter().map(|s| s.matching[0] as i32).collect::<Vec<_>>();
         assert_eq!(ids(&test_a), ids(&test_b), "split must be reproducible");
         assert_eq!(ids(&train_a), ids(&train_b));
 
@@ -620,7 +620,7 @@ mod tests {
         let (_, test_default) = deterministic_split(&samples, 0.2, SPLIT_SEED);
         let (_, test_other) = deterministic_split(&samples, 0.2, SPLIT_SEED ^ 1);
 
-        let ids = |v: &Vec<&EvalSample>| v.iter().map(|s| s.clap[0] as i32).collect::<Vec<_>>();
+        let ids = |v: &Vec<&EvalSample>| v.iter().map(|s| s.matching[0] as i32).collect::<Vec<_>>();
         assert_ne!(
             ids(&test_default),
             ids(&test_other),

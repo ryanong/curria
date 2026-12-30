@@ -61,9 +61,10 @@ use std::path::Path;
 use curria::Library;
 use curria::catalog::Example;
 use curria::catalog::song_key::SongKey;
-use curria::embedding::encoder::{EMBEDDING_DIM, detect_device};
+use curria::embedding::MATCHING_DIM;
 use curria::embedding::repository::ChunkEmbedding;
 use curria::lab::StderrProgress;
+use curria::modeling::device::detect_device;
 use curria::modeling::evaluation::{
     self, EvalSample, HOLDOUT_FRACTION, SPLIT_SEED, deterministic_split,
 };
@@ -175,7 +176,7 @@ fn main() -> Result<()> {
         }
         eprintln!("=== {} ===", strategy.name);
         let samples = build_samples(&tracks, &strategy);
-        let dim = samples[0].clap.len();
+        let dim = samples[0].matching.len();
         let mut runs = Vec::new();
         for &seed in &split_seeds {
             runs.push(evaluate(&samples, &label_names, &device, &config, seed)?);
@@ -375,7 +376,7 @@ fn pool(chunks: &[ChunkEmbedding], weights: &[f64]) -> Option<Vec<f32>> {
     if total <= 0.0 || chunks.is_empty() {
         return None;
     }
-    let mut acc = vec![0.0f64; EMBEDDING_DIM];
+    let mut acc = vec![0.0f64; MATCHING_DIM];
     for (chunk, &w) in chunks.iter().zip(weights.iter()) {
         if w == 0.0 {
             continue;
@@ -408,7 +409,7 @@ fn features_for(track: &Track, strategy: &Strategy) -> Vec<f32> {
             .or_else(|| pool(&track.chunks, &full))
             .expect("non-empty chunks"),
         Build::Concat(blocks) => {
-            let mut out = Vec::with_capacity(EMBEDDING_DIM * blocks.len());
+            let mut out = Vec::with_capacity(MATCHING_DIM * blocks.len());
             for w in blocks.iter() {
                 let block = pool(&track.chunks, &w(n))
                     .or_else(|| pool(&track.chunks, &full))
@@ -426,11 +427,11 @@ fn build_samples(tracks: &[Track], strategy: &Strategy) -> Vec<EvalSample> {
         .map(|track| {
             EvalSample {
                 song: track.song.clone(),
-                // The pooled vector rides in `clap`; there are no computed
+                // The pooled vector rides in `matching`; there are no computed
                 // features in this harness, so `computed` stays `None` and the
                 // standardizer contributes zero dimensions.
-                clap: features_for(track, strategy),
-                muq: Vec::new(),
+                matching: features_for(track, strategy),
+                tagging: Vec::new(),
                 computed: None,
                 roles: track.roles.clone(),
                 format: track.format.clone(),
@@ -501,7 +502,7 @@ fn load_tracks(library: &Library) -> Result<(Vec<Track>, Vec<String>)> {
             without_chunks += 1;
             continue;
         }
-        if chunks.iter().any(|c| c.embedding.len() != EMBEDDING_DIM) {
+        if chunks.iter().any(|c| c.embedding.len() != MATCHING_DIM) {
             bail!(
                 "Track {} has a chunk embedding of unexpected width",
                 record.id
@@ -599,10 +600,10 @@ fn evaluate(
 ) -> Result<Run> {
     let num_labels = label_names.len();
     let (train, test) = deterministic_split(samples, HOLDOUT_FRACTION, seed);
-    let dim = samples[0].clap.len();
+    let dim = samples[0].matching.len();
 
     let train_x = stack(
-        &train.iter().map(|s| s.clap.clone()).collect::<Vec<_>>(),
+        &train.iter().map(|s| s.matching.clone()).collect::<Vec<_>>(),
         dim,
         device,
     )?;
@@ -619,7 +620,7 @@ fn evaluate(
     model.train(&train_x, &train_y, config)?;
 
     let test_x = stack(
-        &test.iter().map(|s| s.clap.clone()).collect::<Vec<_>>(),
+        &test.iter().map(|s| s.matching.clone()).collect::<Vec<_>>(),
         dim,
         device,
     )?;

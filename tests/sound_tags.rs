@@ -1,4 +1,4 @@
-//! Sound tags: a song has one when CLAP finds it alike enough to a vetted
+//! Sound tags: a song has one when the listening model finds it alike enough to a vetted
 //! term. Term embeddings are stood in for, so these run without the models.
 
 use std::collections::BTreeSet;
@@ -64,6 +64,7 @@ fn hear(library: &Library, id: TrackId, embedding: [f32; 3]) {
         chunk_index: 0,
         offset_secs: 0.0,
         embedding: embedding.to_vec(),
+        tagging: Vec::new(),
     }];
     library
         .embeddings()

@@ -20,7 +20,6 @@ use candle_core::Device;
 use std::path::PathBuf;
 
 use curria::Library;
-use curria::embedding::MUQ_VERSION;
 use curria::infra::progress::NoProgress;
 use curria::modeling::evaluation::{self, EvalSample, Evaluation, SPLIT_SEED, TrainingSettings};
 use curria::modeling::featurization::RETAINED_GROUPS;
@@ -217,18 +216,18 @@ fn load_samples(library: &Library) -> Result<(Vec<EvalSample>, Vec<String>)> {
     let mut songs = library.catalog().song_keys()?;
     let mut samples = Vec::new();
     for (source, examples) in &labeled {
-        let Some(clap) = library.embeddings().mean_embedding(source.id)? else {
+        let Some(matching) = library.embeddings().mean_embedding(source.id)? else {
             continue;
         };
-        let Some(muq) = library.muq_embeddings().get(source.id, MUQ_VERSION)? else {
+        let Some(tagging) = library.embeddings().mean_tagging(source.id)? else {
             continue;
         };
         samples.push(EvalSample {
             song: songs
                 .remove(&source.id)
                 .context("labeled track is not in the catalog")?,
-            clap,
-            muq: muq.vector,
+            matching,
+            tagging,
             computed: library.features().get(source.id)?,
             roles: label_names
                 .iter()

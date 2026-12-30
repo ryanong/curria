@@ -45,6 +45,8 @@ mod mark_written_estimates;
 mod store_intensity_level_ingredients;
 #[path = "202612261500_store_reviewed_sets_as_set.rs"]
 mod store_reviewed_sets_as_set;
+#[path = "202612301600_store_two_embeddings_per_window.rs"]
+mod store_two_embeddings_per_window;
 
 type Run = fn(&Connection, &mut Vec<String>) -> Result<()>;
 
@@ -116,6 +118,11 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 202612292200,
         name: "mark_written_estimates",
         run: mark_written_estimates::run,
+    },
+    Migration {
+        version: 202612301600,
+        name: "store_two_embeddings_per_window",
+        run: store_two_embeddings_per_window::run,
     },
 ];
 

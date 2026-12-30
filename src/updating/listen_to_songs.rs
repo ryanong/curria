@@ -6,9 +6,8 @@ use std::path::Path;
 
 use crate::catalog::unreadable_song::UnreadableSong;
 use crate::catalog::{AudioSource, TrackId};
-use crate::embedding::encoder::{default_ingest_jobs, detect_device};
 use crate::embedding::ingest_plan::IngestPlan;
-use crate::embedding::ingest_tracks::IngestTracks;
+use crate::embedding::ingest_tracks::{IngestTracks, default_ingest_jobs};
 use crate::features::analyze_plan::AnalyzePlan;
 use crate::features::analyze_tracks::{AnalyzeTracks, default_analyze_jobs};
 use crate::infra::db::Db;
@@ -57,7 +56,7 @@ impl<'a> ListenToSongs<'a> {
 
     fn embedding(&self) -> Result<IngestPlan> {
         let mut plan = IngestTracks::new(self.db).plan(false)?;
-        plan.tracks.retain(|track| can_be_read(&track.source));
+        plan.tracks.retain(can_be_read);
         Ok(plan)
     }
 }
@@ -70,7 +69,7 @@ impl Listener for ListenToSongs<'_> {
             .tracks
             .iter()
             .map(|track| track.source.id)
-            .chain(embedding.tracks.iter().map(|track| track.source.id))
+            .chain(embedding.tracks.iter().map(|track| track.id))
             .collect())
     }
 
@@ -99,7 +98,6 @@ impl Listener for ListenToSongs<'_> {
         if !embedding.tracks.is_empty() && !progress.is_cancelled() {
             let report = IngestTracks::new(self.db).run(
                 &embedding,
-                &detect_device()?,
                 default_ingest_jobs(),
                 &embedding_songs,
             )?;

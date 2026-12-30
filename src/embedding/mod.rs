@@ -1,17 +1,25 @@
-//! The two embeddings stored for every track: CLAP's, from its log-mel front
-//! end and audio and text encoders, and MuQ's, which only the classifier reads.
+//! What the listening model, MuQ-MuLan, hears in every song: a matching
+//! embedding, comparable with text and between songs, and a tagging embedding,
+//! which only the classifier reads. One pass over a window gives both.
 
-pub mod encoder;
+pub mod audio_encoder;
 pub mod ingest_plan;
 pub mod ingest_tracks;
-pub mod mel;
 pub(crate) mod model_files;
-pub mod muq;
-pub mod muq_repository;
+mod onnx;
 pub mod repository;
+#[cfg(test)]
+mod saved_vectors;
+pub mod text_encoder;
 pub mod vectors;
 
-/// The analyzer version, recorded on every stored CLAP embedding.
+/// Width of a matching embedding, and of a text's.
+pub const MATCHING_DIM: usize = 512;
+
+/// Width of a tagging embedding.
+pub const TAGGING_DIM: usize = 1024;
+
+/// The analyzer version, recorded on every stored embedding.
 ///
 /// Every stored embedding records the analyzer version it was computed under,
 /// so a front-end change invalidates stale vectors explicitly instead of
@@ -29,12 +37,9 @@ pub mod vectors;
 /// - how a chunk's samples are obtained: decoding strategy, the resampler, or
 ///   its pinned quality parameters (`RESAMPLER_*` and `RESAMPLE_MARGIN_SECS`
 ///   in [`crate::signal`])
-/// - the mel front-end in [`mel`], or the transform under it in
-///   [`crate::signal::stft`]
-/// - the audio encoder or its weights in [`encoder`]
-///
-/// MuQ embeds the same windows, so every rule above except the last two —
-/// CLAP's own front end and encoder — also requires bumping [`MUQ_VERSION`].
+/// - how window embeddings are combined into the track's in [`repository`]
+/// - the model files written by `scripts/export_muq_mulan.py`: their weights,
+///   their layers or their front end
 ///
 /// Bumping it makes ingest recompute every affected track without being
 /// asked, and makes models trained against older vectors be rejected rather
@@ -52,24 +57,5 @@ pub mod vectors;
 ///   band-limited resampler that no longer folds ultrasonic content into the
 ///   mel band.
 /// - `4` — the mel front-end takes a real-input FFT, which rounds differently
-pub const VERSION: i64 = 4;
-
-/// The version recorded on every stored MuQ embedding, separate from
-/// [`VERSION`] so that changing one encoder never recomputes the other's
-/// vectors.
-///
-/// # Increment rule
-///
-/// Bump [`MUQ_VERSION`] whenever **any** of the following changes:
-///
-/// - window placement or how a window's samples are obtained, which also
-///   requires bumping [`VERSION`]
-/// - how a window is resampled to MuQ's input rate in [`muq`]
-/// - how window embeddings are combined into the track's vector in [`muq`]
-/// - the model file written by `scripts/export_muq.py`: its weights, its layers
-///   or its front end
-///
-/// Bumping it makes ingest recompute every MuQ embedding and no CLAP
-/// embedding. It is part of the classifier's feature layout, so models trained
-/// on the older vectors are refused.
-pub const MUQ_VERSION: i64 = 1;
+/// - `5` — MuQ-MuLan, on 24 kHz windows, gives both embeddings
+pub const VERSION: i64 = 5;

@@ -1,24 +1,22 @@
 //! Spike: which resampler profile, and what does the quality cost?
 //!
-//! `resample` is bare linear interpolation today (`src/audio.rs:188-207`), so
-//! downsampling 96 kHz or 44.1 kHz material to the model's 48 kHz folds
-//! out-of-band content back into the audible range. That aliasing is fed
-//! straight to CLAP, which makes it a defect in every stored embedding rather
-//! than merely a performance question.
+//! Every song is resampled to the 24 kHz the listening model hears. Whatever a
+//! profile lets fold back into the audible range is fed to the model, which
+//! makes it a defect in every stored embedding rather than merely a performance
+//! question.
 //!
-//! Replacing it means choosing a profile, and the choice is baked into
-//! `embedding::VERSION` — so it wants measuring on both axes rather than picking
-//! by reputation. This answers design Open Question 2 (task 1.5).
+//! The profile is baked into `embedding::VERSION`, so it wants measuring on both
+//! axes rather than picking by reputation.
 //!
 //! Three measurements per candidate:
 //!
-//! - **alias** — a full-scale 30 kHz tone at 96 kHz is entirely above the
-//!   48 kHz output's Nyquist, so *everything* the output contains is error.
+//! - **alias** — a full-scale 18 kHz tone at 48 kHz is entirely above the
+//!   24 kHz output's Nyquist, so *everything* the output contains is error.
 //!   Reported as the peak residual relative to a full-scale tone. Lower is
 //!   better.
-//! - **passband** — a 15 kHz tone at 44.1 kHz must survive the conversion.
+//! - **passband** — a 10 kHz tone at 44.1 kHz must survive the conversion.
 //!   Reported relative to full scale; 0 dB is perfect, and a large negative
-//!   number means the filter rolls off into content CLAP can hear.
+//!   number means the filter rolls off into content the model can hear.
 //! - **cost** — wall time to convert one 10 s chunk, which is the unit ingest
 //!   actually pays.
 //!
@@ -38,7 +36,7 @@ use rubato::{
     SincInterpolationType, WindowFunction,
 };
 
-/// Analysis transform size. 65,536 bins over 48 kHz is 0.73 Hz per bin, far
+/// Analysis transform size. 65,536 bins over 24 kHz is 0.37 Hz per bin, far
 /// finer than any feature being measured.
 const FFT_LEN: usize = 65_536;
 
@@ -65,7 +63,7 @@ fn profiles() -> Vec<Profile> {
                 .oversampling_factor(256);
             Box::new(
                 Async::<f32>::new_sinc(
-                    48_000.0 / src as f64,
+                    24_000.0 / src as f64,
                     1.0,
                     &params,
                     CHUNK,
@@ -87,7 +85,7 @@ fn profiles() -> Vec<Profile> {
             build: Some(|src| {
                 Box::new(
                     Async::<f32>::new_poly(
-                        48_000.0 / src as f64,
+                        24_000.0 / src as f64,
                         1.0,
                         PolynomialDegree::Cubic,
                         CHUNK,
@@ -101,7 +99,7 @@ fn profiles() -> Vec<Profile> {
         Profile {
             name: "fft default",
             build: Some(|src| {
-                Box::new(Fft::<f32>::new(src as usize, 48_000, CHUNK, 1, FixedSync::Input).unwrap())
+                Box::new(Fft::<f32>::new(src as usize, 24_000, CHUNK, 1, FixedSync::Input).unwrap())
             }),
         },
         Profile {
@@ -110,7 +108,7 @@ fn profiles() -> Vec<Profile> {
                 Box::new(
                     Fft::<f32>::new_custom(
                         src as usize,
-                        48_000,
+                        24_000,
                         CHUNK,
                         1,
                         1,
@@ -161,7 +159,7 @@ fn linear(samples: &[f32], src_rate: u32, target_rate: u32) -> Vec<f32> {
 
 fn run(profile: &Profile, samples: &[f32], src: u32) -> Vec<f32> {
     match profile.build {
-        None => linear(samples, src, 48_000),
+        None => linear(samples, src, 24_000),
         Some(build) => {
             let mut resampler = build(src);
             let input = InterleavedSlice::new(samples, 1, samples.len()).unwrap();
@@ -211,44 +209,43 @@ fn db_at(samples: &[f32], rate: u32, freq: f64, skip: usize) -> f64 {
 }
 
 fn main() -> Result<()> {
-    // The probe that matters. CLAP's mel front-end spans 50 Hz - 14 kHz, so
+    // The probe that matters. The model hears up to 12 kHz, so
     // out-of-band content is only a problem when it folds *into* that range.
-    // Downsampling 96 kHz to 48 kHz mirrors about 24 kHz: a 40 kHz tone lands
-    // at 8 kHz, squarely inside what the encoder listens to.
-    let fold_in_band = tone(40_000.0, 96_000, 2.0);
+    // Downsampling 48 kHz to 24 kHz mirrors about 12 kHz: an 18 kHz tone lands
+    // at 6 kHz, squarely inside what the encoder listens to.
+    let fold_in_band = tone(18_000.0, 48_000, 2.0);
     // A second alias probe just above the output Nyquist, which discriminates
-    // how steep the transition is. It folds to 23.5 kHz — above the mel range,
-    // so it costs nothing CLAP can hear, and is reported for completeness
-    // rather than as a decision criterion.
-    let fold_near_nyquist = tone(24_500.0, 96_000, 2.0);
-    // Passband probe at the top of the mel range. 44.1 kHz is the library's
-    // dominant rate, and 48/44.1 is an upsample, so this is about the filter
-    // not eating content the encoder does use.
-    let pass_in = tone(14_000.0, 44_100, 2.0);
+    // how steep the transition is. It folds to 11.5 kHz, where music has
+    // little to say, so it is reported for completeness rather than as a
+    // decision criterion.
+    let fold_near_nyquist = tone(12_500.0, 48_000, 2.0);
+    // Passband probe near the top of what the model hears, at the library's
+    // dominant rate: the filter must not eat content the encoder does use.
+    let pass_in = tone(10_000.0, 44_100, 2.0);
     // Cost probe: one 10 s chunk, at both rates the library actually contains.
     let cost_96 = tone(997.0, 96_000, 10.0);
     let cost_44 = tone(997.0, 44_100, 10.0);
 
     println!(
         "{:<20} {:>11} {:>11} {:>11} {:>13} {:>13}",
-        "profile", "8kHz fold", "23.5k fold", "14kHz dB", "10s @96k", "10s @44.1k"
+        "profile", "6kHz fold", "11.5k fold", "10kHz dB", "10s @96k", "10s @44.1k"
     );
     println!("{:-<86}", "");
 
     for profile in profiles() {
         let in_band = db_at(
-            &run(&profile, &fold_in_band, 96_000),
-            48_000,
-            8_000.0,
+            &run(&profile, &fold_in_band, 48_000),
+            24_000,
+            6_000.0,
             2_000,
         );
         let near_nyq = db_at(
-            &run(&profile, &fold_near_nyquist, 96_000),
-            48_000,
-            23_500.0,
+            &run(&profile, &fold_near_nyquist, 48_000),
+            24_000,
+            11_500.0,
             2_000,
         );
-        let passband = db_at(&run(&profile, &pass_in, 44_100), 48_000, 14_000.0, 2_000);
+        let passband = db_at(&run(&profile, &pass_in, 44_100), 24_000, 10_000.0, 2_000);
 
         let time = |samples: &[f32], src: u32| -> Duration {
             let mut best = Duration::MAX;
@@ -275,12 +272,10 @@ fn main() -> Result<()> {
     }
 
     println!(
-        "\n8kHz fold: a 40 kHz tone at 96 kHz mirrored into CLAP's mel range. This is\n\
-         the number the change exists to move; a large negative number is good.\n\
-         23.5k fold: the same test just above Nyquist, outside the mel range, so it is\n\
-         informational only. 14kHz dB: passband preservation at the top of the mel\n\
-         range, where 0.00 is perfect. Cost is per 10 s chunk, against a 33.1 ms\n\
-         decode+resample phase and a ~30 ms inference floor."
+        "\n6kHz fold: an 18 kHz tone at 48 kHz mirrored into what the model hears; a\n\
+         large negative number is good. 11.5k fold: the same test just above Nyquist,\n\
+         informational only. 10kHz dB: passband preservation, where 0.00 is perfect.\n\
+         Cost is per 10 s chunk."
     );
     Ok(())
 }

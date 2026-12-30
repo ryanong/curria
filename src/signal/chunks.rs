@@ -29,8 +29,8 @@ pub const MIN_CHUNKS: usize = 4;
 /// than ~13 minutes; that is an accepted trade-off.
 pub const MAX_CHUNKS: usize = 16;
 
-/// Target sample rate for CLAP model input.
-pub const TARGET_SAMPLE_RATE: u32 = 48_000;
+/// The sample rate the listening model hears.
+pub const TARGET_SAMPLE_RATE: u32 = 24_000;
 
 /// Samples in one chunk at the target rate.
 pub const CHUNK_SAMPLES: usize = (CHUNK_DURATION_SECS * TARGET_SAMPLE_RATE as f64) as usize;
@@ -50,7 +50,7 @@ const RESAMPLE_MARGIN_SECS: f64 = 0.1;
 pub struct AudioChunk {
     /// Position of the chunk's start within the track, in seconds.
     pub offset_secs: f64,
-    /// Exactly `CHUNK_DURATION_SECS` worth of 48 kHz mono samples.
+    /// Exactly `CHUNK_DURATION_SECS` worth of 24 kHz mono samples.
     pub samples: Vec<f32>,
 }
 

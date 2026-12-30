@@ -12,10 +12,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use anyhow::Result;
 use candle_core::Device;
 use curria::catalog::{TrackId, TrackMetadata};
-use curria::embedding::muq::MUQ_EMBEDDING_DIM;
-use curria::embedding::muq_repository::MuqEmbedding;
 use curria::embedding::repository::{ChunkEmbedding, TrackEmbedding};
-use curria::embedding::{MUQ_VERSION, VERSION};
+use curria::embedding::{TAGGING_DIM, VERSION};
 use curria::features::{self, AudioFeatures};
 use curria::{
     ClassifyOptions, HomeLocation, Library, LibraryUpdateReport, ListenReport, Listener,
@@ -28,10 +26,7 @@ struct QuickEar<'a>(&'a Library);
 
 impl Listener for QuickEar<'_> {
     fn waiting(&self) -> Result<BTreeSet<TrackId>> {
-        let unheard = self
-            .0
-            .muq_embeddings()
-            .tracks_needing_embeddings(MUQ_VERSION)?;
+        let unheard = self.0.embeddings().tracks_needing_embeddings(VERSION)?;
         Ok(unheard.into_iter().map(|source| source.id).collect())
     }
 
@@ -91,24 +86,17 @@ impl UpdateProgress for StopAfter {
 }
 
 fn hear(library: &Library, track: TrackId) {
-    let mut clap = vec![0.0; 512];
-    clap[track.0 as usize % 2] = 1.0;
+    let mut matching = vec![0.0; 512];
+    matching[track.0 as usize % 2] = 1.0;
     let chunk = ChunkEmbedding {
         chunk_index: 0,
         offset_secs: 0.0,
-        embedding: clap,
+        embedding: matching,
+        tagging: vec![0.03125; TAGGING_DIM],
     };
     library
         .embeddings()
         .write(track, &TrackEmbedding::from_chunks(vec![chunk]), VERSION)
-        .unwrap();
-    let muq = MuqEmbedding {
-        vector: vec![0.03125; MUQ_EMBEDDING_DIM],
-        window_count: 1,
-    };
-    library
-        .muq_embeddings()
-        .write(track, &muq, MUQ_VERSION)
         .unwrap();
     library
         .features()

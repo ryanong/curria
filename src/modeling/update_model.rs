@@ -1,10 +1,10 @@
 //! Bring what curria knows up to date with the user's ratings: train on them,
 //! check readiness, and refresh the unrated suggestions, as one unit.
 
-use crate::embedding::encoder::detect_device;
 use crate::infra::db::Db;
 use crate::infra::progress::Progress;
 use crate::modeling::classify_tracks::{ClassifyOptions, ClassifyReport, classify};
+use crate::modeling::device::detect_device;
 use crate::modeling::errors::TrainingError;
 use crate::modeling::readiness::ReadinessBar;
 use crate::modeling::train_model::{Check, TrainModel, TrainOptions, TrainOutcome};

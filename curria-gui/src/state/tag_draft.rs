@@ -7,7 +7,7 @@ use curria::HomePlaylistEntry;
 use curria::catalog::TrackId;
 
 use super::Answer;
-use crate::workers::RequestId;
+use crate::workers::{ClosestSongs, RequestId};
 
 const SONGS_PER_PAGE: usize = 10;
 
@@ -58,8 +58,7 @@ pub struct TagDraft {
     way: TeachWay,
     playlist: Option<HomePlaylistEntry>,
     search: Option<RequestId>,
-    closest: Vec<TrackId>,
-    searchable: bool,
+    closest: ClosestSongs,
     shown: usize,
     /// The song the number keys answer.
     selected: Option<TrackId>,
@@ -84,8 +83,7 @@ impl TagDraft {
             way: TeachWay::Describe,
             playlist: None,
             search: None,
-            closest: Vec::new(),
-            searchable: true,
+            closest: ClosestSongs::Found(Vec::new()),
             shown: SONGS_PER_PAGE,
             selected: None,
             answers: Answers::new(),
@@ -137,16 +135,24 @@ impl TagDraft {
         self.search.is_some()
     }
 
-    pub fn is_searchable(&self) -> bool {
-        self.searchable
+    pub fn closest(&self) -> &ClosestSongs {
+        &self.closest
+    }
+
+    fn closest_songs(&self) -> &[TrackId] {
+        match &self.closest {
+            ClosestSongs::Found(songs) => songs,
+            ClosestSongs::NoneHeard | ClosestSongs::UnreadableWords => &[],
+        }
     }
 
     pub fn shown_songs(&self) -> &[TrackId] {
-        &self.closest[..self.shown.min(self.closest.len())]
+        let closest = self.closest_songs();
+        &closest[..self.shown.min(closest.len())]
     }
 
     pub fn has_more_songs(&self) -> bool {
-        self.shown < self.closest.len()
+        self.shown < self.closest_songs().len()
     }
 
     pub fn selected(&self) -> Option<TrackId> {
@@ -264,18 +270,17 @@ impl TagDraft {
 
     pub fn clear_songs(&mut self) {
         self.search = None;
-        self.closest.clear();
+        self.closest = ClosestSongs::Found(Vec::new());
     }
 
-    pub fn receive_songs(&mut self, request: RequestId, songs: Vec<TrackId>, searchable: bool) {
+    pub fn receive_songs(&mut self, request: RequestId, closest: ClosestSongs) {
         if self.search != Some(request) {
             return;
         }
         self.search = None;
-        self.closest = songs;
-        self.searchable = searchable;
+        self.closest = closest;
         self.shown = SONGS_PER_PAGE;
-        self.selected = self.closest.first().copied();
+        self.selected = self.closest_songs().first().copied();
     }
 
     pub fn show_more_songs(&mut self) {
@@ -306,8 +311,9 @@ impl TagDraft {
             return;
         }
         self.answers.insert(song, answer);
-        let place = self.closest.iter().position(|shown| *shown == song);
-        let Some(next) = place.and_then(|place| self.closest.get(place + 1)).copied() else {
+        let closest = self.closest_songs();
+        let place = closest.iter().position(|shown| *shown == song);
+        let Some(next) = place.and_then(|place| closest.get(place + 1)).copied() else {
             return;
         };
         self.selected = Some(next);
@@ -383,7 +389,10 @@ mod tests {
         let mut draft = TagDraft::new();
         draft.name("SUNRISE", &[]);
         draft.searching(RequestId(1));
-        draft.receive_songs(RequestId(1), (1..=songs).map(TrackId).collect(), true);
+        draft.receive_songs(
+            RequestId(1),
+            ClosestSongs::Found((1..=songs).map(TrackId).collect()),
+        );
         draft
     }
 
@@ -428,7 +437,10 @@ mod tests {
         draft.answer(TrackId(3), Answer::No);
 
         draft.searching(RequestId(2));
-        draft.receive_songs(RequestId(2), vec![TrackId(7), TrackId(2)], true);
+        draft.receive_songs(
+            RequestId(2),
+            ClosestSongs::Found(vec![TrackId(7), TrackId(2)]),
+        );
 
         assert_eq!(draft.shown_songs(), [TrackId(7), TrackId(2)]);
         assert_eq!(draft.answer_for(TrackId(1)), Some(Answer::Yes));
@@ -442,7 +454,7 @@ mod tests {
         draft.searching(RequestId(1));
         draft.searching(RequestId(2));
 
-        draft.receive_songs(RequestId(1), vec![TrackId(1)], true);
+        draft.receive_songs(RequestId(1), ClosestSongs::Found(vec![TrackId(1)]));
 
         assert!(draft.shown_songs().is_empty());
         assert!(draft.is_searching());

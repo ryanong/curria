@@ -287,6 +287,8 @@ impl Toolbar {
         }
         let status = if search.found_no_embeddings() {
             "No songs can be searched by sound yet. Update in Sources first."
+        } else if search.has_unreadable_words() {
+            "These words can't be searched by sound."
         } else if state.is_search_ready() {
             // Sounds arrive too soon after a pause for words about waiting.
             return None;

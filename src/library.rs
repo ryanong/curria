@@ -25,7 +25,6 @@ use crate::catalog::waiting_changes::{ChangeId, HomeChange, WaitingChanges};
 use crate::catalog::write_to_home::WriteToHome;
 use crate::catalog::{CatalogRepository, Fit, LabelRepository, TrackId};
 use crate::embedding::ingest_tracks::IngestTracks;
-use crate::embedding::muq_repository::MuqRepository;
 use crate::embedding::repository::EmbeddingRepository;
 use crate::features::analyze_tracks::AnalyzeTracks;
 use crate::features::intensity_repository::IntensityRepository;
@@ -123,7 +122,7 @@ impl Library {
         crate::infra::reanalysis_requests::request(self.db.conn(), "analysis")
     }
 
-    /// Ask the next updates to run both listening models on every song again.
+    /// Ask the next updates to run the listening model on every song again.
     pub fn request_listening_again(&self) -> Result<()> {
         crate::infra::reanalysis_requests::request(self.db.conn(), "listening")
     }
@@ -151,10 +150,6 @@ impl Library {
 
     pub fn embeddings(&self) -> EmbeddingRepository<'_> {
         EmbeddingRepository::new(self.db.conn())
-    }
-
-    pub fn muq_embeddings(&self) -> MuqRepository<'_> {
-        MuqRepository::new(self.db.conn())
     }
 
     pub fn features(&self) -> FeatureRepository<'_> {
@@ -384,7 +379,7 @@ impl Library {
         SuggestCandidates::new(&self.db)
     }
 
-    /// Sound tags: vetted terms a song has by CLAP likeness.
+    /// Sound tags: vetted terms a song has by likeness.
     pub fn sound_tags(&self) -> SoundTags<'_> {
         SoundTags::new(&self.db)
     }

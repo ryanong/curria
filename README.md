@@ -20,10 +20,9 @@ To publish a release from this Mac, run `scripts/release.sh v<version>` on a cle
 
 ## Models
 
-Curria downloads its models the first time it analyses music, about 1.5 GB in all. It keeps them in the Hugging Face cache (`~/.cache/huggingface/hub`), and checks every file against a pinned SHA-256. No model weights ship with the app, and the models are not covered by Curria's licence.
+Curria downloads its listening model the first time it analyses music, about 2.2 GB in all. It keeps the files in the Hugging Face cache (`~/.cache/huggingface/hub`), and checks every file against a pinned SHA-256. No model weights ship with the app, and the model is not covered by Curria's licence.
 
-- **CLAP** (sound tags and search): [Xenova/clap-htsat-unfused](https://huggingface.co/Xenova/clap-htsat-unfused) at revision `c28f2883`. This is an ONNX conversion of [laion/clap-htsat-unfused](https://huggingface.co/laion/clap-htsat-unfused), which is Apache-2.0.
-- **MuQ** (personal tags): [ryanong7/curria-muq-large-l4-8-v1](https://huggingface.co/ryanong7/curria-muq-large-l4-8-v1) at revision `00712010`. This is an ONNX export of [OpenMuQ/MuQ-large-msd-iter](https://huggingface.co/OpenMuQ/MuQ-large-msd-iter), made with `scripts/export_muq.py`. It is CC BY-NC 4.0, for non-commercial use only.
+- **MuQ-MuLan** (search, sound tags and personal tags): [ryanong7/curria-muq-mulan-large-l4-8-v1](https://huggingface.co/ryanong7/curria-muq-mulan-large-l4-8-v1) at revision `13a99de3`. This is an ONNX export of [OpenMuQ/MuQ-MuLan-large](https://huggingface.co/OpenMuQ/MuQ-MuLan-large) by Haina Zhu and others, made with `scripts/export_muq_mulan.py`. It is CC BY-NC 4.0, for non-commercial use only.
 
 ## Licence
 

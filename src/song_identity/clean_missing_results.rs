@@ -1,6 +1,6 @@
 //! Missing songs keep their results only while those are current: once a
 //! version goes up, their old results are deleted. Tags, set places and sound
-//! tags stay. So do fingerprints and mean CLAP embeddings, whatever their
+//! tags stay. So do fingerprints and mean embeddings, whatever their
 //! version: a song that comes back is matched by them, and nobody can listen to
 //! a missing song again.
 
@@ -10,16 +10,11 @@ use crate::infra::db::Db;
 use crate::{embedding, features};
 
 /// Each result table, its version column and the current version.
-fn stale_results() -> [(&'static str, &'static str, i64); 4] {
+fn stale_results() -> [(&'static str, &'static str, i64); 3] {
     [
         ("audio_features", "analyzer_version", features::VERSION),
         ("intensity_curves", "version", features::INTENSITY_VERSION),
         ("embeddings", "analyzer_version", embedding::VERSION),
-        (
-            "muq_track_embeddings",
-            "muq_version",
-            embedding::MUQ_VERSION,
-        ),
     ]
 }
 

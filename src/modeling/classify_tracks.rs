@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
 
 use crate::catalog::{CatalogRepository, LabelRepository, TrackId};
-use crate::embedding::encoder::EMBEDDING_DIM;
+use crate::embedding::MATCHING_DIM;
 use crate::infra::db::Db;
 use crate::modeling::errors::ModelError;
 use crate::modeling::featurization::{EMBEDDING_BLOCK_DIM, build_feature_vector};
@@ -44,7 +44,7 @@ pub struct ClassifyReport {
     pub uncalibrated: bool,
     /// Tracks considered.
     pub considered: usize,
-    /// Tracks skipped for lacking a current CLAP or MuQ embedding.
+    /// Tracks skipped for not having been listened to.
     pub missing_embeddings: usize,
     /// Tracks skipped for lacking current computed features.
     pub missing_features: usize,
@@ -75,10 +75,10 @@ pub struct StoredPrediction {
 /// value per feature — with undefined computed features contributing nothing.
 #[derive(Debug, Clone)]
 pub struct Attribution {
-    /// The CLAP block's summed contribution; its dimensions are not
-    /// individually interpretable, and neither are MuQ's.
-    pub clap: f32,
-    pub muq: f32,
+    /// The matching block's summed contribution; its dimensions are not
+    /// individually interpretable, and neither are the tagging block's.
+    pub matching: f32,
+    pub tagging: f32,
     /// The computed-feature block's summed contribution.
     pub computed: f32,
     /// The label's constant term. With the three blocks above it adds up to
@@ -175,8 +175,8 @@ pub(crate) fn classify(
 
         // Audio only, under the exact transform the weights were trained on.
         let vector = build_feature_vector(
-            &inputs.clap,
-            &inputs.muq,
+            &inputs.matching,
+            &inputs.tagging,
             Some(&inputs.computed),
             &model.standardizer,
         );
@@ -277,8 +277,8 @@ fn attribute(
     top_features.truncate(ATTRIBUTED_FEATURES);
 
     Attribution {
-        clap: contribution(0..EMBEDDING_DIM),
-        muq: contribution(EMBEDDING_DIM..EMBEDDING_BLOCK_DIM),
+        matching: contribution(0..MATCHING_DIM),
+        tagging: contribution(MATCHING_DIM..EMBEDDING_BLOCK_DIM),
         computed: contribution(EMBEDDING_BLOCK_DIM..vector.len()),
         bias,
         top_features,
