@@ -134,6 +134,7 @@ impl Render for SetHeader {
             )
             .child(
                 div()
+                    .mb(px(8.))
                     .font_family(look::font::DISPLAY)
                     .text_size(px(look::size::TAG))
                     .font_weight(FontWeight::BOLD)
