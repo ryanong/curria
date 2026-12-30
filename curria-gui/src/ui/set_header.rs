@@ -7,7 +7,7 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
     AnyElement, AppContext as _, Context, Div, Entity, FontWeight, InteractiveElement as _,
     IntoElement, ParentElement as _, Render, SharedString, Stateful,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Window, deferred, div,
     prelude::FluentBuilder as _, px, rgb,
 };
 
@@ -67,9 +67,11 @@ impl SetHeader {
             .update(cx, |input, cx| input.set_value(name, window, cx));
     }
 
-    /// The ⋯ menu: Rename, Duplicate and Delete set.
+    /// The ⋯ menu: Rename, Duplicate and Delete set. Drawn after the rest of
+    /// the panel, so it is in front of the picture below the header.
     fn render_menu(&self, cx: &mut Context<Self>) -> AnyElement {
-        v_flex()
+        let menu = v_flex()
+            .occlude()
             .absolute()
             .top(px(44.))
             .right_0()
@@ -96,8 +98,8 @@ impl SetHeader {
                 menu_item("delete-set".into(), "Delete set".into(), TEXT_MUTED).on_click(
                     cx.listener(|this, _, _, cx| this.change(cx, LibraryState::delete_set)),
                 ),
-            )
-            .into_any_element()
+            );
+        deferred(menu).into_any_element()
     }
 
     fn change(&self, cx: &mut Context<Self>, change: impl FnOnce(&mut LibraryState)) {
