@@ -114,7 +114,7 @@ fn suggestions_beside_the_set_come_best_fit_first_with_their_fit() {
 fn library_lists_every_song_whatever_is_selected_in_a_set() {
     let mut state = state_with_set();
     answer_ranking(&mut state, &[(4, 90)]);
-    state.choose_intensity_step(curria::sets::IntensityStep::new(-5));
+    state.choose_intensity_level(curria::sets::IntensityLevel::new(3));
 
     state.open_area(Area::Library);
 
@@ -265,7 +265,7 @@ fn a_name_match_beside_a_set_is_listed_though_it_does_not_fit() {
     );
     state.open_area(Area::Set(curria::sets::SetId(1)));
     state.select_set_song(TrackId(1));
-    state.choose_intensity_step(curria::sets::IntensityStep::new(5));
+    state.choose_intensity_level(curria::sets::IntensityLevel::new(9));
 
     state.type_query("orion".into());
 

@@ -47,7 +47,7 @@ The set MUST be shown as one picture of its songs in order, each as wide as it i
 - **THEN** the second is twice as wide in the picture
 
 ### Requirement: Find the next song
-With a song selected in the set, and unless Whole library is chosen, the app MUST suggest songs not already in the set, each with a fit from 0 to 100%, best first, in one of three modes. The modes are "Before this song", "After this song" and "Between this and next". A chosen intensity step MUST narrow the suggestions by overall intensity, songs whose key is the same or blends MUST be marked, and a search MUST narrow them too.
+With a song selected in the set, and unless Whole library is chosen, the app MUST suggest songs not already in the set, each with a fit from 0 to 100%, best first, in one of three modes. The modes are "Before this song", "After this song" and "Between this and next". A chosen intensity level MUST narrow the suggestions to songs at that level, songs whose key is the same or blends MUST be marked, and a search MUST narrow them too.
 
 #### Scenario: After this song
 - **WHEN** the user selects Ke Ahi and chooses After this song
@@ -66,12 +66,12 @@ With a song selected in the set, and unless Whole library is chosen, the app MUS
 - **THEN** Between this and next is unavailable and After this song is used
 
 #### Scenario: Calmer, without a search
-- **WHEN** the user selects a song and chooses −5 with an empty search
-- **THEN** every listed song has a lower overall intensity and none is in the set
+- **WHEN** the user selects a song at level 6 and chooses intensity 3 with an empty search
+- **THEN** every listed song is at level 3 and none is in the set
 
 #### Scenario: Calmer, within a search
-- **WHEN** the user has searched for "flowing and ethereal" and chooses −5
-- **THEN** only results of that search that are about that much calmer are listed
+- **WHEN** the user has searched for "flowing and ethereal" and chooses intensity 3
+- **THEN** only results of that search at level 3 are listed
 
 #### Scenario: Nothing fits
 - **WHEN** no song fits
@@ -124,7 +124,7 @@ The set's menu MUST offer Rename, Duplicate and Delete set. A set's right-click 
 - **THEN** "Sunday Wave copy" opens, in the folder "Sunday Wave" is in
 
 ### Requirement: Suggest what comes next
-On one line above the listed songs, the suggestions panel MUST show what is chosen in a menu that lets the user choose songs to go before the selected song, songs to follow it, songs to go between it and the next, or the whole library. The choices MUST show whether or not a song is selected. The search MUST be at the top of the panel, above this line. Unless the whole library is chosen, the line MUST name the song or songs the suggestions are fitting to, or ask for one when none is selected. With one song to fit to, a second menu on the line MUST offer Any and the intensity steps, and show which is chosen.
+On one line above the listed songs, the suggestions panel MUST show what is chosen in a menu that lets the user choose songs to go before the selected song, songs to follow it, songs to go between it and the next, or the whole library. The choices MUST show whether or not a song is selected. The search MUST be at the top of the panel, above this line. Unless the whole library is chosen, the line MUST name the song or songs the suggestions are fitting to, or ask for one when none is selected. With one song to fit to, a second menu on the line MUST offer Any and the intensity levels, and show which is chosen.
 
 #### Scenario: Smallest window
 - **WHEN** a song is selected in a 960×600 window with an empty search
@@ -138,47 +138,39 @@ On one line above the listed songs, the suggestions panel MUST show what is chos
 - **WHEN** a set is open and none of its songs is selected
 - **THEN** Before this song, After this song and Whole library can be chosen, and Between this and next is unavailable
 
-### Requirement: Choose how much more or less intense
-The intensity menu MUST list Any, then every whole step from +10 down to −10. It MUST say in words that +10 is much more intense, +5 more intense, 0 similar, −5 calmer and −10 much calmer. Every step MUST be reachable in the smallest window and with the keyboard.
+### Requirement: Choose an intensity level
+The intensity menu MUST list Any, then the levels 1 to 10, saying that 1 is the calmest and 10 the most intense. Any MUST be chosen when a set is opened. The level of the selected song MUST be marked, whichever is chosen. Every level MUST be reachable in the smallest window and with the keyboard.
 
-#### Scenario: Choose a step
-- **WHEN** a song is selected in a set and the user chooses +5
-- **THEN** the menu shows +5, and the suggestions are narrowed to it
+#### Scenario: Where the selected song is
+- **WHEN** the selected song is at level 6 and the user opens the menu
+- **THEN** 6 is marked as this song's level
 
-#### Scenario: Back to Any
-- **WHEN** +5 is chosen and the user chooses Any
-- **THEN** the suggestions are no longer narrowed by intensity
-
-#### Scenario: Smallest window
-- **WHEN** the user opens the menu in a 960×600 window
-- **THEN** −10 can be reached and chosen
+#### Scenario: Selected song not measured
+- **WHEN** the selected song has no intensity
+- **THEN** no level is marked, and every level can still be chosen
 
 #### Scenario: Another song in the same set
-- **WHEN** +5 is chosen and the user selects another song in the set
-- **THEN** +5 stays chosen, and is measured from that song
+- **WHEN** 7 is chosen and the user selects another song in the set
+- **THEN** 7 stays chosen, and the mark moves to the other song's level
 
-### Requirement: What an intensity step lists
-Each step MUST stand for 4 points of overall intensity, on its 0 to 100 scale, from the selected song. A step MUST list the songs within 6 points of the intensity it stands for. +10 MUST also list every song more intense than that, and −10 every calmer one. A song with no intensity MUST NOT be listed while a step is chosen.
+#### Scenario: Any to begin with
+- **WHEN** 7 is chosen and the user opens another set
+- **THEN** Any is chosen, and its suggestions are not narrowed by intensity
 
-#### Scenario: More intense
-- **WHEN** the selected song's intensity is 40 and the user chooses +5
-- **THEN** songs from 54 to 66 are listed, and songs at 45 and 75 are not
+#### Scenario: Back to Any
+- **WHEN** 7 is chosen and the user chooses Any
+- **THEN** the suggestions are no longer narrowed by intensity
 
-#### Scenario: Similar
-- **WHEN** the selected song's intensity is 40 and the user chooses 0
-- **THEN** songs from 34 to 46 are listed
+### Requirement: What an intensity level lists
+The levels MUST split overall intensity evenly between the calmest and the most intense colour, with everything beyond either end in the level at that end. A level MUST list only the songs at it, in order of fit. A song with no intensity MUST NOT be listed while a level is chosen.
 
-#### Scenario: Much more intense
-- **WHEN** the selected song's intensity is 40 and the user chooses +10
-- **THEN** every song at 74 or above is listed
+#### Scenario: One level
+- **WHEN** the user chooses 7
+- **THEN** only songs at level 7 are listed, whatever the selected song's level
 
-#### Scenario: Past the end of the scale
-- **WHEN** the selected song's intensity is 90 and the user chooses +10
-- **THEN** no song is listed, and the app says that nothing fits
-
-#### Scenario: Order
-- **WHEN** a step is chosen and the songs have been ranked
-- **THEN** the songs it lists are in order of fit, best first
+#### Scenario: Same level, same colour range
+- **WHEN** a song's overall intensity is at or past the reddest colour
+- **THEN** it is at level 10
 
 ### Requirement: After this song
 In "After this song", the fit MUST measure how alike a song is to the selected song in sound, intensity, key and tempo.
@@ -212,7 +204,7 @@ Pointing at the set picture MUST name the song there, with its artist, and show 
 With a song selected in the set, a search's name matches MUST NOT be narrowed by fit or by being in the set. Each MUST show how it fits the selected song, unless Whole library is chosen. A song already in the set MUST be marked with its place. Sets MUST NOT be listed. Sound results MUST still be narrowed as suggestions are, unless Whole library is chosen.
 
 #### Scenario: A name match that does not fit
-- **WHEN** the user chooses +5 and searches "orion", and Orion II is calmer
+- **WHEN** the user chooses intensity 8 and searches "orion", and Orion II is at level 3, calmer than the selected song
 - **THEN** Orion II is listed among name matches, shown as calmer
 
 #### Scenario: A name match already in the set
@@ -227,7 +219,7 @@ With a song selected in the set, a search's name matches MUST NOT be narrowed by
 The menus of what to list, and the narrowing, order and key marks that go with them, MUST appear only beside an open set. Anywhere else, songs MUST be listed as if no song were selected in a set.
 
 #### Scenario: Back to Library
-- **WHEN** the user selects a song in a set, chooses −5 and opens Library
+- **WHEN** the user selects a song in a set, chooses intensity 3 and opens Library
 - **THEN** Library lists every song, without the menus
 
 #### Scenario: Back to the set
@@ -257,7 +249,7 @@ When an update changes the songs of the open set, the set on screen MUST show th
 - **THEN** the selected song stays selected, and the last edit can still be undone
 
 ### Requirement: Whole library beside a set
-With Whole library chosen, the selected song MUST NOT affect the songs listed beside the set. The library and searches MUST list the same songs in the same order as on the Library screen, including songs already in the set. Fit, key marks, the intensity steps and how a song's intensity compares MUST NOT show.
+With Whole library chosen, the selected song MUST NOT affect the songs listed beside the set. The library and searches MUST list the same songs in the same order as on the Library screen, including songs already in the set. Fit, key marks, the intensity levels and how a song's intensity compares MUST NOT show.
 
 #### Scenario: Search by feel
 - **WHEN** Ke Ahi is selected, Whole library is chosen and the user searches for "flowing and ethereal"

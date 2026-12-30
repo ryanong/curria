@@ -2,7 +2,7 @@
 //! before or after its selected song, songs to go between it and the next, and
 //! the whole library; the song itself; and a menu to narrow by intensity.
 
-use curria::sets::IntensityStep;
+use curria::sets::IntensityLevel;
 use gpui_kit::base::h_flex;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
@@ -16,11 +16,6 @@ use crate::state::{LibraryState, WhatNext};
 use crate::ui::controls::filled_button;
 
 const HEIGHT: f32 = 32.0;
-
-/// Left between the intensity menu and the window's edges, at the top and the
-/// bottom together. Every step then shows at once, even in the smallest window:
-/// a menu that scrolls opens on its ticked line, with Any out of sight.
-const AROUND_MENU: f32 = 16.0;
 
 pub struct CompareBar {
     state: Entity<LibraryState>,
@@ -45,16 +40,14 @@ impl CompareBar {
     }
 
     fn intensity_menu(&self, cx: &App) -> impl IntoElement + use<> {
-        let step = self.state.read(cx).set_panel().intensity_step();
+        let level = self.state.read(cx).set_panel().intensity_level();
         let state = self.state.clone();
-        menu_button("intensity", short_step_name(step), cx)
-            .accessibility_label(format!("Intensity: {}", step_name(step)))
-            .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, window, cx| {
-                let tallest = window.viewport_size().height - px(AROUND_MENU);
-                let menu = menu.scrollable(true).max_h(tallest);
+        menu_button("intensity", short_level_name(level), cx)
+            .accessibility_label(format!("Intensity: {}", level_name(level)))
+            .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, cx| {
                 std::iter::once(None)
-                    .chain(IntensityStep::all().map(Some))
-                    .fold(menu, |menu, step| menu.item(step_item(step, &state, cx)))
+                    .chain(IntensityLevel::all().map(Some))
+                    .fold(menu, |menu, level| menu.item(level_item(level, &state, cx)))
             })
     }
 }
@@ -73,30 +66,48 @@ fn what_next_item(choice: WhatNext, state: &Entity<LibraryState>, cx: &App) -> P
         })
 }
 
-fn step_item(step: Option<IntensityStep>, state: &Entity<LibraryState>, cx: &App) -> PopupMenuItem {
-    let chosen = state.read(cx).set_panel().intensity_step() == step;
+fn level_item(
+    level: Option<IntensityLevel>,
+    state: &Entity<LibraryState>,
+    cx: &App,
+) -> PopupMenuItem {
+    let now = state.read(cx);
+    let chosen = now.set_panel().intensity_level() == level;
+    let words = level_line(level, now.compared_level());
     let state = state.clone();
-    PopupMenuItem::new(step_name(step))
+    PopupMenuItem::new(words)
         .checked(chosen)
         .on_click(move |_, _, cx| {
             state.update(cx, |state, cx| {
-                state.choose_intensity_step(step);
+                state.choose_intensity_level(level);
                 cx.notify();
             })
         })
 }
 
-/// `+5 · More intense`, or only the number for a step without a meaning.
-fn step_name(step: Option<IntensityStep>) -> String {
-    match step.and_then(IntensityStep::meaning) {
-        Some(meaning) => format!("{} · {meaning}", short_step_name(step)),
-        None => short_step_name(step),
+/// A level's line in the menu, marked when the selected song is at it.
+fn level_line(level: Option<IntensityLevel>, of_song: Option<IntensityLevel>) -> String {
+    let name = level_name(level);
+    if level.is_some() && level == of_song {
+        format!("{name} · This song")
+    } else {
+        name
+    }
+}
+
+/// `1 · Calmest`, or only the number between the ends.
+fn level_name(level: Option<IntensityLevel>) -> String {
+    let number = short_level_name(level);
+    match level {
+        Some(IntensityLevel::LOWEST) => format!("{number} · Calmest"),
+        Some(IntensityLevel::HIGHEST) => format!("{number} · Most intense"),
+        _ => number,
     }
 }
 
 /// Short enough to leave the song's name some room in the smallest window.
-fn short_step_name(step: Option<IntensityStep>) -> String {
-    step.map_or("Any".into(), IntensityStep::number)
+fn short_level_name(level: Option<IntensityLevel>) -> String {
+    level.map_or("Any".into(), |level| level.number().to_string())
 }
 
 fn menu_button(id: &'static str, words: impl Into<SharedString>, cx: &App) -> Button {
@@ -145,5 +156,23 @@ impl Render for CompareBar {
                     .child(fitting_to(state)),
             )
             .children(narrows.then(|| self.intensity_menu(cx)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_selected_songs_level_is_marked() {
+        let six = IntensityLevel::new(6);
+
+        assert_eq!(level_line(six, six), "6 · This song");
+        assert_eq!(level_line(IntensityLevel::new(7), six), "7");
+    }
+
+    #[test]
+    fn no_line_is_marked_for_a_song_not_measured() {
+        assert_eq!(level_line(None, None), "Any");
     }
 }

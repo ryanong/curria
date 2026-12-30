@@ -4,7 +4,7 @@
 use anyhow::Result;
 use curria::catalog::TrackId;
 use curria::sets::{
-    EditedSet, IntensityStep, KeyFit, Place, RankedSong, Set, SetEntry, SetFolder, SetId,
+    EditedSet, IntensityLevel, KeyFit, Place, RankedSong, Set, SetEntry, SetFolder, SetId,
 };
 
 use super::next_songs::{Comparison, Ranking, RankingKey};
@@ -37,9 +37,8 @@ pub struct SetPanel {
     /// Every set, to choose one from.
     entries: Vec<SetEntry>,
     menu_open: bool,
-    /// How far from the selected song's intensity the library is narrowed to,
-    /// if at all.
-    intensity_step: Option<IntensityStep>,
+    /// The intensity the library is narrowed to, if any.
+    intensity_level: Option<IntensityLevel>,
     /// What the user chose to list beside the set.
     what_next: WhatNext,
     /// The library has the window to itself.
@@ -83,8 +82,8 @@ impl SetPanel {
         self.menu_open
     }
 
-    pub fn intensity_step(&self) -> Option<IntensityStep> {
-        self.intensity_step
+    pub fn intensity_level(&self) -> Option<IntensityLevel> {
+        self.intensity_level
     }
 
     pub(super) fn what_next(&self) -> WhatNext {
@@ -224,7 +223,7 @@ impl SetPanel {
         self.edited = Some(EditedSet::new(set));
         self.selected = None;
         self.sorted = None;
-        self.intensity_step = None;
+        self.intensity_level = None;
         self.what_next = self.what_next.in_another_set();
         self.landing = None;
         self.menu_open = false;
@@ -511,15 +510,21 @@ impl LibraryState {
         self.saved_or_told(saved);
     }
 
-    /// Narrow the library to songs about `step` from the selected song,
+    /// Narrow the library to songs at an intensity `level`,
     /// or show every song again with `None`.
-    pub fn choose_intensity_step(&mut self, step: Option<IntensityStep>) {
-        self.set.intensity_step = step;
+    pub fn choose_intensity_level(&mut self, level: Option<IntensityLevel>) {
+        self.set.intensity_level = level;
         self.rebuild_shown();
     }
 
+    /// How intense the song the others are compared with is, once measured.
+    pub fn compared_level(&self) -> Option<IntensityLevel> {
+        let intensity = self.compared_song()?.intensity?;
+        Some(IntensityLevel::of(intensity.overall()))
+    }
+
     /// The selected song compared with the library, once the library has
-    /// ranked the songs for it or an intensity step is chosen.
+    /// ranked the songs for it or an intensity level is chosen.
     pub(super) fn comparison(&self) -> Option<Comparison<'_>> {
         let from = self.compared_song()?;
         let key = self.wanted_ranking()?;
@@ -528,13 +533,13 @@ impl LibraryState {
             .ranking
             .as_ref()
             .filter(|ranking| ranking.key == key);
-        if ranking.is_none() && self.set.intensity_step.is_none() {
+        if ranking.is_none() && self.set.intensity_level.is_none() {
             return None;
         }
         let to = key.next.and_then(|next| self.tracks.find(next));
         Some(Comparison {
             from,
-            step: self.set.intensity_step,
+            level: self.set.intensity_level,
             to,
             ranking,
         })

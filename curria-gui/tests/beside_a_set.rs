@@ -4,7 +4,7 @@
 
 mod support;
 
-use curria::sets::IntensityStep;
+use curria::sets::IntensityLevel;
 use curria_gui::state::{Area, WhatNext};
 use support::window::Ui;
 use support::{library_of, open};
@@ -43,41 +43,41 @@ fn the_last_choice_is_the_whole_library() {
     assert_eq!(ui.read(|state| state.what_next()), WhatNext::WholeLibrary);
 }
 
-fn the_intensity_menu_starts_with_the_most_intense_step() {
-    let mut ui = beside_friday("menu-most-intense");
+fn the_intensity_menu_starts_with_the_calmest_level() {
+    let mut ui = beside_friday("menu-first-level");
 
     ui.click("intensity");
     ui.press("down");
     ui.press("down");
     ui.press("enter");
 
-    let step = ui.read(|state| state.set_panel().intensity_step());
-    assert_eq!(step, Some(IntensityStep::HIGHEST));
+    let level = ui.read(|state| state.set_panel().intensity_level());
+    assert_eq!(level, Some(IntensityLevel::LOWEST));
     assert_eq!(
         ui.label("intensity").as_deref(),
-        Some("Intensity: +10 · Much more intense")
+        Some("Intensity: 1 · Calmest")
     );
 }
 
-fn the_intensity_menu_ends_with_the_calmest_step() {
-    let mut ui = beside_friday("menu-calmest");
+fn the_intensity_menu_ends_with_the_most_intense_level() {
+    let mut ui = beside_friday("menu-last-level");
 
     ui.click("intensity");
     ui.press("up");
     ui.press("enter");
 
-    let step = ui.read(|state| state.set_panel().intensity_step());
-    assert_eq!(step, Some(IntensityStep::LOWEST));
+    let level = ui.read(|state| state.set_panel().intensity_level());
+    assert_eq!(level, Some(IntensityLevel::HIGHEST));
 }
 
 fn any_stops_narrowing_by_intensity() {
     let mut ui = beside_friday("menu-any");
-    ui.act(|state| state.choose_intensity_step(IntensityStep::new(5)));
+    ui.act(|state| state.choose_intensity_level(IntensityLevel::new(5)));
 
     ui.click("intensity");
     ui.click_labelled("Any");
 
-    assert_eq!(ui.read(|state| state.set_panel().intensity_step()), None);
+    assert_eq!(ui.read(|state| state.set_panel().intensity_level()), None);
 }
 
 fn the_whole_library_is_not_narrowed_by_intensity() {
@@ -111,8 +111,8 @@ fn main() {
     run![
         the_first_choice_is_before_this_song,
         the_last_choice_is_the_whole_library,
-        the_intensity_menu_starts_with_the_most_intense_step,
-        the_intensity_menu_ends_with_the_calmest_step,
+        the_intensity_menu_starts_with_the_calmest_level,
+        the_intensity_menu_ends_with_the_most_intense_level,
         any_stops_narrowing_by_intensity,
         the_whole_library_is_not_narrowed_by_intensity,
         name_and_feel_are_offered_only_while_searching,

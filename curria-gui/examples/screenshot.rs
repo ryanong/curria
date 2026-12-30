@@ -2,12 +2,12 @@
 //!
 //! `cargo run -p curria-gui --example screenshot -- LIBRARY.db OUT.png [WIDTH HEIGHT [WORDS…]]`
 //!
-//! WORDS: `intensity=STEP`, from -10 to 10, which also selects the
+//! WORDS: `intensity=LEVEL`, from 1 to 10, which also selects the
 //! first song of the set's second section, or of the set when that is empty; `library`, which then goes back
 //! to Library; `whole`, which selects the same song and chooses Whole library
 //! beside the open set; `before`, which chooses Before this song instead;
 //! `choices`, which opens the menu of what to list beside a set;
-//! `intensities`, which opens the intensity menu, with `intensity=STEP`;
+//! `intensities`, which opens the intensity menu, with `intensity=LEVEL`;
 //! `menu`, which opens the
 //! Sets menu; `sounds`, which opens the Sounds screen on "tribal drums";
 //! `collapsed`, which collapses the sidebar; `folder=NAME`, which shows that
@@ -48,7 +48,7 @@ use anyhow::{Context as _, Result};
 use curria::UpdateStep;
 use curria::catalog::{TrackId, TrackTags};
 use curria::infra::config::{KeyNotation, SoundConfig, Volume};
-use curria::sets::{IntensityStep, Set};
+use curria::sets::{IntensityLevel, Set};
 use curria::{Config, DownloadProgress, Library, SongTarget};
 use curria_gui::state::{Area, Confirming, LibraryState, RunningJob, Scope, TagTab, WhatNext};
 use curria_gui::ui::MainWindow;
@@ -73,11 +73,11 @@ fn main() -> Result<()> {
     let width: f32 = args.get(2).map_or(Ok(1280.0), |w| w.parse())?;
     let height: f32 = args.get(3).map_or(Ok(860.0), |h| h.parse())?;
     let words = args.get(4..).unwrap_or_default();
-    let intensity_step = words
+    let intensity_level = words
         .iter()
         .find_map(|word| word.strip_prefix("intensity="))
-        .map(|step| step.parse().ok().and_then(IntensityStep::new))
-        .map(|step| step.context("give an intensity from -10 to 10"))
+        .map(|level| level.parse().ok().and_then(IntensityLevel::new))
+        .map(|level| level.context("give an intensity from 1 to 10"))
         .transpose()?;
     let open = || Library::open_with(&db, Config::default());
 
@@ -289,13 +289,13 @@ fn main() -> Result<()> {
         });
         cx.run_until_parked();
     }
-    if intensity_step.is_some() {
+    if intensity_level.is_some() {
         cx.update(|cx| {
             state.update(cx, |state, cx| {
                 let set = state.set_panel().set().expect("no set");
                 let song = middle_song(set);
                 state.select_set_song(song);
-                state.choose_intensity_step(intensity_step);
+                state.choose_intensity_level(intensity_level);
                 cx.notify();
             })
         });

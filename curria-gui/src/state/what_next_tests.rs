@@ -7,7 +7,7 @@ use curria::ListedTrack;
 use curria::catalog::TrackId;
 use curria::features::MusicalKey;
 use curria::infra::config::KeyNotation;
-use curria::sets::{IntensityStep, NextMode, Place, Set, SetId};
+use curria::sets::{IntensityLevel, NextMode, Place, Set, SetId};
 
 use super::test_tracks::report_ranking;
 use super::tests::{answer_ranking, named_songs, state, state_with_set, titled, with_tracks};
@@ -56,31 +56,41 @@ fn scratch_config(test: &str, text: &str) -> PathBuf {
 }
 
 #[test]
-fn a_chosen_step_is_measured_from_the_song_selected_next() {
+fn a_chosen_level_stays_as_it_is_when_another_song_is_selected() {
     let mut state = state_with_set();
     with_tracks(
         &mut state,
         vec![
             titled(1, "Opening", 40.0),
-            titled(2, "Next", 60.0),
+            titled(2, "Next", 80.0),
             titled(3, "Lift", 60.0),
             titled(4, "Peak", 80.0),
         ],
     );
-    state.choose_intensity_step(IntensityStep::new(5));
-    assert_eq!(shown(&state), [3]);
+    state.choose_intensity_level(IntensityLevel::new(7));
+    assert_eq!(state.compared_level(), IntensityLevel::new(5));
 
     state.select_set_song(TrackId(2));
 
-    assert_eq!(state.set_panel().intensity_step(), IntensityStep::new(5));
-    assert_eq!(shown(&state), [4]);
+    assert_eq!(state.compared_level(), IntensityLevel::new(10));
+    assert_eq!(shown(&state), [3]);
+}
+
+#[test]
+fn opening_another_set_goes_back_to_any_intensity() {
+    let mut state = state_with_set();
+    state.choose_intensity_level(IntensityLevel::new(7));
+
+    open_another_set(&mut state);
+
+    assert_eq!(state.set_panel().intensity_level(), None);
 }
 
 #[test]
 fn whole_library_lists_every_song_in_the_librarys_order() {
     let mut state = state_with_set();
     answer_ranking(&mut state, &[(4, 90), (3, 60)]);
-    state.choose_intensity_step(IntensityStep::new(-5));
+    state.choose_intensity_level(IntensityLevel::new(3));
 
     state.choose_what_next(WhatNext::WholeLibrary);
 

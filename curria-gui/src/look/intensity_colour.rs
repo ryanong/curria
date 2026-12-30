@@ -1,13 +1,11 @@
-use super::Rgb;
+use curria::sets::intensity_level::{CALMEST, MOST_INTENSE};
 
-pub const INTENSITY_FROM: f32 = 10.0;
-pub const INTENSITY_TO: f32 = 85.0;
+use super::Rgb;
 
 const STOPS: [Rgb; 5] = [0x3f78d8, 0x3fb5a8, 0xa8cf5a, 0xf5c542, 0xf2564a];
 
 pub fn intensity_colour(intensity: f32) -> Rgb {
-    let spread = (intensity.clamp(INTENSITY_FROM, INTENSITY_TO) - INTENSITY_FROM)
-        / (INTENSITY_TO - INTENSITY_FROM);
+    let spread = (intensity.clamp(CALMEST, MOST_INTENSE) - CALMEST) / (MOST_INTENSE - CALMEST);
     let along = spread * (STOPS.len() - 1) as f32;
     let lower = (along.floor() as usize).min(STOPS.len() - 2);
     blend(STOPS[lower], STOPS[lower + 1], along - lower as f32)
