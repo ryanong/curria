@@ -39,7 +39,9 @@
 //! `album=TITLE`, which narrows the Library to that artist or album; `tempo`,
 //! which starts setting the selected song's tempo, and `tempo=TYPED`, which
 //! types that and presses Return; `original`, which then takes it back; `play`,
-//! which plays the first song shown from a quarter in, without a sound; `silent`,
+//! which plays the first song shown from a quarter in, without a sound;
+//! `playopen`, which plays a song in the open set so, or with `new` the open
+//! new song; `silent`,
 //! which shows the volume at nothing; `outputs`, which opens the player's
 //! menu of outputs; `keys=musical` or `keys=both`, which writes song keys so;
 //! `down=POINTS`, which scrolls the middle of the window down that far.
@@ -438,6 +440,18 @@ fn main() -> Result<()> {
                 .first()
                 .map(|song| song.track.id());
             state.play(first.expect("no song"), 0.25, state.shown_order());
+        });
+    }
+    if has("playopen") {
+        act(&mut cx, &|state| {
+            let (song, list) = if has("new") {
+                let open = state.new_songs().open().expect("no new song").id();
+                (open, state.shown_order())
+            } else {
+                let set = state.set_panel().set().expect("no set");
+                (middle_song(set), state.set_order())
+            };
+            state.play(song, 0.25, list);
         });
     }
     if has("outputs") {

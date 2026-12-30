@@ -15,7 +15,7 @@ use crate::look::{
 };
 use crate::state::{Answer, LibraryState, ReviewedSong, Standing, TrackRow};
 use crate::ui::controls::{outlined_button, plain_button};
-use crate::ui::shape::{IntensityShape, Progress};
+use crate::ui::shape::IntensityShape;
 use crate::ui::stacked_key::stacked_key;
 use crate::ui::words::headline;
 
@@ -160,9 +160,9 @@ impl NewSongsList {
 
     fn shape(&self, row: &TrackRow) -> AnyElement {
         let shape = IntensityShape {
+            song: row.id,
+            state: self.state.clone(),
             intensity: row.intensity,
-            played: None,
-            progress: Progress::Playhead,
             height: 18.0,
             on_pick: None,
         };
@@ -170,10 +170,7 @@ impl NewSongsList {
             .w(px(SHAPE))
             .h(px(ROW_HEIGHT))
             .flex_none()
-            .child(
-                shape
-                    .render_unlabelled(SharedString::from(format!("new-shape-{}", row.id.0)), None),
-            )
+            .child(shape.render_unlabelled(SharedString::from(format!("new-shape-{}", row.id.0))))
             .into_any_element()
     }
 

@@ -11,7 +11,7 @@ use gpui_kit::{
 use crate::look::{self, BACKGROUND, PAGE_MARGIN, SURFACE, TEXT, TEXT_MUTED, TEXT_SOFT};
 use crate::state::{LibraryState, Loaded, TrackRow};
 use crate::ui::controls::PlayButton;
-use crate::ui::shape::{IntensityShape, Pick, Progress};
+use crate::ui::shape::{IntensityShape, Pick};
 use crate::ui::sound_controls::SoundControls;
 use crate::ui::tag_chip::tag_chip;
 
@@ -61,7 +61,7 @@ impl PlayerBar {
         }))
     }
 
-    fn render_shape(&self, row: &TrackRow, cx: &App) -> AnyElement {
+    fn render_shape(&self, row: &TrackRow) -> AnyElement {
         let state = self.state.clone();
         let on_pick: Pick = Rc::new(move |fraction, _, cx| {
             state.update(cx, |state, cx| {
@@ -70,9 +70,9 @@ impl PlayerBar {
             })
         });
         let shape = IntensityShape {
+            song: row.id,
+            state: self.state.clone(),
             intensity: row.intensity,
-            played: self.state.read(cx).player().playhead(row.id),
-            progress: Progress::Dimmed,
             height: 44.0,
             on_pick: Some(on_pick),
         };
@@ -93,7 +93,7 @@ impl PlayerBar {
             .flex_1()
             .gap(px(12.))
             .child(time_reached(time, length.clone()))
-            .child(self.render_shape(row, cx))
+            .child(self.render_shape(row))
             .children(length.map(|length| figures().child(length)))
             .into_any_element()
     }

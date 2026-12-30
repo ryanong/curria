@@ -110,7 +110,7 @@ impl NameMatches {
             Place::Play => Some(song.play_button(cx)),
             Place::Song => Some(song.song(None)),
             Place::Feel => Some(kind("Song")),
-            Place::Shape => Some(song.shape(cx)),
+            Place::Shape => Some(song.shape()),
             Place::Tempo => Some(song.tempo()),
             Place::Key => Some(song.key(cx)),
             Place::Length => Some(song.length()),

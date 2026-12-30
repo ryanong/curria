@@ -14,7 +14,7 @@ use crate::look::{self, ACCENT, SURFACE, TEXT, TEXT_MUTED, TEXT_SOFT};
 use crate::state::{LibraryState, SongOrder, TrackRow, WhatNext};
 use crate::ui::controls::outlined_button;
 use crate::ui::set_drag::{DragPreview, DraggedSong};
-use crate::ui::shape::{IntensityShape, Pick, Progress};
+use crate::ui::shape::{IntensityShape, Pick};
 use crate::ui::song_menu::opens_song_menu;
 use crate::ui::stacked_key::stacked_key;
 
@@ -58,7 +58,7 @@ impl NarrowSongRow<'_> {
             .when(loaded, |row| row.bg(rgb(SURFACE)))
             .child(self.words(cx))
             .when(!self.narrow, |line| {
-                line.child(self.shape(cx))
+                line.child(self.shape())
                     .child(cell(TEMPO, row.tempo.short(), TEXT_SOFT))
             })
             .child(self.key(cx))
@@ -141,7 +141,7 @@ impl NarrowSongRow<'_> {
         Some(cell(FIT, words, TEXT).into_any_element())
     }
 
-    fn shape(&self, cx: &App) -> AnyElement {
+    fn shape(&self) -> AnyElement {
         let (id, state, list) = (self.row.id, self.state.clone(), self.list.clone());
         let on_pick: Pick = Rc::new(move |fraction, _, cx| {
             state.update(cx, |state, cx| {
@@ -150,9 +150,9 @@ impl NarrowSongRow<'_> {
             })
         });
         let shape = IntensityShape {
+            song: id,
+            state: self.state.clone(),
             intensity: self.row.intensity,
-            played: self.state.read(cx).player().playhead(id),
-            progress: Progress::Playhead,
             height: 22.0,
             on_pick: Some(on_pick),
         };

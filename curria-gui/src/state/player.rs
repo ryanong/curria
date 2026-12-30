@@ -277,6 +277,27 @@ mod tests {
     }
 
     #[test]
+    fn a_paused_song_keeps_its_playhead() {
+        let mut player = Player::default();
+        started(&mut player, 1, "/music/a.mp3", 240.0, 120.0);
+
+        player.apply(&PlaybackEvent::Paused);
+
+        assert_eq!(player.playhead(TrackId(1)), Some(0.5));
+    }
+
+    #[test]
+    fn the_playhead_moves_to_the_next_song_when_it_starts() {
+        let mut player = Player::default();
+        started(&mut player, 1, "/music/a.mp3", 240.0, 120.0);
+
+        started(&mut player, 2, "/music/b.mp3", 200.0, 50.0);
+
+        assert_eq!(player.playhead(TrackId(1)), None);
+        assert_eq!(player.playhead(TrackId(2)), Some(0.25));
+    }
+
+    #[test]
     fn a_song_that_could_not_be_played_leaves_the_loaded_song_alone() {
         let mut player = Player::default();
         started(&mut player, 1, "/music/a.mp3", 240.0, 0.0);

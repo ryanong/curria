@@ -289,7 +289,7 @@ impl TableDelegate for SongList {
                 FeelColumn::Switch => sound_switch(&self.state, row.id, &row.title, cx),
                 FeelColumn::Tags | FeelColumn::TagsFrom(_) => self.tags(row, cx),
             },
-            Place::Shape => song.shape(cx),
+            Place::Shape => song.shape(),
             Place::Key => song.key(cx),
             Place::Tempo => song.tempo(),
             Place::Length => song.length(),

@@ -1,5 +1,9 @@
-//! The time played and the time left, either side of the line under the
-//! pointer on a set's picture.
+//! The time played and the time left, either side of a line on a set's
+//! picture: the line under the pointer, or else the line where the set is
+//! playing.
+
+use std::cell::Cell;
+use std::rc::Rc;
 
 use gpui_kit::{
     App, Bounds, Hitbox, HitboxBehavior, Hsla, IntoElement, Pixels, Point, ShapedLine,
@@ -14,30 +18,57 @@ const PADDING: f32 = 5.0;
 const HEIGHT: f32 = 18.0;
 const BACKING_OPACITY: f32 = 0.8;
 
-/// Laid over the top `height` of the picture, without taking its clicks.
-pub fn times_beside_line(moment: &Moment, height: f32) -> impl IntoElement + use<> {
-    let (played, left) = (moment.played_words(), moment.left_words());
-    canvas(
-        |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
-        move |_, hitbox, window, cx| {
-            if hitbox.is_hovered(window) {
-                paint_times(&hitbox, played, left, window, cx);
-            }
-        },
-    )
-    .absolute()
-    .top_0()
-    .left_0()
-    .w_full()
-    .h(px(height))
+/// Where the line of the playing song was painted across the window, once it
+/// has been.
+pub type PlayingLine = Rc<Cell<Option<Pixels>>>;
+
+pub struct TimesBesideLine {
+    /// The point under the pointer, if it is on the picture.
+    pub pointed: Option<Moment>,
+    /// The point the set is playing, if its song is loaded.
+    pub playing: Option<Moment>,
+    pub playing_line: PlayingLine,
 }
 
-fn paint_times(hitbox: &Hitbox, played: String, left: String, window: &mut Window, cx: &mut App) {
-    let (played, left) = (shaped(played, window), shaped(left, window));
-    let picture = hitbox.bounds;
-    let pointer = f32::from(window.mouse_position().x - picture.left());
+impl TimesBesideLine {
+    /// Laid over the top `height` of the picture, without taking its clicks.
+    pub fn render(self, height: f32) -> impl IntoElement {
+        canvas(
+            |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+            move |_, hitbox, window, cx| {
+                if let Some((moment, line)) = self.shown(&hitbox, window) {
+                    paint_times(moment, line, hitbox.bounds, window, cx);
+                }
+            },
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .w_full()
+        .h(px(height))
+    }
+
+    /// The moment to show the times of, and where its line is.
+    fn shown(&self, hitbox: &Hitbox, window: &Window) -> Option<(&Moment, Pixels)> {
+        let pointed = self.pointed.as_ref().filter(|_| hitbox.is_hovered(window));
+        match pointed {
+            Some(moment) => Some((moment, window.mouse_position().x)),
+            None => self.playing.as_ref().zip(self.playing_line.get()),
+        }
+    }
+}
+
+fn paint_times(
+    moment: &Moment,
+    line: Pixels,
+    picture: Bounds<Pixels>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let played = shaped(moment.played_words(), window);
+    let left = shaped(moment.left_words(), window);
     let (played_at, left_at) = places(
-        pointer,
+        f32::from(line - picture.left()),
         backing_width(&played),
         backing_width(&left),
         f32::from(picture.size.width),
@@ -47,12 +78,12 @@ fn paint_times(hitbox: &Hitbox, played: String, left: String, window: &mut Windo
     }
 }
 
-/// Where the two times start: either side of the pointer, or as near to it as
+/// Where the two times start: either side of the line, or as near to it as
 /// keeps both within the picture.
-fn places(pointer: f32, played: f32, left: f32, picture: f32) -> (f32, f32) {
+fn places(line: f32, played: f32, left: f32, picture: f32) -> (f32, f32) {
     let between = 2.0 * BESIDE_LINE;
     let furthest = (picture - played - between - left).max(0.0);
-    let played_at = (pointer - BESIDE_LINE - played).clamp(0.0, furthest);
+    let played_at = (line - BESIDE_LINE - played).clamp(0.0, furthest);
     (played_at, played_at + played + between)
 }
 
@@ -83,7 +114,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_times_are_either_side_of_the_pointer() {
+    fn the_times_are_either_side_of_the_line() {
         assert_eq!(places(200.0, 40.0, 50.0, 400.0), (156.0, 204.0));
     }
 

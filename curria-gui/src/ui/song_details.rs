@@ -25,7 +25,7 @@ use crate::state::{
 use crate::ui::controls::filled_button;
 use crate::ui::new_songs_screen::NewSongsScreen;
 use crate::ui::open_list::OpenList;
-use crate::ui::shape::{IntensityShape, Pick, Progress};
+use crate::ui::shape::{IntensityShape, Pick};
 use crate::ui::tempo_editor::TempoEditor;
 use crate::ui::words::headline;
 
@@ -119,7 +119,7 @@ impl SongDetailsView {
             }))
             .child(headline(row.title.clone(), 30.0))
             .child(div().text_color(rgb(TEXT_SOFT)).child(row.artist.clone()))
-            .child(self.render_shape(&row, cx))
+            .child(self.render_shape(&row))
             .child(
                 div()
                     .grid()
@@ -193,7 +193,7 @@ impl SongDetailsView {
         Some(format!("CONFIRMING · {place} OF {}", queue.songs().len()))
     }
 
-    fn render_shape(&self, row: &TrackRow, cx: &App) -> AnyElement {
+    fn render_shape(&self, row: &TrackRow) -> AnyElement {
         let (id, state, open_list) = (row.id, self.state.clone(), self.open_list.clone());
         let on_pick: Pick = Rc::new(move |fraction, _, cx| {
             let list = open_list.with(id, cx);
@@ -208,9 +208,9 @@ impl SongDetailsView {
             .my(px(8.))
             .child(
                 IntensityShape {
+                    song: id,
+                    state: self.state.clone(),
                     intensity: row.intensity,
-                    played: self.state.read(cx).player().playhead(id),
-                    progress: Progress::Dimmed,
                     height: SHAPE_HEIGHT,
                     on_pick: Some(on_pick),
                 }

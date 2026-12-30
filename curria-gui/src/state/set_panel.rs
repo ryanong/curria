@@ -645,6 +645,13 @@ impl LibraryState {
         self.set_view()?.moment(song, f64::from(fraction))
     }
 
+    /// Where the loaded song is in the open set, and the time either side.
+    pub fn playing_moment(&self) -> Option<Moment> {
+        let song = self.player().loaded()?.track;
+        let played = self.player().playhead(song)?;
+        self.set_view()?.moment(song, f64::from(played))
+    }
+
     /// The fit of a song beside the set, once the library has ranked it.
     pub fn suggestion_fit(&self, song: TrackId) -> Option<u8> {
         let ranking = self.set.ranking.as_ref()?;

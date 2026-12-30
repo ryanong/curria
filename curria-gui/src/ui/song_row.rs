@@ -15,7 +15,7 @@ use crate::look::{
 use crate::state::{LibraryState, SongOrder, TrackRow};
 use crate::ui::controls::PlayButton;
 use crate::ui::set_drag::{DragPreview, DraggedSong};
-use crate::ui::shape::{IntensityShape, Pick, Progress};
+use crate::ui::shape::{IntensityShape, Pick};
 use crate::ui::song_columns::GAP;
 use crate::ui::song_menu::{opens_song_menu, selected_row_marker};
 use crate::ui::stacked_key::stacked_key;
@@ -117,7 +117,7 @@ impl SongRow<'_> {
             .into_any_element()
     }
 
-    pub fn shape(&self, cx: &App) -> AnyElement {
+    pub fn shape(&self) -> AnyElement {
         let (id, state, list) = (self.row.id, self.state.clone(), self.list.clone());
         let on_pick: Pick = Rc::new(move |fraction, _, cx| {
             state.update(cx, |state, cx| {
@@ -126,9 +126,9 @@ impl SongRow<'_> {
             })
         });
         let shape = IntensityShape {
+            song: id,
+            state: self.state.clone(),
             intensity: self.row.intensity,
-            played: self.state.read(cx).player().playhead(id),
-            progress: Progress::Playhead,
             height: 28.0,
             on_pick: Some(on_pick),
         };

@@ -16,7 +16,7 @@ use crate::look::{
 };
 use crate::state::{Answer, LibraryState, TagDraft, TrackRow};
 use crate::ui::controls::{PlayButton, filled_button, plain_button};
-use crate::ui::shape::{IntensityShape, Pick, Progress};
+use crate::ui::shape::{IntensityShape, Pick};
 
 const ANSWERS: [(&str, Answer, Rgb, Rgb); 3] = [
     ("Yes", Answer::Yes, ACCENT, ON_ACCENT),
@@ -87,7 +87,7 @@ fn song_row(
                 .flex_none()
                 .w(px(120.))
                 .h(px(44.))
-                .child(shape(state, row, cx)),
+                .child(shape(state, row)),
         )
         .child(
             div()
@@ -149,19 +149,18 @@ fn title_and_artist(row: &TrackRow) -> impl IntoElement + use<> {
         )
 }
 
-fn shape(state: &Entity<LibraryState>, row: &TrackRow, cx: &App) -> impl IntoElement + use<> {
+fn shape(state: &Entity<LibraryState>, row: &TrackRow) -> impl IntoElement + use<> {
     let id = row.id;
-    let played = state.read(cx).player().playhead(id);
-    let state = state.clone();
+    let playing = state.clone();
     let on_pick: Pick = Rc::new(move |fraction, _, cx| {
-        change(&state, cx, |state| {
+        change(&playing, cx, |state| {
             state.play(id, fraction, state.closest_songs_order())
         })
     });
     IntensityShape {
+        song: id,
+        state: state.clone(),
         intensity: row.intensity,
-        played,
-        progress: Progress::Playhead,
         height: 32.0,
         on_pick: Some(on_pick),
     }

@@ -133,3 +133,29 @@ fn another_song_played_from_its_details_follows_the_open_list() {
     state.play_next_song();
     assert!(is_opening(&state, 3));
 }
+
+#[test]
+fn halfway_through_a_sets_last_song_only_half_of_that_song_is_left() {
+    let mut state = state_with_set();
+    let tracks = [1, 2].map(|id| {
+        let mut track = listed(id, &[]);
+        track.track.source.duration_secs = Some(200.0);
+        track
+    });
+    with_tracks(&mut state, tracks.into());
+    let set = state.set_order();
+    state.play(TrackId(2), 0.5, set);
+    start(&mut state, 2, 100.0);
+
+    let moment = state.playing_moment().unwrap();
+
+    assert_eq!((moment.played_secs, moment.left_secs), (300.0, 100.0));
+}
+
+#[test]
+fn a_song_outside_the_open_set_is_nowhere_in_it() {
+    let mut state = state_with_set();
+    play(&mut state, 3, order(&[3]));
+
+    assert_eq!(state.playing_moment(), None);
+}

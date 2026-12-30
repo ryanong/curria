@@ -22,7 +22,7 @@ use crate::ui::set_drag::{DragPreview, DraggedSection, DraggedSong};
 use crate::ui::set_header::SetHeader;
 use crate::ui::set_picture::SetPicture;
 use crate::ui::set_size::{Measures, SET};
-use crate::ui::shape::{IntensityShape, Pick, Progress};
+use crate::ui::shape::{IntensityShape, Pick};
 use crate::ui::song_menu::{opens_song_menu, selected_row_marker};
 use crate::ui::stacked_key::stacked_key;
 
@@ -467,9 +467,9 @@ impl SetPanel {
             })
         });
         let shape = IntensityShape {
+            song: id,
+            state: self.state.clone(),
             intensity: song.row.as_ref().and_then(|row| row.intensity),
-            played: None,
-            progress: Progress::Playhead,
             height: m.shape_height,
             on_pick: Some(on_pick),
         };
@@ -519,6 +519,7 @@ impl SetPanel {
             state: self.state.clone(),
             measures: SET,
             pointed: state.pointed_moment(),
+            playing: state.playing_moment(),
         }
         .render();
         let only = view.sections.len() == 1;
