@@ -3,7 +3,6 @@ use std::sync::Arc;
 
 use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::component::button::Button;
-use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Div, Entity, FocusHandle, FontFeatures, FontWeight,
     IntoElement, ParentElement as _, Render, Styled as _, Subscription, Window, div, px, rgb,
@@ -11,19 +10,16 @@ use gpui_kit::{
 
 use crate::look::{self, BACKGROUND, PAGE_MARGIN, SURFACE, TEXT, TEXT_MUTED, TEXT_SOFT};
 use crate::state::{LibraryState, Loaded, TrackRow};
-use crate::ui::controls::{PlayButton, filled_button, outlined_button, plain_button};
+use crate::ui::controls::PlayButton;
 use crate::ui::shape::{IntensityShape, Pick, Progress};
 use crate::ui::sound_controls::SoundControls;
 use crate::ui::tag_chip::tag_chip;
 
-/// The song that is loaded: its shape and tags, what curria suggests for it,
-/// and a way to add a tag.
+/// The song that is loaded: its shape, its tags and the sound it plays with.
 pub struct PlayerBar {
     state: Entity<LibraryState>,
-    new_tag: Entity<InputState>,
-    adding_tag: bool,
     sound: Entity<SoundControls>,
-    _subscriptions: Vec<Subscription>,
+    _subscription: Subscription,
 }
 
 impl PlayerBar {
@@ -35,86 +31,16 @@ impl PlayerBar {
         cx: &mut Context<Self>,
     ) -> Self {
         let sound = cx.new(|cx| SoundControls::new(state.clone(), keys_go_back_to, window, cx));
-        let new_tag = cx.new(|cx| InputState::new(window, cx).placeholder("Tag name"));
-        let subscriptions = vec![
-            cx.observe(&state, |_, _, cx| cx.notify()),
-            cx.subscribe_in(&new_tag, window, Self::on_tag_input),
-        ];
+        let subscription = cx.observe(&state, |_, _, cx| cx.notify());
         Self {
             state,
-            new_tag,
-            adding_tag: false,
             sound,
-            _subscriptions: subscriptions,
+            _subscription: subscription,
         }
     }
 
     pub fn is_choosing_output(&self, cx: &App) -> bool {
         self.sound.read(cx).is_choosing_output()
-    }
-
-    fn on_tag_input(
-        &mut self,
-        _: &Entity<InputState>,
-        event: &InputEvent,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if let InputEvent::PressEnter { .. } = event {
-            self.add_typed_tag(window, cx);
-        }
-    }
-
-    fn start_adding_tag(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.adding_tag = true;
-        self.new_tag.update(cx, |input, cx| input.focus(window, cx));
-        cx.notify();
-    }
-
-    fn add_typed_tag(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let typed = self.new_tag.read(cx).value().to_string();
-        self.adding_tag = false;
-        self.new_tag
-            .update(cx, |input, cx| input.set_value("", window, cx));
-        self.state.update(cx, |state, cx| {
-            state.add_tag_to_playing(&typed);
-            cx.notify();
-        });
-    }
-
-    fn render_undo(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let last = self.state.read(cx).last_rating()?.clone();
-        Some(
-            plain_button("undo-rating", format!("Undo {}", last.tag), TEXT_SOFT, cx)
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.state.update(cx, |state, cx| {
-                        state.undo_last_rating();
-                        cx.notify();
-                    })
-                }))
-                .into_any_element(),
-        )
-    }
-
-    fn render_add_tag(&self, cx: &mut Context<Self>) -> AnyElement {
-        if !self.adding_tag {
-            return outlined_button("open-add-tag", "Add tag", cx)
-                .on_click(cx.listener(|this, _, window, cx| this.start_adding_tag(window, cx)))
-                .into_any_element();
-        }
-        h_flex()
-            .flex_none()
-            .gap(px(10.))
-            .child(
-                div()
-                    .w(px(150.))
-                    .child(Input::new(&self.new_tag).aria_label("Tag name").h(px(44.))),
-            )
-            .child(
-                filled_button("add-tag", "Add", TEXT, BACKGROUND, cx)
-                    .on_click(cx.listener(|this, _, window, cx| this.add_typed_tag(window, cx))),
-            )
-            .into_any_element()
     }
 
     fn render_play_button(&self, title: &str, cx: &mut Context<Self>) -> Button {
@@ -148,7 +74,7 @@ impl PlayerBar {
             played: self.state.read(cx).player().playhead(row.id),
             progress: Progress::Dimmed,
             height: 44.0,
-            on_pick,
+            on_pick: Some(on_pick),
         };
         div()
             .flex_1()
@@ -224,9 +150,7 @@ impl PlayerBar {
                 h_flex()
                     .flex_wrap()
                     .gap(px(10.))
-                    .children(self.render_tags(&row, cx))
-                    .children(self.render_undo(cx))
-                    .child(self.render_add_tag(cx)),
+                    .children(self.render_tags(&row, cx)),
             )
             .into_any_element()
     }

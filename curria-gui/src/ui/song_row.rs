@@ -130,7 +130,7 @@ impl SongRow<'_> {
             played: self.state.read(cx).player().playhead(id),
             progress: Progress::Playhead,
             height: 28.0,
-            on_pick,
+            on_pick: Some(on_pick),
         };
         div()
             .w_full()

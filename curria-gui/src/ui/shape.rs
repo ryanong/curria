@@ -2,9 +2,10 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui_kit::{
-    App, Bounds, ClickEvent, Hsla, InteractiveElement as _, IntoElement, MouseMoveEvent,
-    ParentElement as _, Pixels, Point, StatefulInteractiveElement as _, Styled as _, Window,
-    canvas, div, fill, point, prelude::FluentBuilder as _, px, rgb, size, white,
+    App, Bounds, ClickEvent, DispatchPhase, Hitbox, HitboxBehavior, Hsla, InteractiveElement as _,
+    IntoElement, MouseMoveEvent, ParentElement as _, Pixels, Point,
+    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window, canvas, div, fill,
+    point, prelude::FluentBuilder as _, px, rgb, size, white,
 };
 
 use crate::look::{self, RAISED, SoftEdge, TEXT_MUTED};
@@ -30,7 +31,8 @@ pub struct IntensityShape {
     pub progress: Progress,
     /// The shape is this tall, in the middle of an area that is all clickable.
     pub height: f32,
-    pub on_pick: Pick,
+    /// Plays from the point clicked. `None` when a click does not play.
+    pub on_pick: Option<Pick>,
 }
 
 impl IntensityShape {
@@ -72,20 +74,27 @@ impl IntensityShape {
         } = self;
         let bounds = Rc::new(Cell::new(Bounds::<Pixels>::default()));
         let measured = bounds.clone();
+        let plays = on_pick.is_some();
         let drawing = canvas(
-            move |bounds, _, _| measured.set(bounds),
-            move |bounds, _, window, _| {
-                let Some(intensity) = intensity else {
-                    return paint_unmeasured(bounds, window);
-                };
-                paint_shape(
-                    centred(bounds, height),
-                    &intensity,
-                    unplayed_from(played, progress),
-                    window,
-                );
-                if let Some(played) = played {
+            move |bounds, window, _| {
+                measured.set(bounds);
+                window.insert_hitbox(bounds, HitboxBehavior::Normal)
+            },
+            move |bounds, hitbox, window, cx| {
+                match intensity {
+                    Some(intensity) => paint_shape(
+                        centred(bounds, height),
+                        &intensity,
+                        unplayed_from(played, progress),
+                        window,
+                    ),
+                    None => paint_unmeasured(bounds, window),
+                }
+                if let Some(played) = played.filter(|_| intensity.is_some()) {
                     paint_playhead(bounds, played, window);
+                }
+                if plays {
+                    paint_line_under_pointer(hitbox, window, cx);
                 }
             },
         )
@@ -95,21 +104,23 @@ impl IntensityShape {
             .id(id)
             .relative()
             .size_full()
-            .cursor_pointer()
             .child(drawing)
             .children((label && intensity.is_none()).then(not_measured))
-            .on_click({
+            .when_some(on_pick, |shape, on_pick| {
                 let bounds = bounds.clone();
-                move |event: &ClickEvent, window, cx| {
-                    let at = event.mouse_position().unwrap_or_default();
-                    on_pick(fraction_at(at, bounds.get()), window, cx)
-                }
+                shape
+                    .cursor_pointer()
+                    .on_click(move |event: &ClickEvent, window, cx| {
+                        let at = event.mouse_position().unwrap_or_default();
+                        on_pick(fraction_at(at, bounds.get()), window, cx)
+                    })
             })
             .when_some(on_point, |shape, on_point| {
                 shape.on_mouse_move(move |event: &MouseMoveEvent, window, cx| {
                     on_point(fraction_at(event.position, bounds.get()), window, cx)
                 })
             })
+            .test_support()
     }
 }
 
@@ -191,6 +202,30 @@ fn paint_playhead(bounds: Bounds<Pixels>, played: f32, window: &mut Window) {
         ),
         white(),
     ));
+}
+
+/// Where a click would play from, thinner than the line where the song is.
+fn paint_line_under_pointer(hitbox: Hitbox, window: &mut Window, cx: &App) {
+    let is_pointed = hitbox.is_hovered(window) && !cx.has_active_drag();
+    if is_pointed {
+        let bounds = hitbox.bounds;
+        let line = Bounds::new(
+            point(window.mouse_position().x, bounds.origin.y),
+            size(px(1.0), bounds.size.height),
+        );
+        window.paint_quad(fill(line, white()));
+    }
+    paint_again_as_pointer_moves(hitbox, is_pointed, window);
+}
+
+/// `was_pointed` also paints once more as the pointer leaves.
+fn paint_again_as_pointer_moves(hitbox: Hitbox, was_pointed: bool, window: &mut Window) {
+    let view = window.current_view();
+    window.on_mouse_event(move |_: &MouseMoveEvent, phase, window, cx| {
+        if phase == DispatchPhase::Capture && (was_pointed || hitbox.is_hovered(window)) {
+            cx.notify(view);
+        }
+    });
 }
 
 fn paint_unmeasured(bounds: Bounds<Pixels>, window: &mut Window) {

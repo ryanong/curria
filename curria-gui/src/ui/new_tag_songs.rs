@@ -163,7 +163,7 @@ fn shape(state: &Entity<LibraryState>, row: &TrackRow, cx: &App) -> impl IntoEle
         played,
         progress: Progress::Playhead,
         height: 32.0,
-        on_pick,
+        on_pick: Some(on_pick),
     }
     .render(element_id("shape-closest", id))
 }

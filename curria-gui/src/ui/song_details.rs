@@ -212,7 +212,7 @@ impl SongDetailsView {
                     played: self.state.read(cx).player().playhead(id),
                     progress: Progress::Dimmed,
                     height: SHAPE_HEIGHT,
-                    on_pick,
+                    on_pick: Some(on_pick),
                 }
                 .render("details-shape"),
             )

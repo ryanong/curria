@@ -95,7 +95,7 @@ use curria::{ListedTrack, TrackOrder};
 
 pub use add_choices::{AddChoice, AddTo};
 pub use answer_key::AnswerKey;
-pub use answers::{Answer, Undoable, tag_to_add};
+pub use answers::{Answer, tag_to_add};
 pub use approvals::{Approvals, ChangeRow, describe_change};
 pub use artist_summary::{ArtistSummary, SetUse};
 pub use bpm_offers::{BpmOfferLine, bpm_offer_lines};
@@ -179,7 +179,6 @@ pub struct LibraryState {
     /// The list played last that hidden songs play in too: a set, or the
     /// hidden songs.
     hidden_play_in: Option<SongOrder>,
-    last_rating: Option<Undoable>,
     tag_tabs: TagTabs,
     tag_change: TagChange,
     new_songs: NewSongs,
@@ -237,7 +236,6 @@ impl LibraryState {
             ignored_genres: Vec::new(),
             player: Player::default(),
             hidden_play_in: None,
-            last_rating: None,
             tag_tabs: TagTabs::default(),
             tag_change: TagChange::default(),
             new_songs: NewSongs::default(),

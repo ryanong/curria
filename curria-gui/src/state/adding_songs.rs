@@ -104,7 +104,6 @@ impl LibraryState {
         let Some(added) = added else {
             return self.tell_already_there(song, target);
         };
-        self.forget_rating_followed_by(&added);
         if let SongTarget::PersonalTag(_) = target {
             self.new_songs.rated_elsewhere(song);
         }
@@ -135,18 +134,6 @@ impl LibraryState {
         }
         self.refresh_sets();
         self.refresh_selected_details();
-    }
-
-    /// The player's Undo takes back a tag's latest rating, which is now the
-    /// one that added it here.
-    fn forget_rating_followed_by(&mut self, added: &AddedSong) {
-        let target = added.target();
-        let is_followed = self.last_rating.as_ref().is_some_and(|rating| {
-            rating.track == added.song && SongTarget::PersonalTag(rating.tag.clone()) == target
-        });
-        if is_followed {
-            self.last_rating = None;
-        }
     }
 
     // ── What the user is told ───────────────────────────────────────────

@@ -1,5 +1,3 @@
-use curria::catalog::TrackId;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Answer {
     No,
@@ -29,12 +27,6 @@ impl Answer {
             Self::Partly => Self::No,
         }
     }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Undoable {
-    pub track: TrackId,
-    pub tag: String,
 }
 
 /// capitals, and keeps the spelling it was created with. Nothing is added when

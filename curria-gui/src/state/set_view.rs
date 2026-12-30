@@ -28,17 +28,24 @@ pub struct Moment {
 }
 
 impl Moment {
-    /// "Odo · Artist   35 min played, 35 min left".
-    pub fn words(&self) -> String {
-        let minutes = |secs: f64| (secs / 60.0).round() as u64;
-        format!(
-            "{} · {}   {} min played, {} min left",
-            self.title,
-            self.artist,
-            minutes(self.played_secs),
-            minutes(self.left_secs)
-        )
+    /// "Odo · Artist".
+    pub fn song_words(&self) -> String {
+        format!("{} · {}", self.title, self.artist)
     }
+
+    /// "35 min".
+    pub fn played_words(&self) -> String {
+        minutes_words(self.played_secs)
+    }
+
+    /// "35 min".
+    pub fn left_words(&self) -> String {
+        minutes_words(self.left_secs)
+    }
+}
+
+fn minutes_words(secs: f64) -> String {
+    format!("{} min", (secs / 60.0).round() as u64)
 }
 
 pub struct SetSong {
@@ -159,7 +166,7 @@ impl SectionView {
             .iter()
             .filter_map(|song| song.row.as_ref()?.duration_secs)
             .sum();
-        format!("{} min", (secs / 60.0).round() as u64)
+        minutes_words(secs)
     }
 }
 
@@ -267,7 +274,8 @@ mod tests {
 
         let moment = view.moment(TrackId(2), 0.0).unwrap();
 
-        assert_eq!((moment.played_secs, moment.left_secs), (2100.0, 2100.0));
+        assert_eq!(moment.played_words(), "35 min");
+        assert_eq!(moment.left_words(), "35 min");
     }
 
     #[test]

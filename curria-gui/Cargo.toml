@@ -67,6 +67,10 @@ name = "player_sound"
 harness = false
 
 [[test]]
+name = "pointing_at_a_set"
+harness = false
+
+[[test]]
 name = "search_menu"
 harness = false
 
