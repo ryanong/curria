@@ -21,6 +21,7 @@ impl LibraryState {
                 self.search.receive(request, report, &self.tracks);
                 self.match_names();
             }
+            Event::SearchReady => self.search_ready(),
             Event::ClosestSongs {
                 request,
                 songs,

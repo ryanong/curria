@@ -274,6 +274,9 @@ pub enum Event {
     /// A media key, headphone button or Control Center asked for this.
     Media(MediaCommand),
 
+    /// The text encoder is loaded: a search by sound no longer waits for it.
+    SearchReady,
+
     /// The model files not on this computer, about to be downloaded in order.
     ModelFilesMissing {
         names: Vec<&'static str>,

@@ -158,6 +158,8 @@ pub struct LibraryState {
     sidebar: sidebar::SidebarState,
     tracks: TrackList,
     search: Search,
+    /// The text encoder is loaded, so a search cannot start a download.
+    is_search_ready: bool,
     shown: Arc<Vec<ListedTrack>>,
     /// Every song's and set's name, folded for name search.
     names: names::NameIndex,
@@ -219,6 +221,7 @@ impl LibraryState {
             sidebar: sidebar::SidebarState::default(),
             tracks: TrackList::default(),
             search: Search::default(),
+            is_search_ready: false,
             shown: Arc::default(),
             names: names::NameIndex::default(),
             name_rows: Vec::new(),

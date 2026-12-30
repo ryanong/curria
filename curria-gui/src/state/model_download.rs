@@ -143,6 +143,9 @@ impl LibraryState {
         if first_look && self.models.is_needed() && self.navigation.is_open(&Area::Library) {
             self.open_area(Area::Models);
         }
+        if self.models.is_complete() {
+            self.prepare_search();
+        }
     }
 
     /// Once the last file is here, listening can start.
@@ -151,6 +154,7 @@ impl LibraryState {
         if !self.models.is_complete() {
             return;
         }
+        self.prepare_search();
         if self.navigation.is_open(&Area::Models) {
             self.open_area(Area::Sources);
         }

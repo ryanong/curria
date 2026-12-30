@@ -108,6 +108,10 @@ impl Answerer {
         ))
     }
 
+    pub(super) fn prepare_search(&mut self) -> Result<()> {
+        loaded(&mut self.text_encoder).map(|_| ())
+    }
+
     pub(super) fn search(
         &mut self,
         query: &str,

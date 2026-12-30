@@ -41,8 +41,8 @@ impl LibraryState {
         self.search.choose_scope(scope);
     }
 
-    /// Match names as the query is typed; sounds wait for Enter. An empty
-    /// query clears the search.
+    /// Match names as the query is typed; sounds wait for a pause or Enter.
+    /// An empty query clears the search.
     pub fn type_query(&mut self, query: String) {
         let query = query.trim().to_string();
         if query.is_empty() {
@@ -54,6 +54,28 @@ impl LibraryState {
         self.search.typed(query);
         self.match_names();
         self.rebuild_shown();
+    }
+
+    /// Search the typed words by sound, once that cannot start a download.
+    pub fn search_typed_by_sound(&mut self) {
+        if self.is_search_ready && self.search.awaits_sounds() {
+            self.search_for(self.search.query().to_string());
+        }
+    }
+
+    pub fn is_search_ready(&self) -> bool {
+        self.is_search_ready
+    }
+
+    pub(super) fn prepare_search(&mut self) {
+        let request = self.take_request_id();
+        self.queries.send(QueryCommand::PrepareSearch { request });
+    }
+
+    /// Words typed while the text encoder was loading are searched now.
+    pub(super) fn search_ready(&mut self) {
+        self.is_search_ready = true;
+        self.search_typed_by_sound();
     }
 
     /// Search within the label filter in force; an empty query clears the search.

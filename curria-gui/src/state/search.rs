@@ -177,7 +177,7 @@ impl Search {
     }
 
     /// Typed, but not yet searched by sound.
-    pub fn awaits_enter(&self) -> bool {
+    pub fn awaits_sounds(&self) -> bool {
         self.is_active() && self.request.is_none()
     }
 

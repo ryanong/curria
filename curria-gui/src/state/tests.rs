@@ -241,6 +241,37 @@ fn songs_are_found_by_name_before_any_sound_search() {
 }
 
 #[test]
+fn typed_words_are_searched_by_sound_once_that_is_ready() {
+    let mut state = state();
+    state.apply(Event::SearchReady);
+    state.type_query("sunday drums".into());
+
+    state.search_typed_by_sound();
+
+    assert!(state.search().is_pending());
+}
+
+#[test]
+fn typed_words_are_not_searched_by_sound_before_that_is_ready() {
+    let mut state = state();
+    state.type_query("sunday drums".into());
+
+    state.search_typed_by_sound();
+
+    assert!(state.search().awaits_sounds());
+}
+
+#[test]
+fn words_typed_too_early_are_searched_by_sound_when_that_becomes_ready() {
+    let mut state = state();
+    state.type_query("sunday drums".into());
+
+    state.apply(Event::SearchReady);
+
+    assert!(state.search().is_pending());
+}
+
+#[test]
 fn choosing_name_changes_what_is_shown_without_searching_again() {
     let mut state = state();
     with_tracks(&mut state, vec![titled(1, "Sunday Drums", 0.5)]);

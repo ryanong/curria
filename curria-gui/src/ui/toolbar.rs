@@ -1,8 +1,10 @@
+use std::time::Duration;
+
 use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, IntoElement, ParentElement as _,
-    Render, SharedString, Styled, Subscription, Window, div, px, rgb,
+    Render, SharedString, Styled, Subscription, Task, Window, div, px, rgb,
 };
 
 use crate::look::{self, BACKGROUND, RAISED, TEXT, TEXT_MUTED, TEXT_SOFT};
@@ -14,6 +16,8 @@ const ANY_TAG: &str = "Any tag";
 const LEFT_OUT_FILL: u32 = 0x3a1a17;
 const LEFT_OUT_INK: u32 = 0xffc9c2;
 const BOX_HEIGHT: f32 = 44.0;
+/// How long the user stops typing before sounds are searched.
+const TYPING_PAUSE: Duration = Duration::from_millis(300);
 
 /// The search box with its All | Name | Feel switch, the Filters menu, and
 /// what the search left out.
@@ -27,6 +31,7 @@ pub struct Toolbar {
     filters_open: bool,
     /// Too narrow for the switch inside the box: it goes under it.
     narrow: bool,
+    search_after_pause: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -45,6 +50,7 @@ impl Toolbar {
             was_searching: false,
             filters_open: false,
             narrow: false,
+            search_after_pause: None,
             _subscriptions: subscriptions,
         }
     }
@@ -84,7 +90,7 @@ impl Toolbar {
         }
     }
 
-    /// Names follow each key; sounds are searched on Enter.
+    /// Names follow each key; sounds follow a pause or Enter.
     fn on_search_input(
         &mut self,
         input: Entity<InputState>,
@@ -93,16 +99,35 @@ impl Toolbar {
     ) {
         let query = input.read(cx).value().to_string();
         match event {
-            InputEvent::Change => self.state.update(cx, |state, cx| {
-                state.type_query(query);
-                cx.notify();
-            }),
-            InputEvent::PressEnter { .. } => self.state.update(cx, |state, cx| {
-                state.search_for(query);
-                cx.notify();
-            }),
+            InputEvent::Change => {
+                self.state.update(cx, |state, cx| {
+                    state.type_query(query);
+                    cx.notify();
+                });
+                self.search_after_pause = Some(self.search_sounds_after_pause(cx));
+            }
+            InputEvent::PressEnter { .. } => {
+                self.search_after_pause = None;
+                self.state.update(cx, |state, cx| {
+                    state.search_for(query);
+                    cx.notify();
+                });
+            }
             _ => {}
         }
+    }
+
+    fn search_sounds_after_pause(&self, cx: &mut Context<Self>) -> Task<()> {
+        let state = self.state.downgrade();
+        cx.spawn(async move |_, cx| {
+            cx.background_executor().timer(TYPING_PAUSE).await;
+            state
+                .update(cx, |state, cx| {
+                    state.search_typed_by_sound();
+                    cx.notify();
+                })
+                .ok();
+        })
     }
 
     fn clear_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -336,16 +361,20 @@ impl Toolbar {
     }
 
     fn render_search_status(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let search = self.state.read(cx).search();
+        let state = self.state.read(cx);
+        let search = state.search();
         if !search.is_active() {
             return None;
         }
-        let status = if search.awaits_enter() {
+        let status = if search.found_no_embeddings() {
+            "No songs can be searched by sound yet. Update in Sources first."
+        } else if state.is_search_ready() {
+            // Sounds arrive too soon after a pause for words about waiting.
+            return None;
+        } else if search.awaits_sounds() {
             "Press Return to search by sound"
         } else if search.is_pending() {
             "Searching…"
-        } else if search.found_no_embeddings() {
-            "No songs can be searched by sound yet. Update in Sources first."
         } else {
             return None;
         };

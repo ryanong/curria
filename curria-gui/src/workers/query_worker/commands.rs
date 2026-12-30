@@ -36,6 +36,10 @@ pub enum QueryCommand {
         label: Option<String>,
         reach: SearchReach,
     },
+    /// Load the text encoder now, so the first search does not wait for it.
+    PrepareSearch {
+        request: RequestId,
+    },
     /// The songs closest to a description, each song once.
     FindClosest {
         request: RequestId,

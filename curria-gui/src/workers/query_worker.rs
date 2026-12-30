@@ -62,8 +62,8 @@ impl Drop for QueryWorker {
     }
 }
 
-/// The query worker's state: its library, and the text encoder loaded by
-/// the first search and kept for every search after.
+/// The query worker's state: its library, and the text encoder, loaded
+/// once and kept for every search after.
 struct Answerer {
     library: Library,
     text_encoder: Option<ClapTextEncoder>,
@@ -105,6 +105,9 @@ impl Answerer {
             } => reply(request, self.search(&query, label, reach), |report| {
                 Event::SearchResults { request, report }
             }),
+            QueryCommand::PrepareSearch { request } => {
+                reply(request, self.prepare_search(), |()| Event::SearchReady)
+            }
             QueryCommand::FindClosest {
                 request,
                 description,

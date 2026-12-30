@@ -75,6 +75,10 @@ name = "answer_keys"
 harness = false
 
 [[test]]
+name = "search_box"
+harness = false
+
+[[test]]
 name = "shortcuts"
 harness = false
 
