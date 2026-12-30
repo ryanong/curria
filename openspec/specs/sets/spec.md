@@ -47,7 +47,7 @@ The set MUST be shown as one picture of its songs in order, each as wide as it i
 - **THEN** the second is twice as wide in the picture
 
 ### Requirement: Find the next song
-With a song selected in the set, and unless Whole library is chosen, the app MUST suggest songs not already in the set, each with a fit from 0 to 100%, best first, in one of three modes. The modes are "Before this song", "After this song" and "Between this and next". A chosen intensity level MUST narrow the suggestions to songs at that level, songs whose key is the same or blends MUST be marked, and a search MUST narrow them too.
+With a song selected in the set, and unless Whole library is chosen, the app MUST suggest songs not already in the set, each with a fit from 0 to 100%, best first, in one of three modes. The modes are "Before this song", "After this song" and "Between this and next". The filters that are on MUST narrow the suggestions, songs whose key is the same or blends MUST be marked, and a search MUST narrow them too.
 
 #### Scenario: After this song
 - **WHEN** the user selects Ke Ahi and chooses After this song
@@ -124,7 +124,7 @@ The set's menu MUST offer Rename, Duplicate and Delete set. A set's right-click 
 - **THEN** "Sunday Wave copy" opens, in the folder "Sunday Wave" is in
 
 ### Requirement: Suggest what comes next
-On one line above the listed songs, the suggestions panel MUST show what is chosen in a menu that lets the user choose songs to go before the selected song, songs to follow it, songs to go between it and the next, or the whole library. The choices MUST show whether or not a song is selected. The search MUST be at the top of the panel, above this line. Unless the whole library is chosen, the line MUST name the song or songs the suggestions are fitting to, or ask for one when none is selected. With one song to fit to, a second menu on the line MUST offer Any and the intensity levels, and show which is chosen.
+On one line above the listed songs, the suggestions panel MUST show what is chosen in a menu that lets the user choose songs to go before the selected song, songs to follow it, songs to go between it and the next, or the whole library. The choices MUST show whether or not a song is selected. The search MUST be at the top of the panel, above this line, and the filters below it. Unless the whole library is chosen, the line MUST name the song or songs the suggestions are fitting to, or ask for one when none is selected.
 
 #### Scenario: Smallest window
 - **WHEN** a song is selected in a 960×600 window with an empty search
@@ -194,11 +194,15 @@ Opening a set MUST show its picture split into its sections and its songs groupe
 - **THEN** the suggestion becomes the fifth song of the same section
 
 ### Requirement: Hover the picture
-Pointing at the set picture MUST name the song there, with its artist, and show how much of the set has played and how much is left at that point.
+Pointing at the set picture MUST name the song there, with its artist. It MUST show how much of the set has played on the left of the line under the pointer, and how much is left on its right. Near either end both times MUST stay whole, within the picture and in that order.
 
 #### Scenario: Halfway
 - **WHEN** the user points at the middle of a 70-minute set
-- **THEN** the app shows the song there and about 35 minutes played and 35 left
+- **THEN** the app names the song there, with 35 min on the left of the line and 35 min on its right
+
+#### Scenario: At the start
+- **WHEN** the user points at the very start of a 70-minute set
+- **THEN** 0 min and 70 min can both be read
 
 ### Requirement: Name matches beside a set
 With a song selected in the set, a search's name matches MUST NOT be narrowed by fit or by being in the set. Each MUST show how it fits the selected song, unless Whole library is chosen. A song already in the set MUST be marked with its place. Sets MUST NOT be listed. Sound results MUST still be narrowed as suggestions are, unless Whole library is chosen.
@@ -216,15 +220,15 @@ With a song selected in the set, a search's name matches MUST NOT be narrowed by
 - **THEN** the set Sunday Wave is not listed
 
 ### Requirement: Suggestions only beside an open set
-The menus of what to list, and the narrowing, order and key marks that go with them, MUST appear only beside an open set. Anywhere else, songs MUST be listed as if no song were selected in a set.
+The menu of what to list, and the fit, order and key marks that go with it, MUST appear only beside an open set. Anywhere else, songs MUST be listed as if no song were selected in a set.
 
 #### Scenario: Back to Library
 - **WHEN** the user selects a song in a set, chooses intensity 3 and opens Library
-- **THEN** Library lists every song, without the menus
+- **THEN** Library is not narrowed by intensity and has no menu of what to list
 
 #### Scenario: Back to the set
 - **WHEN** the user then opens the set again
-- **THEN** its song is still selected and the suggestions are back
+- **THEN** its song is still selected, intensity 3 is still chosen and the suggestions are back
 
 ### Requirement: Name matches beside a set look like suggestions
 Beside a set, a name match MUST use the suggestions' row and columns, including the add button. Its second line MUST say how it fits the selected song, unless Whole library is chosen, and, when it is in the set, its place there.
@@ -249,19 +253,23 @@ When an update changes the songs of the open set, the set on screen MUST show th
 - **THEN** the selected song stays selected, and the last edit can still be undone
 
 ### Requirement: Whole library beside a set
-With Whole library chosen, the selected song MUST NOT affect the songs listed beside the set. The library and searches MUST list the same songs in the same order as on the Library screen, including songs already in the set. Fit, key marks, the intensity levels and how a song's intensity compares MUST NOT show.
+With Whole library chosen, the selected song MUST NOT affect the songs listed beside the set. The library and searches MUST list the same songs in the same order as on the Library screen with the same filters, including songs already in the set. The filters MUST still show and narrow the list. Fit, key marks and how a song's intensity compares MUST NOT show.
 
 #### Scenario: Search by feel
 - **WHEN** Ke Ahi is selected, Whole library is chosen and the user searches for "flowing and ethereal"
 - **THEN** the results by feel are those the Library screen gives for that search, in the same order
 
 #### Scenario: Without a search
-- **WHEN** Ke Ahi is selected and the user chooses Whole library with an empty search
+- **WHEN** Ke Ahi is selected no filter is on and the user chooses Whole library with an empty search
 - **THEN** every song in the library is listed, not ordered by likeness to Ke Ahi
 
 #### Scenario: Name match
 - **WHEN** Whole library is chosen and the user searches "orion", and Orion is song 3 of the set
 - **THEN** Orion is marked as in the set at song 3, without a fit or "calmer"
+
+#### Scenario: With a filter
+- **WHEN** Whole library is chosen and the user chooses intensity 3
+- **THEN** only songs at level 3 are listed, in the Library's order
 
 ### Requirement: Whole library keeps the place in the set
 Choosing Whole library MUST keep the set's selected song, and a song added from the list MUST still go after it.

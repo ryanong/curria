@@ -42,17 +42,6 @@ The library's header MUST give its number of songs and their total length in hou
 - **WHEN** the library holds 1,011 songs lasting 86 hours 40 minutes in all
 - **THEN** the header reads "1,011 songs · 86 hours"
 
-### Requirement: Tag the playing song
-The player MUST let the user add any existing tag or a new one to the playing song, and MUST let the user undo the last rating.
-
-#### Scenario: New tag
-- **WHEN** the user adds a tag that does not exist yet
-- **THEN** the tag is created and the song belongs to it
-
-#### Scenario: No question in the player
-- **WHEN** the playing song has an unrated suggestion
-- **THEN** the player bar does not ask about it
-
 ### Requirement: Choose what a search shows
 The search box MUST offer All, Name and Feel, with the number of name matches on Name and of sound results on Feel. Beside a set it MUST offer them only while there is a search. Choosing one MUST change only what is shown, not run the search again. The choice MUST be All each time the app opens.
 
@@ -89,17 +78,6 @@ Choosing a song among name matches MUST select it as any listed song is selected
 #### Scenario: A set
 - **WHEN** the user chooses Sunday Wave among name matches
 - **THEN** the set Sunday Wave opens
-
-### Requirement: Filters out of the way
-The Every song, Untagged and Not in a set filters MUST sit behind one Filters button beside the search box. The filter for every song MUST be named "Every song", apart from All in the search box. The filters, the tag filter included, MUST apply only in the Library: beside a set they MUST hide nothing, and they MUST apply again back in the Library.
-
-#### Scenario: Untagged
-- **WHEN** the user opens Filters and chooses Untagged
-- **THEN** both sections list only untagged songs
-
-#### Scenario: A set opened with a filter on
-- **WHEN** Not in a set is chosen in the Library and the user opens a set
-- **THEN** the songs beside it include those in other sets, and Not in a set applies again back in the Library
 
 ### Requirement: Name matches look like library rows
 In the Library, a song among name matches MUST have the library's row: play button, title, artist, intensity, tempo, key and length, in the same columns as the sound results. Its type MUST stand in place of its tags. A set MUST use the same columns, with its number of songs under its name, and leave blank what it does not have. Name matches MUST stay in best-match order, with no sorting.
@@ -175,3 +153,10 @@ Wherever the loaded song's shape shows, on any screen and in the player bar, it 
 #### Scenario: Another song starts
 - **WHEN** a song ends and the next one starts
 - **THEN** the first song's shapes are back in full colour, and the line is on the next song's
+
+### Requirement: The player shows tags without changing them
+The player bar MUST show the playing song's tags. It MUST NOT offer to add or take back a tag, and MUST NOT ask about a suggestion.
+
+#### Scenario: No question in the player
+- **WHEN** the playing song has an unrated suggestion
+- **THEN** the player bar does not ask about it
