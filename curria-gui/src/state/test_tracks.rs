@@ -4,6 +4,7 @@ use std::collections::HashMap;
 
 use crate::state::TrackList;
 use curria::catalog::{AudioSource, Label, Provenance, Track, TrackId, TrackTags};
+use curria::song_tempo::ShownBpm;
 use curria::{ListedTrack, SearchOutcome, SearchReport};
 
 /// Track `id`, carrying `labels` with no fit.
@@ -29,8 +30,8 @@ pub fn listed(id: i64, labels: &[&str]) -> ListedTrack {
             .collect(),
         scores: HashMap::new(),
         intensity: None,
-        camelot: None,
-        tempo: None,
+        key: None,
+        tempo: ShownBpm::Unknown,
         hidden_at: None,
     }
 }

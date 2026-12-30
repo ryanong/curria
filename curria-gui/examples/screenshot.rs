@@ -35,7 +35,8 @@
 //! types that and presses Return; `original`, which then takes it back; `play`,
 //! which plays the first song shown from a quarter in, without a sound; `silent`,
 //! which shows the volume at nothing; `outputs`, which opens the player's
-//! menu of outputs.
+//! menu of outputs; `keys=musical` or `keys=both`, which writes song keys so;
+//! `down=POINTS`, which scrolls the middle of the window down that far.
 //!
 //! Opens LIBRARY.db, so run it on a copy: it may create a set.
 
@@ -45,7 +46,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context as _, Result};
 use curria::UpdateStep;
 use curria::catalog::{TrackId, TrackTags};
-use curria::infra::config::{SoundConfig, Volume};
+use curria::infra::config::{KeyNotation, SoundConfig, Volume};
 use curria::sets::{Direction, Set};
 use curria::{Config, DownloadProgress, Library, SongTarget};
 use curria_gui::state::{Area, Confirming, LibraryState, RunningJob, Scope, TagTab, WhatNext};
@@ -57,8 +58,8 @@ use curria_gui::workers::{
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, Bounds, HeadlessAppContext, MouseButton, MouseDownEvent,
-    MouseMoveEvent, Pixels, PlatformInput, Point, SharedString, Window, WindowBounds,
-    WindowOptions, point, px, size,
+    MouseMoveEvent, Pixels, PlatformInput, Point, ScrollDelta, ScrollEvent, SharedString, Window,
+    WindowBounds, WindowOptions, point, px, size,
 };
 
 /// How long the workers get to answer before the picture is taken.
@@ -140,6 +141,21 @@ fn main() -> Result<()> {
         }
     };
     settle(&mut cx);
+    if let Some(name) = words.iter().find_map(|word| word.strip_prefix("keys=")) {
+        let notation = KeyNotation::ALL
+            .into_iter()
+            .find(|notation| notation.name() == name)
+            .expect("no such notation");
+        // A config file beside the library copy, never the user's own.
+        let config_file = db.with_extension("keys.toml");
+        cx.update(|cx| {
+            state.update(cx, |state, cx| {
+                state.keep_settings_in(config_file);
+                state.choose_key_notation(notation);
+                cx.notify();
+            })
+        });
+    }
     if words.iter().any(|word| word == "sounds") {
         cx.update(|cx| {
             state.update(cx, |state, cx| {
@@ -441,6 +457,19 @@ fn main() -> Result<()> {
                 cx.notify();
             })
         });
+        cx.run_until_parked();
+    }
+    if let Some(points) = given("down=") {
+        let points: f32 = points.parse().context("down= takes a number")?;
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            let wheel = ScrollEvent {
+                position: point(px(width / 2.), px(height / 2.)),
+                delta: ScrollDelta::Pixels(point(px(0.), px(-points))),
+                ..Default::default()
+            };
+            window.dispatch_event(PlatformInput::Scroll(wheel), cx);
+        })?;
         cx.run_until_parked();
     }
     cx.update_window(handle, |_, window, cx| window.render_frame(cx))?;

@@ -8,7 +8,9 @@ use curria::sets::{
 };
 
 use super::next_songs::{Comparison, Ranking, RankingKey};
-use super::{Area, LibraryState, Moment, Notice, SetView, SongName, TrackRow, WhatNext, describe};
+use super::{
+    Area, LibraryState, Moment, Notice, RowKey, SetView, SongName, TrackRow, WhatNext, describe,
+};
 use crate::track_column::{Sorting, TrackColumn};
 use crate::workers::{QueryCommand, RequestId};
 
@@ -622,11 +624,20 @@ impl LibraryState {
         let Some(from) = self.compared_song() else {
             return KeyFit::Apart;
         };
-        KeyFit::between(from.camelot.as_deref(), song.camelot.as_deref())
+        KeyFit::between(from.key, song.key)
     }
 
-    /// "8A same key", "8B blends", or the key alone.
-    pub fn key_words(&self, song: TrackId, key: &str) -> String {
+    /// A song's key as the lists show it: one line for each notation chosen.
+    pub fn key_lines(&self, key: Option<&RowKey>) -> Vec<String> {
+        key.map(|key| key.lines(self.key_notation()))
+            .unwrap_or_default()
+    }
+
+    /// "8A same key", "8A Am blends", or the key alone.
+    pub fn key_words(&self, song: TrackId, key: Option<&RowKey>) -> String {
+        let key = key
+            .map(|key| key.words(self.key_notation()))
+            .unwrap_or_default();
         let note = self
             .tracks
             .find(song)

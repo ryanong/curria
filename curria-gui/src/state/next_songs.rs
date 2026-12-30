@@ -66,9 +66,7 @@ impl Comparison<'_> {
 
     /// Between two songs, the worse of how it mixes with each.
     pub fn key_fit(&self, song: &ListedTrack) -> KeyFit {
-        let fit = |other: &ListedTrack| {
-            KeyFit::between(other.camelot.as_deref(), song.camelot.as_deref())
-        };
+        let fit = |other: &ListedTrack| KeyFit::between(other.key, song.key);
         match self.to {
             Some(to) => fit(self.from).max(fit(to)),
             None => fit(self.from),
@@ -126,13 +124,13 @@ mod tests {
     use crate::state::test_tracks::listed;
     use curria::IntensityCurve;
     use curria::catalog::TrackId;
-    use curria::features::INTENSITY_PARTS;
+    use curria::features::{INTENSITY_PARTS, MusicalKey};
     use curria::sets::{Place, SetId};
 
     fn song(id: i64, intensity: f32, camelot: &str) -> ListedTrack {
         let mut song = listed(id, &[]);
         song.intensity = Some(IntensityCurve::new([intensity; INTENSITY_PARTS]));
-        song.camelot = (!camelot.is_empty()).then(|| camelot.to_string());
+        song.key = MusicalKey::read(camelot);
         song
     }
 

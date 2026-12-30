@@ -179,9 +179,10 @@ pub trait HomeLibrary {
         anyhow::bail!("This music library keeps no genres of its own")
     }
 
-    /// Give `track` a BPM. Only homes that can take one, see
+    /// Give `track` a BPM, if it still has the one this `replaces`, or none
+    /// when it replaces none. Only homes that can take one, see
     /// [`HomeLocation::takes_bpm`].
-    fn set_bpm(&mut self, _track: &HomeTrackId, _bpm: u32) -> Result<()> {
+    fn set_bpm(&mut self, _track: &HomeTrackId, _bpm: u32, _replaces: Option<u32>) -> Result<()> {
         anyhow::bail!("curria cannot give songs a BPM in this music library")
     }
 }

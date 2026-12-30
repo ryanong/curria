@@ -7,11 +7,11 @@ Gives the user one screen for the app's preferences, the library's upkeep and th
 ## Requirements
 
 ### Requirement: Settings shows its sections
-The Settings screen MUST show, in order, About, Sound, Readiness bar, Library and Models. It MUST fit the smallest window, 960 by 600, by scrolling.
+The Settings screen MUST show, in order, About, Sound, Song keys, Readiness bar, Library and Models. It MUST fit the smallest window, 960 by 600, by scrolling.
 
 #### Scenario: Opening Settings
 - **WHEN** the user opens Settings
-- **THEN** the About, Sound, Readiness bar, Library and Models sections are shown in that order
+- **THEN** the About, Sound, Song keys, Readiness bar, Library and Models sections are shown in that order
 
 ### Requirement: About shows the version
 About MUST show the app's version. A build that is not a release MUST be marked Dev.
@@ -57,11 +57,15 @@ The Library section MUST offer "Analyze all songs again…" and "Listen to all s
 - **THEN** no update starts and nothing is requested
 
 ### Requirement: Library section offers to write measured BPMs
-When the home can take BPMs and the measured tempo check has passed, the Library section MUST offer "Write measured BPMs to Music…", saying how many songs it would give a BPM. Choosing it MUST queue one waiting change per song and MUST NOT write anything; the changes MUST then wait in Sources for approval. Choosing it again MUST NOT queue a song twice. When the home cannot take BPMs, or the check has not passed, the section MUST say why instead.
+When the home can take BPMs and the measured tempo check has passed, the Library section MUST offer to write sure BPMs to Music and, separately, to write estimated BPMs, each saying how many songs it would give a BPM. BPMs the user set MUST count among the sure ones. The offer of estimates MUST say that Music shows them as ordinary BPMs. Choosing either MUST queue one waiting change per song and MUST NOT write anything; the changes MUST then wait in Sources for approval, estimates marked as such. Choosing it again MUST NOT queue a song twice. When the home cannot take BPMs, or the check has not passed, the section MUST say why instead.
 
 #### Scenario: Queue the BPMs
-- **WHEN** 322 songs have a sure measured tempo and no BPM in Music, and the user chooses "Write measured BPMs to Music…"
-- **THEN** 322 BPM changes wait in Sources and Music is unchanged
+- **WHEN** 322 songs have a sure measured tempo and no BPM in Music, and the user chooses to write sure BPMs
+- **THEN** 322 BPM changes wait in Sources, no estimate is among them, and Music is unchanged
+
+#### Scenario: Queue the estimates
+- **WHEN** 331 songs have an estimate and no BPM in Music, and the user chooses to write estimated BPMs
+- **THEN** 331 BPM changes marked as estimates wait in Sources and Music is unchanged
 
 #### Scenario: Chosen twice
 - **WHEN** the user chooses it again before approving
@@ -69,7 +73,7 @@ When the home can take BPMs and the measured tempo check has passed, the Library
 
 #### Scenario: Check not passed
 - **WHEN** sure tempos agree with held-out file BPMs on 90% of songs
-- **THEN** the section says measured BPMs are not yet reliable enough to write
+- **THEN** the section says measured BPMs are not yet reliable enough to write, and offers neither
 
 ### Requirement: Library section opens the hidden songs
 The Library section MUST offer View hidden songs, with how many there are, which opens the list of them. The list MUST offer a way back to Settings.
@@ -77,3 +81,10 @@ The Library section MUST offer View hidden songs, with how many there are, which
 #### Scenario: Three hidden
 - **WHEN** three songs are hidden and the user opens Settings
 - **THEN** View hidden songs says 3, and choosing it lists those songs
+
+### Requirement: Song keys can be chosen
+The Song keys section MUST offer Camelot, Musical and Both, each with an example, and mark the one chosen.
+
+#### Scenario: Choose both
+- **WHEN** Camelot is chosen and the user chooses Both
+- **THEN** Both is marked, and songs show both keys

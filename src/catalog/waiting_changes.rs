@@ -28,12 +28,18 @@ pub enum HomeChange {
         genre: String,
     },
     /// Give a song with no BPM in the home the tempo the user set, or its
-    /// measured one.
+    /// measured one, or correct one curria wrote.
     SetBpm {
         song: TrackId,
         /// What the song was called when the change was queued.
         title: String,
         bpm: u32,
+        /// Absent, as is `replaces`, from changes queued by older versions.
+        #[serde(default)]
+        is_estimate: bool,
+        /// The BPM curria wrote before, for a correction.
+        #[serde(default)]
+        replaces: Option<u32>,
     },
 }
 

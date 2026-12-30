@@ -38,7 +38,7 @@ pub const SET: Measures = Measures {
     tag_text: 12.0,
     shape: 64.0,
     key: 32.0,
-    bpm: 32.0,
+    bpm: 36.0,
     number: 18.0,
     handle: 10.0,
     time: 44.0,

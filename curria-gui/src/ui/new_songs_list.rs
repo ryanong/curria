@@ -12,11 +12,12 @@ use gpui_kit::{
 
 use crate::look::{
     self, ACCENT, BACKGROUND, BORDER, CONFIRMED, OUTLINE, PAGE_MARGIN, RAISED, SELECTED, SURFACE,
-    TEXT_MUTED,
+    TEXT, TEXT_MUTED,
 };
 use crate::state::{Answer, LibraryState, ReviewedSong, Standing, TrackRow};
 use crate::ui::controls::{outlined_button, plain_button};
 use crate::ui::shape::{IntensityShape, Progress};
+use crate::ui::stacked_key::stacked_key;
 use crate::ui::words::headline;
 
 const ROW_HEIGHT: f32 = 52.0;
@@ -113,7 +114,8 @@ impl NewSongsList {
             .take(if self.narrow { 1 } else { 2 })
             .map(|tag| tag_chip(tag, colours.of(tag)))
             .collect();
-        let bpm = row.tempo_words();
+        let bpm = row.tempo.short();
+        let key = self.state.read(cx).key_lines(row.key.as_ref());
         h_flex()
             .id(("new-song", id.0 as usize))
             .w_full()
@@ -151,7 +153,7 @@ impl NewSongsList {
             .when(!self.narrow, |line| {
                 line.child(self.shape(&row)).child(cell(NUMBER, bpm))
             })
-            .child(cell(NUMBER, row.key.clone()))
+            .child(stacked_key(key, TEXT).w(px(NUMBER)).text_right())
             .when(!self.narrow, |line| line.child(cell(LENGTH, row.length())))
             .child(status.mark())
             .into_any_element()

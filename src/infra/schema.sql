@@ -303,7 +303,7 @@ CREATE TABLE written_bpms (
                 track_id   INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
                 bpm        REAL NOT NULL,
                 written_at TEXT NOT NULL DEFAULT (datetime('now'))
-            );
+            , is_estimate INTEGER NOT NULL DEFAULT 0);
 
 CREATE INDEX idx_audio_features_bpm
                 ON audio_features(primary_bpm) WHERE primary_bpm IS NOT NULL;

@@ -5,12 +5,13 @@ use anyhow::Result;
 use std::collections::HashMap;
 
 use crate::catalog::{CatalogRepository, Label, LabelRepository, Track};
+use crate::features::MusicalKey;
 use crate::features::intensity::IntensityCurve;
 use crate::features::intensity_repository::IntensityRepository;
 use crate::features::repository::FeatureRepository;
 use crate::infra::db::Db;
 use crate::modeling::scores::{LabelScore, ScoreRepository};
-use crate::song_tempo::{ShownTempo, TempoRepository};
+use crate::song_tempo::{ShownBpm, TempoRepository};
 
 /// The order tracks are listed in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -19,7 +20,7 @@ pub enum TrackOrder {
     Id,
     Title,
     Artist,
-    /// The BPM shown, ascending.
+    /// The BPM shown, ascending, after songs with no number.
     Bpm,
 }
 
@@ -31,10 +32,10 @@ pub struct ListedTrack {
     pub scores: HashMap<String, LabelScore>,
     /// How intense the track is from start to end; `None` until measured.
     pub intensity: Option<IntensityCurve>,
-    /// Its key on the Camelot wheel, where the analysis is confident of it.
-    pub camelot: Option<String>,
+    /// Its measured key, where the analysis is confident of it.
+    pub key: Option<MusicalKey>,
     /// The BPM to show: the user's, the file's, or a measured one.
-    pub tempo: Option<ShownTempo>,
+    pub tempo: ShownBpm,
     /// When the user hid it, as SQLite wrote it (UTC); `None` while shown.
     pub hidden_at: Option<String>,
 }
@@ -88,7 +89,7 @@ impl<'a> ListTracks<'a> {
         let scores = ScoreRepository::new(self.db.conn());
         let ids: Vec<_> = tracks.iter().map(Track::id).collect();
         let measured = IntensityRepository::new(self.db.conn()).for_tracks(&ids)?;
-        let mut camelots = FeatureRepository::new(self.db.conn()).camelot_keys()?;
+        let mut keys = FeatureRepository::new(self.db.conn()).sure_keys()?;
         let tempos = TempoRepository::new(self.db.conn()).shown()?;
         let mut hidden = CatalogRepository::new(self.db.conn()).hidden()?;
 
@@ -97,18 +98,18 @@ impl<'a> ListTracks<'a> {
             .map(|track| {
                 let labels = label_repository.labels_for(track.id())?;
                 let scores = scores.latest_for(track.id())?;
-                let tempo = tempos.get(&track.id()).copied();
+                let tempo = tempos.get(&track.id()).copied().unwrap_or_default();
                 let intensity = measured
                     .get(&track.id())
-                    .map(|measured| measured.at_tempo(tempo.map(|tempo| tempo.bpm)));
-                let camelot = camelots.remove(&track.id());
+                    .map(|measured| measured.at_tempo(tempo.bpm()));
+                let key = keys.remove(&track.id());
                 let hidden_at = hidden.remove(&track.id());
                 Ok(ListedTrack {
                     track,
                     labels,
                     scores,
                     intensity,
-                    camelot,
+                    key,
                     tempo,
                     hidden_at,
                 })
@@ -122,11 +123,6 @@ fn sort(songs: &mut [ListedTrack], order: TrackOrder) {
         TrackOrder::Id => {}
         TrackOrder::Title => songs.sort_by(|a, b| a.track.tags.title.cmp(&b.track.tags.title)),
         TrackOrder::Artist => songs.sort_by(|a, b| a.track.tags.artist.cmp(&b.track.tags.artist)),
-        TrackOrder::Bpm => songs.sort_by(|a, b| {
-            let bpm = |song: &ListedTrack| song.tempo.map(|tempo| tempo.bpm);
-            bpm(a)
-                .partial_cmp(&bpm(b))
-                .unwrap_or(std::cmp::Ordering::Equal)
-        }),
+        TrackOrder::Bpm => songs.sort_by(|a, b| a.tempo.compare(b.tempo)),
     }
 }

@@ -27,19 +27,20 @@ impl TrackColumn {
         }
     }
 
-    /// Words sort without regard to capitals; numbers as numbers, with songs
-    /// that have no value first.
+    /// Words sort without regard to capitals, numbers as numbers and keys
+    /// round the Camelot wheel, with songs that have no value first.
     pub fn compare(self, a: &TrackRow, b: &TrackRow) -> Ordering {
         match self {
             Self::Shape => a
                 .overall_intensity()
                 .partial_cmp(&b.overall_intensity())
                 .unwrap_or(Ordering::Equal),
-            Self::Tempo => a.bpm().partial_cmp(&b.bpm()).unwrap_or(Ordering::Equal),
+            Self::Tempo => a.tempo.compare(b.tempo),
             Self::Length => a
                 .duration_secs
                 .partial_cmp(&b.duration_secs)
                 .unwrap_or(Ordering::Equal),
+            Self::Key => a.key.cmp(&b.key),
             _ => self
                 .words(a)
                 .to_lowercase()
@@ -57,8 +58,7 @@ impl TrackColumn {
                 .map(|tag| tag.name.as_str())
                 .collect::<Vec<_>>()
                 .join(", "),
-            Self::Key => row.key.clone(),
-            Self::Shape | Self::Tempo | Self::Length => String::new(),
+            Self::Key | Self::Shape | Self::Tempo | Self::Length => String::new(),
         }
     }
 }
@@ -101,7 +101,7 @@ impl Sorting {
 mod tests {
     use super::*;
     use crate::state::test_tracks::listed;
-    use curria::song_tempo::ShownTempo;
+    use curria::song_tempo::{ShownBpm, TempoSources};
 
     #[test]
     fn songs_with_no_length_sort_before_those_with_one() {
@@ -116,14 +116,55 @@ mod tests {
 
     #[test]
     fn songs_sort_by_tempo_as_numbers() {
-        let mut slow = listed(1, &[]);
-        slow.tempo = ShownTempo::of(None, Some(90.0), None);
-        let mut fast = listed(2, &[]);
-        fast.tempo = ShownTempo::of(None, Some(124.0), None);
-
-        let order = TrackColumn::Tempo.compare(&TrackRow::of(&slow), &TrackRow::of(&fast));
+        let order = TrackColumn::Tempo.compare(&at_bpm(1, 90.0), &at_bpm(2, 124.0));
 
         assert_eq!(order, Ordering::Less);
+    }
+
+    #[test]
+    fn songs_with_no_number_sort_before_the_slowest() {
+        let mut ambient = listed(2, &[]);
+        ambient.tempo = ShownBpm::Ambient;
+        let mut rows = [
+            at_bpm(1, 40.0),
+            TrackRow::of(&ambient),
+            TrackRow::of(&listed(3, &[])),
+        ];
+
+        rows.sort_by(|a, b| TrackColumn::Tempo.compare(a, b));
+
+        assert_eq!(rows.map(|row| row.id.0), [3, 2, 1]);
+    }
+
+    fn at_bpm(id: i64, bpm: f64) -> TrackRow {
+        let mut song = listed(id, &[]);
+        song.tempo = ShownBpm::of(TempoSources {
+            file_bpm: Some(bpm),
+            ..Default::default()
+        });
+        TrackRow::of(&song)
+    }
+
+    fn in_key(id: i64, words: &str) -> TrackRow {
+        let mut song = listed(id, &[]);
+        song.track.tags.key = Some(words.into());
+        TrackRow::of(&song)
+    }
+
+    #[test]
+    fn keys_sort_round_the_wheel_between_no_key_and_words_that_are_none() {
+        let mut rows = [
+            in_key(1, "atonal"),
+            in_key(2, "10A"),
+            in_key(3, "Cm"),
+            in_key(4, "2A"),
+            in_key(5, "1B"),
+            TrackRow::of(&listed(6, &[])),
+        ];
+
+        rows.sort_by(|a, b| TrackColumn::Key.compare(a, b));
+
+        assert_eq!(rows.map(|row| row.id.0), [6, 5, 4, 3, 2, 1]);
     }
 
     #[test]

@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use curria::backups::Backup;
-use curria::infra::config::{self, Config, Volume};
+use curria::infra::config::{self, Config, KeyNotation, Volume};
 use curria::song_tempo::BpmOffer;
 
 use crate::playback::OutputInUse;
@@ -111,6 +111,10 @@ impl Settings {
 
     pub fn chosen_output_words(&self) -> &str {
         output_words(self.chosen_output())
+    }
+
+    pub fn key_notation(&self) -> KeyNotation {
+        self.config.keys.notation
     }
 
     pub fn volume(&self) -> Volume {

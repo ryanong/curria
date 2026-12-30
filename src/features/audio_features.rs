@@ -20,6 +20,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::features::musical_key::MusicalKey;
+
 /// One tempo hypothesis.
 ///
 /// A track's candidates are a list rather than a single value because the
@@ -194,17 +196,22 @@ impl AudioFeatures {
             .map(|s| (s.tonic, s.major))
     }
 
-    /// Camelot wheel notation for the detected key, for harmonic mixing.
+    /// The overall key, for harmonic mixing.
     ///
-    /// `None` below [`KEY_THRESHOLD`]: Camelot exists to tell a user which
-    /// tracks will mix, and offering a wheel position derived from a key the
-    /// estimator is unsure of is worse than offering nothing.
-    pub fn camelot(&self) -> Option<String> {
+    /// `None` below [`KEY_THRESHOLD`]: a key exists to tell a user which
+    /// tracks will mix, and offering one the estimator is unsure of is worse
+    /// than offering nothing.
+    pub fn sure_key(&self) -> Option<MusicalKey> {
         if self.key_confidence < KEY_THRESHOLD {
             return None;
         }
         let (tonic, major) = self.overall_key()?;
-        Some(camelot_of(tonic, major))
+        Some(MusicalKey::new(tonic, major))
+    }
+
+    /// The Camelot code of the key, where it is sure.
+    pub fn camelot(&self) -> Option<String> {
+        self.sure_key().map(MusicalKey::camelot)
     }
 }
 
@@ -218,39 +225,14 @@ impl AudioFeatures {
 /// better than twice among tracks given no tempo at all. Gating model input on
 /// it would discard that. See D18 in the change design.
 ///
-/// Provisional, and deliberately not calibrated against labelled pulse and
-/// no-pulse examples, because no such labels exist. It is validated instead by
-/// checking that it separates the STILL folder — sustained, largely pulseless
-/// material — from the rest of the library. Adjust it there, from measurement,
-/// not here from taste.
-///
-/// Lowering it to 0.20 was considered and rejected: it would have satisfied an
-/// abstention limit on the validation reference set while handing a fabricated
-/// tempo to 14 STILL tracks instead of 3.
-pub const PULSE_THRESHOLD: f32 = 0.3;
+/// Measured against tempos from files and from the user: between 0.10 and 0.30
+/// the beat was right on 32 of 36 songs once intensity chose half or double
+/// time, and below 0.10 on 5 of 17. Weak beats are shown as estimates, see
+/// [`crate::song_tempo`].
+pub const PULSE_THRESHOLD: f32 = 0.10;
 
 /// Minimum [`AudioFeatures::key_confidence`] for a key to be asserted.
 pub const KEY_THRESHOLD: f32 = 0.5;
-
-/// Camelot wheel position for a pitch class and mode.
-///
-/// The wheel is the circle of fifths renumbered so that adjacent numbers are a
-/// fifth apart: 8B is C major, 9B is G major, and each number's A slot is the
-/// relative minor of its B slot (8A is A minor, the relative minor of C).
-///
-/// So the number is the position of the key's *major* form on the circle of
-/// fifths, and a minor key borrows the number of its relative major — which is
-/// three semitones above its own tonic.
-pub fn camelot_of(tonic: u8, major: bool) -> String {
-    // Position on the circle of fifths, where C is 0, G is 1, D is 2 ...
-    // Moving up a fifth is +7 semitones, and 7 is its own inverse mod 12
-    // scaled: multiplying the semitone distance from C by 7 inverts the step.
-    let relative_major = if major { tonic } else { (tonic + 3) % 12 };
-    let fifths = (relative_major as u32 * 7) % 12;
-    // C major is 8B, and each step round the circle is +1.
-    let number = (fifths + 8 - 1) % 12 + 1;
-    format!("{number}{}", if major { 'B' } else { 'A' })
-}
 
 /// The 12 pitch class names, sharps only, as Camelot and Open Key both use.
 pub const PITCH_NAMES: [&str; 12] = [
@@ -294,46 +276,6 @@ mod tests {
             stereo_width: 0.0,
             low_end_energy: 0.2,
             timbre_jitter: 0.05,
-        }
-    }
-
-    #[test]
-    fn camelot_anchors_match_the_wheel() {
-        // The four positions everybody knows, plus the two extremes.
-        assert_eq!(camelot_of(0, true), "8B", "C major");
-        assert_eq!(camelot_of(9, false), "8A", "A minor");
-        assert_eq!(camelot_of(7, true), "9B", "G major");
-        assert_eq!(camelot_of(4, false), "9A", "E minor");
-        assert_eq!(camelot_of(5, true), "7B", "F major");
-        assert_eq!(camelot_of(2, false), "7A", "D minor");
-    }
-
-    #[test]
-    fn every_wheel_position_is_hit_exactly_once() {
-        let mut seen = std::collections::HashSet::new();
-        for tonic in 0..12u8 {
-            for major in [true, false] {
-                assert!(
-                    seen.insert(camelot_of(tonic, major)),
-                    "{} collided",
-                    key_name(tonic, major)
-                );
-            }
-        }
-        assert_eq!(seen.len(), 24);
-    }
-
-    #[test]
-    fn relative_keys_share_a_wheel_number() {
-        for tonic in 0..12u8 {
-            let major = camelot_of(tonic, true);
-            let relative_minor = camelot_of((tonic + 9) % 12, false);
-            assert_eq!(
-                major.trim_end_matches('B'),
-                relative_minor.trim_end_matches('A'),
-                "{} and its relative minor",
-                key_name(tonic, true)
-            );
         }
     }
 

@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use curria::infra::config::Volume;
+use curria::infra::config::{KeyNotation, Volume};
 
 use super::tests::state;
 use super::{Confirming, LibraryState, Notice};
@@ -221,4 +221,24 @@ fn a_volume_still_being_dragged_survives_reading_the_file_again() {
 #[test]
 fn the_volume_is_full_until_the_user_changes_it() {
     assert_eq!(state().settings().volume(), Volume::FULL);
+}
+
+#[test]
+fn song_keys_are_camelot_codes_until_the_user_chooses() {
+    assert_eq!(state().settings().key_notation(), KeyNotation::Camelot);
+}
+
+#[test]
+fn how_song_keys_are_shown_is_the_same_after_a_restart() {
+    let file = scratch_config("keys", "# mine\n[sound]\noutput = \"Scarlett 2i2\"\n");
+    let mut before = state_kept_in(&file);
+    before.choose_key_notation(KeyNotation::Both);
+    assert_eq!(before.key_notation(), KeyNotation::Both);
+
+    let after = state_kept_in(&file);
+
+    assert_eq!(after.key_notation(), KeyNotation::Both);
+    assert_eq!(after.settings().chosen_output(), Some("Scarlett 2i2"));
+    let text = std::fs::read_to_string(file).unwrap();
+    assert!(text.starts_with("# mine\n"));
 }

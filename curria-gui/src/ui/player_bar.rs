@@ -173,13 +173,10 @@ impl PlayerBar {
     }
 
     fn render_key_and_tempo(&self, row: &TrackRow, cx: &App) -> AnyElement {
-        let key = self.state.read(cx).key_words(row.id, &row.key);
-        let tempo = row.tempo_words();
-        let words: Vec<String> = [key, tempo.clone()]
+        let key = self.state.read(cx).key_words(row.id, row.key.as_ref());
+        let words: Vec<String> = [key, row.tempo.short_with_unit()]
             .into_iter()
-            .zip(["", " BPM"])
-            .filter(|(value, _)| !value.is_empty())
-            .map(|(value, unit)| format!("{value}{unit}"))
+            .filter(|words| !words.is_empty())
             .collect();
         div()
             .flex_none()

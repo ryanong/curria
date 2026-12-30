@@ -123,6 +123,7 @@ fn main() -> anyhow::Result<()> {
         }
     );
 
+    report_measured_tempos(&library, &features, &tracks)?;
     report_abstentions(&reference, &features, &tracks, &labels);
     report_still_pulselessness(&features, &labels);
     report_hard_cases(&features, &tracks, &labels);
@@ -170,6 +171,83 @@ fn main() -> anyhow::Result<()> {
          be disqualifying."
     );
 
+    Ok(())
+}
+
+/// How near a measured tempo must be to a known one to count as right.
+fn is_right(measured: f64, known: f64) -> bool {
+    let gap = (measured - known).abs();
+    gap <= 2.0 || gap <= 0.03 * known
+}
+
+/// Measure every tempo as the app does, and compare it with the tempo the user
+/// set or the BPM in the file, by how strong the beat is. A song never votes on
+/// its own tempo, so its known one is held out.
+fn report_measured_tempos(
+    library: &Library,
+    features: &HashMap<TrackId, curria::features::AudioFeatures>,
+    tracks: &HashMap<TrackId, Track>,
+) -> anyhow::Result<()> {
+    const BANDS: [(f32, f32); 4] = [(0.0, 0.10), (0.10, 0.30), (0.30, 0.40), (0.40, 1.01)];
+
+    let check = library.measure_tempo().run()?;
+    let measured = library.tempos().all()?;
+    let known: Vec<(TrackId, f64)> = library
+        .tempos()
+        .voters()?
+        .into_iter()
+        .map(|voter| (voter.track_id, voter.bpm))
+        .collect();
+
+    println!("\n## Measured tempos against known ones (within 2 BPM or 3%)\n");
+    println!(
+        "  {:<14} {:>5} {:>6} {:>7}",
+        "confidence", "songs", "right", "share"
+    );
+    for (from, to) in BANDS {
+        let answers: Vec<bool> = known
+            .iter()
+            .filter(|(id, _)| {
+                features
+                    .get(id)
+                    .is_some_and(|f| (from..to).contains(&f.beat_confidence))
+            })
+            .filter_map(|(id, bpm)| Some(is_right(measured.get(id)?.bpm?, *bpm)))
+            .collect();
+        let right = answers.iter().filter(|right| **right).count();
+        println!(
+            "  {:<14} {:>5} {:>6} {:>6.1}%",
+            format!("{from:.2}-{:.2}", to.min(1.0)),
+            answers.len(),
+            right,
+            100.0 * right as f64 / answers.len().max(1) as f64
+        );
+    }
+    println!(
+        "\n  Sure tempos against file BPMs: {} of {} agree; writing is {}",
+        check.agreeing,
+        check.songs,
+        if check.allows_writing() {
+            "offered"
+        } else {
+            "not offered"
+        }
+    );
+
+    println!("\n  Wrong between 0.10 and 0.30:");
+    for (id, bpm) in &known {
+        let (Some(tempo), Some(f)) = (measured.get(id).and_then(|m| m.bpm), features.get(id))
+        else {
+            continue;
+        };
+        if (0.10..0.30).contains(&f.beat_confidence) && !is_right(tempo, *bpm) {
+            println!(
+                "    {:.2}  measured {tempo:.0}, known {bpm:.0}  {}",
+                f.beat_confidence,
+                tracks[id].display_title()
+            );
+        }
+    }
     Ok(())
 }
 
@@ -278,9 +356,9 @@ fn report_abstentions(
         );
     }
     println!(
-        "\n  Reading the sweep: the abstention limit can only be met by handing a\n  \
-         tempo to a large share of the STILL folder, which is the failure mode\n  \
-         this change exists to prevent. The threshold is left where it was."
+        "\n  Reading the sweep: a lower threshold gives more of the STILL folder a\n  \
+         tempo. Those are shown as estimates, and the comparison with known\n  \
+         tempos above says how often they are right."
     );
 }
 

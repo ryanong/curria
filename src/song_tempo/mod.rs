@@ -9,6 +9,7 @@
 mod bpms_to_offer;
 pub mod choose_tempo;
 pub mod grade;
+mod intensity_tempo;
 pub mod measure_tempo;
 pub mod neighbour_vote;
 pub mod octave;
@@ -17,8 +18,8 @@ pub mod repository;
 pub mod shown_tempo;
 
 pub use choose_tempo::{CHOOSABLE_BPM, ChooseTempo};
-pub use grade::{BeatMeasurements, Grade, MeasuredTempo};
+pub use grade::{BeatMeasurements, Grade, MeasuredTempo, SuggestedTempos};
 pub use measure_tempo::{MeasureTempo, TEMPO_VERSION};
-pub use queue_bpm_writes::{BpmOffer, QueueBpmWrites};
+pub use queue_bpm_writes::{BpmKind, BpmOffer, QueueBpmWrites};
 pub use repository::{TempoCheck, TempoRepository};
-pub use shown_tempo::ShownTempo;
+pub use shown_tempo::{ShownBpm, ShownTempo, TempoSources, WrittenBpm};

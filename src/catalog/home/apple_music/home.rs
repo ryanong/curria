@@ -55,14 +55,16 @@ function run(argv) {
   music.libraryPlaylists[0].tracks.whose({persistentID: trackId})[0].genre = genre;
 }"#;
 
-/// Sets the BPM only while the track has none, and says so otherwise.
+/// argv: track ID, BPM, the BPM it replaces, which is 0 for none.
+/// Sets the BPM only while the track has the one replaced, and otherwise says
+/// which it has.
 const SET_BPM: &str = r#"
 function run(argv) {
   const music = Application("Music");
-  const [trackId, bpm] = argv;
+  const [trackId, bpm, replaced] = argv;
   const track = music.libraryPlaylists[0].tracks.whose({persistentID: trackId})[0];
   const had = track.bpm();
-  if (had !== 0) return String(had);
+  if (had !== Number(replaced)) return String(had);
   track.bpm = Number(bpm);
   return "";
 }"#;
@@ -174,12 +176,14 @@ impl HomeLibrary for AppleMusicHome {
         jxa::run(SET_GENRE, &[&track.0, genre]).map(drop)
     }
 
-    fn set_bpm(&mut self, track: &HomeTrackId, bpm: u32) -> Result<()> {
-        let had = jxa::run(SET_BPM, &[&track.0, &bpm.to_string()])?;
-        if !had.trim().is_empty() {
-            anyhow::bail!("It already has {} BPM in Music", had.trim());
+    fn set_bpm(&mut self, track: &HomeTrackId, bpm: u32, replaces: Option<u32>) -> Result<()> {
+        let replaced = replaces.unwrap_or(0).to_string();
+        let had = jxa::run(SET_BPM, &[&track.0, &bpm.to_string(), &replaced])?;
+        match had.trim() {
+            "" => Ok(()),
+            "0" => anyhow::bail!("It no longer has a BPM in Music"),
+            had => anyhow::bail!("It already has {had} BPM in Music"),
         }
-        Ok(())
     }
 }
 

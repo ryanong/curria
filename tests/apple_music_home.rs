@@ -73,12 +73,39 @@ fn a_song_without_a_bpm_gets_one_and_one_with_a_bpm_keeps_it() {
         .find(|track| track.metadata.bpm.is_none())
         .expect("a song with no BPM in Music");
 
-    home.set_bpm(&song.id, 84).unwrap();
+    home.set_bpm(&song.id, 84, None).unwrap();
     let after = home.read().unwrap();
-    let second = home.set_bpm(&song.id, 90);
+    let second = home.set_bpm(&song.id, 90, None);
     clear_bpm(&song.id);
 
     let written = after.tracks.iter().find(|t| t.id == song.id).unwrap();
     assert_eq!(written.metadata.bpm, Some(84.0));
     assert!(second.unwrap_err().to_string().contains("84"));
+}
+
+#[test]
+#[ignore = "writes to the Music library on this Mac"]
+fn a_bpm_is_corrected_only_while_music_still_has_the_one_replaced() {
+    let location = HomeLocation::apple_music().unwrap();
+    let mut home = location.open().unwrap();
+    let song = home
+        .read()
+        .unwrap()
+        .tracks
+        .into_iter()
+        .find(|track| track.metadata.bpm.is_none())
+        .expect("a song with no BPM in Music");
+
+    let missing = home.set_bpm(&song.id, 63, Some(126));
+    home.set_bpm(&song.id, 126, None).unwrap();
+    let corrected = home.set_bpm(&song.id, 63, Some(126));
+    let changed_since = home.set_bpm(&song.id, 70, Some(126));
+    let after = home.read().unwrap();
+    clear_bpm(&song.id);
+
+    assert!(missing.unwrap_err().to_string().contains("no longer"));
+    corrected.unwrap();
+    assert!(changed_since.unwrap_err().to_string().contains("63"));
+    let written = after.tracks.iter().find(|t| t.id == song.id).unwrap();
+    assert_eq!(written.metadata.bpm, Some(63.0));
 }

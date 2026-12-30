@@ -4,10 +4,19 @@ use curria::Library;
 use curria::catalog::{TrackId, TrackMetadata};
 use curria::embedding::VERSION as EMBEDDING_VERSION;
 use curria::embedding::repository::{ChunkEmbedding, TrackEmbedding};
-use curria::features::{self, AudioFeatures, TempoCandidate};
-use curria::song_tempo::{Grade, MeasuredTempo};
+use curria::features::intensity_repository::IntensityRepository;
+use curria::features::{
+    self, AudioFeatures, INTENSITY_PARTS, INTENSITY_VERSION, IntensityCurve, LevelIngredients,
+    MeasuredIntensity, TempoCandidate,
+};
+use curria::song_tempo::{Grade, MeasuredTempo, WrittenBpm};
 
 const FEATURES: &str = include_str!("fixtures/tone.mp3.features.json");
+
+const SURE_84: WrittenBpm = WrittenBpm {
+    bpm: 84.0,
+    is_estimate: false,
+};
 
 /// A song at `path` with this file BPM, sounding like `sound`.
 fn add_song(library: &Library, path: &str, file_bpm: Option<f64>, sound: [f32; 2]) -> TrackId {
@@ -37,21 +46,48 @@ fn add_song(library: &Library, path: &str, file_bpm: Option<f64>, sound: [f32; 2
     track
 }
 
-/// Analysis heard 168 and 84, few onsets per beat, on a steady beat.
-fn analyze_as_168_or_84(library: &Library, track: TrackId) {
+/// A five-minute song in which analysis heard these tempos, few onsets a beat.
+fn heard(bpms: &[f32], beat_confidence: f32) -> AudioFeatures {
     let mut features: AudioFeatures = serde_json::from_str(FEATURES).unwrap();
-    features.tempo_candidates = [168.0, 84.0]
-        .map(|bpm| TempoCandidate {
+    features.analyzed_secs = 300.0;
+    features.tempo_candidates = bpms
+        .iter()
+        .map(|&bpm| TempoCandidate {
             bpm,
             strength: 1.0,
             octave_of_primary: None,
         })
-        .to_vec();
-    features.beat_confidence = 0.5;
+        .collect();
+    features.beat_confidence = beat_confidence;
     features.onset_rate = 3.0;
+    features
+}
+
+fn analyze_as(library: &Library, track: TrackId, features: &AudioFeatures) {
     library
         .features()
-        .upsert(track, &features, features::VERSION)
+        .upsert(track, features, features::VERSION)
+        .unwrap();
+}
+
+/// Analysis heard 168 and 84, few onsets per beat, on a steady beat.
+fn analyze_as_168_or_84(library: &Library, track: TrackId) {
+    analyze_as(library, track, &heard(&[168.0, 84.0], 0.5));
+}
+
+/// The calmest intensity there is.
+fn measure_as_calm(library: &Library, track: TrackId) {
+    let nothing_happens = LevelIngredients {
+        percussive: 0.0,
+        onsets: 0.0,
+        crest_factor: 30.0,
+    };
+    let measured = MeasuredIntensity::new(
+        IntensityCurve::new([10.0; INTENSITY_PARTS]),
+        nothing_happens,
+    );
+    IntensityRepository::new(library.db().conn())
+        .write(track, &measured, INTENSITY_VERSION)
         .unwrap();
 }
 
@@ -65,12 +101,25 @@ fn a_bpm_curria_wrote_never_votes() {
     let song = add_song(&library, "/music/song.m4a", None, [1.0, 0.0]);
     analyze_as_168_or_84(&library, song);
     let written = add_song(&library, "/music/written.m4a", Some(84.0), [1.0, 0.0]);
-    library.tempos().record_written(written, 84.0).unwrap();
+    library.tempos().record_written(written, SURE_84).unwrap();
 
     library.measure_tempo().run().unwrap();
 
     // With no one to vote, the octave choice cannot be confirmed.
     assert_eq!(measured(&library, song).grade, Grade::Estimate);
+}
+
+#[test]
+fn a_bpm_changed_in_the_home_since_curria_wrote_it_votes() {
+    let library = Library::in_memory().unwrap();
+    let song = add_song(&library, "/music/song.m4a", None, [1.0, 0.0]);
+    analyze_as_168_or_84(&library, song);
+    let changed = add_song(&library, "/music/changed.m4a", Some(86.0), [1.0, 0.0]);
+    library.tempos().record_written(changed, SURE_84).unwrap();
+
+    library.measure_tempo().run().unwrap();
+
+    assert_eq!(measured(&library, song).grade, Grade::Sure);
 }
 
 #[test]
@@ -103,7 +152,8 @@ fn a_new_file_bpm_changes_its_neighbours_tempo_on_the_next_run() {
 
     library.measure_tempo().run().unwrap();
 
-    assert_eq!(measured(&library, song).grade, Grade::None);
+    // Outvoted, the song's own choice is no longer sure.
+    assert_eq!(measured(&library, song).grade, Grade::Estimate);
 }
 
 #[test]
@@ -143,7 +193,7 @@ fn a_tempo_the_user_set_votes_even_if_curria_wrote_the_songs_bpm() {
     let song = add_song(&library, "/music/song.m4a", None, [1.0, 0.0]);
     analyze_as_168_or_84(&library, song);
     let written = add_song(&library, "/music/written.m4a", Some(84.0), [1.0, 0.0]);
-    library.tempos().record_written(written, 84.0).unwrap();
+    library.tempos().record_written(written, SURE_84).unwrap();
     library.choose_tempo().set(written, 84).unwrap();
 
     library.measure_tempo().run().unwrap();
@@ -164,9 +214,58 @@ fn a_song_whose_tempo_the_user_set_is_left_out_of_the_check() {
     assert_eq!(check.songs, 0);
 }
 
+#[test]
+fn measuring_again_gives_a_calm_song_the_same_tempo() {
+    let library = Library::in_memory().unwrap();
+    let song = add_song(&library, "/music/song.m4a", None, [1.0, 0.0]);
+    analyze_as(&library, song, &heard(&[126.0], 0.2));
+    measure_as_calm(&library, song);
+    library.measure_tempo().run().unwrap();
+    let first = measured(&library, song);
+
+    library.measure_tempo().run().unwrap();
+
+    assert_eq!(
+        first,
+        MeasuredTempo {
+            bpm: Some(63.0),
+            grade: Grade::Estimate
+        }
+    );
+    assert_eq!(measured(&library, song), first);
+}
+
+#[test]
+fn a_song_too_short_to_look_for_a_beat_is_not_measured() {
+    let library = Library::in_memory().unwrap();
+    let song = add_song(&library, "/music/jingle.m4a", None, [1.0, 0.0]);
+    let mut jingle = heard(&[], 0.0);
+    jingle.analyzed_secs = 11.0;
+    analyze_as(&library, song, &jingle);
+
+    library.measure_tempo().run().unwrap();
+
+    assert!(!library.tempos().all().unwrap().contains_key(&song));
+}
+
+#[test]
+fn a_weak_beat_an_older_analysis_dropped_is_not_taken_for_none() {
+    let library = Library::in_memory().unwrap();
+    let song = add_song(&library, "/music/song.m4a", None, [1.0, 0.0]);
+    library
+        .features()
+        .upsert(song, &heard(&[], 0.2), features::VERSION - 1)
+        .unwrap();
+
+    library.measure_tempo().run().unwrap();
+
+    assert!(!library.tempos().all().unwrap().contains_key(&song));
+}
+
 mod choosing {
     use curria::Library;
     use curria::catalog::{TrackId, TrackMetadata};
+    use curria::song_tempo::{Grade, MeasuredTempo, ShownBpm, TEMPO_VERSION, WrittenBpm};
 
     fn sync_song(library: &Library, home_id: &str, file_bpm: Option<f64>) -> TrackId {
         let metadata = TrackMetadata {
@@ -180,8 +279,80 @@ mod choosing {
     }
 
     fn shown_bpm(library: &Library, song: TrackId) -> Option<f64> {
-        let shown = library.tempos().shown().unwrap();
-        shown.get(&song).map(|tempo| tempo.bpm)
+        library.tempos().shown().unwrap()[&song].bpm()
+    }
+
+    fn shown_words(library: &Library, song: TrackId) -> String {
+        library.tempos().shown().unwrap()[&song].in_full()
+    }
+
+    fn measure_as(library: &Library, song: TrackId, tempo: MeasuredTempo, version: i64) {
+        library
+            .tempos()
+            .replace_all(&[(song, tempo)], version)
+            .unwrap();
+    }
+
+    const NO_BEAT: MeasuredTempo = MeasuredTempo {
+        bpm: None,
+        grade: Grade::None,
+    };
+
+    #[test]
+    fn use_original_brings_an_estimate_back() {
+        let library = Library::in_memory().unwrap();
+        let song = sync_song(&library, "song", None);
+        let estimate = MeasuredTempo {
+            bpm: Some(66.25),
+            grade: Grade::Estimate,
+        };
+        measure_as(&library, song, estimate, TEMPO_VERSION);
+
+        library.choose_tempo().set(song, 68).unwrap();
+        assert_eq!(shown_words(&library, song), "68 BPM");
+
+        library.choose_tempo().take_back(song).unwrap();
+        assert_eq!(shown_words(&library, song), "~66 BPM");
+    }
+
+    #[test]
+    fn use_original_brings_ambient_back() {
+        let library = Library::in_memory().unwrap();
+        let song = sync_song(&library, "song", None);
+        measure_as(&library, song, NO_BEAT, TEMPO_VERSION);
+
+        library.choose_tempo().set(song, 43).unwrap();
+        assert_eq!(shown_words(&library, song), "43 BPM");
+
+        library.choose_tempo().take_back(song).unwrap();
+        assert_eq!(shown_words(&library, song), "Ambient");
+    }
+
+    #[test]
+    fn a_song_an_older_version_left_blank_is_not_called_ambient() {
+        let library = Library::in_memory().unwrap();
+        let song = sync_song(&library, "song", None);
+
+        measure_as(&library, song, NO_BEAT, TEMPO_VERSION - 1);
+
+        assert_eq!(library.tempos().shown().unwrap()[&song], ShownBpm::Unknown);
+    }
+
+    #[test]
+    fn an_estimate_curria_wrote_is_shown_as_one_until_it_changes_in_the_home() {
+        let library = Library::in_memory().unwrap();
+        let song = sync_song(&library, "song", None);
+        let written = WrittenBpm {
+            bpm: 66.0,
+            is_estimate: true,
+        };
+        library.tempos().record_written(song, written).unwrap();
+
+        sync_song(&library, "song", Some(66.0));
+        assert_eq!(shown_words(&library, song), "~66 BPM");
+
+        sync_song(&library, "song", Some(68.0));
+        assert_eq!(shown_words(&library, song), "68 BPM");
     }
 
     #[test]
@@ -251,7 +422,9 @@ mod writing {
     use anyhow::{Result, bail};
     use curria::catalog::home::{HomeLibrary, HomeSnapshot, HomeTrack};
     use curria::catalog::{TrackId, TrackMetadata};
-    use curria::song_tempo::{BpmOffer, Grade, MeasuredTempo, TEMPO_VERSION, TempoCheck};
+    use curria::song_tempo::{
+        BpmKind, BpmOffer, Grade, MeasuredTempo, TEMPO_VERSION, TempoCheck, WrittenBpm,
+    };
     use curria::{HomeChange, HomeLocation, HomePlaylistId, HomeTrackId, Library, WriteReadiness};
 
     const PASSED: TempoCheck = TempoCheck {
@@ -298,13 +471,15 @@ mod writing {
             .unwrap();
     }
 
+    fn waiting_changes(library: &Library) -> Vec<HomeChange> {
+        let waiting = library.waiting_changes().list().unwrap();
+        waiting.into_iter().map(|waiting| waiting.change).collect()
+    }
+
     fn waiting_bpms(library: &Library) -> Vec<(TrackId, u32)> {
-        library
-            .waiting_changes()
-            .list()
-            .unwrap()
+        waiting_changes(library)
             .into_iter()
-            .filter_map(|waiting| match waiting.change {
+            .filter_map(|change| match change {
                 HomeChange::SetBpm { song, bpm, .. } => Some((song, bpm)),
                 _ => None,
             })
@@ -327,9 +502,143 @@ mod writing {
         );
         library.tempos().save_check(PASSED).unwrap();
 
-        library.queue_bpm_writes().run().unwrap();
+        library.queue_bpm_writes().run(BpmKind::Sure).unwrap();
 
         assert_eq!(waiting_bpms(&library), vec![(sure, 84)]);
+    }
+
+    #[test]
+    fn estimates_are_offered_and_queued_apart_from_sure_ones() {
+        let library = library_at_music();
+        let sure = music_song(&library, "sure", None);
+        let estimate = music_song(&library, "estimate", None);
+        measured_as(
+            &library,
+            &[(sure, 84.2, Grade::Sure), (estimate, 76.0, Grade::Estimate)],
+        );
+        library.tempos().save_check(PASSED).unwrap();
+        assert_eq!(
+            library.queue_bpm_writes().offer().unwrap(),
+            BpmOffer::Ready {
+                sure: 1,
+                estimated: 1
+            }
+        );
+
+        library.queue_bpm_writes().run(BpmKind::Estimated).unwrap();
+
+        let queued = HomeChange::SetBpm {
+            song: estimate,
+            title: "estimate".into(),
+            bpm: 76,
+            is_estimate: true,
+            replaces: None,
+        };
+        assert_eq!(waiting_changes(&library), [queued]);
+    }
+
+    #[test]
+    fn an_estimate_queued_twice_waits_once() {
+        let library = library_at_music();
+        let estimate = music_song(&library, "estimate", None);
+        measured_as(&library, &[(estimate, 76.0, Grade::Estimate)]);
+        library.tempos().save_check(PASSED).unwrap();
+        let queue = library.queue_bpm_writes();
+        queue.run(BpmKind::Estimated).unwrap();
+
+        queue.run(BpmKind::Estimated).unwrap();
+
+        assert_eq!(waiting_bpms(&library), vec![(estimate, 76)]);
+    }
+
+    /// A song Music gives 126 BPM, which curria wrote as an estimate.
+    fn song_written_as_126(library: &Library) -> TrackId {
+        let song = music_song(library, "train", Some(126.0));
+        let written = WrittenBpm {
+            bpm: 126.0,
+            is_estimate: true,
+        };
+        library.tempos().record_written(song, written).unwrap();
+        library.tempos().save_check(PASSED).unwrap();
+        song
+    }
+
+    #[test]
+    fn a_bpm_curria_wrote_is_queued_for_correction_once_the_user_sets_another() {
+        let library = library_at_music();
+        let song = song_written_as_126(&library);
+        library.choose_tempo().set(song, 63).unwrap();
+
+        library.queue_bpm_writes().run(BpmKind::Sure).unwrap();
+
+        let correction = HomeChange::SetBpm {
+            song,
+            title: "train".into(),
+            bpm: 63,
+            is_estimate: false,
+            replaces: Some(126),
+        };
+        assert_eq!(waiting_changes(&library), [correction]);
+    }
+
+    #[test]
+    fn a_bpm_curria_wrote_that_the_user_agrees_with_needs_no_correction() {
+        let library = library_at_music();
+        let song = song_written_as_126(&library);
+        library.choose_tempo().set(song, 126).unwrap();
+
+        library.queue_bpm_writes().run(BpmKind::Sure).unwrap();
+
+        assert_eq!(waiting_bpms(&library), vec![]);
+    }
+
+    #[test]
+    fn a_bpm_that_came_with_the_song_is_never_replaced() {
+        let library = library_at_music();
+        let song = music_song(&library, "song", Some(140.0));
+        library.tempos().save_check(PASSED).unwrap();
+        library.choose_tempo().set(song, 70).unwrap();
+
+        library.queue_bpm_writes().run(BpmKind::Sure).unwrap();
+
+        assert_eq!(waiting_bpms(&library), vec![]);
+    }
+
+    #[test]
+    fn a_change_queued_before_estimates_can_still_be_read() {
+        let library = library_at_music();
+        library
+            .db()
+            .conn()
+            .execute(
+                "INSERT INTO waiting_changes (change) VALUES
+                 ('{\"kind\":\"set_bpm\",\"song\":1,\"title\":\"Train\",\"bpm\":84}')",
+                [],
+            )
+            .unwrap();
+
+        let queued = HomeChange::SetBpm {
+            song: TrackId(1),
+            title: "Train".into(),
+            bpm: 84,
+            is_estimate: false,
+            replaces: None,
+        };
+        assert_eq!(waiting_changes(&library), [queued]);
+    }
+
+    #[test]
+    fn a_sure_change_never_turns_into_an_estimate() {
+        let library = library_at_music();
+        let song = music_song(&library, "song", None);
+        measured_as(&library, &[(song, 126.0, Grade::Estimate)]);
+        library.tempos().save_check(PASSED).unwrap();
+        library.choose_tempo().set(song, 63).unwrap();
+        library.queue_bpm_writes().run(BpmKind::Sure).unwrap();
+
+        library.choose_tempo().take_back(song).unwrap();
+
+        assert_eq!(waiting_bpms(&library), vec![]);
     }
 
     #[test]
@@ -347,7 +656,7 @@ mod writing {
         );
         library.tempos().save_check(PASSED).unwrap();
 
-        library.queue_bpm_writes().run().unwrap();
+        library.queue_bpm_writes().run(BpmKind::Sure).unwrap();
 
         assert_eq!(waiting_bpms(&library), vec![(in_music, 84)]);
     }
@@ -358,9 +667,9 @@ mod writing {
         let sure = music_song(&library, "sure", None);
         measured_as(&library, &[(sure, 84.0, Grade::Sure)]);
         library.tempos().save_check(PASSED).unwrap();
-        library.queue_bpm_writes().run().unwrap();
+        library.queue_bpm_writes().run(BpmKind::Sure).unwrap();
 
-        library.queue_bpm_writes().run().unwrap();
+        library.queue_bpm_writes().run(BpmKind::Sure).unwrap();
 
         assert_eq!(waiting_bpms(&library).len(), 1);
     }
@@ -377,7 +686,7 @@ mod writing {
         library.choose_tempo().set(unmeasured, 90).unwrap();
         library.choose_tempo().set(tagged, 60).unwrap();
 
-        library.queue_bpm_writes().run().unwrap();
+        library.queue_bpm_writes().run(BpmKind::Sure).unwrap();
 
         assert_eq!(
             waiting_bpms(&library),
@@ -513,7 +822,7 @@ mod writing {
         fn create_folder(&mut self, _: Option<&HomePlaylistId>, _: &str) -> Result<HomePlaylistId> {
             bail!("not used")
         }
-        fn set_bpm(&mut self, _: &HomeTrackId, bpm: u32) -> Result<()> {
+        fn set_bpm(&mut self, _: &HomeTrackId, bpm: u32, _: Option<u32>) -> Result<()> {
             self.written.borrow_mut().push(bpm);
             Ok(())
         }
@@ -525,6 +834,8 @@ mod writing {
             song: train,
             title: "train".into(),
             bpm: 84,
+            is_estimate: false,
+            replaces: None,
         };
         (train, library.waiting_changes().queue(&change).unwrap())
     }
@@ -562,6 +873,89 @@ mod writing {
             )
             .ok();
         assert_eq!(written, Some(84.0));
+    }
+
+    fn queue_for_train(
+        library: &Library,
+        bpm: u32,
+        is_estimate: bool,
+        replaces: Option<u32>,
+    ) -> (TrackId, curria::ChangeId) {
+        let train = music_song(library, "train", replaces.map(f64::from));
+        let change = HomeChange::SetBpm {
+            song: train,
+            title: "train".into(),
+            bpm,
+            is_estimate,
+            replaces,
+        };
+        (train, library.waiting_changes().queue(&change).unwrap())
+    }
+
+    #[test]
+    fn an_approved_estimate_is_remembered_as_one() {
+        let library = library_at_music();
+        let (train, change) = queue_for_train(&library, 66, true, None);
+        let mut home = OneSongHome {
+            bpm: None,
+            written: RefCell::new(vec![]),
+        };
+
+        library
+            .approve_changes()
+            .write_to(&mut home, &[change])
+            .unwrap();
+
+        let written = library.tempos().written().unwrap()[&train];
+        assert_eq!(
+            written,
+            WrittenBpm {
+                bpm: 66.0,
+                is_estimate: true
+            }
+        );
+    }
+
+    #[test]
+    fn a_correction_replaces_the_bpm_curria_wrote() {
+        let library = library_at_music();
+        let (train, change) = queue_for_train(&library, 63, false, Some(126));
+        let mut home = OneSongHome {
+            bpm: Some(126.0),
+            written: RefCell::new(vec![]),
+        };
+
+        library
+            .approve_changes()
+            .write_to(&mut home, &[change])
+            .unwrap();
+
+        assert_eq!(*home.written.borrow(), vec![63]);
+        assert_eq!(library.tempos().written().unwrap()[&train].bpm, 63.0);
+    }
+
+    #[test]
+    fn a_correction_leaves_a_bpm_changed_in_the_home_and_reports_it() {
+        for (now, reason) in [
+            (Some(64.0), "It has 64 BPM"),
+            (None, "It no longer has the BPM curria wrote"),
+        ] {
+            let library = library_at_music();
+            let (_, change) = queue_for_train(&library, 63, false, Some(126));
+            let mut home = OneSongHome {
+                bpm: now,
+                written: RefCell::new(vec![]),
+            };
+
+            let report = library
+                .approve_changes()
+                .write_to(&mut home, &[change])
+                .unwrap();
+
+            assert!(home.written.borrow().is_empty());
+            let problem = report.kept[0].problem.as_deref().unwrap();
+            assert!(problem.contains(reason), "{problem}");
+        }
     }
 
     #[test]

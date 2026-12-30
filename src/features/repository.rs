@@ -7,7 +7,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::catalog::repository::{AUDIO_SOURCE_COLUMNS, PRESENT_IN_HOME, row_to_audio_source};
 use crate::catalog::{AudioSource, TrackId};
-use crate::features::{AudioFeatures, Mode};
+use crate::features::{AudioFeatures, Mode, MusicalKey};
 use crate::infra::reanalysis_requests::ANALYSIS_REQUESTED;
 
 /// Reads and writes computed features over a borrowed connection.
@@ -133,13 +133,19 @@ impl<'a> FeatureRepository<'a> {
         }
     }
 
-    /// Each track's Camelot key, where the analysis was confident of it.
-    pub fn camelot_keys(&self) -> Result<HashMap<TrackId, String>> {
+    /// Each track's key, where the analysis was confident of it.
+    pub fn sure_keys(&self) -> Result<HashMap<TrackId, MusicalKey>> {
         let mut stmt = self
             .conn
             .prepare("SELECT track_id, camelot FROM audio_features WHERE camelot IS NOT NULL")?;
         let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        rows.map(|row| {
+            let (track_id, camelot): (TrackId, String) = row?;
+            let key = MusicalKey::read(&camelot)
+                .with_context(|| format!("Stored key {camelot:?} of track {track_id} is no key"))?;
+            Ok((track_id, key))
+        })
+        .collect()
     }
 
     /// Read computed features for every track that has them.

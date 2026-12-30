@@ -23,6 +23,7 @@ mod intensity_movement;
 mod intensity_probe;
 pub mod intensity_repository;
 pub(crate) mod key;
+pub mod musical_key;
 pub(crate) mod pass;
 pub mod repository;
 pub(crate) mod spectral;
@@ -35,6 +36,7 @@ mod test_audio;
 pub use audio_features::{AudioFeatures, KeySegment, Mode, TempoCandidate};
 pub use intensity::{INTENSITY_PARTS, INTENSITY_VERSION, IntensityCurve};
 pub use intensity_level::{LevelIngredients, MeasuredIntensity};
+pub use musical_key::MusicalKey;
 pub use pass::analyze_file;
 
 /// Version of the computed-feature front-end, recorded on every
@@ -70,4 +72,5 @@ pub use pass::analyze_file;
 ///   that survived the probe in D16
 /// - `3` — flatness and onset flux take a faster, approximate logarithm
 /// - `4` — the pass also takes an audio fingerprint of each song
-pub const VERSION: i64 = 4;
+/// - `5` — weak beats, from 0.10, keep their tempo candidates
+pub const VERSION: i64 = 5;

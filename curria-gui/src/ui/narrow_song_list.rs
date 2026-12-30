@@ -12,7 +12,7 @@ use gpui_kit::{
 
 use crate::look::{self, BORDER, TEXT_MUTED};
 use crate::state::{LibraryState, TrackRow, WhatNext};
-use crate::ui::narrow_song_row::{ADD, FIT, NUMBER, NarrowSongRow, SHAPE, cell};
+use crate::ui::narrow_song_row::{ADD, FIT, NUMBER, NarrowSongRow, SHAPE, TEMPO, cell};
 
 pub const HEADER_HEIGHT: f32 = 28.0;
 
@@ -102,7 +102,7 @@ fn header(narrow: bool, shows_fit: bool) -> impl IntoElement {
         .when(!narrow, |header| {
             header
                 .child(div().w(px(SHAPE)).flex_none().child("Intensity"))
-                .child(cell(NUMBER, "BPM".into(), TEXT_MUTED))
+                .child(cell(TEMPO, "BPM".into(), TEXT_MUTED))
         })
         .child(cell(NUMBER, "Key".into(), TEXT_MUTED))
         .when(shows_fit, |header| {

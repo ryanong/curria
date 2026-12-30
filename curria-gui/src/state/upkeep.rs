@@ -4,9 +4,10 @@
 use std::path::PathBuf;
 
 use curria::backups::Backup;
-use curria::infra::config::Volume;
+use curria::infra::config::{KeyNotation, Volume};
 use curria::infra::config_file::ConfigFile;
 use curria::infra::readiness_setting::ReadinessSetting;
+use curria::song_tempo::BpmKind;
 
 use super::counts::counted;
 use super::settings::{Confirming, Redo, Settings, SettingsFacts};
@@ -96,6 +97,23 @@ impl LibraryState {
         self.reload_settings_file();
     }
 
+    /// How song keys are shown, everywhere.
+    pub fn key_notation(&self) -> KeyNotation {
+        self.settings.key_notation()
+    }
+
+    pub fn choose_key_notation(&mut self, notation: KeyNotation) {
+        let saved = self.config_file().and_then(|file| {
+            ConfigFile::at(&file)
+                .set("keys", "notation", notation.name())
+                .map_err(|error| error.to_string())
+        });
+        match saved {
+            Ok(()) => self.reload_settings_file(),
+            Err(reason) => self.warn(format!("Could not keep how song keys are shown: {reason}")),
+        }
+    }
+
     /// Play at this volume from now on, without saving it yet.
     pub fn change_volume(&mut self, volume: Volume) {
         self.settings.volume = volume;
@@ -139,10 +157,11 @@ impl LibraryState {
         self.start_job(JobKind::BackUp);
     }
 
-    /// Queue the measured BPMs; they wait in Sources for approval.
-    pub fn queue_bpm_writes(&mut self) {
+    /// Queue the BPMs of this kind; they wait in Sources for approval.
+    pub fn queue_bpm_writes(&mut self, kind: BpmKind) {
         let request = self.take_request_id();
-        self.queries.send(QueryCommand::QueueBpmWrites { request });
+        self.queries
+            .send(QueryCommand::QueueBpmWrites { request, kind });
     }
 
     pub(super) fn bpm_writes_queued(&mut self, songs: usize) {

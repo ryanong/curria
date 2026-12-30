@@ -9,14 +9,19 @@ use std::collections::HashMap;
 
 use crate::catalog::TrackId;
 use crate::embedding::repository::EmbeddingRepository;
+use crate::features::audio_features::PULSE_THRESHOLD;
+use crate::features::intensity_repository::IntensityRepository;
 use crate::features::repository::FeatureRepository;
+use crate::features::tempo::WINDOW_SECS;
+use crate::features::{self, AudioFeatures};
 use crate::infra::db::Db;
-use crate::song_tempo::grade::{Grade, MeasuredTempo};
+use crate::song_tempo::grade::{Grade, MeasuredTempo, SuggestedTempos};
+use crate::song_tempo::intensity_tempo::tempo_suggested_by;
 use crate::song_tempo::neighbour_vote::{Voter, neighbour_tempo};
 use crate::song_tempo::repository::{TempoCheck, TempoRepository};
 
 /// Version of the octave choice and grading, stored with each result.
-pub const TEMPO_VERSION: i64 = 1;
+pub const TEMPO_VERSION: i64 = 2;
 
 /// A sure tempo agrees with a file BPM within this many BPM. File BPMs are
 /// often whole numbers, so this allows rounding and a little error.
@@ -52,14 +57,24 @@ impl<'a> MeasureTempo<'a> {
             .into_iter()
             .collect();
 
-        let measured: Vec<_> = FeatureRepository::new(conn)
-            .all()?
+        let analyzed = FeatureRepository::new(conn).all()?;
+        let ids: Vec<_> = analyzed.iter().map(|(track_id, ..)| *track_id).collect();
+        let intensities = IntensityRepository::new(conn).for_tracks(&ids)?;
+
+        let measured: Vec<_> = analyzed
             .into_iter()
+            .filter(|(_, version, features)| says_whether_there_is_a_beat(*version, features))
             .map(|(track_id, _, features)| {
-                let vote = embeddings
-                    .get(&track_id)
-                    .and_then(|embedding| neighbour_tempo(track_id, embedding, &voters));
-                (track_id, MeasuredTempo::choose((&features).into(), vote))
+                let suggested = SuggestedTempos {
+                    by_neighbours: embeddings
+                        .get(&track_id)
+                        .and_then(|embedding| neighbour_tempo(track_id, embedding, &voters)),
+                    by_intensity: intensities.get(&track_id).map(tempo_suggested_by),
+                };
+                (
+                    track_id,
+                    MeasuredTempo::choose((&features).into(), suggested),
+                )
             })
             .collect();
 
@@ -68,6 +83,16 @@ impl<'a> MeasureTempo<'a> {
         tempos.save_check(check)?;
         Ok(check)
     }
+}
+
+/// Whether the analysis can tell a song with a beat from one without. It cannot
+/// for a song too short to look for one, nor where an older version heard a
+/// weak beat and did not keep its tempo.
+fn says_whether_there_is_a_beat(version: i64, features: &AudioFeatures) -> bool {
+    let beat_was_dropped = version < features::VERSION
+        && features.tempo_candidates.is_empty()
+        && features.beat_confidence >= PULSE_THRESHOLD;
+    features.analyzed_secs >= WINDOW_SECS && !beat_was_dropped
 }
 
 /// How often voters' sure tempos match their own file BPMs. Each song was

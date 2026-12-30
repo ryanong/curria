@@ -25,7 +25,7 @@ fn shown_bpm(ui: &mut Ui, title: &str) -> Option<f64> {
     let song = ui.song(title);
     ui.read(|state| {
         let song = state.tracks().find(song).unwrap();
-        song.tempo.map(|tempo| tempo.bpm)
+        song.tempo.bpm()
     })
 }
 
@@ -33,7 +33,7 @@ fn set_a_to_71(ui: &mut Ui) {
     let a = ui.song("a");
     ui.type_words("71");
     ui.press("enter");
-    ui.until(|state| state.tracks().find(a).unwrap().tempo.is_some());
+    ui.until(|state| state.tracks().find(a).unwrap().tempo.is_chosen());
 }
 
 fn is_open(ui: &mut Ui) -> bool {
@@ -58,7 +58,7 @@ fn typing_replaces_the_tempo_shown() {
     ui.type_words("90");
     ui.press("enter");
 
-    ui.until(|state| state.tracks().find(a).unwrap().tempo.unwrap().bpm == 90.0);
+    ui.until(|state| state.tracks().find(a).unwrap().tempo.bpm() == Some(90.0));
 }
 
 fn a_number_out_of_range_is_not_saved_and_the_field_stays() {
@@ -84,7 +84,7 @@ fn tapping_t_fills_the_field_and_saves_only_on_return() {
     let a = ui.song("a");
     ui.press("enter");
 
-    ui.until(|state| state.tracks().find(a).unwrap().tempo.is_some());
+    ui.until(|state| state.tracks().find(a).unwrap().tempo.is_chosen());
     let bpm = shown_bpm(&mut ui, "a").unwrap();
     assert!((100.0..=200.0).contains(&bpm), "{bpm}");
 }
@@ -99,7 +99,7 @@ fn three_taps_leave_the_field_as_it_was() {
     ui.press("enter");
 
     let a = ui.song("a");
-    ui.until(|state| state.tracks().find(a).unwrap().tempo.is_some());
+    ui.until(|state| state.tracks().find(a).unwrap().tempo.is_chosen());
     assert_eq!(shown_bpm(&mut ui, "a"), Some(71.0));
 }
 
@@ -111,7 +111,7 @@ fn return_saves_after_clicking_tap() {
     ui.press("enter");
 
     let a = ui.song("a");
-    ui.until(|state| state.tracks().find(a).unwrap().tempo.is_some());
+    ui.until(|state| state.tracks().find(a).unwrap().tempo.is_chosen());
     assert_eq!(shown_bpm(&mut ui, "a"), Some(71.0));
 }
 
@@ -175,7 +175,7 @@ fn use_original_takes_the_tempo_back_and_is_gone() {
 
     ui.click("use-original-tempo");
 
-    ui.until(|state| state.tracks().find(a).unwrap().tempo.is_none());
+    ui.until(|state| !state.tracks().find(a).unwrap().tempo.is_chosen());
     assert!(ui.bounds("use-original-tempo").is_none());
 }
 
@@ -191,7 +191,7 @@ fn in_new_songs_the_keys_go_to_the_tempo_and_answer_nothing() {
     ui.type_words("20");
     ui.press("enter");
 
-    ui.until(|state| state.tracks().find(a).unwrap().tempo.is_some());
+    ui.until(|state| state.tracks().find(a).unwrap().tempo.is_chosen());
     assert_eq!(shown_bpm(&mut ui, "a"), Some(120.0));
     let answer = ui.read(|state| state.new_songs().open().unwrap().answer_for(TAG));
     assert_eq!(answer, Answer::Yes);
@@ -209,7 +209,7 @@ fn the_new_songs_list_shows_the_open_songs_new_tempo() {
 
     ui.until(|state| {
         let listed = state.new_songs().songs()[0].listed();
-        listed.tempo.is_some_and(|tempo| tempo.bpm == 120.0)
+        listed.tempo.bpm() == Some(120.0)
     });
 }
 

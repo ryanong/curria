@@ -75,7 +75,7 @@ impl Approvals {
 
     /// The waiting changes as the user sees them: one row per playlist
     /// change, one row for every genre change together, and one for every
-    /// BPM change together.
+    /// BPM change of each kind together.
     pub fn rows(&self) -> Vec<ChangeRow> {
         let (genres, others): (Vec<_>, Vec<_>) = self
             .changes
@@ -88,8 +88,15 @@ impl Approvals {
         if !genres.is_empty() {
             rows.push(ChangeRow::grouped(&genres, "Genre field"));
         }
-        if !bpms.is_empty() {
-            rows.push(ChangeRow::grouped(&bpms, "BPM"));
+        for kind in BpmChange::ALL {
+            let of_kind: Vec<_> = bpms
+                .iter()
+                .copied()
+                .filter(|change| BpmChange::of(&change.change) == Some(kind))
+                .collect();
+            if !of_kind.is_empty() {
+                rows.push(ChangeRow::grouped(&of_kind, kind.field()));
+            }
         }
         rows
     }
@@ -97,6 +104,40 @@ impl Approvals {
     /// The ticks have been acted on, so what is left starts afresh.
     pub fn acted_on(&mut self) {
         self.flipped.clear();
+    }
+}
+
+/// What a BPM change does, which the user approves apart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BpmChange {
+    Sure,
+    Estimate,
+    /// Replaces a BPM curria wrote.
+    Correction,
+}
+
+impl BpmChange {
+    const ALL: [Self; 3] = [Self::Sure, Self::Correction, Self::Estimate];
+
+    fn of(change: &HomeChange) -> Option<Self> {
+        match change {
+            HomeChange::SetBpm {
+                replaces: Some(_), ..
+            } => Some(Self::Correction),
+            HomeChange::SetBpm {
+                is_estimate: true, ..
+            } => Some(Self::Estimate),
+            HomeChange::SetBpm { .. } => Some(Self::Sure),
+            _ => None,
+        }
+    }
+
+    fn field(self) -> &'static str {
+        match self {
+            Self::Sure => "BPM",
+            Self::Estimate => "Estimated BPM",
+            Self::Correction => "Corrected BPM",
+        }
     }
 }
 
@@ -171,6 +212,18 @@ pub fn describe_change(change: &HomeChange) -> String {
         HomeChange::SetGenre { title, genre, .. } => {
             format!("Set the genre of {title} to {genre}")
         }
+        HomeChange::SetBpm {
+            title,
+            bpm,
+            replaces: Some(wrote),
+            ..
+        } => format!("Change {title} from {wrote} to {bpm} BPM"),
+        HomeChange::SetBpm {
+            title,
+            bpm,
+            is_estimate: true,
+            ..
+        } => format!("Give {title} an estimated {bpm} BPM"),
         HomeChange::SetBpm { title, bpm, .. } => format!("Give {title} {bpm} BPM"),
     }
 }
@@ -302,6 +355,46 @@ mod tests {
         assert_eq!(
             rows[1].detail.as_deref(),
             Some("Ke Ahi, Odo, Mirage and 1 more")
+        );
+    }
+
+    fn bpm(id: i64, title: &str, is_estimate: bool, replaces: Option<u32>) -> WaitingChange {
+        WaitingChange {
+            id: ChangeId(id),
+            change: HomeChange::SetBpm {
+                song: TrackId(id),
+                title: title.into(),
+                bpm: 63,
+                is_estimate,
+                replaces,
+            },
+            problem: None,
+            partly_written: false,
+        }
+    }
+
+    #[test]
+    fn sure_corrected_and_estimated_bpms_have_a_row_each() {
+        let approvals = approvals_of(vec![
+            bpm(1, "Ke Ahi", true, None),
+            bpm(2, "Odo", false, None),
+            bpm(3, "Mirage", false, Some(126)),
+            bpm(4, "Lamma", true, None),
+        ]);
+
+        let rows: Vec<_> = approvals
+            .rows()
+            .into_iter()
+            .map(|row| (row.words, row.detail.unwrap()))
+            .collect();
+
+        assert_eq!(
+            rows,
+            [
+                ("BPM on 1 song".to_string(), "Odo".to_string()),
+                ("Corrected BPM on 1 song".into(), "Mirage".into()),
+                ("Estimated BPM on 2 songs".into(), "Ke Ahi, Lamma".into()),
+            ]
         );
     }
 

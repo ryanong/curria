@@ -29,7 +29,7 @@ A Curria library MUST have at most one home library, chosen by the user and stor
 - **THEN** the new home replaces the old one, the next sync re-resolves every track against the new home, and songs it does not hold are missing
 
 ### Requirement: Curria never manages audio files
-Curria MUST NOT create, move, rename, copy or delete audio files in the home. Every write to the home MUST be one of the narrow playlist writes defined by the home adapter contract, a rewrite of an audio file's genre tag as defined by genre tags, or setting the BPM of a song that has none, once approved. A genre rewrite MUST change no other tag and no audio data. A BPM write MUST change only the BPM.
+Curria MUST NOT create, move, rename, copy or delete audio files in the home. Every write to the home MUST be one of the narrow playlist writes defined by the home adapter contract, a rewrite of an audio file's genre tag as defined by genre tags, or setting the BPM of a song that has none or still has the one curria wrote, once approved. A genre rewrite MUST change no other tag and no audio data. A BPM write MUST change only the BPM.
 
 #### Scenario: Approving a track into a playlist
 - **WHEN** a track is added to a playlist through Curria
@@ -303,7 +303,7 @@ At startup, the app MUST start a background job that deletes the analysis, inten
 - **THEN** the two are matched
 
 ### Requirement: Measured BPM written to the home on approval
-A client MUST be able to queue, for each song that has no BPM in the home and has a tempo the user set or a sure measured one, a change that gives the song that BPM, the user's first. Queuing MUST NOT write anything. Approving MUST set the BPM in the home, as a whole number, only if the song still has no BPM there; a song that has gained one MUST be left alone and reported. The Apple Music home MUST support this write. Other home kinds MUST report it as unsupported.
+A client MUST be able to queue, for each song that has no BPM in the home and has a tempo the user set or a measured one, a change that gives the song that BPM, the user's first. Sure tempos and estimates MUST be queued separately. Queuing MUST NOT write anything. Approving MUST set the BPM in the home, as a whole number, only if the song still has no BPM there, or for a correction still has the one curria wrote; a song that has gained another MUST be left alone and reported. The Apple Music home MUST support this write. Other home kinds MUST report it as unsupported.
 
 #### Scenario: Approved
 - **WHEN** a change giving Train 84 BPM is approved and Train has no BPM in Music
@@ -318,7 +318,7 @@ A client MUST be able to queue, for each song that has no BPM in the home and ha
 - **THEN** no BPM change is queued and the user is told the home cannot take BPMs
 
 ### Requirement: Apple Music home
-On a Mac, an Apple Music home MUST read the user's live Music library, with no export or path to choose. Writes MUST be limited to adding a track to a playlist, creating playlists and playlist folders, and setting a track's genre or missing BPM once approved. Curria MUST NOT change any other Music data. Each track MUST be identified by its Music persistent ID.
+On a Mac, an Apple Music home MUST read the user's live Music library, with no export or path to choose. Writes MUST be limited to adding a track to a playlist, creating playlists and playlist folders, and setting a track's genre, its missing BPM or a BPM curria wrote, once approved. Curria MUST NOT change any other Music data. Each track MUST be identified by its Music persistent ID.
 
 #### Scenario: Apple Music playlists read
 - **WHEN** sync runs against an Apple Music home
@@ -393,3 +393,18 @@ Setting or taking back a song's tempo MUST update a BPM change already waiting f
 #### Scenario: Tempo set while a change waits
 - **WHEN** a change giving Train 142 BPM waits for approval and the user sets Train to 71
 - **THEN** the waiting change gives Train 71 BPM, and Music is unchanged
+
+### Requirement: A BPM curria wrote can be corrected
+When the user sets a tempo for a song whose BPM in the home is still the one curria wrote, a client MUST be able to queue a change that replaces it. A BPM curria did not write MUST NOT be replaced.
+
+#### Scenario: Wrong estimate corrected
+- **WHEN** curria wrote 126 to a song, the user sets it to 63, and the change is queued and approved
+- **THEN** the song has 63 BPM in Music
+
+#### Scenario: BPM came with the song
+- **WHEN** a song's file always said 140 and the user sets it to 70
+- **THEN** no change is queued and the song keeps 140 in Music
+
+#### Scenario: Edited in Music since
+- **WHEN** curria wrote 126, the user sets 63 in curria, and the song has 64 in Music when the change is approved
+- **THEN** the song keeps 64 and the change is reported as not written

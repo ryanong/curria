@@ -16,10 +16,13 @@ use crate::ui::controls::outlined_button;
 use crate::ui::set_drag::{DragPreview, DraggedSong};
 use crate::ui::shape::{IntensityShape, Pick, Progress};
 use crate::ui::song_menu::opens_song_menu;
+use crate::ui::stacked_key::stacked_key;
 
 pub const ROW_HEIGHT: f32 = 56.0;
 pub const SHAPE: f32 = 56.0;
 pub const NUMBER: f32 = 32.0;
+/// Room for "~138".
+pub const TEMPO: f32 = 38.0;
 pub const FIT: f32 = 36.0;
 pub const ADD: f32 = 44.0;
 
@@ -56,7 +59,7 @@ impl NarrowSongRow<'_> {
             .child(self.words(cx))
             .when(!self.narrow, |line| {
                 line.child(self.shape(cx))
-                    .child(cell(NUMBER, row.tempo_words(), TEXT_SOFT))
+                    .child(cell(TEMPO, row.tempo.short(), TEXT_SOFT))
             })
             .child(self.key(cx))
             .children(self.fit(cx))
@@ -119,7 +122,11 @@ impl NarrowSongRow<'_> {
     fn key(&self, cx: &App) -> AnyElement {
         let blends = self.state.read(cx).key_blends(self.row.id);
         let ink = if blends { ACCENT } else { TEXT_SOFT };
-        cell(NUMBER, self.row.key.clone(), ink).into_any_element()
+        let lines = self.state.read(cx).key_lines(self.row.key.as_ref());
+        stacked_key(lines, ink)
+            .w(px(NUMBER))
+            .text_right()
+            .into_any_element()
     }
 
     /// How well the song fits beside the set's selected song, as "72%". The

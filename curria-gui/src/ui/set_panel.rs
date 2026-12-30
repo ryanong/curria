@@ -24,6 +24,7 @@ use crate::ui::set_picture::SetPicture;
 use crate::ui::set_size::{Measures, SET};
 use crate::ui::shape::{IntensityShape, Pick, Progress};
 use crate::ui::song_menu::{opens_song_menu, selected_row_marker};
+use crate::ui::stacked_key::stacked_key;
 
 pub const SET_WIDTH: f32 = 380.0;
 const HANDLE: &str = "⋮⋮";
@@ -366,8 +367,9 @@ impl SetPanel {
             .row
             .as_ref()
             .map(|row| {
-                let bpm = row.tempo_words();
-                (bpm, row.key.clone(), row.length())
+                let bpm = row.tempo.short();
+                let key = self.state.read(cx).key_lines(row.key.as_ref());
+                (bpm, key, row.length())
             })
             .unwrap_or_default();
         opens_song_menu(h_flex(), id, &self.state)
@@ -424,7 +426,7 @@ impl SetPanel {
                 row.child(self.mini_shape(song, m))
                     .child(column(m.bpm, bpm))
             })
-            .child(column(m.key, key))
+            .child(stacked_key(key, TEXT_SOFT).w(px(m.key)).truncate())
             .child(column(m.time, length))
             .child(cross(
                 m,

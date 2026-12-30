@@ -388,7 +388,10 @@ fn a_matched_song_keeps_the_tempo_set_before_it_was_missing() {
 
     library.match_songs().run().unwrap();
 
-    assert_eq!(library.tempos().shown().unwrap()[&missing].bpm, 71.0);
+    assert_eq!(
+        library.tempos().shown().unwrap()[&missing].bpm(),
+        Some(71.0)
+    );
 }
 
 #[test]

@@ -152,9 +152,7 @@ impl Search {
             let facts = HitFacts {
                 score: hit.result.score,
                 computed: hit.computed.as_ref(),
-                chosen_tempo: listed
-                    .and_then(|song| song.tempo)
-                    .filter(|tempo| tempo.is_chosen),
+                tempo: listed.map(|song| song.tempo).unwrap_or_default(),
                 sound_tags: &hit.sound_tags,
             };
             self.reasons

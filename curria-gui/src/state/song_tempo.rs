@@ -48,7 +48,7 @@ mod tests {
     use curria::IntensityCurve;
     use curria::catalog::TrackId;
     use curria::features::INTENSITY_PARTS;
-    use curria::song_tempo::ShownTempo;
+    use curria::song_tempo::{ShownBpm, TempoSources};
 
     use crate::state::Area;
     use crate::state::test_tracks::{listed, report_ranking};
@@ -57,13 +57,16 @@ mod tests {
 
     fn song_at(id: i64, bpm: u32, intensity: f32) -> curria::ListedTrack {
         let mut song = listed(id, &[]);
-        song.tempo = ShownTempo::of(Some(bpm), None, None);
+        song.tempo = ShownBpm::of(TempoSources {
+            chosen: Some(bpm),
+            ..Default::default()
+        });
         song.intensity = Some(IntensityCurve::new([intensity; INTENSITY_PARTS]));
         song
     }
 
     fn bpm_and_intensity(song: &curria::ListedTrack) -> (f64, f32) {
-        (song.tempo.unwrap().bpm, song.intensity.unwrap().overall())
+        (song.tempo.bpm().unwrap(), song.intensity.unwrap().overall())
     }
 
     #[test]

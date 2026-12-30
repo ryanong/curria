@@ -214,8 +214,8 @@ impl Answerer {
                 };
                 reply(request, chosen, |()| Event::TempoChosen { request })
             }
-            QueryCommand::QueueBpmWrites { request } => {
-                reply(request, library.queue_bpm_writes().run(), |songs| {
+            QueryCommand::QueueBpmWrites { request, kind } => {
+                reply(request, library.queue_bpm_writes().run(kind), |songs| {
                     Event::BpmWritesQueued { request, songs }
                 })
             }

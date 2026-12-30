@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use anyhow::Result;
 use curria::catalog::{Fit, TrackId};
 use curria::sets::{FolderId, Set, SetId};
+use curria::song_tempo::BpmKind;
 use curria::{
     AddedSong, ChangeId, ExistingExamples, HomeChange, HomeLocation, HomePlaylistId, SongTarget,
     TrackOrder,
@@ -99,9 +100,10 @@ pub enum QueryCommand {
         song: TrackId,
         bpm: Option<u32>,
     },
-    /// Queue a BPM change for each song with a tempo to offer.
+    /// Queue a BPM change for each song with one of this kind to offer.
     QueueBpmWrites {
         request: RequestId,
+        kind: BpmKind,
     },
     /// Ask the updates to measure every song again.
     RequestRedo {

@@ -25,7 +25,8 @@ use std::path::{Path, PathBuf};
 use curria::Library;
 use curria::catalog::{Track, TrackId};
 use curria::features::AudioFeatures;
-use curria::features::audio_features::{KEY_THRESHOLD, camelot_of, key_name};
+use curria::features::MusicalKey;
+use curria::features::audio_features::{KEY_THRESHOLD, key_name};
 
 /// Chance rates for the three agreement classes, over 24 keys.
 ///
@@ -205,7 +206,11 @@ fn main() -> anyhow::Result<()> {
             Some((
                 p.confidence,
                 key_name(p.tag.0, p.tag.1),
-                format!("{} ({})", key_name(tonic, major), camelot_of(tonic, major)),
+                format!(
+                    "{} ({})",
+                    key_name(tonic, major),
+                    MusicalKey::new(tonic, major).camelot()
+                ),
                 file_name(tracks[&p.track_id].path()),
             ))
         })
@@ -347,7 +352,7 @@ fn parse_key(raw: &str) -> Option<(u8, bool)> {
     Some((tonic as u8, !minor))
 }
 
-/// Camelot notation, inverted from [`camelot_of`] by lookup rather than by a
+/// Camelot notation, inverted from [`MusicalKey::camelot`] by lookup rather than by a
 /// second derivation, so the two can never drift apart.
 fn parse_camelot(raw: &str) -> Option<(u8, bool)> {
     let upper = raw.to_uppercase();
@@ -359,7 +364,7 @@ fn parse_camelot(raw: &str) -> Option<(u8, bool)> {
     }
     (0..12u8)
         .flat_map(|tonic| [(tonic, true), (tonic, false)])
-        .find(|&(tonic, major)| camelot_of(tonic, major) == upper)
+        .find(|&(tonic, major)| MusicalKey::new(tonic, major).camelot() == upper)
 }
 
 fn interval_name(semitones: i32) -> String {

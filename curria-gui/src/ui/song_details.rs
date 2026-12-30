@@ -104,7 +104,9 @@ impl SongDetailsView {
         let tags = &song.track.tags;
         let added = details.map(|details| day_of(&details.added_at));
         let genre = tags.genre.clone().unwrap_or_default();
-        let why_found = state.why_found(row.id).map(|reason| reason.full.clone());
+        let why_found = state
+            .why_found(row.id)
+            .map(|reason| reason.full(state.key_notation()));
         v_flex()
             .flex_none()
             .gap(px(4.))
@@ -124,7 +126,7 @@ impl SongDetailsView {
                     .grid_cols(3)
                     .gap_x(px(16.))
                     .gap_y(px(12.))
-                    .child(fact("Key", state.key_words(row.id, &row.key)))
+                    .child(fact("Key", state.key_words(row.id, row.key.as_ref())))
                     .child(tempo)
                     .child(fact("Length", row.length()))
                     .child(fact(
@@ -171,7 +173,7 @@ impl SongDetailsView {
             .min_w_0()
             .cursor_pointer()
             .hover(|style| style.text_color(rgb(ACCENT)))
-            .child(fact("Tempo", with_unit(row.tempo_words(), "BPM")))
+            .child(fact("Tempo", row.tempo.in_full()))
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.tempo
                     .update(cx, |tempo, cx| tempo.start(&row, window, cx))
@@ -491,14 +493,6 @@ fn removable(
                 .child("×"),
         )
         .into_any_element()
-}
-
-fn with_unit(value: String, unit: &str) -> String {
-    if value.is_empty() {
-        value
-    } else {
-        format!("{value} {unit}")
-    }
 }
 
 /// "2026-12-19" from SQLite's "2026-12-19 10:04:00".

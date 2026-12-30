@@ -39,14 +39,14 @@ fn main() -> Result<()> {
         let keyed = |fit: KeyFit| {
             others
                 .iter()
-                .filter(|s| KeyFit::between(from.camelot.as_deref(), s.camelot.as_deref()) == fit)
+                .filter(|s| KeyFit::between(from.key, s.key) == fit)
                 .count()
         };
         println!(
             "| {} | {:.0} | {} | {} | {} | {} | {} | {} |",
             from.track.display_title(),
             overall(from),
-            from.camelot.as_deref().unwrap_or("?"),
+            from.key.map_or("?".into(), |key| key.camelot()),
             count(Direction::Similar),
             count(Direction::MoreIntense),
             count(Direction::Calmer),

@@ -130,7 +130,7 @@ fn settings_says_how_many_are_hidden_and_opens_them() {
         Some("View hidden songs · 2")
     );
 
-    ui.scroll_down("settings", px(500.));
+    ui.scroll_down("settings", px(770.));
     ui.click("view-hidden-songs");
 
     let (ke_ahi, love_song) = (id_of(&mut ui, "Ke Ahi"), id_of(&mut ui, "Love Song"));

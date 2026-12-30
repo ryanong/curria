@@ -61,6 +61,11 @@ impl MeasuredIntensity {
         moved_to(&self.curve, self.ingredients.level(bpm))
     }
 
+    /// The whole track's level from 0 to 100, from its sound alone.
+    pub fn level_without_tempo(&self) -> f64 {
+        self.ingredients.level(None)
+    }
+
     /// The curve before it is moved to the track's level.
     pub(crate) fn uncorrected_curve(&self) -> &IntensityCurve {
         &self.curve

@@ -1,9 +1,10 @@
-use curria::song_tempo::BpmOffer;
 use std::path::Path;
 use std::time::SystemTime;
 
 use curria::MODEL_CREDITS;
 use curria::backups::Backup;
+use curria::infra::config::KeyNotation;
+use curria::song_tempo::{BpmKind, BpmOffer};
 use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::component::Disableable as _;
 use gpui_kit::{
@@ -15,14 +16,17 @@ use gpui_kit::{
 use crate::look::{
     self, ACCENT, ON_ACCENT, PAGE_MARGIN, RAISED, SELECTED, SURFACE, TEXT, TEXT_MUTED,
 };
-use crate::state::{Area, Confirming, LibraryState, counted, roughly, size, with_thousands};
+use crate::state::{
+    Area, BpmOfferLine, Confirming, LibraryState, bpm_offer_lines, counted, roughly, size,
+    with_thousands,
+};
 use crate::ui::controls::{filled_button, outlined_button, plain_button};
 use crate::ui::readiness_fields::ReadinessFields;
 use crate::ui::words::{headline, section};
 
 const WARNING: look::Rgb = 0xffb59c;
 
-/// About, Sound, Readiness bar, Library and Models, top to bottom.
+/// About, Sound, Song keys, Readiness bar, Library and Models, top to bottom.
 pub struct SettingsScreen {
     state: Entity<LibraryState>,
     readiness: Entity<ReadinessFields>,
@@ -104,6 +108,19 @@ impl SettingsScreen {
                     "The chosen output is not connected, so sound plays through {name}."
                 ))
             }))
+    }
+
+    fn render_song_keys(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let chosen = self.state.read(cx).key_notation();
+        let choices = KeyNotation::ALL.map(|notation| {
+            let id = SharedString::from(format!("keys-{}", notation.name()));
+            choice(id, notation_words(notation).to_string(), notation == chosen).on_click(
+                cx.listener(move |this, _, _, cx| {
+                    this.change(cx, |state| state.choose_key_notation(notation))
+                }),
+            )
+        });
+        card().gap(px(2.)).children(choices)
     }
 
     fn render_library(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -209,24 +226,17 @@ impl SettingsScreen {
     /// Offer to write measured BPMs to Music, or say why it cannot.
     fn render_bpm_offer(&self, offer: &BpmOffer, cx: &mut Context<Self>) -> AnyElement {
         match offer {
-            BpmOffer::Ready { songs: 0 } => {
-                muted("Every song with a sure measured BPM has one in Music.").into_any_element()
-            }
-            BpmOffer::Ready { songs } => h_flex()
-                .gap(px(10.))
-                .items_center()
-                .flex_wrap()
-                .child(
-                    outlined_button("write-bpms", "Write measured BPMs to Music…", cx).on_click(
-                        cx.listener(|this, _, _, cx| {
-                            this.change(cx, LibraryState::queue_bpm_writes)
-                        }),
-                    ),
+            BpmOffer::Ready {
+                sure: 0,
+                estimated: 0,
+            } => muted("Every song with a measured BPM has one in Music.").into_any_element(),
+            BpmOffer::Ready { sure, estimated } => v_flex()
+                .gap(px(8.))
+                .children(
+                    bpm_offer_lines(*sure, *estimated)
+                        .into_iter()
+                        .map(|line| self.render_bpm_offer_line(line, cx)),
                 )
-                .child(muted(format!(
-                    "{} get a BPM once you approve them in Sources.",
-                    counted(*songs, "song")
-                )))
                 .into_any_element(),
             BpmOffer::HomeCannot => {
                 muted("Measured BPMs can only be written to Music.").into_any_element()
@@ -235,6 +245,23 @@ impl SettingsScreen {
                 muted("Measured BPMs are not yet reliable enough to write.").into_any_element()
             }
         }
+    }
+
+    fn render_bpm_offer_line(&self, line: BpmOfferLine, cx: &mut Context<Self>) -> AnyElement {
+        let kind = line.kind;
+        let id = match kind {
+            BpmKind::Sure => "write-bpms",
+            BpmKind::Estimated => "write-estimated-bpms",
+        };
+        h_flex()
+            .gap(px(10.))
+            .items_center()
+            .flex_wrap()
+            .child(outlined_button(id, line.action, cx).on_click(cx.listener(
+                move |this, _, _, cx| this.change(cx, |state| state.queue_bpm_writes(kind)),
+            )))
+            .child(muted(line.words))
+            .into_any_element()
     }
 
     fn render_backup(&self, index: usize, backup: &Backup, cx: &mut Context<Self>) -> AnyElement {
@@ -398,6 +425,10 @@ impl Render for SettingsScreen {
                         self.render_sound(cx),
                     ))
                     .child(group(
+                        section("Song keys", "How each song’s key is written."),
+                        self.render_song_keys(cx),
+                    ))
+                    .child(group(
                         section(
                             "Readiness bar",
                             "What a personal tag must reach before Curria trusts its suggestions.",
@@ -416,6 +447,14 @@ impl Render for SettingsScreen {
                         self.render_models(cx),
                     )),
             )
+    }
+}
+
+fn notation_words(notation: KeyNotation) -> &'static str {
+    match notation {
+        KeyNotation::Camelot => "Camelot, such as 8A",
+        KeyNotation::Musical => "Musical, such as Am",
+        KeyNotation::Both => "Both, such as 8A Am",
     }
 }
 
@@ -486,7 +525,7 @@ fn fact_row(left: String, right: String) -> impl IntoElement {
         .child(div().flex_none().text_color(rgb(TEXT_MUTED)).child(right))
 }
 
-/// One output to choose, marked when it is the one chosen.
+/// One of several to choose, marked when it is the one chosen.
 fn choice(
     id: impl Into<gpui_kit::ElementId>,
     words: String,

@@ -39,6 +39,8 @@ mod date_hidden_songs;
 mod date_set_and_sound_tag_changes;
 #[path = "202612252330_drop_watched_folders.rs"]
 mod drop_watched_folders;
+#[path = "202612292200_mark_written_estimates.rs"]
+mod mark_written_estimates;
 #[path = "202612281000_store_intensity_level_ingredients.rs"]
 mod store_intensity_level_ingredients;
 #[path = "202612261500_store_reviewed_sets_as_set.rs"]
@@ -109,6 +111,11 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 202612291200,
         name: "date_hidden_songs",
         run: date_hidden_songs::run,
+    },
+    Migration {
+        version: 202612292200,
+        name: "mark_written_estimates",
+        run: mark_written_estimates::run,
     },
 ];
 

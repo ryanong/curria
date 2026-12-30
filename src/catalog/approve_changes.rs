@@ -13,7 +13,7 @@ use crate::catalog::waiting_changes::{ChangeId, HomeChange, WaitingChange, Waiti
 use crate::catalog::write_to_home::{check_takes_tracks, split_by_presence};
 use crate::catalog::{CatalogRepository, TrackId};
 use crate::infra::db::Db;
-use crate::song_tempo::TempoRepository;
+use crate::song_tempo::{TempoRepository, WrittenBpm};
 
 /// What approving did.
 #[derive(Debug, Clone, Default)]
@@ -123,8 +123,18 @@ impl<'a> ApproveChanges<'a> {
     ) -> Result<()> {
         match write_change(home, &change.waiting.change, &change.tracks) {
             Ok(()) => {
-                if let HomeChange::SetBpm { song, bpm, .. } = &change.waiting.change {
-                    TempoRepository::new(self.db.conn()).record_written(*song, *bpm as f64)?;
+                if let HomeChange::SetBpm {
+                    song,
+                    bpm,
+                    is_estimate,
+                    ..
+                } = &change.waiting.change
+                {
+                    let written = WrittenBpm {
+                        bpm: f64::from(*bpm),
+                        is_estimate: *is_estimate,
+                    };
+                    TempoRepository::new(self.db.conn()).record_written(*song, written)?;
                 }
                 WaitingChanges::new(self.db).discard(change.waiting.id)?;
                 report.written.push(WrittenChange {
@@ -168,8 +178,8 @@ impl<'a> ApproveChanges<'a> {
         if tracks.is_empty() && !songs.is_empty() {
             bail!("None of its songs are in your music library");
         }
-        if let HomeChange::SetBpm { .. } = change {
-            check_has_no_bpm(snapshot, &tracks)?;
+        if let HomeChange::SetBpm { replaces, .. } = change {
+            check_bpm_unchanged(snapshot, &tracks, *replaces)?;
         }
         Ok((tracks, left_out))
     }
@@ -248,17 +258,28 @@ fn check_still_there(snapshot: &HomeSnapshot, playlist: &HomePlaylistId, name: &
     Ok(())
 }
 
-/// A song that gained a BPM since the change was queued is left alone.
-fn check_has_no_bpm(snapshot: &HomeSnapshot, tracks: &[HomeTrackId]) -> Result<()> {
-    let existing = snapshot
+/// A song is left alone if its BPM has changed since the change was queued: it
+/// should have none, or the one curria wrote that this change `replaces`.
+fn check_bpm_unchanged(
+    snapshot: &HomeSnapshot,
+    tracks: &[HomeTrackId],
+    replaces: Option<u32>,
+) -> Result<()> {
+    let expected = replaces.map(f64::from);
+    let changed = snapshot
         .tracks
         .iter()
         .filter(|track| tracks.contains(&track.id))
-        .find_map(|track| track.metadata.bpm.filter(|bpm| *bpm > 0.0));
-    if let Some(bpm) = existing {
-        bail!("It already has {bpm:.0} BPM in your music library");
+        .map(|track| track.metadata.bpm.filter(|bpm| *bpm > 0.0))
+        .find(|bpm| *bpm != expected);
+    match (changed, replaces) {
+        (None, _) => Ok(()),
+        (Some(Some(bpm)), None) => bail!("It already has {bpm:.0} BPM in your music library"),
+        (Some(Some(bpm)), Some(wrote)) => {
+            bail!("It has {bpm:.0} BPM in your music library now, not the {wrote} curria wrote")
+        }
+        (Some(None), _) => bail!("It no longer has the BPM curria wrote in your music library"),
     }
-    Ok(())
 }
 
 fn write_change(
@@ -276,9 +297,9 @@ fn write_change(
                 home.set_genre(track, genre)?;
             }
         }
-        HomeChange::SetBpm { bpm, .. } => {
+        HomeChange::SetBpm { bpm, replaces, .. } => {
             for track in tracks {
-                home.set_bpm(track, *bpm)?;
+                home.set_bpm(track, *bpm, *replaces)?;
             }
         }
     }

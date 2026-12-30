@@ -8,11 +8,12 @@ use anyhow::Result;
 use crate::catalog::TrackId;
 use crate::embedding::repository::{EmbeddingRepository, TrackChunkEmbedding};
 use crate::embedding::vectors::mean_embedding;
+use crate::features::MusicalKey;
 use crate::features::intensity::IntensityCurve;
 use crate::features::intensity_repository::IntensityRepository;
 use crate::features::repository::FeatureRepository;
 use crate::infra::db::Db;
-use crate::song_tempo::TempoRepository;
+use crate::song_tempo::{ShownBpm, TempoRepository};
 
 /// Seconds at each end of a song compared when two songs meet.
 pub const END_WINDOW_SECS: f64 = 30.0;
@@ -30,9 +31,9 @@ pub struct SongTraits {
     /// How its ending sounds.
     pub ending: Option<Vec<f32>>,
     pub intensity: Option<IntensityCurve>,
-    /// Camelot code, such as "8A".
-    pub key: Option<String>,
-    /// The tempo the user set, or else the computed one.
+    pub key: Option<MusicalKey>,
+    /// The BPM shown for it; `None` for an Ambient song, whose tempo is not
+    /// slow but unknown.
     pub bpm: Option<f32>,
 }
 
@@ -64,24 +65,22 @@ impl<'a> LoadSongTraits<'a> {
         let conn = self.db.conn();
         let mut traits: HashMap<TrackId, SongTraits> = HashMap::new();
         for (id, _, features) in FeatureRepository::new(conn).all()? {
-            let song = traits.entry(id).or_default();
-            song.key = features.camelot();
-            song.bpm = features
-                .has_pulse()
-                .then(|| features.primary_tempo())
-                .flatten();
+            traits.entry(id).or_default().key = features.sure_key();
+        }
+        let chunks = by_track(EmbeddingRepository::new(conn).all_chunk_embeddings()?);
+        for &id in chunks.keys() {
+            traits.entry(id).or_default();
+        }
+        let tempos = TempoRepository::new(conn).shown()?;
+        let shown_bpm = |id: &TrackId| tempos.get(id).copied().and_then(ShownBpm::bpm);
+        for (id, song) in &mut traits {
+            song.bpm = shown_bpm(id).map(|bpm| bpm as f32);
         }
         let ids: Vec<TrackId> = traits.keys().copied().collect();
-        let tempos = TempoRepository::new(conn).shown()?;
-        for (&id, tempo) in tempos.iter().filter(|(_, tempo)| tempo.is_chosen) {
-            traits.entry(id).or_default().bpm = Some(tempo.bpm as f32);
-        }
         for (id, measured) in IntensityRepository::new(conn).for_tracks(&ids)? {
-            let bpm = tempos.get(&id).map(|tempo| tempo.bpm);
-            traits.entry(id).or_default().intensity = Some(measured.at_tempo(bpm));
+            traits.entry(id).or_default().intensity = Some(measured.at_tempo(shown_bpm(&id)));
         }
-        let chunks = EmbeddingRepository::new(conn).all_chunk_embeddings()?;
-        for (id, song_chunks) in by_track(chunks) {
+        for (id, song_chunks) in chunks {
             let song = traits.entry(id).or_default();
             song.sound = Some(mean_of(&song_chunks, |_| true));
             let skip = song.bpm.map_or(0.0, seconds_of_bars);
@@ -133,4 +132,62 @@ fn mean_of(chunks: &[(f64, Vec<f32>)], keep: impl Fn(f64) -> bool) -> Vec<f32> {
         .map(|chunk| chunk.1.clone())
         .collect();
     mean_embedding(&vectors)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Library;
+    use crate::catalog::TrackMetadata;
+    use crate::features::{self, AudioFeatures, TempoCandidate};
+    use crate::song_tempo::{Grade, MeasuredTempo, TEMPO_VERSION};
+
+    const FEATURES: &str = include_str!("../../tests/fixtures/tone.mp3.features.json");
+
+    /// The BPM the ranking gets for a song heard at 126 and measured as this.
+    fn bpm_of_song_heard_at_126(measured: MeasuredTempo) -> Option<f32> {
+        let library = Library::in_memory().unwrap();
+        let metadata = TrackMetadata {
+            path: "/music/song.mp3".into(),
+            ..Default::default()
+        };
+        let song = library.catalog().upsert_track(&metadata).unwrap();
+        let mut heard: AudioFeatures = serde_json::from_str(FEATURES).unwrap();
+        heard.beat_confidence = 0.5;
+        heard.tempo_candidates = vec![TempoCandidate {
+            bpm: 126.0,
+            strength: 1.0,
+            octave_of_primary: None,
+        }];
+        library
+            .features()
+            .upsert(song, &heard, features::VERSION)
+            .unwrap();
+        library
+            .tempos()
+            .replace_all(&[(song, measured)], TEMPO_VERSION)
+            .unwrap();
+
+        LoadSongTraits::new(library.db()).run().unwrap()[&song].bpm
+    }
+
+    #[test]
+    fn an_estimate_at_half_the_strongest_candidate_is_the_songs_tempo() {
+        let estimate = MeasuredTempo {
+            bpm: Some(63.0),
+            grade: Grade::Estimate,
+        };
+
+        assert_eq!(bpm_of_song_heard_at_126(estimate), Some(63.0));
+    }
+
+    #[test]
+    fn an_ambient_song_has_no_known_tempo() {
+        let no_beat = MeasuredTempo {
+            bpm: None,
+            grade: Grade::None,
+        };
+
+        assert_eq!(bpm_of_song_heard_at_126(no_beat), None);
+    }
 }

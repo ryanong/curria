@@ -24,6 +24,40 @@ pub struct Config {
     /// The `[sets]` section.
     #[serde(default)]
     pub sets: SetsConfig,
+    /// The `[keys]` section.
+    #[serde(default)]
+    pub keys: KeysConfig,
+}
+
+/// The `[keys]` section: how song keys are shown.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KeysConfig {
+    #[serde(default)]
+    pub notation: KeyNotation,
+}
+
+/// Whether keys are shown as Camelot codes, musical keys or both.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum KeyNotation {
+    #[default]
+    Camelot,
+    Musical,
+    Both,
+}
+
+impl KeyNotation {
+    pub const ALL: [Self; 3] = [Self::Camelot, Self::Musical, Self::Both];
+
+    /// What the config file calls it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Camelot => "camelot",
+            Self::Musical => "musical",
+            Self::Both => "both",
+        }
+    }
 }
 
 /// The `[sets]` section: what is listed beside a set.
@@ -179,6 +213,21 @@ mod tests {
     fn parses_whole_library_beside_a_set() {
         let config: Config = toml::from_str("[sets]\nwhole_library = true\n").unwrap();
         assert!(config.sets.whole_library);
+    }
+
+    #[test]
+    fn parses_how_keys_are_shown() {
+        for notation in KeyNotation::ALL {
+            let text = format!("[keys]\nnotation = \"{}\"\n", notation.name());
+            let config: Config = toml::from_str(&text).unwrap();
+            assert_eq!(config.keys.notation, notation);
+        }
+    }
+
+    #[test]
+    fn keys_are_camelot_codes_when_absent() {
+        let config: Config = toml::from_str("").unwrap();
+        assert_eq!(config.keys.notation, KeyNotation::Camelot);
     }
 
     #[test]

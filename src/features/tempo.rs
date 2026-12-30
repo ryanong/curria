@@ -50,10 +50,10 @@ use std::sync::Arc;
 ///
 /// Below about 40 BPM a "beat" is slower than most people's sense of pulse, and
 /// the period exceeds what a twelve-second window can show several cycles of.
-const MIN_BPM: f64 = 40.0;
+pub const MIN_BPM: f64 = 40.0;
 
 /// Highest tempo hypothesis considered, in BPM.
-const MAX_BPM: f64 = 220.0;
+pub const MAX_BPM: f64 = 220.0;
 
 /// Resolution of the tempo grid, in BPM.
 ///
@@ -68,7 +68,7 @@ const BPM_STEP: f64 = 0.1;
 /// the autocorrelation to show a clear peak — while still being short enough
 /// that a tempo change shows up as a difference between windows rather than
 /// being averaged away inside one.
-const WINDOW_SECS: f64 = 12.0;
+pub const WINDOW_SECS: f64 = 12.0;
 
 /// Hop between analysis windows, in seconds.
 const WINDOW_HOP_SECS: f64 = 6.0;
@@ -669,8 +669,11 @@ mod tests {
             .collect()
     }
 
-    /// A sustained chord: three sine partials, no transients.
+    /// A sustained chord: three sine partials, no transients, and the faint
+    /// hiss of a recording. Without the hiss, perfect sines line up with the
+    /// analysis frames in a repeating pattern that scores as a beat.
     fn drone(secs: f64) -> Vec<f32> {
+        let hiss = noise(secs);
         let rate = ANALYSIS_SAMPLE_RATE as f64;
         let n = (rate * secs) as usize;
         (0..n)
@@ -680,7 +683,7 @@ mod tests {
                 for hz in [110.0, 164.81, 220.0] {
                     v += (2.0 * std::f64::consts::PI * hz * t).sin();
                 }
-                (v / 3.0) as f32
+                (v / 3.0) as f32 + 0.01 * hiss[i]
             })
             .collect()
     }
@@ -765,6 +768,24 @@ mod tests {
         assert_eq!(tempo.beat_confidence, 0.0);
         assert_eq!(tempo.stability, None);
         assert_eq!(tempo.onset_rate, 0.0);
+    }
+
+    #[test]
+    fn a_weak_beat_keeps_its_candidates() {
+        let buried: Vec<f32> = clicks(120.0, 40.0)
+            .iter()
+            .zip(noise(40.0))
+            .map(|(click, hiss)| click + 0.8 * hiss)
+            .collect();
+
+        let tempo = analyse(&buried);
+
+        assert!(
+            (0.10..0.30).contains(&tempo.beat_confidence),
+            "the buried beat scored {}",
+            tempo.beat_confidence
+        );
+        assert!(!tempo.candidates.is_empty());
     }
 
     #[test]

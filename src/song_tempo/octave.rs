@@ -3,6 +3,7 @@
 //! stronger is often the double.
 
 use crate::features::TempoCandidate;
+use crate::features::tempo::{MAX_BPM, MIN_BPM};
 
 /// The strongest candidate and a candidate at half or double its tempo.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -72,9 +73,7 @@ impl OctavePair {
 
     /// The reading nearer, in octaves, to the given tempo.
     pub fn nearer_to(&self, bpm: f64) -> Reading {
-        let to_slow = (self.slow.log2() - bpm.log2()).abs();
-        let to_fast = (self.fast.log2() - bpm.log2()).abs();
-        if to_slow < to_fast {
+        if octaves_apart(self.slow, bpm) < octaves_apart(self.fast, bpm) {
             Reading::Slow
         } else {
             Reading::Fast
@@ -91,6 +90,25 @@ impl OctavePair {
     fn onsets_per_slow_beat(&self, onset_rate: f64) -> f64 {
         onset_rate * 60.0 / self.slow
     }
+}
+
+/// The beat heard at `bpm`, its half or its double, whichever is nearest in
+/// octaves to the `suggested` tempo. Only tempos analysis considers count.
+pub fn nearest_octave_to(suggested: f64, bpm: f64) -> f64 {
+    [bpm / 2.0, bpm * 2.0]
+        .into_iter()
+        .filter(|other| (MIN_BPM..=MAX_BPM).contains(other))
+        .fold(bpm, |nearest, other| {
+            if octaves_apart(other, suggested) < octaves_apart(nearest, suggested) {
+                other
+            } else {
+                nearest
+            }
+        })
+}
+
+fn octaves_apart(a: f64, b: f64) -> f64 {
+    (a / b).log2().abs()
 }
 
 fn is_double(fast: f64, slow: f64) -> bool {
@@ -184,6 +202,23 @@ mod tests {
         let onset_rate = 3.6 * 70.0 / 60.0;
 
         assert_eq!(pair(70.0).read_by_range(onset_rate), Reading::Fast);
+    }
+
+    #[test]
+    fn a_calm_suggestion_halves_a_beat_heard_fast() {
+        assert_eq!(nearest_octave_to(65.0, 126.0), 63.0);
+    }
+
+    #[test]
+    fn a_fast_suggestion_keeps_a_fast_beat_and_doubles_a_slow_one() {
+        assert_eq!(nearest_octave_to(120.0, 122.0), 122.0);
+        assert_eq!(nearest_octave_to(120.0, 61.0), 122.0);
+    }
+
+    #[test]
+    fn a_half_or_double_outside_the_tempos_considered_is_never_chosen() {
+        assert_eq!(nearest_octave_to(40.0, 78.0), 78.0);
+        assert_eq!(nearest_octave_to(220.0, 112.0), 112.0);
     }
 
     #[test]

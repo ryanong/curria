@@ -47,6 +47,7 @@ mod sound_controls;
 mod sound_switch;
 mod sounds_screen;
 mod sources_screen;
+mod stacked_key;
 mod tag_actions;
 mod tag_chip;
 mod tag_details;

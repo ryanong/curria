@@ -3,12 +3,16 @@
 
 use std::path::PathBuf;
 
+use curria::ListedTrack;
 use curria::catalog::TrackId;
+use curria::features::MusicalKey;
+use curria::infra::config::KeyNotation;
 use curria::sets::{Direction, NextMode, Place, Set, SetId};
 
 use super::test_tracks::report_ranking;
 use super::tests::{answer_ranking, named_songs, state, state_with_set, titled, with_tracks};
-use super::{Area, LibraryState, WhatNext};
+use super::{Area, LibraryState, RowKey, WhatNext};
+use crate::track_column::TrackColumn;
 use crate::workers::{Event, RequestId};
 
 fn shown(state: &LibraryState) -> Vec<i64> {
@@ -88,12 +92,7 @@ fn whole_library_asks_for_no_ranking() {
 #[test]
 fn whole_library_marks_no_key() {
     let mut state = state_with_set();
-    let in_8a = |id| {
-        let mut song = titled(id, "Song", 50.0);
-        song.camelot = Some("8A".into());
-        song
-    };
-    with_tracks(&mut state, vec![in_8a(1), in_8a(3)]);
+    with_tracks(&mut state, vec![in_key(1, "8A"), in_key(3, "8A")]);
     assert!(state.key_blends(TrackId(3)));
 
     state.choose_what_next(WhatNext::WholeLibrary);
@@ -200,6 +199,95 @@ fn after_the_last_song_between_gives_way_to_after() {
     state.select_set_song(TrackId(2));
 
     assert_eq!(state.what_next(), WhatNext::After);
+}
+
+fn in_key(id: i64, key: &str) -> ListedTrack {
+    let mut song = titled(id, "Song", 50.0);
+    song.key = MusicalKey::read(key);
+    song
+}
+
+#[test]
+fn a_set_sorts_by_key_round_the_wheel_within_each_section() {
+    let mut state = state_with_set();
+    with_tracks(
+        &mut state,
+        vec![
+            in_key(1, "10A"),
+            in_key(2, "2A"),
+            in_key(3, "12B"),
+            in_key(4, "1B"),
+        ],
+    );
+    let mut set = Set::new(SetId(1), "Friday");
+    set.add_section("End", 1).unwrap();
+    for (song, place) in [(1, (0, 0)), (2, (0, 1)), (3, (1, 0)), (4, (1, 1))] {
+        set.place(TrackId(song), Place::new(place.0, place.1))
+            .unwrap();
+    }
+    state.set.awaiting_for_test(RequestId(6));
+    state.apply(Event::SetOpened {
+        request: RequestId(6),
+        entries: Vec::new(),
+        folders: Vec::new(),
+        set,
+        names: Vec::new(),
+    });
+
+    state.sort_set(TrackColumn::Key);
+
+    let songs: Vec<_> = state.set_order().iter().map(|song| song.0).collect();
+    assert_eq!(songs, [2, 1, 4, 3]);
+}
+
+#[test]
+fn keys_are_marked_the_same_however_they_are_written() {
+    let file = scratch_config("keys-marked", "");
+    let mut state = state_with_set();
+    state.keep_settings_in(file);
+    with_tracks(
+        &mut state,
+        vec![
+            in_key(1, "8A"),
+            in_key(3, "8A"),
+            in_key(4, "9A"),
+            in_key(5, "2B"),
+        ],
+    );
+
+    for notation in KeyNotation::ALL {
+        state.choose_key_notation(notation);
+
+        let marked = [3, 4, 5].map(|song| state.key_blends(TrackId(song)));
+        assert_eq!(marked, [true, true, false], "{notation:?}");
+    }
+}
+
+#[test]
+fn song_details_and_the_player_give_the_key_as_chosen_and_how_it_mixes() {
+    let file = scratch_config("key-words", "");
+    let mut state = state_with_set();
+    state.keep_settings_in(file);
+    with_tracks(
+        &mut state,
+        vec![in_key(1, "8A"), in_key(3, "8A"), in_key(4, "9A")],
+    );
+    let words = |state: &LibraryState, song| {
+        let key = RowKey::of(state.tracks().find(TrackId(song)).unwrap());
+        state.key_words(TrackId(song), key.as_ref())
+    };
+    let expected = [
+        (KeyNotation::Camelot, "8A same key", "9A blends"),
+        (KeyNotation::Musical, "Am same key", "Em blends"),
+        (KeyNotation::Both, "8A Am same key", "9A Em blends"),
+    ];
+
+    for (notation, same, blending) in expected {
+        state.choose_key_notation(notation);
+
+        assert_eq!(words(&state, 3), same);
+        assert_eq!(words(&state, 4), blending);
+    }
 }
 
 #[test]

@@ -57,7 +57,7 @@ impl TempoEditor {
         self.editing.is_some() && self.input.focus_handle(cx).is_focused(window)
     }
 
-    /// Start from the BPM shown, selected so that typing replaces it.
+    /// Start from the number shown, if any, selected so that typing replaces it.
     pub fn start(&mut self, song: &TrackRow, window: &mut Window, cx: &mut Context<Self>) {
         self.editing = Some(Editing {
             song: song.id,
@@ -65,7 +65,7 @@ impl TempoEditor {
             refusal: None,
         });
         self.input.update(cx, |input, cx| {
-            input.set_value(song.tempo_words(), window, cx);
+            input.set_value(shown_number(song), window, cx);
             input.focus(window, cx);
             input.select_all(window, cx);
         });
@@ -254,5 +254,11 @@ impl Render for TempoEditor {
 }
 
 fn is_chosen(song: &ListedTrack) -> bool {
-    song.tempo.is_some_and(|tempo| tempo.is_chosen)
+    song.tempo.is_chosen()
+}
+
+/// Without the mark of an estimate, which cannot be typed.
+fn shown_number(song: &TrackRow) -> String {
+    let bpm = song.tempo.bpm();
+    bpm.map(|bpm| bpm.round().to_string()).unwrap_or_default()
 }

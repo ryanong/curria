@@ -1,9 +1,12 @@
 //! Plain words for what a search understood and why each song matched.
 
 use curria::Unwanted;
-use curria::features::AudioFeatures;
+use curria::features::{AudioFeatures, MusicalKey};
+use curria::infra::config::KeyNotation;
 use curria::search::query::ParsedQuery;
-use curria::song_tempo::ShownTempo;
+use curria::song_tempo::ShownBpm;
+
+use super::RowKey;
 
 /// Below this harmonic share a song is mostly drums; above the other, mostly melody.
 const MOSTLY_DRUMS: f32 = 0.4;
@@ -82,8 +85,8 @@ pub fn without_unwanted(query: &str, term: &str) -> String {
 pub struct HitFacts<'a> {
     pub score: Option<f32>,
     pub computed: Option<&'a AudioFeatures>,
-    /// The tempo the user set, shown in place of the computed one.
-    pub chosen_tempo: Option<ShownTempo>,
+    /// The BPM shown for it everywhere else.
+    pub tempo: ShownBpm,
     /// The saved sound tags the song has.
     pub sound_tags: &'a [String],
 }
@@ -93,9 +96,25 @@ pub struct HitFacts<'a> {
 pub struct Reason {
     /// `58% like it`, when it was scored.
     pub likeness: Option<String>,
-    /// How like the query it sounds, the sound tags the query names that it
-    /// has or lacks, then what its features show.
-    pub full: String,
+    /// The sound tags the query names that it has or lacks, then what its
+    /// features show.
+    traits: Vec<String>,
+    /// Its key, where curria is sure of it.
+    key: Option<MusicalKey>,
+}
+
+impl Reason {
+    /// How like the query it sounds, its traits, then its key as chosen.
+    pub fn full(&self, notation: KeyNotation) -> String {
+        let key = self.key.map(|key| RowKey::Known(key).words(notation));
+        self.likeness
+            .iter()
+            .chain(&self.traits)
+            .cloned()
+            .chain(key)
+            .collect::<Vec<_>>()
+            .join(" · ")
+    }
 }
 
 /// Undefined features are left out.
@@ -105,17 +124,18 @@ pub fn reason(query: &str, unwanted: &[Unwanted], hit: &HitFacts) -> Reason {
         .map(|score| format!("{:.0}% like it", score.clamp(0.0, 1.0) * 100.0));
     let features = hit
         .computed
-        .map(|features| feature_words(features, hit.chosen_tempo))
+        .map(|features| feature_words(features, hit.tempo))
         .unwrap_or_default();
-    let full = likeness
-        .clone()
+    let traits = sounds_named(query, hit.sound_tags)
         .into_iter()
-        .chain(sounds_named(query, hit.sound_tags))
         .chain(sounds_left_out(unwanted))
         .chain(features)
-        .collect::<Vec<_>>()
-        .join(" · ");
-    Reason { likeness, full }
+        .collect();
+    Reason {
+        likeness,
+        traits,
+        key: hit.computed.and_then(AudioFeatures::sure_key),
+    }
 }
 
 /// The song's sound tags that share a word with what the query wants.
@@ -144,15 +164,9 @@ fn sounds_left_out(unwanted: &[Unwanted]) -> Vec<String> {
         .collect()
 }
 
-fn feature_words(features: &AudioFeatures, chosen_tempo: Option<ShownTempo>) -> Vec<String> {
-    let pulse = if let Some(tempo) = chosen_tempo {
-        Some(format!("{} BPM", tempo.words()))
-    } else if features.has_pulse() {
-        features.primary_tempo().map(|bpm| format!("{bpm:.0} BPM"))
-    } else {
-        Some("no pulse".to_string())
-    };
-    [pulse, balance(features.hpss_ratio), features.camelot()]
+fn feature_words(features: &AudioFeatures, tempo: ShownBpm) -> Vec<String> {
+    let tempo = Some(tempo.in_full()).filter(|words| !words.is_empty());
+    [tempo, balance(features.hpss_ratio)]
         .into_iter()
         .flatten()
         .collect()
@@ -172,6 +186,7 @@ fn balance(harmonic_share: f32) -> Option<String> {
 mod tests {
     use super::*;
     use curria::features::KeySegment;
+    use curria::song_tempo::TempoSources;
 
     fn pulseless_drums() -> AudioFeatures {
         AudioFeatures {
@@ -245,26 +260,32 @@ mod tests {
         let hit = HitFacts {
             score: Some(0.82),
             computed: Some(&pulseless_drums()),
-            chosen_tempo: None,
+            tempo: ShownBpm::Ambient,
             sound_tags: &[],
         };
 
         assert_eq!(
-            reason("dark", &[], &hit).full,
-            "82% like it · no pulse · mostly drums"
+            reason("dark", &[], &hit).full(KeyNotation::Camelot),
+            "82% like it · Ambient · mostly drums"
         );
     }
 
     #[test]
-    fn reason_says_the_tempo_the_user_set() {
+    fn reason_says_the_bpm_shown_for_the_song() {
         let hit = HitFacts {
             score: None,
             computed: Some(&pulseless_drums()),
-            chosen_tempo: ShownTempo::of(Some(71), None, None),
+            tempo: ShownBpm::of(TempoSources {
+                chosen: Some(71),
+                ..Default::default()
+            }),
             sound_tags: &[],
         };
 
-        assert_eq!(reason("dark", &[], &hit).full, "71 BPM · mostly drums");
+        assert_eq!(
+            reason("dark", &[], &hit).full(KeyNotation::Camelot),
+            "71 BPM · mostly drums"
+        );
     }
 
     #[test]
@@ -272,11 +293,14 @@ mod tests {
         let hit = HitFacts {
             score: Some(0.5),
             computed: None,
-            chosen_tempo: None,
+            tempo: ShownBpm::Ambient,
             sound_tags: &[],
         };
 
-        assert_eq!(reason("dark", &[], &hit).full, "50% like it");
+        assert_eq!(
+            reason("dark", &[], &hit).full(KeyNotation::Camelot),
+            "50% like it"
+        );
     }
 
     #[test]
@@ -285,14 +309,17 @@ mod tests {
         let hit = HitFacts {
             score: Some(0.7),
             computed: None,
-            chosen_tempo: None,
+            tempo: ShownBpm::Ambient,
             sound_tags: &sound_tags,
         };
         let unwanted = [Unwanted::SoundTag("vocals".into())];
 
         let reason = reason("warm drums -vocals", &unwanted, &hit);
 
-        assert_eq!(reason.full, "70% like it · tribal drums · no vocals");
+        assert_eq!(
+            reason.full(KeyNotation::Camelot),
+            "70% like it · tribal drums · no vocals"
+        );
     }
 
     #[test]
@@ -300,7 +327,7 @@ mod tests {
         let hit = HitFacts {
             score: Some(0.58),
             computed: Some(&pulseless_drums()),
-            chosen_tempo: None,
+            tempo: ShownBpm::Ambient,
             sound_tags: &[],
         };
 
@@ -314,18 +341,41 @@ mod tests {
         let hit = HitFacts {
             score: None,
             computed: Some(&pulseless_drums()),
-            chosen_tempo: None,
+            tempo: ShownBpm::Ambient,
             sound_tags: &[],
         };
 
         let reason = reason("dark", &[], &hit);
 
-        assert_eq!(
-            reason,
-            Reason {
-                likeness: None,
-                full: "no pulse · mostly drums".into()
-            }
-        );
+        assert_eq!(reason.likeness, None);
+        assert_eq!(reason.full(KeyNotation::Camelot), "Ambient · mostly drums");
+    }
+
+    #[test]
+    fn reason_gives_a_sure_key_as_chosen() {
+        let in_a_minor = AudioFeatures {
+            key_confidence: 0.9,
+            ..pulseless_drums()
+        };
+        let hit = HitFacts {
+            score: None,
+            computed: Some(&in_a_minor),
+            tempo: ShownBpm::Ambient,
+            sound_tags: &[],
+        };
+
+        let reason = reason("dark", &[], &hit);
+
+        let ends_with = |notation| {
+            reason
+                .full(notation)
+                .rsplit(" · ")
+                .next()
+                .unwrap()
+                .to_string()
+        };
+        assert_eq!(ends_with(KeyNotation::Camelot), "8A");
+        assert_eq!(ends_with(KeyNotation::Musical), "Am");
+        assert_eq!(ends_with(KeyNotation::Both), "8A Am");
     }
 }

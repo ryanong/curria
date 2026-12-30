@@ -27,17 +27,17 @@ fn state_searching_orion() -> LibraryState {
     state
 }
 
-fn full_reason(state: &LibraryState, song: i64) -> Option<&str> {
+fn full_reason(state: &LibraryState, song: i64) -> Option<String> {
     state
         .why_found(TrackId(song))
-        .map(|reason| reason.full.as_str())
+        .map(|reason| reason.full(state.key_notation()))
 }
 
 #[test]
 fn a_sound_result_says_why_it_was_found() {
     let state = state_searching_orion();
 
-    assert_eq!(full_reason(&state, 2), Some("50% like it"));
+    assert_eq!(full_reason(&state, 2), Some("50% like it".into()));
 }
 
 #[test]

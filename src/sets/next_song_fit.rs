@@ -115,7 +115,7 @@ fn key_likeness(a: &SongTraits, b: &SongTraits) -> f32 {
     if a.key.is_none() || b.key.is_none() {
         return UNKNOWN;
     }
-    match KeyFit::between(a.key.as_deref(), b.key.as_deref()) {
+    match KeyFit::between(a.key, b.key) {
         KeyFit::Same => 1.0,
         KeyFit::Blends => 0.7,
         KeyFit::Apart => 0.0,
@@ -141,6 +141,7 @@ fn tempo_likeness(a: Option<f32>, b: Option<f32>) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::features::MusicalKey;
     use crate::features::intensity::{INTENSITY_PARTS, IntensityCurve};
 
     fn song(sound: [f32; 2], intensity: f32, key: &str, bpm: f32) -> SongTraits {
@@ -149,7 +150,7 @@ mod tests {
             opening: Some(sound.to_vec()),
             ending: Some(sound.to_vec()),
             intensity: Some(IntensityCurve::new([intensity; INTENSITY_PARTS])),
-            key: Some(key.into()),
+            key: MusicalKey::read(key),
             bpm: Some(bpm),
         }
     }
@@ -160,7 +161,7 @@ mod tests {
             opening: Some(opening.to_vec()),
             ending: Some(ending.to_vec()),
             intensity: None,
-            key: Some(key.into()),
+            key: MusicalKey::read(key),
             bpm: Some(120.0),
         }
     }
@@ -185,6 +186,14 @@ mod tests {
     #[test]
     fn double_time_counts_as_the_same_tempo() {
         assert_eq!(tempo_likeness(Some(70.0), Some(140.0)), 1.0);
+    }
+
+    #[test]
+    fn an_ambient_song_neither_matches_nor_clashes_with_a_slow_one() {
+        let ambient = tempo_likeness(Some(60.0), None);
+
+        assert!(ambient < tempo_likeness(Some(60.0), Some(60.0)));
+        assert!(ambient > tempo_likeness(Some(60.0), Some(80.0)));
     }
 
     #[test]

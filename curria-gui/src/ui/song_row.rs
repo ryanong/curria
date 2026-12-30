@@ -18,6 +18,7 @@ use crate::ui::set_drag::{DragPreview, DraggedSong};
 use crate::ui::shape::{IntensityShape, Pick, Progress};
 use crate::ui::song_columns::GAP;
 use crate::ui::song_menu::{opens_song_menu, selected_row_marker};
+use crate::ui::stacked_key::stacked_key;
 
 pub const ROW_HEIGHT: f32 = 60.0;
 
@@ -139,12 +140,12 @@ impl SongRow<'_> {
     }
 
     pub fn tempo(&self) -> AnyElement {
-        soft(self.row.tempo_words()).into_any_element()
+        soft(self.row.tempo.short()).into_any_element()
     }
 
     pub fn key(&self, cx: &App) -> AnyElement {
-        let words = self.state.read(cx).key_words(self.row.id, &self.row.key);
-        soft(words)
+        let lines = self.state.read(cx).key_lines(self.row.key.as_ref());
+        stacked_key(lines, TEXT_SOFT)
             .text_size(px(look::size::SMALL))
             .into_any_element()
     }

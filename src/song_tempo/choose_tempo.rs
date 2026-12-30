@@ -70,21 +70,40 @@ fn copies_of(conn: &Connection, song: TrackId) -> Result<Vec<TrackId>> {
         .collect())
 }
 
-/// Bring the BPM changes waiting for these songs in step with their tempos.
+/// Bring the BPM changes waiting for these songs in step with their tempos. A
+/// change asked for as sure is dropped rather than turned into an estimate.
 fn update_waiting_bpms(conn: &Connection, songs: &[TrackId]) -> Result<()> {
     let waiting = WaitingChanges::over(conn);
     let catalog = CatalogRepository::new(conn);
     let offers = BpmsToOffer::read(conn)?;
     for change in waiting.list()? {
-        let HomeChange::SetBpm { song, title, .. } = change.change else {
+        let HomeChange::SetBpm {
+            song,
+            title,
+            is_estimate: asked_for_estimate,
+            ..
+        } = change.change
+        else {
             continue;
         };
         if !songs.contains(&song) {
             continue;
         }
-        let track = catalog.track(song)?;
-        match track.and_then(|track| offers.for_track(&track)) {
-            Some(bpm) => waiting.replace(change.id, &HomeChange::SetBpm { song, title, bpm })?,
+        let offered = catalog
+            .track(song)?
+            .and_then(|track| offers.for_track(&track))
+            .filter(|offered| asked_for_estimate || !offered.is_estimate);
+        match offered {
+            Some(offered) => {
+                let updated = HomeChange::SetBpm {
+                    song,
+                    title,
+                    bpm: offered.bpm,
+                    is_estimate: offered.is_estimate,
+                    replaces: offered.replaces,
+                };
+                waiting.replace(change.id, &updated)?;
+            }
             None => waiting.discard(change.id)?,
         }
     }
