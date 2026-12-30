@@ -46,6 +46,15 @@ impl<'a> LabelRepository<'a> {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// Tracks rated as belonging only partly to `label`, present or not.
+    pub fn partly_tracks(&self, label: &str) -> Result<Vec<TrackId>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT track_id FROM track_labels WHERE label = ?1 AND fit = 3 ORDER BY track_id",
+        )?;
+        let rows = stmt.query_map([label], |row| row.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// How many suggested labels nobody has rated yet, on shown tracks.
     pub fn unanswered_suggestions(&self) -> Result<usize> {
         let sql = format!(

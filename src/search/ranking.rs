@@ -1,7 +1,7 @@
 //! Ranking tracks by how much they sound like the wanted words, less how much
 //! they sound like the unwanted ones.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::catalog::{Track, TrackId};
 use crate::embedding::repository::TrackChunkEmbedding;
@@ -86,8 +86,35 @@ impl UnwantedSounds {
     }
 }
 
-/// The top `limit` of `tracks`, most similar first, with unwanted sounds
-/// counted against them.
+/// How far a track belongs to the tag the wanted words name, best first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Belonging {
+    Fully,
+    Partly,
+    NotKnown,
+}
+
+/// The tracks of the tag the wanted words name; none when they name no tag.
+#[derive(Debug, Default)]
+pub struct WantedTag {
+    pub fully: HashSet<TrackId>,
+    pub partly: HashSet<TrackId>,
+}
+
+impl WantedTag {
+    fn belonging(&self, track_id: TrackId) -> Belonging {
+        if self.fully.contains(&track_id) {
+            Belonging::Fully
+        } else if self.partly.contains(&track_id) {
+            Belonging::Partly
+        } else {
+            Belonging::NotKnown
+        }
+    }
+}
+
+/// The top `limit` of `tracks`: those of the wanted tag first, then most
+/// similar first, with unwanted sounds counted against them.
 ///
 /// `similarities` must cover the whole library rather than only `tracks`:
 /// scores are standardized over it, so that filters do not change how strongly
@@ -95,6 +122,7 @@ impl UnwantedSounds {
 pub fn rank_by_similarity(
     similarities: &[Similarity],
     unwanted: &UnwantedSounds,
+    wanted_tag: &WantedTag,
     tracks: &[Track],
     limit: usize,
 ) -> Vec<SearchResult> {
@@ -103,6 +131,7 @@ pub fn rank_by_similarity(
         .zip(ranking_scores(similarities, unwanted))
         .map(|(similarity, ranking_score)| Ranked {
             track_id: similarity.track_id,
+            belonging: wanted_tag.belonging(similarity.track_id),
             ranking_score,
             shown_score: Some(similarity.score),
             matched_offset_secs: similarity.matched_offset_secs,
@@ -123,6 +152,7 @@ pub fn rank_by_least_unwanted(
         .iter()
         .map(|(&track_id, &score)| Ranked {
             track_id,
+            belonging: Belonging::NotKnown,
             ranking_score: -score,
             shown_score: None,
             matched_offset_secs: None,
@@ -133,6 +163,7 @@ pub fn rank_by_least_unwanted(
 
 struct Ranked {
     track_id: TrackId,
+    belonging: Belonging,
     ranking_score: f32,
     shown_score: Option<f32>,
     matched_offset_secs: Option<f64>,
@@ -185,8 +216,9 @@ fn top_results(ranked: Vec<Ranked>, tracks: &[Track], limit: usize) -> Vec<Searc
 
     // Ties break on id so ordering is stable.
     ranked.sort_by(|a, b| {
-        b.ranking_score
-            .total_cmp(&a.ranking_score)
+        a.belonging
+            .cmp(&b.belonging)
+            .then(b.ranking_score.total_cmp(&a.ranking_score))
             .then(a.track_id.cmp(&b.track_id))
     });
 

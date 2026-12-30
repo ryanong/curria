@@ -6,7 +6,8 @@ use curria::catalog::{Track, TrackId};
 use curria::features::AudioFeatures;
 use curria::search::SearchResult;
 use curria::search::ranking::{
-    UnwantedSounds, best_section_similarities, rank_by_similarity, whole_track_similarities,
+    UnwantedSounds, WantedTag, best_section_similarities, rank_by_similarity,
+    whole_track_similarities,
 };
 use support::{features_at, sample_metadata, store_chunks, store_mean_embedding, test_library};
 
@@ -17,7 +18,13 @@ fn rank_whole_tracks(
     tracks: &[Track],
 ) -> Vec<SearchResult> {
     let similarities = whole_track_similarities(query, embeddings);
-    rank_by_similarity(&similarities, &UnwantedSounds::default(), tracks, 10)
+    rank_by_similarity(
+        &similarities,
+        &UnwantedSounds::default(),
+        &WantedTag::default(),
+        tracks,
+        10,
+    )
 }
 
 #[test]
@@ -166,6 +173,7 @@ fn test_search_max_pool_finds_a_matching_section() {
     let max_results = rank_by_similarity(
         &best_section_similarities(&query, &chunks),
         &UnwantedSounds::default(),
+        &WantedTag::default(),
         &tracks,
         10,
     );
@@ -362,6 +370,7 @@ fn test_ranking_latency_at_10k_tracks() {
     let max_results = rank_by_similarity(
         &best_section_similarities(&query, &chunk_embeddings),
         &UnwantedSounds::default(),
+        &WantedTag::default(),
         &tracks,
         10,
     );

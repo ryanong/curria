@@ -11,7 +11,7 @@ use crate::features::repository::FeatureRepository;
 use crate::infra::db::Db;
 use crate::search::query::{ParsedQuery, Unwanted};
 use crate::search::ranking::{
-    Similarity, UnwantedSounds, best_section_similarities, rank_by_least_unwanted,
+    Similarity, UnwantedSounds, WantedTag, best_section_similarities, rank_by_least_unwanted,
     rank_by_similarity, whole_track_similarities,
 };
 use crate::search::{RankMode, SearchFilters, SearchResult};
@@ -127,7 +127,8 @@ impl<'a> SearchLibrary<'a> {
             rank_by_least_unwanted(&unwanted_sounds, &candidates, limit)
         } else {
             let wanted = self.similarities(&encode(&query.wanted)?, mode)?;
-            rank_by_similarity(&wanted, &unwanted_sounds, &candidates, limit)
+            let wanted_tag = self.wanted_tag(&query)?;
+            rank_by_similarity(&wanted, &unwanted_sounds, &wanted_tag, &candidates, limit)
         };
 
         let outcome = if results.is_empty() && limit > 0 {
@@ -213,6 +214,20 @@ impl<'a> SearchLibrary<'a> {
             }
         }
         Ok(excluded)
+    }
+
+    /// The tracks of the personal or saved sound tag the wanted words name.
+    /// A suggestion nobody has rated is a guess, so it does not count.
+    fn wanted_tag(&self, query: &ParsedQuery) -> Result<WantedTag> {
+        let mut wanted = WantedTag::default();
+        for name in query.wanted_tag_names(&self.labels().labels_in_creation_order()?) {
+            wanted.fully.extend(self.labels().positive_tracks(name)?);
+            wanted.partly.extend(self.labels().partly_tracks(name)?);
+        }
+        for term in query.wanted_tag_names(&self.sound_tags().saved()?) {
+            wanted.fully.extend(self.sound_tags().members(term)?);
+        }
+        Ok(wanted)
     }
 
     /// The whole library's similarities to the wanted words.
@@ -498,6 +513,71 @@ mod tests {
         let ranked = results(search(&library, "-vocals"));
 
         assert_eq!(ranked, [(instrumental, None), (vocal, None)]);
+    }
+
+    #[test]
+    fn songs_with_the_searched_tag_come_before_songs_that_sound_more_like_its_name() {
+        let library = Library::in_memory().unwrap();
+        let untagged = add_track(&library, "untagged", &[[1.0, 0.0, 0.0, 0.0]]);
+        let partly = add_track(&library, "partly", &[[0.8, 0.0, 0.0, 0.6]]);
+        let less_alike = add_track(&library, "less alike", &[[0.0, 0.0, 0.0, 1.0]]);
+        let more_alike = add_track(&library, "more alike", &[[0.6, 0.0, 0.0, 0.8]]);
+        for (id, fit) in [(partly, 3), (less_alike, 5), (more_alike, 4)] {
+            library
+                .labels()
+                .assign(id, "PIANO", Fit::new(fit).unwrap())
+                .unwrap();
+        }
+
+        let ranked = ids(search(&library, "piano"));
+
+        assert_eq!(ranked, [more_alike, less_alike, partly, untagged]);
+    }
+
+    #[test]
+    fn a_rejected_or_suggested_tag_does_not_bring_a_song_forward() {
+        let library = Library::in_memory().unwrap();
+        let untagged = add_track(&library, "untagged", &[[1.0, 0.0, 0.0, 0.0]]);
+        let suggested = add_track(&library, "suggested", &[[0.8, 0.0, 0.0, 0.6]]);
+        let rejected = add_track(&library, "rejected", &[[0.6, 0.0, 0.0, 0.8]]);
+        library.labels().suggest(suggested, "PIANO").unwrap();
+        library
+            .labels()
+            .assign(rejected, "PIANO", Fit::new(1).unwrap())
+            .unwrap();
+
+        let ranked = ids(search(&library, "piano"));
+
+        assert_eq!(ranked, [untagged, suggested, rejected]);
+    }
+
+    #[test]
+    fn songs_switched_on_for_the_searched_sound_tag_come_first() {
+        let library = Library::in_memory().unwrap();
+        library
+            .sound_tags()
+            .cache_term_embeddings(&|text| {
+                Ok(match text {
+                    "piano" => vec![1.0, 0.0, 0.0, 0.0],
+                    _ => vec![0.0, 1.0, 0.0, 0.0],
+                })
+            })
+            .unwrap();
+        let switched_off = add_track(&library, "switched off", &[[1.0, 0.0, 0.0, 0.0]]);
+        let switched_on = add_track(&library, "switched on", &[[0.0, 0.0, 0.0, 1.0]]);
+        library.sound_tags().save("piano").unwrap();
+        library
+            .sound_tags()
+            .switch("piano", switched_off, false)
+            .unwrap();
+        library
+            .sound_tags()
+            .switch("piano", switched_on, true)
+            .unwrap();
+
+        let ranked = ids(search(&library, "piano"));
+
+        assert_eq!(ranked, [switched_on, switched_off]);
     }
 
     #[test]

@@ -52,6 +52,12 @@ impl ParsedQuery {
         }
     }
 
+    /// The names among `names` that the wanted words are, ignoring case. A
+    /// name with other words around it is a description, not a tag.
+    pub fn wanted_tag_names<'a>(&self, names: &'a [String]) -> Vec<&'a String> {
+        names_equal_to(self.wanted.trim(), names)
+    }
+
     /// Sort the unwanted terms into personal tags and saved sound tags,
     /// matched by name ignoring case, and sounds. Tag names differing only in
     /// case are all matched.
@@ -68,22 +74,22 @@ impl ParsedQuery {
 }
 
 fn interpret(term: &str, tag_names: &[String], sound_tag_names: &[String]) -> Vec<Unwanted> {
-    let named = |names: &[String]| -> Vec<String> {
-        names
-            .iter()
-            .filter(|name| name.to_lowercase() == term.to_lowercase())
-            .cloned()
-            .collect()
-    };
+    let named = |names| names_equal_to(term, names).into_iter().cloned();
     let tags: Vec<_> = named(tag_names)
-        .into_iter()
         .map(Unwanted::Tag)
-        .chain(named(sound_tag_names).into_iter().map(Unwanted::SoundTag))
+        .chain(named(sound_tag_names).map(Unwanted::SoundTag))
         .collect();
     if tags.is_empty() {
         return vec![Unwanted::Sound(term.to_string())];
     }
     tags
+}
+
+fn names_equal_to<'a>(term: &str, names: &'a [String]) -> Vec<&'a String> {
+    names
+        .iter()
+        .filter(|name| name.to_lowercase() == term.to_lowercase())
+        .collect()
 }
 
 /// The unwanted term `text` starts with, and the text after it.
