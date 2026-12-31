@@ -19,7 +19,16 @@ version="$(cargo metadata --no-deps --format-version 1 \
 
 build_binary() {
   # Marks the build a release, so Settings does not call it Dev.
-  CURRIA_RELEASE=1 cargo build --release --locked -p curria-gui
+  # Keeps this Mac's home folder out of the paths in panic messages.
+  CURRIA_RELEASE=1 RUSTFLAGS="--remap-path-prefix=$HOME=/build" \
+    cargo build --release --locked -p curria-gui
+}
+
+require_no_home_paths() {
+  if grep -aqF "$HOME/" target/release/curria-gui; then
+    echo "The built app contains paths under $HOME." >&2
+    exit 1
+  fi
 }
 
 write_notices() {
@@ -54,6 +63,7 @@ make_disk_image() {
 
 mkdir -p "$output_dir"
 build_binary
+require_no_home_paths
 write_notices
 assemble_app
 make_disk_image
