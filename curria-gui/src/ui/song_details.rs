@@ -338,6 +338,7 @@ impl SongDetailsView {
                             .child(percent(sound.likeness)),
                     )
                     .child(div().text_color(rgb(ACCENT)).child("Add"))
+                    .test_support()
                     .into_any_element()
             })
             .collect();
@@ -490,7 +491,8 @@ fn removable(
                 .text_color(rgb(TEXT_MUTED))
                 .hover(|style| style.text_color(rgb(TEXT)))
                 .on_click(on_remove)
-                .child("×"),
+                .child("×")
+                .test_support(),
         )
         .into_any_element()
 }

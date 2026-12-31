@@ -17,6 +17,7 @@ mod creating_tag;
 mod filtering;
 #[cfg(test)]
 mod filtering_tests;
+mod finding_sound;
 mod hiding_songs;
 mod ignored_genres;
 mod import_review;
@@ -62,6 +63,7 @@ mod sidebar;
 mod song_filters;
 mod song_panel;
 mod song_tempo;
+mod sound_line;
 mod sounds;
 mod sources;
 mod suggestion_list;
@@ -99,7 +101,8 @@ pub use answers::{Answer, tag_to_add};
 pub use approvals::{Approvals, ChangeRow, describe_change};
 pub use artist_summary::{ArtistSummary, SetUse};
 pub use bpm_offers::{BpmOfferLine, bpm_offer_lines};
-pub use counts::{counted, songs, with_thousands};
+pub use counts::{counted, ordinal, songs, with_thousands};
+use finding_sound::SoundFinder;
 pub use ignored_genres::IgnoredGenre;
 pub use import_review::{ImportDecisions, ImportReview, ReviewItem, ReviewStep, UseAs};
 pub use job_status::{RunningJob, can_stop, job_name, roughly, time_left_words};
@@ -127,7 +130,8 @@ pub use song_filters::{
     TagFilter, TagMatch, close_words,
 };
 pub use song_panel::{Likeness, SongPanel, percent, personal_suggestions, sound_suggestions};
-pub use sounds::{SAVED_GROUP, Sounds, TermGroup};
+pub use sound_line::{LineChange, SoundLine};
+pub use sounds::Sounds;
 pub use sources::{HomeFolders, Sources, tilde};
 pub use tag_change::TagChange;
 pub use tag_colours::TagColours;
@@ -189,10 +193,11 @@ pub struct LibraryState {
     playlists: Playlists,
     sources: Sources,
     sounds: Sounds,
+    sound_finder: SoundFinder,
     models: ModelDownload,
     import_review: Option<ImportReview>,
-    /// How many sound tags there were when the import review opened.
-    sound_tags_before_import: usize,
+    /// The sound tags there were when the import review opened.
+    sound_tags_before_import: Vec<String>,
     import_request: Option<RequestId>,
     running_job: Option<RunningJob>,
     /// A playlist was chosen to teach a tag, and its songs are still to be read.
@@ -245,9 +250,10 @@ impl LibraryState {
             playlists: Playlists::default(),
             sources: Sources::default(),
             sounds: Sounds::default(),
+            sound_finder: SoundFinder::default(),
             models: ModelDownload::default(),
             import_review: None,
-            sound_tags_before_import: 0,
+            sound_tags_before_import: Vec::new(),
             import_request: None,
             running_job: None,
             sync_is_wanted: false,
@@ -320,7 +326,7 @@ impl LibraryState {
         self.refresh_readiness();
         self.open_latest_set();
         self.refresh_sources();
-        self.read_sound_terms();
+        self.count_sound_tags();
     }
 
     /// The user is working, so a check that waited for them to leave stops.

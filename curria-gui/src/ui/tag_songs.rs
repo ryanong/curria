@@ -21,11 +21,14 @@ use crate::ui::tag_actions::TagActions;
 use crate::ui::tag_details::render_tag_details;
 use crate::ui::words::headline;
 
+/// A song's row in a low window: its play button and two lines, no more.
+const LOW_ROW: f32 = 44.0;
+
 pub struct TagSongs {
     state: Entity<LibraryState>,
     /// The songs that have the personal tag.
     songs: Entity<TableState<SongList>>,
-    /// The songs that have the sound tag, each with its switch.
+    /// The songs that have the sound tag, sorted apart from a personal tag's.
     sound_songs: Entity<TableState<SongList>>,
     suggestions: Entity<TableState<SongList>>,
     /// The suggestion last scrolled to, so the user can look around.
@@ -59,7 +62,7 @@ impl TagSongs {
         Self {
             actions: cx.new(|cx| TagActions::new(state.clone(), window, cx)),
             songs: new_table(&state, ListKind::Songs, window, cx),
-            sound_songs: new_table(&state, ListKind::WithButtons, window, cx),
+            sound_songs: new_table(&state, ListKind::Songs, window, cx),
             suggestions: new_table(&state, ListKind::WithButtons, window, cx),
             in_sight: None,
             state,
@@ -92,7 +95,7 @@ impl TagSongs {
             area if state.is_answering_suggestions() => {
                 FeelColumn::Answers(format!("Has {}?", area.name()))
             }
-            _ => FeelColumn::Switch,
+            _ => FeelColumn::Tags,
         };
         self.table(cx).clone().update(cx, |table, cx| {
             table.delegate_mut().show_feel(feel);
@@ -146,7 +149,7 @@ impl TagSongs {
         }
     }
 
-    fn render_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn render_tabs(&self, is_tight: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let state = self.state.read(cx);
         let tabs = [
             (TagTab::Songs, "Songs", state.songs_with_open_tag()),
@@ -159,7 +162,7 @@ impl TagSongs {
         let open = state.tag_tab();
         h_flex()
             .flex_none()
-            .mt(px(14.))
+            .mt(px(if is_tight { 2. } else { 14. }))
             .gap(px(4.))
             .children(tabs.map(|(tab, name, count)| {
                 let is_open = tab == open;
@@ -182,51 +185,80 @@ impl TagSongs {
 }
 
 impl Render for TagSongs {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let state = self.state.read(cx);
         let open = state.navigation().current();
         let name = open.name();
         let note = state.suggestions_note();
         let lists_suggestions = state.lists_suggestions();
+        let is_sound = matches!(open, Area::SoundTag(_));
+        let is_tight = has_low_rows(state, window);
+        let title = if is_tight {
+            let title = headline(name, look::size::BRAND);
+            div().min_w_0().truncate().child(title).into_any_element()
+        } else {
+            headline(name, look::size::BRAND * 1.5).into_any_element()
+        };
         let about = render_about(&self.state, cx);
         let table = self.table(cx).clone();
         v_flex()
             .size_full()
             .px(px(PAGE_MARGIN))
-            .pt(px(20.))
+            .pt(px(if is_tight { 8. } else { 20. }))
             .child(
                 h_flex()
-                    .flex_wrap()
+                    .when(!is_tight, |heading| heading.flex_wrap())
                     .justify_between()
-                    .items_end()
+                    .map(|heading| {
+                        if is_tight {
+                            heading.items_center()
+                        } else {
+                            heading.items_end()
+                        }
+                    })
                     .gap(px(12.))
-                    .child(headline(name, look::size::BRAND * 1.5))
+                    .child(title)
                     .child(self.actions.clone()),
             )
-            .children(about)
-            .child(self.render_tabs(cx))
-            .when(!note.is_empty(), |page| {
-                page.child(
-                    div()
-                        .mt(px(8.))
-                        .text_size(px(look::size::SMALL))
-                        .text_color(rgb(TEXT_MUTED))
-                        .child(note),
-                )
+            // In a low window the note on suggestions says this alone.
+            .when(is_sound && !(is_tight && lists_suggestions), |page| {
+                page.child(quiet("Sound tag, most alike first"))
             })
+            .children(about)
+            .child(self.render_tabs(is_tight, cx))
+            .when(!note.is_empty(), |page| page.child(quiet(note)))
             .when(lists_suggestions, |page| {
                 page.child(render_answer_keys(&self.state, cx))
             })
             .child(
-                div().flex_1().min_h_0().mt(px(14.)).child(
-                    DataTable::new(&table)
-                        .with_size(Size::Size(px(ROW_HEIGHT)))
-                        .header_row_height(px(HEADER_HEIGHT))
-                        .bordered(false)
-                        .scrollbar_visible(true, false),
-                ),
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .mt(px(if is_tight { 4. } else { 14. }))
+                    .when(is_tight, |list| list.line_height(px(19.)))
+                    .child(
+                        DataTable::new(&table)
+                            .with_size(Size::Size(px(if is_tight { LOW_ROW } else { ROW_HEIGHT })))
+                            .header_row_height(px(HEADER_HEIGHT))
+                            .bordered(false)
+                            .scrollbar_visible(true, false),
+                    ),
             )
     }
+}
+
+/// A sound tag keeps six songs in sight in the lowest window.
+pub fn has_low_rows(state: &LibraryState, window: &Window) -> bool {
+    let is_sound = matches!(state.navigation().current(), Area::SoundTag(_));
+    is_sound && f32::from(window.viewport_size().height) < look::LOW_WINDOW
+}
+
+fn quiet(words: &'static str) -> impl IntoElement {
+    div()
+        .mt(px(8.))
+        .text_size(px(look::size::SMALL))
+        .text_color(rgb(TEXT_MUTED))
+        .child(words)
 }
 
 /// How well a personal tag is known. A sound tag is not learned.

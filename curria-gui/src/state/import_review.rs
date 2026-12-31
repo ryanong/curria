@@ -2,7 +2,7 @@
 //! genres, then sounds. Nothing is applied until the user finishes.
 
 use curria::catalog::TrackId;
-use curria::{HomePlaylistId, PendingGenre, PendingPlaylist, PlaylistChoice};
+use curria::{HomePlaylistId, PendingGenre, PendingPlaylist, PlaylistChoice, SoundTagCount};
 
 use super::counts::counted;
 use super::{Area, LibraryState};
@@ -318,8 +318,14 @@ impl LibraryState {
     }
 
     pub fn change_import_review(&mut self, change: impl FnOnce(&mut ImportReview)) {
-        if let Some(review) = &mut self.import_review {
-            change(review);
+        let Some(review) = &mut self.import_review else {
+            return;
+        };
+        let step = review.step();
+        change(review);
+        if review.step() != step {
+            self.leave_sound_line();
+            self.suggest_sounds_if_shown();
         }
     }
 
@@ -355,16 +361,21 @@ impl LibraryState {
             return;
         }
         self.import_review = Some(review);
-        self.sound_tags_before_import = self.saved_sound_tags().len();
+        self.sound_tags_before_import = self.saved_sound_tags();
+    }
+
+    /// The sound tags made since the review opened, oldest first.
+    pub fn sound_tags_made_in_import(&self) -> Vec<&SoundTagCount> {
+        self.saved_sound_tag_counts()
+            .iter()
+            .filter(|tag| !self.sound_tags_before_import.contains(&tag.term))
+            .collect()
     }
 
     /// What finishing the review makes, sound tags picked during it included.
     pub fn import_finish_words(&self) -> Option<String> {
-        let picked = self
-            .saved_sound_tags()
-            .len()
-            .saturating_sub(self.sound_tags_before_import);
-        Some(self.import_review.as_ref()?.finish_words(picked))
+        let made = self.sound_tags_made_in_import().len();
+        Some(self.import_review.as_ref()?.finish_words(made))
     }
 
     /// The review could not be listed: the error is shown, so go back.

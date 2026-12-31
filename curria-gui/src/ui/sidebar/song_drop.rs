@@ -7,29 +7,22 @@ use std::time::Duration;
 use curria::SongTarget;
 use curria::sets::FolderId;
 use gpui_kit::{
-    AnyElement, App, Bounds, Context, Div, DragMoveEvent, InteractiveElement as _, IntoElement,
-    MouseButton, MouseMoveEvent, ParentElement, Pixels, PlatformInput, Point, ScrollHandle,
-    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Task,
-    TestSupportExt as _, Window, deferred, div, point, prelude::FluentBuilder as _, px, rgb,
+    AnyElement, Context, Div, DragMoveEvent, InteractiveElement as _, IntoElement, ParentElement,
+    Pixels, Point, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement as _,
+    Styled as _, Task, TestSupportExt as _, Window, deferred, div, prelude::FluentBuilder as _, px,
+    rgb,
 };
 
 use super::Sidebar;
 use crate::look::{self, ACCENT, BORDER, RAISED, TEXT};
 use crate::state::SidebarChoice;
+use crate::ui::edge_scroll::{Edge, SCROLL_EVERY, point_again};
 use crate::ui::set_drag::DraggedSong;
 
 /// How long a song is held over a closed folder before it expands.
 const HOLD: Duration = Duration::from_millis(600);
 /// How near the top or bottom of the lists a song makes them scroll.
 const EDGE: f32 = 36.0;
-const SCROLL_STEP: f32 = 8.0;
-const SCROLL_EVERY: Duration = Duration::from_millis(16);
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Edge {
-    Top,
-    Bottom,
-}
 
 /// The song being carried over the sidebar, if any.
 #[derive(Default)]
@@ -54,20 +47,6 @@ impl SongDrop {
     /// Rows scrolled out of sight are still where they would be drawn.
     fn is_in_sight(&self, position: Point<Pixels>) -> bool {
         self.lists.bounds().contains(&position)
-    }
-
-    /// Scroll one step towards the edge the song is near. Returns whether
-    /// there was anything further to show.
-    fn scroll_step(&self) -> bool {
-        let step = match self.edge {
-            Some(Edge::Top) => px(SCROLL_STEP),
-            Some(Edge::Bottom) => px(-SCROLL_STEP),
-            None => return false,
-        };
-        let before = self.lists.offset();
-        let after = (before.y + step).clamp(-self.lists.max_offset().y, px(0.));
-        self.lists.set_offset(point(before.x, after));
-        after != before.y
     }
 }
 
@@ -167,7 +146,9 @@ impl Sidebar {
             .track_scroll(&self.song_drop.lists)
             .on_drag_move(
                 cx.listener(|this, event: &DragMoveEvent<DraggedSong>, window, cx| {
-                    this.song_drop.edge = edge_near(event.bounds, event.event.position);
+                    let position = event.event.position;
+                    this.song_drop.edge = Edge::near(event.bounds, position, EDGE)
+                        .filter(|_| event.bounds.contains(&position));
                     this.scroll_while_near_edge(window, cx);
                 }),
             )
@@ -191,34 +172,11 @@ impl Sidebar {
     }
 
     fn scroll_once(&mut self, cx: &mut Context<Self>) -> bool {
-        self.song_drop.is_scrolling = cx.has_active_drag() && self.song_drop.scroll_step();
+        let drop = &self.song_drop;
+        self.song_drop.is_scrolling =
+            cx.has_active_drag() && drop.edge.is_some_and(|edge| edge.scroll(&drop.lists));
         cx.notify();
         self.song_drop.is_scrolling
-    }
-}
-
-/// The rows moved under a pointer that did not, so say where it is.
-fn point_again(window: &mut Window, cx: &mut App) {
-    let still = MouseMoveEvent {
-        position: window.mouse_position(),
-        pressed_button: Some(MouseButton::Left),
-        modifiers: window.modifiers(),
-    };
-    if cx.has_active_drag() {
-        window.dispatch_event(PlatformInput::MouseMove(still), cx);
-    }
-}
-
-fn edge_near(lists: Bounds<Pixels>, position: Point<Pixels>) -> Option<Edge> {
-    if !lists.contains(&position) {
-        return None;
-    }
-    if position.y < lists.top() + px(EDGE) {
-        Some(Edge::Top)
-    } else if position.y > lists.bottom() - px(EDGE) {
-        Some(Edge::Bottom)
-    } else {
-        None
     }
 }
 

@@ -42,6 +42,7 @@ impl LibraryState {
         self.refresh_after_catalog_change();
         self.refresh_readiness();
         self.refresh_sources();
+        self.reread_sounds();
         self.sync_if_wanted();
     }
 }

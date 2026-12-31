@@ -24,6 +24,7 @@ use crate::ui::shortcuts::MAIN_WINDOW;
 use crate::ui::sidebar::{self, Sidebar};
 use crate::ui::song_details::{self, SongDetailsView};
 use crate::ui::song_menu::{self, SongMenu};
+use crate::ui::sound_line_view::SoundLineView;
 use crate::ui::sounds_screen::SoundsScreen;
 use crate::ui::sources_screen::SourcesScreen;
 use crate::ui::tag_songs::TagSongs;
@@ -48,6 +49,9 @@ pub struct MainWindow {
     details: Entity<SongDetailsView>,
     tags: Entity<TagsScreen>,
     sounds: Entity<SoundsScreen>,
+    sound_line: Entity<SoundLineView>,
+    /// Whether a sound's line was on the page when the state last changed.
+    had_sound_line: bool,
     sources: Entity<SourcesScreen>,
     settings: Entity<SettingsScreen>,
     hidden_songs: Entity<HiddenSongsScreen>,
@@ -66,8 +70,16 @@ impl MainWindow {
         let job_bar = cx.new(|cx| JobBar::new(state.clone(), cx));
         let new_songs = cx.new(|cx| NewSongsScreen::new(state.clone(), window, cx));
         let sounds = cx.new(|cx| SoundsScreen::new(state.clone(), window, cx));
-        let import_review =
-            cx.new(|cx| ImportReviewScreen::new(state.clone(), sounds.clone(), window, cx));
+        let sound_line = cx.new(|cx| SoundLineView::new(state.clone(), cx));
+        let import_review = cx.new(|cx| {
+            ImportReviewScreen::new(
+                state.clone(),
+                sounds.clone(),
+                sound_line.clone(),
+                window,
+                cx,
+            )
+        });
         let library = cx.new(|cx| LibraryScreen::new(state.clone(), window, cx));
         let tag_songs = cx.new(|cx| TagSongs::new(state.clone(), window, cx));
         let open_list = OpenList {
@@ -100,6 +112,8 @@ impl MainWindow {
             library,
             tags: cx.new(|cx| TagsScreen::new(state.clone(), window, cx)),
             sounds,
+            sound_line,
+            had_sound_line: false,
             import_review,
             player: cx.new(|cx| PlayerBar::new(state.clone(), focus.clone(), window, cx)),
             song_menu: cx.new(|cx| SongMenu::new(state.clone(), focus.clone(), window, cx)),
@@ -119,6 +133,7 @@ impl MainWindow {
         for notice in notices {
             messages::show(notice, &state, window, cx);
         }
+        self.give_keys_to_new_sound_line(window, cx);
         if state.read(cx).navigation().current() == &Area::ImportReview {
             self.import_review
                 .update(cx, |review, cx| review.take_keys(window, cx));
@@ -136,9 +151,22 @@ impl MainWindow {
         cx.notify();
     }
 
+    /// The box the sound was described in is gone from the page, and ↑ and ↓
+    /// move the line.
+    fn give_keys_to_new_sound_line(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let has_line = self.state.read(cx).sound_line().is_some();
+        if has_line && !self.had_sound_line {
+            self.focus.focus(window, cx);
+        }
+        self.had_sound_line = has_line;
+    }
+
     /// The main column of the open area.
-    fn main(&self, area: &Area) -> AnyElement {
+    fn main(&self, area: &Area, cx: &App) -> AnyElement {
         match area {
+            Area::Sounds | Area::SoundTag(_) if self.state.read(cx).sound_line().is_some() => {
+                self.sound_line.clone().into_any_element()
+            }
             Area::Library | Area::Set(_) => self.library.clone().into_any_element(),
             Area::NewSongs => self.new_songs_list.clone().into_any_element(),
             Area::Tags => self.tags.clone().into_any_element(),
@@ -171,12 +199,12 @@ impl MainWindow {
             .min_w_0()
             .min_h_0()
             .overflow_hidden()
-            .child(self.main(open));
+            .child(self.main(open, cx));
         if matches!(open, Area::Set(_)) {
             let width = self.content_width(window, cx);
             self.fit_tables(width, cx);
         }
-        if !open.lists_songs() {
+        if !open.lists_songs() || self.state.read(cx).is_adjusting_sound() {
             return main.size_full().into_any_element();
         }
         let width = self.content_width(window, cx);

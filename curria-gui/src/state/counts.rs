@@ -11,6 +11,18 @@ pub fn counted(count: usize, noun: &str) -> String {
     }
 }
 
+/// `1st`, `12th`, `1,003rd`.
+pub fn ordinal(place: usize) -> String {
+    let ending = match (place % 100, place % 10) {
+        (11..=13, _) => "th",
+        (_, 1) => "st",
+        (_, 2) => "nd",
+        (_, 3) => "rd",
+        _ => "th",
+    };
+    format!("{}{ending}", with_thousands(place))
+}
+
 pub fn with_thousands(count: usize) -> String {
     let digits = count.to_string();
     let groups: Vec<_> = digits

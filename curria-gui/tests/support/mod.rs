@@ -154,14 +154,13 @@ pub fn library_with_yes(name: &str, songs: &[&str]) -> PathBuf {
 pub fn library_with_near_misses(name: &str, songs: &[&str]) -> PathBuf {
     let path = library_of(name, songs);
     let library = open(&path);
-    let encode = |_: &str| {
-        let mut embedding = vec![0.0; 512];
-        embedding[0] = 0.1;
-        embedding[2] = 1.0;
-        Ok(embedding)
-    };
-    library.sound_tags().cache_term_embeddings(&encode).unwrap();
-    library.sound_tags().save(SOUND).unwrap();
+    let mut just_unlike_example = vec![0.0; MATCHING_DIM];
+    just_unlike_example[0] = 0.1;
+    just_unlike_example[2] = 1.0;
+    library
+        .sound_tags()
+        .save(SOUND, 0.5, &just_unlike_example)
+        .unwrap();
     path
 }
 
@@ -170,13 +169,21 @@ pub fn open(path: &Path) -> Library {
 }
 
 pub fn state_on(path: &Path) -> (LibraryState, flume::Receiver<Event>) {
+    state_encoding(path, dummy_text_encoder)
+}
+
+/// The app's state with `load_text_encoder` as the listening model's text half.
+pub fn state_encoding(
+    path: &Path,
+    load_text_encoder: impl Fn() -> anyhow::Result<EncodeText> + Send + 'static,
+) -> (LibraryState, flume::Receiver<Event>) {
     let (sender, events) = flume::unbounded();
     let never = UpdateTiming {
         settle: Duration::from_secs(3600),
         idle: Duration::from_secs(3600),
     };
     let state = LibraryState::new(
-        QueryWorker::spawn_with(open(path), sender.clone(), dummy_text_encoder),
+        QueryWorker::spawn_with(open(path), sender.clone(), load_text_encoder),
         JobWorker::spawn_with(open(path), sender.clone(), |library, progress| {
             library.update().with_listener(HearsNothing).run(progress)
         }),
@@ -209,6 +216,13 @@ pub fn dummy_text_encoder() -> anyhow::Result<EncodeText> {
     let mut unlike_every_song = vec![0.0; MATCHING_DIM];
     unlike_every_song[0] = -1.0;
     Ok(Box::new(move |_| Ok(unlike_every_song.clone())))
+}
+
+/// Every text sounds like "example", and less like each song after it.
+pub fn text_like_example() -> anyhow::Result<EncodeText> {
+    let mut like_example = vec![0.0; MATCHING_DIM];
+    like_example[0] = 1.0;
+    Ok(Box::new(move |_| Ok(like_example.clone())))
 }
 
 pub fn path_of(song: &str) -> String {

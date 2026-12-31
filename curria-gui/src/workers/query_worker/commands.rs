@@ -234,9 +234,23 @@ pub enum QueryCommand {
         request: RequestId,
         set: Set,
     },
-    /// Every vocabulary term, with song counts.
-    SoundTerms {
+    /// The saved sound tags, with song counts.
+    CountSoundTags {
         request: RequestId,
+    },
+    /// The sounds to start from, with the songs closest to each.
+    SuggestSounds {
+        request: RequestId,
+    },
+    /// Every song beside a phrase. Tags nothing.
+    FindSound {
+        request: RequestId,
+        phrase: String,
+    },
+    /// Every song beside a saved sound tag, to move its line.
+    AdjustSound {
+        request: RequestId,
+        term: String,
     },
     SoundSongs {
         request: RequestId,
@@ -290,7 +304,12 @@ pub enum FolderChange {
 #[derive(Debug, Clone, PartialEq)]
 pub enum SoundChange {
     Save {
+        phrase: String,
+        threshold: f32,
+    },
+    MoveLine {
         term: String,
+        threshold: f32,
     },
     Remove {
         term: String,

@@ -11,8 +11,6 @@ use crate::look::{TEXT_MUTED, TEXT_SOFT};
 use crate::state::LibraryState;
 use crate::ui::controls::plain_button;
 
-const PROBLEM: crate::look::Rgb = 0xffb59c;
-
 /// One input per value of the readiness bar, saved on Enter or on leaving it.
 pub struct ReadinessFields {
     state: Entity<LibraryState>,
@@ -120,7 +118,7 @@ impl ReadinessFields {
             )
             .children(field.refusal.clone().map(|reason| {
                 div()
-                    .text_color(rgb(PROBLEM))
+                    .text_color(rgb(crate::look::PROBLEM))
                     .child(format!("{label} {reason}."))
             }))
     }

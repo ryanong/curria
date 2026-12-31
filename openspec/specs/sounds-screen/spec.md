@@ -2,44 +2,103 @@
 
 ## Purpose
 
-The Sounds screen: find a sound in curria's vocabulary, see which songs have it, and tag them all at once.
+The pages for sound tags: describe a sound or start from a suggestion, set by listening which songs have it, and browse, adjust and remove the sound tags made.
 
 ## Requirements
 
-### Requirement: Starter vocabulary when empty
-With the search empty, the screen MUST show the vocabulary in its groups.
+### Requirement: Describe a sound
+The page for a new sound tag MUST have a box to describe a sound in the user's words. Accepting the phrase MUST list songs from most to least alike, without tagging any. When no song has been listened to yet, the page MUST say so.
 
-#### Scenario: Open the screen
-- **WHEN** the user opens Sounds
-- **THEN** terms are shown under groups such as Instruments, Vocals and Texture
+#### Scenario: A phrase
+- **WHEN** the user types "singing bowls" and presses Return
+- **THEN** songs are listed, most alike first, with a line among them, and no song is tagged
 
-### Requirement: Typing filters terms
-Typing MUST filter the vocabulary terms, not songs, and MUST NOT offer the typed text as a term. Each listed term MUST show how many songs would have it.
+#### Scenario: Nothing heard yet
+- **WHEN** curria has not listened to any song
+- **THEN** the page says that sounds can be found once it has
 
-#### Scenario: Type trib
-- **WHEN** the user types `trib`
-- **THEN** only terms containing it, such as "tribal drums", are listed, each with its song count
+### Requirement: Start from a suggestion
+The page for a new sound tag MUST list the suggested sounds the user has not saved, each with the titles of the songs closest to it. Choosing one MUST list its songs with the line where the suggestion sets it.
 
-### Requirement: Preview a term
-Picking a term MUST list its songs from most to least alike, playable, and the number listed MUST equal its song count.
+#### Scenario: Pick one
+- **WHEN** the user chooses "piano house"
+- **THEN** its songs are listed with a line among them, and nothing is tagged
 
-#### Scenario: Pick a term
-- **WHEN** the user picks "female vocal" showing 87 songs
-- **THEN** 87 songs are listed, most alike first
+#### Scenario: Already saved
+- **WHEN** the user has saved "piano house"
+- **THEN** it is no longer listed among the suggestions
 
-### Requirement: Save and remove
-The user MUST be able to save a previewed term as a sound tag and remove a saved one. Saved terms MUST be marked in the list.
+### Requirement: Move the line
+While making or adjusting a sound tag, the list MUST show every song listened to, hidden ones left out, with the line among them. The user MUST be able to drag the line in the list, which MUST scroll when the line nears its edge, and to move it one song at a time with ↑ and ↓. Songs that would not have the sound MUST look quieter. The number of songs that would have it MUST follow the line.
+
+#### Scenario: Drag
+- **WHEN** 50 songs are above the line and the user drags it three songs up
+- **THEN** 47 songs are above it and the button says 47 songs
+
+#### Scenario: Drag to the edge
+- **WHEN** the user holds the line at the bottom edge of the list
+- **THEN** the list keeps scrolling and the line keeps moving down
+
+#### Scenario: By key
+- **WHEN** the line is selected and the user presses ↓
+- **THEN** one more song is above it
+
+### Requirement: See how alike the songs are
+Above the list, a graph MUST show how the likeness falls from the closest song on, with the songs above the line marked. Dragging along it MUST move the line, and the list MUST scroll to show the line.
+
+#### Scenario: A large move
+- **WHEN** the user drags along the graph from the 50th song to the 7th
+- **THEN** the line stands below the 7th song and is in view in the list
+
+### Requirement: Judge by listening
+While making or adjusting a sound tag, each song MUST be playable and show its intensity shape, likeness and length. Choosing a place in its shape MUST play the song from there. The list MUST NOT offer Yes and No.
+
+#### Scenario: From the busy part
+- **WHEN** the user clicks two thirds along a song's shape
+- **THEN** that song plays from there and the line does not move
+
+### Requirement: Save a sound tag
+A new sound tag's page MUST have a button that says how many songs it will tag. Saving MUST open the tag's Songs. Leaving without saving MUST NOT tag any song.
 
 #### Scenario: Save
-- **WHEN** the user saves "female vocal"
-- **THEN** it is marked saved and its songs have the sound tag
+- **WHEN** 12 songs are above the line and the user presses "Tag 12 songs"
+- **THEN** those songs have the sound tag, it is in the sidebar with 12 beside it, and its Songs are open
 
-### Requirement: A sound tag's songs
-Opening a saved sound tag MUST show two tabs, Songs and Suggestions, each with its number of songs, with Songs open first. Songs MUST list its songs, most alike first, each with its likeness and a switch that turns the sound tag off or on for that song, beside the song details panel. It MUST also list songs switched off that are alike enough to have it, but not count them.
+### Requirement: Adjust a sound tag
+A saved sound tag MUST have an Adjust button that shows the line, starting where it stands. While the line is moved, the page MUST say how many songs would be added or would lose the tag. Nothing MUST change until the user keeps it. Cancel MUST put the line back.
 
-#### Scenario: Switch off from the list
-- **WHEN** the user opens "tribal drums" and switches it off for one song
-- **THEN** that song's switch shows off, and the song no longer has the sound tag
+#### Scenario: Keep
+- **WHEN** the user moves the line of a tag with 12 songs down by two and keeps it
+- **THEN** the page said that 2 songs would be added, and the tag now has 14
+
+#### Scenario: Cancel
+- **WHEN** the user moves the line and presses Cancel
+- **THEN** the same songs have the tag as before, and its Songs are open
+
+### Requirement: Remove a sound tag
+A saved sound tag's page MUST let the user remove the tag.
+
+#### Scenario: Remove
+- **WHEN** the user removes "singing bowls"
+- **THEN** no song has it and it is no longer in the sidebar
+
+### Requirement: The heading stays in view
+While the songs of a sound tag scroll, its name, its buttons, its tabs or graph, and the column headings MUST stay in view. In the smallest window, 960×600, at least six songs MUST show below them.
+
+#### Scenario: Scrolled
+- **WHEN** the user scrolls down the list while adjusting
+- **THEN** the button with the number of songs and the graph are still shown
+
+### Requirement: Browse a sound tag's songs
+Opening a saved sound tag MUST show two tabs, Songs and Suggestions, each with its number of songs, with Songs open first. Songs MUST list the songs that have it, most alike first, in the same columns as a personal tag's songs and beside the song details panel, where the sound tag can be taken off a song. Songs MUST NOT show likeness, a switch or the line.
+
+#### Scenario: Browse
+- **WHEN** the user opens "tribal drums" from the sidebar
+- **THEN** its songs are listed as a personal tag's are, and playing one goes on through that list
+
+#### Scenario: Take one off
+- **WHEN** the user selects a song in "tribal drums" and takes the tag off it in the details panel
+- **THEN** the song leaves the list, the number in Songs falls by one, and the panel offers to add the tag again
 
 #### Scenario: A near miss answered No
 - **WHEN** the user answers No for a suggested song that is not alike enough to have "piano"
@@ -103,17 +162,3 @@ While a sound tag's Suggestions is open, its songs MUST keep their order and pla
 #### Scenario: Answered song
 - **WHEN** the user answers Yes for the second suggestion
 - **THEN** it stays second, marked Yes
-
-### Requirement: Saved terms first
-With the search empty, the user's saved sound tags MUST be listed in their own group above the vocabulary groups.
-
-#### Scenario: Two saved
-- **WHEN** the user has saved "tribal drums" and "female vocal" and opens Find a sound
-- **THEN** both are listed first, marked saved
-
-### Requirement: Say which sounds are listed
-Finding a sound MUST say that only sounds curria has learned to recognise are listed.
-
-#### Scenario: Searching for an unknown sound
-- **WHEN** the user searches for a sound curria cannot recognise
-- **THEN** no sound is listed, and the note says only recognised sounds are listed

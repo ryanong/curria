@@ -39,6 +39,8 @@ mod date_hidden_songs;
 mod date_set_and_sound_tag_changes;
 #[path = "202612252330_drop_watched_folders.rs"]
 mod drop_watched_folders;
+#[path = "202612302000_give_sound_tags_a_line.rs"]
+mod give_sound_tags_a_line;
 #[path = "202612292200_mark_written_estimates.rs"]
 mod mark_written_estimates;
 #[path = "202612281000_store_intensity_level_ingredients.rs"]
@@ -123,6 +125,11 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 202612301600,
         name: "store_two_embeddings_per_window",
         run: store_two_embeddings_per_window::run,
+    },
+    Migration {
+        version: 202612302000,
+        name: "give_sound_tags_a_line",
+        run: give_sound_tags_a_line::run,
     },
 ];
 

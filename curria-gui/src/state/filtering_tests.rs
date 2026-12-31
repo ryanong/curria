@@ -4,8 +4,7 @@
 use curria::catalog::TrackId;
 use curria::features::MusicalKey;
 use curria::sets::{IntensityLevel, Place, Set, SetEntry, SetId};
-use curria::sound_tags::vocabulary::Term;
-use curria::{ListedTrack, TermSummary};
+use curria::{ListedTrack, SoundTagCount};
 
 use super::test_tracks::{listed, report_ranking, sounding, with_fit};
 use super::tests::{answer_ranking, named_songs, state, state_with_set, titled, with_tracks};
@@ -73,18 +72,6 @@ fn found(state: &mut LibraryState, songs: &[i64]) {
         request: RequestId(900),
         report,
     });
-}
-
-fn saved_sound(term: &str) -> TermSummary {
-    TermSummary {
-        term: Term {
-            text: term.into(),
-            group: "Instruments".into(),
-            threshold: 0.3,
-        },
-        songs: 1,
-        saved: true,
-    }
 }
 
 // ── Apart ───────────────────────────────────────────────────────────────
@@ -363,10 +350,13 @@ fn a_sound_tag_no_longer_saved_is_no_longer_chosen() {
         filters.tags.choose_sound("strings");
     });
 
-    state.sounds.awaiting_terms(RequestId(8));
-    state.apply(Event::SoundTerms {
+    state.sounds.awaiting_counts(RequestId(8));
+    state.apply(Event::SoundTagCounts {
         request: RequestId(8),
-        terms: vec![saved_sound("strings")],
+        counts: vec![SoundTagCount {
+            term: "strings".into(),
+            songs: 1,
+        }],
     });
 
     assert!(!state.filters().tags.has_sound("piano"));

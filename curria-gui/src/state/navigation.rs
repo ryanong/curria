@@ -13,7 +13,7 @@ pub enum Area {
     /// Every personal tag, and creating one.
     Tags,
     PersonalTag(String),
-    /// The vocabulary of sounds, and saving one as a sound tag.
+    /// Describing a sound, and keeping it as a sound tag.
     Sounds,
     SoundTag(String),
     Sources,

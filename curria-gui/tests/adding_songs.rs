@@ -118,15 +118,9 @@ fn is_about_genres(notice: &Notice) -> bool {
 }
 
 fn save_sound_unlike_every_song(library: &Library) {
-    let sound_tags = library.sound_tags();
-    sound_tags
-        .cache_term_embeddings(&|_| {
-            let mut unlike = vec![0.0; 512];
-            unlike[511] = 1.0;
-            Ok(unlike)
-        })
-        .unwrap();
-    sound_tags.save(SOUND).unwrap();
+    let mut unlike = vec![0.0; 512];
+    unlike[511] = 1.0;
+    library.sound_tags().save(SOUND, 0.5, &unlike).unwrap();
 }
 
 fn tag() -> SongTarget {
@@ -319,11 +313,11 @@ fn a_tag_answered_no_since_keeps_that_answer() {
 fn a_song_added_to_a_sound_tag_has_it_until_undone() {
     let mut app = App::new("sound");
     let added = app.add(sound());
-    app.until(|state| state.saved_sound_tag_counts() == [(SOUND.to_string(), 1)]);
+    app.until(|state| state.saved_sound_tag_counts()[0].songs == 1);
     let had_it = app.has_sound();
 
     app.state.undo_add(added);
-    app.until(|state| state.saved_sound_tag_counts() == [(SOUND.to_string(), 0)]);
+    app.until(|state| state.saved_sound_tag_counts()[0].songs == 0);
 
     assert!(had_it);
     assert!(!app.has_sound());

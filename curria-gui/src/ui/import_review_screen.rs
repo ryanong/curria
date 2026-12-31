@@ -15,6 +15,7 @@ use crate::look::{
 };
 use crate::state::{ImportReview, LibraryState, ReviewItem, ReviewStep, SongOrder, UseAs, counted};
 use crate::ui::controls::{filled_button, plain_button};
+use crate::ui::sound_line_view::SoundLineView;
 use crate::ui::sounds_screen::SoundsScreen;
 use crate::ui::words::headline;
 
@@ -27,6 +28,7 @@ const NAME_FITS: usize = 34;
 pub struct ImportReviewScreen {
     state: Entity<LibraryState>,
     sounds: Entity<SoundsScreen>,
+    sound_line: Entity<SoundLineView>,
     focus: FocusHandle,
     filter: Entity<InputState>,
     _subscriptions: Vec<Subscription>,
@@ -36,6 +38,7 @@ impl ImportReviewScreen {
     pub fn new(
         state: Entity<LibraryState>,
         sounds: Entity<SoundsScreen>,
+        sound_line: Entity<SoundLineView>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -47,6 +50,7 @@ impl ImportReviewScreen {
         Self {
             state,
             sounds,
+            sound_line,
             focus: cx.focus_handle(),
             filter,
             _subscriptions: subscriptions,
@@ -134,9 +138,9 @@ impl ImportReviewScreen {
                  ignored and remembered. Press 1 or 2.",
             ),
             ReviewStep::Sounds => (
-                "Pick some sounds",
-                "Pick a sound and every song that has it gets a sound tag, straight away. \
-                 Nothing to teach.",
+                "Tag songs by how they sound",
+                "Describe an instrument, a voice, a beat or a texture. You’ll hear which songs \
+                 fit before anything is tagged. Nothing to teach.",
             ),
         };
         v_flex()
@@ -418,13 +422,17 @@ impl Render for ImportReviewScreen {
                 .child("Looking at your music library…")
                 .into_any_element();
         };
+        if self.state.read(cx).sound_line().is_some() {
+            // The whole page, as its songs need the room.
+            return div()
+                .size_full()
+                .track_focus(&self.focus)
+                .child(self.sound_line.clone())
+                .into_any_element();
+        }
         let step = review.step();
         let body = if step == ReviewStep::Sounds {
-            div()
-                .flex_1()
-                .min_h_0()
-                .child(self.sounds.clone())
-                .into_any_element()
+            self.sounds.clone().into_any_element()
         } else {
             h_flex()
                 .items_start()

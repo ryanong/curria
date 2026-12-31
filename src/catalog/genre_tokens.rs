@@ -14,6 +14,11 @@ pub fn split(genre: &str) -> Vec<String> {
         .collect()
 }
 
+/// Whether `name` would be read back as more than one token.
+pub fn has_separator(name: &str) -> bool {
+    name.contains(SEPARATORS)
+}
+
 /// What two tokens share when they are the same token: no capitals, no
 /// surrounding spaces.
 pub fn key(token: &str) -> String {

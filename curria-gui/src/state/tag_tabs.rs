@@ -52,7 +52,7 @@ impl LibraryState {
     pub fn songs_with_open_tag(&self) -> usize {
         match self.navigation.current() {
             Area::PersonalTag(tag) => self.tracks.count_with(tag),
-            Area::SoundTag(_) => self.sounds.songs_with_sound(),
+            Area::SoundTag(_) => self.sounds.songs().len(),
             _ => 0,
         }
     }
@@ -75,15 +75,12 @@ impl LibraryState {
         }
     }
 
-    /// How alike a listed song is to the open sound tag, from 0 to 1.
+    /// How alike a suggested song is to the open sound tag, from 0 to 1.
     pub fn likeness_to_open_sound(&self, song: TrackId) -> Option<f32> {
         if !matches!(self.navigation.current(), Area::SoundTag(_)) {
             return None;
         }
-        match self.open_suggestions() {
-            Some(list) => list.likeness_of(song),
-            None => self.sounds.likeness_of(song),
-        }
+        self.open_suggestions()?.likeness_of(song)
     }
 
     /// What the Suggestions tab says above its songs.
@@ -141,7 +138,6 @@ impl LibraryState {
         }
     }
 
-    /// Those switched off by hand too, so they can be switched on again.
     fn songs_of_open_sound(&self) -> Vec<ListedTrack> {
         self.sounds
             .songs()
@@ -156,6 +152,7 @@ impl LibraryState {
     /// suggestions are listed afresh. Renaming or deleting a tag is given up.
     pub(super) fn area_opened(&mut self) {
         self.leave_tag_alone();
+        self.leave_sound_line();
         self.tag_tabs.suggestions = None;
         let area = self.navigation.current();
         if !area.is_a_tag() {

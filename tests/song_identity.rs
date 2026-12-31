@@ -148,7 +148,7 @@ fn a_matched_song_keeps_its_sound_tags() {
     let (library, missing, _new) = missing_and_imported([0.999, 0.045]);
     let conn = library.db().conn();
     conn.execute_batch(&format!(
-        "INSERT INTO sound_tags (term) VALUES ('drums');
+        "INSERT INTO sound_tags (term, threshold) VALUES ('drums', 0.5);
          INSERT INTO sound_tag_members (term, track_id) VALUES ('drums', {});",
         missing.0
     ))

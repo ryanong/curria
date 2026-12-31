@@ -138,11 +138,9 @@ fn sound_tags_show_whether_the_song_has_them() {
     library.create_set("Friday", None).unwrap();
     let song = song_in(&library, "a");
     let sounds = library.sound_tags();
-    sounds
-        .cache_term_embeddings(&|_| Ok(unlike_every_song()))
-        .unwrap();
-    sounds.save("piano").unwrap();
-    sounds.save("tribal drums").unwrap();
+    for term in ["piano", "tribal drums"] {
+        sounds.save(term, 0.5, &unlike_every_song()).unwrap();
+    }
     sounds.switch("piano", song, true).unwrap();
 
     let state = menu_on(song, &path);

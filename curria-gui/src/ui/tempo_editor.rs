@@ -18,7 +18,6 @@ use crate::look::{self, ACCENT, TEXT_MUTED};
 use crate::state::{LibraryState, TapTempo, TrackRow};
 use crate::ui::controls::outlined_button;
 
-const PROBLEM: look::Rgb = 0xffb59c;
 const TAP_KEY: &str = "t";
 
 pub struct TempoEditor {
@@ -181,7 +180,7 @@ impl TempoEditor {
 
     fn render_field(&self, editing: &Editing, cx: &mut Context<Self>) -> AnyElement {
         let note = match &editing.refusal {
-            Some(reason) => div().text_color(rgb(PROBLEM)).child(reason.clone()),
+            Some(reason) => div().text_color(rgb(look::PROBLEM)).child(reason.clone()),
             None => div()
                 .text_color(rgb(TEXT_MUTED))
                 .child("Type it, or tap along with T. Return saves."),

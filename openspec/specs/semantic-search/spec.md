@@ -133,8 +133,8 @@ An unwanted term that equals a tag name, ignoring case, MUST exclude every track
 - **WHEN** "tribal drums" is a saved sound tag and the query is `deep and warm -"tribal drums"`
 - **THEN** no track with the tribal drums sound tag is in the results
 
-#### Scenario: Unsaved vocabulary term stays a sound
-- **WHEN** "piano" is in the vocabulary but not saved as a sound tag, and the query contains `-piano`
+#### Scenario: A sound that is no tag
+- **WHEN** "piano" is neither a tag nor a saved sound tag, and the query contains `-piano`
 - **THEN** tracks like piano rank lower and none are removed
 
 ### Requirement: Interpretation of unwanted terms is reported

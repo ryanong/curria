@@ -42,8 +42,10 @@ fn library_with_drums_saved() -> (Library, TrackId, TrackId) {
     let library = Library::in_memory().unwrap();
     let drummed = add_song(&library, "drummed", [0.8, 0.0, 0.6]);
     let calm = add_song(&library, "calm", [0.0, 0.0, 1.0]);
-    library.sound_tags().cache_term_embeddings(&encode).unwrap();
-    library.sound_tags().save("tribal drums").unwrap();
+    library
+        .sound_tags()
+        .save("tribal drums", 0.5, &encode("tribal drums").unwrap())
+        .unwrap();
     (library, drummed, calm)
 }
 
@@ -85,11 +87,10 @@ fn the_tag_filter_searches_within_a_sound_tag() {
 }
 
 #[test]
-fn an_unsaved_vocabulary_term_ranks_lower_without_removing_songs() {
+fn an_unwanted_sound_that_is_no_tag_ranks_songs_lower_without_removing_any() {
     let library = Library::in_memory().unwrap();
     let keys = add_song(&library, "keys", [0.0, 0.6, 0.8]);
     let calm = add_song(&library, "calm", [0.0, 0.0, 1.0]);
-    library.sound_tags().cache_term_embeddings(&encode).unwrap();
 
     let found = search(&library, "warm -piano", &SearchFilters::default());
 

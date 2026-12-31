@@ -1,4 +1,5 @@
-//! Find a sound in the vocabulary, see its songs, and save it as a sound tag.
+//! Saved sound tags: which songs each has by its line and by hand, saving one,
+//! moving its line, and removing it.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
@@ -7,19 +8,25 @@ use anyhow::{Result, anyhow, bail};
 use crate::catalog::genre_write_queue::GenreWriteQueue;
 use crate::catalog::song_key::SongKey;
 use crate::catalog::tag_names::TagNames;
-use crate::catalog::{CatalogRepository, LabelRepository, TrackId};
+use crate::catalog::{CatalogRepository, TrackId, genre_tokens};
 use crate::embedding::repository::EmbeddingRepository;
 use crate::infra::db::Db;
 use crate::search::ranking::whole_track_similarities;
+use crate::sound_tags::heard_songs::{self, HeardSong};
 use crate::sound_tags::repository::SoundTagRepository;
-use crate::sound_tags::vocabulary::{Term, Vocabulary};
+use crate::sound_tags::usable_name::why_unusable;
 
-/// A vocabulary term with how many shown songs have it.
-#[derive(Debug, Clone, PartialEq)]
-pub struct TermSummary {
-    pub term: Term,
+/// A saved sound tag with how many shown songs have it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SoundTagCount {
+    pub term: String,
     pub songs: usize,
-    pub saved: bool,
+}
+
+/// A saved sound tag and the likeness at which its line stands.
+struct SoundTag {
+    term: String,
+    threshold: f32,
 }
 
 /// One song's likeness to a term, and whether it has the sound.
@@ -81,59 +88,51 @@ pub struct GivenSound {
 
 pub struct SoundTags<'a> {
     db: &'a Db,
-    vocabulary: Vocabulary,
 }
 
 impl<'a> SoundTags<'a> {
     pub fn new(db: &'a Db) -> Self {
-        Self::with_vocabulary(db, Vocabulary::shipped())
+        Self { db }
     }
 
-    pub fn with_vocabulary(db: &'a Db, vocabulary: Vocabulary) -> Self {
-        Self { db, vocabulary }
-    }
-
-    /// Encode every vocabulary term not yet cached. Loading the text encoder
-    /// takes seconds, so this runs once and counts are then read from memory.
-    pub fn cache_term_embeddings(&self, encode: &dyn Fn(&str) -> Result<Vec<f32>>) -> Result<()> {
+    /// The saved sound tags with no stored embedding, as after the listening
+    /// model changed. They need [`Self::prepare`] before their songs are read.
+    pub fn unprepared(&self) -> Result<Vec<String>> {
         let repository = self.repository();
-        for term in self.vocabulary.terms() {
-            if repository.term_embedding(&term.text)?.is_none() {
-                repository.store_term_embedding(&term.text, &encode(&term.text)?)?;
+        let mut unprepared = Vec::new();
+        for term in repository.saved()? {
+            if repository.term_embedding(&term)?.is_none() {
+                unprepared.push(term);
             }
+        }
+        Ok(unprepared)
+    }
+
+    /// Encode sounds once, so that comparing songs with them needs no model.
+    pub fn prepare(
+        &self,
+        terms: &[String],
+        encode: &dyn Fn(&str) -> Result<Vec<f32>>,
+    ) -> Result<()> {
+        for term in terms {
+            self.repository()
+                .store_term_embedding(term, &encode(term)?)?;
         }
         Ok(())
     }
 
-    /// Whether every vocabulary term has a cached embedding.
-    pub fn needs_term_embeddings(&self) -> Result<bool> {
-        let repository = self.repository();
-        for term in self.vocabulary.terms() {
-            if repository.term_embedding(&term.text)?.is_none() {
-                return Ok(true);
-            }
-        }
-        Ok(false)
-    }
-
-    /// Vocabulary terms containing `filter`, ignoring case, in vocabulary
-    /// order, each with its song count. An empty filter lists every term.
-    pub fn terms(&self, filter: &str) -> Result<Vec<TermSummary>> {
-        let filter = filter.trim().to_lowercase();
+    /// Every saved sound tag with its song count, oldest first.
+    pub fn counts(&self) -> Result<Vec<SoundTagCount>> {
         let means = self.library_means()?;
         let shown = self.shown_songs()?;
-        let saved: HashSet<String> = self.repository().saved()?.into_iter().collect();
-        self.vocabulary
-            .terms()
-            .iter()
-            .filter(|term| term.text.to_lowercase().contains(&filter))
+        self.saved()?
+            .into_iter()
             .map(|term| {
-                let mut songs = self.songs_from(term, &means)?;
-                songs.retain(|song| shown.contains(&song.track_id));
-                Ok(TermSummary {
-                    term: term.clone(),
-                    songs: songs.iter().filter(|song| song.has_sound).count(),
-                    saved: saved.contains(&term.text),
+                let songs = self.songs_from(&self.tag(&term)?, &means)?;
+                let has_it = |song: &&SoundSong| song.has_sound && shown.contains(&song.track_id);
+                Ok(SoundTagCount {
+                    songs: songs.iter().filter(has_it).count(),
+                    term,
                 })
             })
             .collect()
@@ -149,7 +148,7 @@ impl<'a> SoundTags<'a> {
         Ok(self
             .saved()?
             .into_iter()
-            .find(|term| term.eq_ignore_ascii_case(name)))
+            .find(|term| genre_tokens::same(term, name)))
     }
 
     /// Shown songs that have `term` or were switched for it, most alike first.
@@ -161,23 +160,22 @@ impl<'a> SoundTags<'a> {
     }
 
     fn songs_hidden_too(&self, term: &str) -> Result<Vec<SoundSong>> {
-        let term = self.term(term)?;
-        self.songs_from(term, &self.library_means()?)
+        self.songs_from(&self.tag(term)?, &self.library_means()?)
     }
 
     /// Up to `limit` different shown songs that are not quite alike enough to have
     /// `term`, most alike first. Copies of one song are listed once, and not
     /// at all when the user has switched any of them for it.
     pub fn near_misses(&self, term: &str, limit: usize) -> Result<Vec<SoundSong>> {
-        let term = self.term(term)?;
+        let tag = self.tag(term)?;
         let song_keys = CatalogRepository::new(self.db.conn()).song_keys()?;
         let mut spoken_for: HashSet<SongKey> = self
             .repository()
-            .switches(&term.text)?
+            .switches(&tag.term)?
             .keys()
             .filter_map(|track_id| song_keys.get(track_id).cloned())
             .collect();
-        let mut songs = self.heard_songs(term, &self.library_means()?)?;
+        let mut songs = self.heard_songs(&tag, &self.library_means()?)?;
         let shown = self.shown_songs()?;
         songs.retain(|song| !song.alike_enough && shown.contains(&song.track_id));
         sort_most_alike_first(&mut songs);
@@ -199,7 +197,7 @@ impl<'a> SoundTags<'a> {
         let mut sounds = self
             .saved()?
             .iter()
-            .map(|text| self.song_sound(self.term(text)?, track_id, &song))
+            .map(|term| self.song_sound(self.tag(term)?, track_id, &song))
             .collect::<Result<Vec<_>>>()?;
         sounds.sort_by(|a, b| b.likeness.total_cmp(&a.likeness));
         Ok(sounds)
@@ -219,18 +217,14 @@ impl<'a> SoundTags<'a> {
         Ok(sounds)
     }
 
-    fn song_sound(&self, term: &Term, track_id: TrackId, song: &[f32]) -> Result<SongSound> {
-        let embedding = self.term_embedding(&term.text)?;
+    fn song_sound(&self, tag: SoundTag, track_id: TrackId, song: &[f32]) -> Result<SongSound> {
+        let embedding = self.term_embedding(&tag.term)?;
         let likeness = whole_track_similarities(&embedding, &[(track_id, song.to_vec())])[0].score;
-        let switch = self
-            .repository()
-            .switches(&term.text)?
-            .get(&track_id)
-            .copied();
+        let switch = self.switch_of(&tag.term, track_id)?;
         Ok(SongSound {
-            term: term.text.clone(),
+            has_sound: switch.unwrap_or(likeness >= tag.threshold),
+            term: tag.term,
             likeness,
-            has_sound: switch.unwrap_or(likeness >= term.threshold),
         })
     }
 
@@ -245,13 +239,32 @@ impl<'a> SoundTags<'a> {
             .collect())
     }
 
-    /// Save `term` as a sound tag. Its songs have it at once.
-    pub fn save(&self, term: &str) -> Result<MembershipChange> {
-        let term = self.term(term)?.text.clone();
-        self.reject_personal_tag_named(&term)?;
+    /// Save a phrase as a sound tag with its line at `threshold`. Its songs
+    /// have it at once.
+    pub fn save(
+        &self,
+        phrase: &str,
+        threshold: f32,
+        embedding: &[f32],
+    ) -> Result<MembershipChange> {
+        let term = phrase.trim();
+        self.reject_unusable(term)?;
         let tx = self.db.transaction()?;
-        SoundTagRepository::new(&tx).save(&term)?;
-        let change = self.record_members(&SoundTagRepository::new(&tx), &term)?;
+        let repository = SoundTagRepository::new(&tx);
+        repository.save(term, threshold)?;
+        repository.store_term_embedding(term, embedding)?;
+        let change = self.record_members(&repository, term)?;
+        tx.commit()?;
+        Ok(change)
+    }
+
+    /// Move a saved sound tag's line. Songs switched by hand stay as they are.
+    pub fn move_line(&self, term: &str, threshold: f32) -> Result<MembershipChange> {
+        let term = self.saved_term(term)?;
+        let tx = self.db.transaction()?;
+        let repository = SoundTagRepository::new(&tx);
+        repository.move_line(&term, threshold)?;
+        let change = self.record_members(&repository, &term)?;
         tx.commit()?;
         Ok(change)
     }
@@ -260,7 +273,7 @@ impl<'a> SoundTags<'a> {
     /// the songs that had it.
     pub fn remove(&self, term: &str) -> Result<MembershipChange> {
         let term = self.saved_term(term)?;
-        let tx = self.db.transaction()?;
+        let tx = self.db.write_transaction()?;
         let repository = SoundTagRepository::new(&tx);
         let change = MembershipChange {
             joined: BTreeSet::new(),
@@ -341,9 +354,9 @@ impl<'a> SoundTags<'a> {
     }
 
     /// Bring every saved sound tag's recorded members up to date, after new
-    /// songs are heard or thresholds change, and say what moved.
+    /// songs are heard, and say what moved.
     pub fn refresh(&self) -> Result<Vec<MembershipChange>> {
-        let tx = self.db.transaction()?;
+        let tx = self.db.write_transaction()?;
         let repository = SoundTagRepository::new(&tx);
         let changes = repository
             .saved()?
@@ -371,24 +384,24 @@ impl<'a> SoundTags<'a> {
         Ok(change)
     }
 
-    fn songs_from(&self, term: &Term, means: &[(TrackId, Vec<f32>)]) -> Result<Vec<SoundSong>> {
-        let mut songs = self.heard_songs(term, means)?;
+    fn songs_from(&self, tag: &SoundTag, means: &[HeardSong]) -> Result<Vec<SoundSong>> {
+        let mut songs = self.heard_songs(tag, means)?;
         songs.retain(|song| song.has_sound || song.switched);
-        let switches = self.repository().switches(&term.text)?;
+        let switches = self.repository().switches(&tag.term)?;
         songs.extend(self.switched_unheard(&switches, means)?);
         sort_most_alike_first(&mut songs);
         Ok(songs)
     }
 
-    /// Every song curria has heard, beside `term`.
-    fn heard_songs(&self, term: &Term, means: &[(TrackId, Vec<f32>)]) -> Result<Vec<SoundSong>> {
-        let embedding = self.term_embedding(&term.text)?;
-        let switches = self.repository().switches(&term.text)?;
+    /// Every song curria has heard, beside the tag.
+    fn heard_songs(&self, tag: &SoundTag, means: &[HeardSong]) -> Result<Vec<SoundSong>> {
+        let embedding = self.term_embedding(&tag.term)?;
+        let switches = self.repository().switches(&tag.term)?;
         Ok(whole_track_similarities(&embedding, means)
             .into_iter()
             .map(|similarity| {
                 let switch = switches.get(&similarity.track_id).copied();
-                let alike_enough = similarity.score >= term.threshold;
+                let alike_enough = similarity.score >= tag.threshold;
                 SoundSong {
                     track_id: similarity.track_id,
                     likeness: similarity.score,
@@ -405,7 +418,7 @@ impl<'a> SoundTags<'a> {
     fn switched_unheard(
         &self,
         switches: &HashMap<TrackId, bool>,
-        means: &[(TrackId, Vec<f32>)],
+        means: &[HeardSong],
     ) -> Result<Vec<SoundSong>> {
         let heard: HashSet<TrackId> = means.iter().map(|(track_id, _)| *track_id).collect();
         let mut unheard = switches.clone();
@@ -433,14 +446,8 @@ impl<'a> SoundTags<'a> {
         CatalogRepository::new(self.db.conn()).shown_ids()
     }
 
-    /// Mean embeddings of the songs in the library.
-    fn library_means(&self) -> Result<Vec<(TrackId, Vec<f32>)>> {
-        let present = self.songs_in_library()?;
-        Ok(EmbeddingRepository::new(self.db.conn())
-            .all_mean_embeddings()?
-            .into_iter()
-            .filter(|(track_id, _)| present.contains(track_id))
-            .collect())
+    fn library_means(&self) -> Result<Vec<HeardSong>> {
+        heard_songs::in_library(self.db)
     }
 
     fn term_embedding(&self, term: &str) -> Result<Vec<f32>> {
@@ -449,10 +456,13 @@ impl<'a> SoundTags<'a> {
             .ok_or_else(|| anyhow!("The sound \"{term}\" has not been prepared yet"))
     }
 
-    fn term(&self, text: &str) -> Result<&Term> {
-        self.vocabulary
-            .term(text)
-            .ok_or_else(|| anyhow!("\"{text}\" is not a sound curria knows"))
+    fn tag(&self, name: &str) -> Result<SoundTag> {
+        let term = self.saved_term(name)?;
+        let threshold = self
+            .repository()
+            .threshold(&term)?
+            .ok_or_else(|| anyhow!("The sound tag \"{term}\" has no line"))?;
+        Ok(SoundTag { term, threshold })
     }
 
     fn saved_term(&self, name: &str) -> Result<String> {
@@ -460,12 +470,14 @@ impl<'a> SoundTags<'a> {
             .ok_or_else(|| anyhow!("\"{name}\" is not a saved sound tag"))
     }
 
-    fn reject_personal_tag_named(&self, term: &str) -> Result<()> {
-        let personal = LabelRepository::new(self.db.conn()).labels_in_creation_order()?;
-        if let Some(name) = personal.iter().find(|name| name.eq_ignore_ascii_case(term)) {
-            bail!("The name \"{name}\" is taken by a personal tag");
+    fn reject_unusable(&self, name: &str) -> Result<()> {
+        if let Some(saved) = self.saved_named(name)? {
+            bail!("\"{saved}\" is a sound tag already");
         }
-        Ok(())
+        match why_unusable(self.db.conn(), name)? {
+            Some(reason) => Err(reason.into()),
+            None => Ok(()),
+        }
     }
 
     fn repository(&self) -> SoundTagRepository<'_> {

@@ -203,8 +203,9 @@ CREATE TABLE sound_tag_switches (
             );
 
 CREATE TABLE sound_tags (
-                term     TEXT PRIMARY KEY,
-                saved_at TEXT NOT NULL DEFAULT (datetime('now'))
+                term      TEXT PRIMARY KEY,
+                threshold REAL NOT NULL,
+                saved_at  TEXT NOT NULL DEFAULT (datetime('now'))
             );
 
 CREATE TABLE sound_term_embeddings (

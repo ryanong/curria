@@ -16,8 +16,8 @@ use crate::ui::answer_buttons::{AnswerButtons, OnAnswer};
 use crate::ui::nothing_listed::nothing_listed;
 use crate::ui::song_columns::{Columns, GAP, ListKind, Place};
 use crate::ui::song_row::{SongRow, cell};
-use crate::ui::sound_switch::sound_switch;
 use crate::ui::tag_chip::{tag_pill, tag_pill_in_words};
+use crate::ui::tag_songs::has_low_rows;
 
 pub const HEADER_HEIGHT: f32 = 36.0;
 
@@ -45,8 +45,6 @@ pub enum FeelColumn {
     /// The answers for a tag, under this question. The list then keeps its
     /// own order, as the answer keys go from row to row.
     Answers(String),
-    /// Whether it has the open sound tag, as a switch.
-    Switch,
 }
 
 impl SongList {
@@ -154,7 +152,7 @@ impl SongList {
             }))
     }
 
-    fn answers(&self, row: &TrackRow, cx: &App) -> AnyElement {
+    fn answers(&self, row: &TrackRow, window: &Window, cx: &App) -> AnyElement {
         let library = self.state.read(cx);
         let buttons = AnswerButtons {
             song: row.id,
@@ -162,6 +160,7 @@ impl SongList {
             offered: library.answers_offered(),
             given: library.answer_in_open_tag(row.id),
             shows_keys: library.navigation().selected() == Some(row.id),
+            is_low: has_low_rows(library, window),
         };
         let state = self.state.clone();
         let on_answer: OnAnswer = Rc::new(move |song, answer, cx| {
@@ -231,7 +230,6 @@ impl TableDelegate for SongList {
         let fixed_words = match (&self.feel, place) {
             (FeelColumn::Answers(question), Place::Feel) => Some(question.clone()),
             (FeelColumn::Answers(_), place) => Some(place.name()),
-            (FeelColumn::Switch, Place::Feel) => Some("Sound tag".into()),
             _ => None,
         };
         if let Some(words) = fixed_words {
@@ -269,7 +267,7 @@ impl TableDelegate for SongList {
         &mut self,
         row_ix: usize,
         col_ix: usize,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<TableState<Self>>,
     ) -> impl IntoElement {
         let row = self.row(row_ix);
@@ -285,8 +283,7 @@ impl TableDelegate for SongList {
                 song.song(to_sound.as_deref().or(to_search))
             }
             Place::Feel => match &self.feel {
-                FeelColumn::Answers(_) => self.answers(row, cx),
-                FeelColumn::Switch => sound_switch(&self.state, row.id, &row.title, cx),
+                FeelColumn::Answers(_) => self.answers(row, window, cx),
                 FeelColumn::Tags | FeelColumn::TagsFrom(_) => self.tags(row, cx),
             },
             Place::Shape => song.shape(),

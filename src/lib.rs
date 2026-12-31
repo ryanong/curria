@@ -72,9 +72,13 @@ pub use modeling::update_model::{UpdateModel, UpdateReport};
 pub use search::names::{FoldedName, NameHit, NameSearch, NameSubject, closest_names};
 pub use search::query::{ParsedQuery, Unwanted};
 pub use search::search_library::{SearchHit, SearchLibrary, SearchOutcome, SearchReport};
-pub use sound_tags::membership::{
-    GivenSound, MembershipChange, SongSound, SoundSong, SoundTags, TermSummary,
+pub use sound_tags::find_sound::{
+    AlikeSong, FindSound, FoundSound, SoundSongs, SuggestedSound, SuggestedSounds,
 };
+pub use sound_tags::membership::{
+    GivenSound, MembershipChange, SongSound, SoundSong, SoundTagCount, SoundTags,
+};
+pub use sound_tags::usable_name::UnusableName;
 pub use updating::library_standing::{LibraryStanding, ReviewStanding};
 pub use updating::listen_to_songs::{ListenReport, Listener};
 pub use updating::update_library::{

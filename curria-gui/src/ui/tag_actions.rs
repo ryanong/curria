@@ -1,5 +1,6 @@
-//! Rename and Delete for the personal tag open in the sidebar. Deleting asks
-//! first, because the tag leaves every song and its file's genre.
+//! What can be done to the tag open in the sidebar: Rename and Delete for a
+//! personal tag, Adjust and Remove for a sound tag. Deleting asks first,
+//! because the user's answers go with the tag.
 
 use gpui_kit::base::h_flex;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -111,6 +112,20 @@ impl TagActions {
             )
     }
 
+    fn render_sound_choices(&self, cx: &mut Context<Self>) -> Div {
+        actions_row()
+            .child(
+                plain_button("adjust-sound", "Adjust", TEXT_SOFT, cx).on_click(
+                    cx.listener(|this, _, _, cx| this.change(cx, LibraryState::adjust_sound)),
+                ),
+            )
+            .child(
+                plain_button("remove-sound", "Remove", TEXT_SOFT, cx).on_click(
+                    cx.listener(|this, _, _, cx| this.change(cx, LibraryState::remove_open_sound)),
+                ),
+            )
+    }
+
     fn render_renaming(&self, cx: &mut Context<Self>) -> Div {
         actions_row()
             .child(
@@ -161,8 +176,10 @@ fn actions_row() -> Div {
 impl Render for TagActions {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let state = self.state.read(cx);
-        let Area::PersonalTag(open) = state.navigation().current().clone() else {
-            return div();
+        let open = match state.navigation().current().clone() {
+            Area::PersonalTag(tag) => tag,
+            Area::SoundTag(_) => return self.render_sound_choices(cx),
+            _ => return div(),
         };
         match state.tag_change().clone() {
             TagChange::None => self.render_choices(open, cx),

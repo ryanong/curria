@@ -101,7 +101,7 @@ impl Make {
         match self {
             Self::Set => "New set",
             Self::PersonalTag => "New tag",
-            Self::SoundTag => "Find a sound",
+            Self::SoundTag => "New sound tag",
         }
     }
 
@@ -188,12 +188,12 @@ impl Sidebar {
 
     fn sound_tags(&self, terms: Vec<String>, cx: &App) -> Vec<Entry> {
         let counts = self.state.read(cx).saved_sound_tag_counts();
-        let songs = |term: &str| counts.iter().find(|(counted, _)| counted == term);
+        let counted = |term: &str| counts.iter().find(|tag| tag.term == term);
         terms
             .into_iter()
             .map(|term| Entry {
-                count: songs(&term).map(|(_, songs)| Count {
-                    number: *songs,
+                count: counted(&term).map(|tag| Count {
+                    number: tag.songs,
                     waiting: false,
                 }),
                 ..line(Area::SoundTag(term), SOUND)

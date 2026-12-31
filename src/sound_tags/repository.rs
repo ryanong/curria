@@ -1,5 +1,5 @@
-//! Storage for sound tags: saved terms, their last written members, the songs
-//! switched by hand, and cached term embeddings.
+//! Storage for sound tags: saved terms with their lines, their last written
+//! members, the songs switched by hand, and cached term embeddings.
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -49,20 +49,30 @@ impl<'a> SoundTagRepository<'a> {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    pub fn is_saved(&self, term: &str) -> Result<bool> {
+    /// The likeness at which a saved term's line stands.
+    pub fn threshold(&self, term: &str) -> Result<Option<f32>> {
         Ok(self
             .conn
-            .query_row("SELECT 1 FROM sound_tags WHERE term = ?1", [term], |_| {
-                Ok(())
-            })
-            .optional()?
-            .is_some())
+            .query_row(
+                "SELECT threshold FROM sound_tags WHERE term = ?1",
+                [term],
+                |row| row.get(0),
+            )
+            .optional()?)
     }
 
-    pub fn save(&self, term: &str) -> Result<()> {
+    pub fn save(&self, term: &str, threshold: f32) -> Result<()> {
         self.conn.execute(
-            "INSERT OR IGNORE INTO sound_tags (term) VALUES (?1)",
-            [term],
+            "INSERT INTO sound_tags (term, threshold) VALUES (?1, ?2)",
+            params![term, threshold],
+        )?;
+        Ok(())
+    }
+
+    pub fn move_line(&self, term: &str, threshold: f32) -> Result<()> {
+        self.conn.execute(
+            "UPDATE sound_tags SET threshold = ?2 WHERE term = ?1",
+            params![term, threshold],
         )?;
         Ok(())
     }

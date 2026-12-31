@@ -85,16 +85,21 @@ fn keys_typed_in_the_sidebars_find_box_answer_nothing() {
     assert_eq!(ui.read(LibraryState::selected_id), Some(a));
 }
 
-fn a_songs_switch_turns_the_sound_tag_off() {
+fn the_details_panel_takes_the_sound_tag_off_a_song() {
     let mut ui = sound_suggestions("sound-switch");
     let a = ui.song("a");
     ui.act(|state| state.answer_suggested(a, Answer::Yes));
     ui.act(|state| state.open_tag_tab(TagTab::Songs));
     ui.until(|state| state.songs_with_open_tag() == 1);
 
-    ui.click(button("switch", a));
+    ui.act(|state| state.select_song(a));
+    ui.until(|state| state.selected_details().is_some());
 
+    ui.click(format!("remove-sound-{SOUND}"));
     ui.until(|state| state.songs_with_open_tag() == 0);
+
+    ui.until(|state| state.selected_details().is_some());
+    assert!(ui.bounds(format!("add-sound-{SOUND}")).is_some());
 }
 
 // ── Both kinds ──────────────────────────────────────────────────────────
@@ -200,8 +205,8 @@ fn main() {
             keys_typed_in_the_sidebars_find_box_answer_nothing,
         ),
         (
-            "a_songs_switch_turns_the_sound_tag_off",
-            a_songs_switch_turns_the_sound_tag_off,
+            "the_details_panel_takes_the_sound_tag_off_a_song",
+            the_details_panel_takes_the_sound_tag_off_a_song,
         ),
         (
             "undo_is_pressed_for_a_personal_tag",

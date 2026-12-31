@@ -68,8 +68,7 @@ impl Place {
 pub enum ListKind {
     /// The Library, or the songs of a tag.
     Songs,
-    /// Feel holds buttons for each song, its answers or a sound tag's switch,
-    /// which always stay.
+    /// Feel holds buttons to answer for each song, which always stay.
     WithButtons,
 }
 

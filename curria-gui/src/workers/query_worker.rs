@@ -2,21 +2,22 @@
 
 mod commands;
 mod lookups;
+mod sounds;
 
 use std::thread::{self, JoinHandle};
 
 use anyhow::Result;
-use curria::Library;
-use curria::TextEncoder;
 use curria::modeling::suggest_candidates::SUGGESTION_LIMIT;
 use curria::sets::{SetEntry, SetFolder};
+use curria::{FoundSound, Library, TextEncoder};
 
 use super::events::{Event, RequestId};
 use crate::state::Redo;
 use lookups::{
-    apply_import_review, arrange_sets, change_sound, sets_and_folders, settings_facts,
-    tags_and_ignored_genres, where_to_add,
+    apply_import_review, arrange_sets, sets_and_folders, settings_facts, tags_and_ignored_genres,
+    where_to_add,
 };
+use sounds::TriedPhrase;
 
 pub use commands::{ChosenHome, FolderChange, QueryCommand, SearchReach, SoundChange};
 
@@ -86,6 +87,7 @@ struct Answerer {
     library: Library,
     load_text_encoder: Box<dyn Fn() -> Result<EncodeText>>,
     text_encoder: Option<EncodeText>,
+    tried_phrase: Option<TriedPhrase>,
 }
 
 impl Answerer {
@@ -94,6 +96,7 @@ impl Answerer {
             library,
             load_text_encoder,
             text_encoder: None,
+            tried_phrase: None,
         }
     }
 
@@ -422,9 +425,29 @@ impl Answerer {
                 let left = library.sets().delete(set).and_then(|()| self.latest_set());
                 self.sets_with(request, left)
             }
-            QueryCommand::SoundTerms { request } => reply(request, self.sound_terms(), |terms| {
-                Event::SoundTerms { request, terms }
-            }),
+            QueryCommand::CountSoundTags { request } => {
+                reply(request, self.count_sound_tags(), |counts| {
+                    Event::SoundTagCounts { request, counts }
+                })
+            }
+            QueryCommand::SuggestSounds { request } => {
+                reply(request, self.suggest_sounds(), |suggested| {
+                    Event::SoundsSuggested { request, suggested }
+                })
+            }
+            QueryCommand::FindSound { request, phrase } => {
+                reply(request, self.find_sound(&phrase), |found| {
+                    Event::SoundFound { request, found }
+                })
+            }
+            QueryCommand::AdjustSound { request, term } => {
+                reply(request, library.find_sound().of_saved(&term), |songs| {
+                    Event::SoundFound {
+                        request,
+                        found: FoundSound::Songs(songs),
+                    }
+                })
+            }
             QueryCommand::SoundSongs { request, term } => {
                 reply(request, library.sound_tags().songs(&term), |songs| {
                     Event::SoundSongs { request, songs }
@@ -436,7 +459,7 @@ impl Answerer {
                 |songs| Event::NearMisses { request, songs },
             ),
             QueryCommand::ChangeSound { request, change } => {
-                reply(request, change_sound(library, change), |()| {
+                reply(request, self.change_sound(change), |()| {
                     Event::SoundChanged { request }
                 })
             }
@@ -452,6 +475,17 @@ impl Answerer {
             }
         }
     }
+}
+
+/// The text encoder, loading it on first use.
+fn loaded<'a>(
+    text_encoder: &'a mut Option<EncodeText>,
+    load: &dyn Fn() -> Result<EncodeText>,
+) -> Result<&'a EncodeText> {
+    if text_encoder.is_none() {
+        *text_encoder = Some(load()?);
+    }
+    Ok(text_encoder.as_ref().expect("text encoder was just loaded"))
 }
 
 fn sets_arranged(request: RequestId, listed: Result<(Vec<SetEntry>, Vec<SetFolder>)>) -> Event {

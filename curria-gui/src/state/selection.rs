@@ -5,9 +5,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use curria::ListedTrack;
-use curria::SongDetails;
 use curria::catalog::TrackId;
 use curria::sets::SetEntry;
+use curria::{SongDetails, SoundTagCount};
 
 use super::search_reasons::Reason;
 use super::{Answer, Area, LibraryState, NameRow, SongOrder};
@@ -23,7 +23,7 @@ impl LibraryState {
                 self.refresh_sources();
             }
             Area::Settings => self.read_settings(),
-            Area::Sounds => self.read_sound_terms(),
+            Area::Sounds => self.suggest_sounds_if_shown(),
             Area::SoundTag(term) => self.open_sound(term),
             Area::Set(set) if self.set.set().map(|open| open.id) != Some(set) => self.open_set(set),
             _ => {}
@@ -68,8 +68,8 @@ impl LibraryState {
         self.sounds.saved_terms()
     }
 
-    pub fn saved_sound_tag_counts(&self) -> Vec<(String, usize)> {
-        self.sounds.saved_counts()
+    pub fn saved_sound_tag_counts(&self) -> &[SoundTagCount] {
+        self.sounds.counts()
     }
 
     // ── Songs in an area ────────────────────────────────────────────────
@@ -147,6 +147,9 @@ impl LibraryState {
     /// The selected song that Copy and the song menu act on. New songs has
     /// none, as its answers wait to be confirmed.
     pub fn song_in_hand(&self) -> Option<TrackId> {
+        if self.is_adjusting_sound() {
+            return None;
+        }
         match self.navigation.current() {
             Area::Set(_) => self.navigation.selected().or(self.set.selected()),
             Area::NewSongs => None,

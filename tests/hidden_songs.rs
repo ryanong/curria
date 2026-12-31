@@ -12,8 +12,6 @@ use curria::catalog::home::file_genre::write_file_genre;
 use curria::catalog::{TrackId, TrackMetadata};
 use curria::search::{RankMode, SearchFilters};
 use curria::sets::{NextMode, Place};
-use curria::sound_tags::membership::SoundTags;
-use curria::sound_tags::vocabulary::Vocabulary;
 use curria::{SearchOutcome, SoundSong, embedding, features};
 use support::{fit, sample_metadata, store_chunks, test_library};
 
@@ -36,20 +34,12 @@ fn encode_piano(_: &str) -> Result<Vec<f32>> {
     Ok(vec![1.0, 0.0])
 }
 
-/// The sound tag "piano", for songs along the first axis.
-fn sound_tags(library: &Library) -> SoundTags<'_> {
-    let vocabulary = Vocabulary::parse(
-        r#"
-        [[term]]
-        text = "piano"
-        group = "Instruments"
-        threshold = 0.5
-        "#,
-    )
-    .unwrap();
-    let sound_tags = SoundTags::with_vocabulary(library.db(), vocabulary);
-    sound_tags.cache_term_embeddings(&encode_piano).unwrap();
-    sound_tags
+/// Save the sound tag "piano", for songs along the first axis.
+fn save_piano(library: &Library) {
+    library
+        .sound_tags()
+        .save("piano", 0.5, &[1.0, 0.0])
+        .unwrap();
 }
 
 fn ids(songs: &[SoundSong]) -> Vec<TrackId> {
@@ -199,7 +189,8 @@ fn a_hidden_song_is_not_suggested_for_a_sound_tag() {
     let hidden = heard_song(&library, "hidden", [0.45, 0.893]);
     library.catalog().hide(hidden).unwrap();
 
-    let near_misses = sound_tags(&library).near_misses("piano", 10).unwrap();
+    save_piano(&library);
+    let near_misses = library.sound_tags().near_misses("piano", 10).unwrap();
 
     assert_eq!(ids(&near_misses), [shown]);
 }
@@ -250,15 +241,15 @@ fn a_sound_tag_neither_lists_nor_counts_a_hidden_song() {
     let library = test_library();
     let shown = heard_song(&library, "shown", [1.0, 0.0]);
     let hidden = heard_song(&library, "hidden", [1.0, 0.0]);
-    let sound_tags = sound_tags(&library);
-    sound_tags.save("piano").unwrap();
+    save_piano(&library);
+    let sound_tags = library.sound_tags();
     library.catalog().hide(hidden).unwrap();
 
     let songs = sound_tags.songs("piano").unwrap();
-    let terms = sound_tags.terms("piano").unwrap();
+    let counts = sound_tags.counts().unwrap();
 
     assert_eq!(ids(&songs), [shown]);
-    assert_eq!(terms[0].songs, 1);
+    assert_eq!(counts[0].songs, 1);
 }
 
 // ── Still worked on ─────────────────────────────────────────────────────
@@ -307,8 +298,8 @@ fn hiding_a_song_keeps_its_sound_tags_and_queues_no_genre_write() {
     };
     let hidden = library.catalog().upsert_track(&metadata).unwrap();
     store_chunks(&library, hidden, &[(0.0, vec![1.0, 0.0])]);
-    let sound_tags = sound_tags(&library);
-    sound_tags.save("piano").unwrap();
+    save_piano(&library);
+    let sound_tags = library.sound_tags();
     library.rewrite_genres().run_queued().unwrap();
 
     library.catalog().hide(hidden).unwrap();

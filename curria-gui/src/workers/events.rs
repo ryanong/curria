@@ -4,10 +4,11 @@ use curria::catalog::TrackId;
 use curria::catalog::rewrite_genres::GenreWriteReport;
 use curria::sets::{RankedSong, Set, SetEntry, SetFolder};
 use curria::{
-    AddedSong, ApprovalReport, Check, ChooseHomeReport, DownloadProgress, HomePlaylistEntry,
-    LabelOutcome, LibraryStanding, LibraryUpdateReport, ListedTrack, MarkOutcome, PendingGenre,
-    PendingPlaylist, ReadinessAssessment, SearchReport, SongTarget, SoundSong, Suggestions,
-    SyncReport, TermSummary, UpdateReport, UpdateStep, UsedLatest, WaitingChange,
+    AddedSong, ApprovalReport, Check, ChooseHomeReport, DownloadProgress, FoundSound,
+    HomePlaylistEntry, LabelOutcome, LibraryStanding, LibraryUpdateReport, ListedTrack,
+    MarkOutcome, PendingGenre, PendingPlaylist, ReadinessAssessment, SearchReport, SongTarget,
+    SoundSong, SoundTagCount, SuggestedSounds, Suggestions, SyncReport, UpdateReport, UpdateStep,
+    UsedLatest, WaitingChange,
 };
 
 use crate::media::MediaCommand;
@@ -193,12 +194,21 @@ pub enum Event {
         entries: Vec<SetEntry>,
         folders: Vec<SetFolder>,
     },
-    /// Vocabulary terms matching a filter, with song counts.
-    SoundTerms {
+    /// The saved sound tags, with song counts.
+    SoundTagCounts {
         request: RequestId,
-        terms: Vec<TermSummary>,
+        counts: Vec<SoundTagCount>,
     },
-    /// A term's songs, most alike first.
+    SoundsSuggested {
+        request: RequestId,
+        suggested: SuggestedSounds,
+    },
+    /// What a phrase, or a saved sound tag, finds.
+    SoundFound {
+        request: RequestId,
+        found: FoundSound,
+    },
+    /// A sound tag's songs, most alike first.
     SoundSongs {
         request: RequestId,
         songs: Vec<SoundSong>,
@@ -212,7 +222,7 @@ pub enum Event {
         request: RequestId,
         details: curria::SongDetails,
     },
-    /// A sound tag was saved, removed or switched for a song.
+    /// A sound tag was saved, moved, removed or switched for a song.
     SoundChanged {
         request: RequestId,
     },

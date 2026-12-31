@@ -123,7 +123,7 @@ impl LibraryState {
         match target {
             SongTarget::Set(set) => self.set_changed_in_library(*set),
             SongTarget::PersonalTag(_) => self.rating_changed(),
-            SongTarget::SoundTag(_) => self.sound_changed(),
+            SongTarget::SoundTag(_) => self.reread_after_sound_change(),
         }
     }
 

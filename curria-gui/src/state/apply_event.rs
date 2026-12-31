@@ -132,20 +132,21 @@ impl LibraryState {
                 key,
                 ranked,
             } => self.next_songs_ranked(request, key, ranked),
-            Event::SoundTerms { request, terms } => {
-                self.sounds.receive_terms(request, terms);
+            Event::SoundTagCounts { request, counts } => {
+                self.sounds.receive_counts(request, counts);
                 self.sound_tags_known();
             }
+            Event::SoundsSuggested { request, suggested } => {
+                self.sounds_suggested(request, suggested)
+            }
+            Event::SoundFound { request, found } => self.sound_found(request, found),
             Event::SoundSongs { request, songs } => {
                 if self.sounds.receive_songs(request, songs) {
                     self.suggestions_after_sound_read();
                 }
             }
             Event::NearMisses { request, songs } => self.near_misses_found(request, songs),
-            Event::SoundChanged { request } => {
-                self.suggested_answer_saved(request);
-                self.sound_changed()
-            }
+            Event::SoundChanged { request } => self.sound_changed(request),
             Event::SongDetails { request, details } => self.song_details_arrived(request, details),
             Event::TempoChosen { .. } => self.tempo_chosen(),
             Event::SettingsRead { request, facts } => self.settings_read(request, facts),
@@ -188,6 +189,7 @@ impl LibraryState {
                 self.refresh_tracks();
                 self.refresh_readiness();
                 self.refresh_sources();
+                self.reread_sounds();
             }
             Event::UpdateStopped => self.learning = Learning::Waiting,
             Event::UpdateFailed { error } => self.learning = Learning::Failed(describe(&error)),
@@ -232,6 +234,7 @@ impl LibraryState {
         if self.sounds.owns(request) {
             self.sounds.fail();
         }
+        self.sound_finder.failed(request);
         self.notices.push(Notice::Error(message));
     }
 

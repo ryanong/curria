@@ -42,6 +42,7 @@ use crate::modeling::train_model::TrainModel;
 use crate::modeling::update_model::UpdateModel;
 use crate::search::search_library::SearchLibrary;
 use crate::sets::{FolderId, NextMode, RankNextSongs, RankedSong, Set, SetFolders, SetRepository};
+use crate::sound_tags::find_sound::FindSound;
 use crate::sound_tags::membership::SoundTags;
 use crate::updating::library_standing::ReviewStanding;
 use crate::updating::update_library::UpdateLibrary;
@@ -379,9 +380,14 @@ impl Library {
         SuggestCandidates::new(&self.db)
     }
 
-    /// Sound tags: vetted terms a song has by likeness.
+    /// Saved sound tags, which a song has by likeness or by hand.
     pub fn sound_tags(&self) -> SoundTags<'_> {
         SoundTags::new(&self.db)
+    }
+
+    /// The songs that sound like a phrase, before it is a sound tag.
+    pub fn find_sound(&self) -> FindSound<'_> {
+        FindSound::new(&self.db)
     }
 
     /// When the song was added, its sound tags and its places in sets.

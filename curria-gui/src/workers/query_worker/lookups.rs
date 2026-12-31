@@ -6,9 +6,9 @@ use anyhow::Result;
 use curria::catalog::TrackId;
 use curria::search::{RankMode, SearchFilters};
 use curria::sets::{Set, SetEntry, SetFolder};
-use curria::{Library, SearchOutcome, SearchReport, TermSummary, UsedLatest};
+use curria::{Library, SearchOutcome, SearchReport, UsedLatest};
 
-use super::{Answerer, EncodeText, FolderChange, SearchReach, SoundChange, reply};
+use super::{Answerer, FolderChange, SearchReach, loaded, reply};
 use crate::state::{ImportDecisions, SettingsFacts, SongName};
 use crate::workers::events::{ClosestSongs, Event, RequestId};
 
@@ -56,16 +56,6 @@ impl Answerer {
             }
         }
         Ok(names)
-    }
-
-    /// Terms are encoded once, the first time the screen is opened.
-    pub(super) fn sound_terms(&mut self) -> Result<Vec<TermSummary>> {
-        let sound_tags = self.library.sound_tags();
-        if sound_tags.needs_term_embeddings()? {
-            let encode = loaded(&mut self.text_encoder, &self.load_text_encoder)?;
-            sound_tags.cache_term_embeddings(encode)?;
-        }
-        sound_tags.terms("")
     }
 
     pub(super) fn latest_set(&self) -> Result<Set> {
@@ -128,17 +118,6 @@ impl Answerer {
     }
 }
 
-/// The text encoder, loading it on first use.
-fn loaded<'a>(
-    text_encoder: &'a mut Option<EncodeText>,
-    load: &dyn Fn() -> Result<EncodeText>,
-) -> Result<&'a EncodeText> {
-    if text_encoder.is_none() {
-        *text_encoder = Some(load()?);
-    }
-    Ok(text_encoder.as_ref().expect("text encoder was just loaded"))
-}
-
 pub(super) fn arrange_sets(library: &Library, change: FolderChange) -> Result<()> {
     let folders = library.set_folders();
     match change {
@@ -156,18 +135,6 @@ pub(super) fn arrange_sets(library: &Library, change: FolderChange) -> Result<()
 
 pub(super) fn sets_and_folders(library: &Library) -> Result<(Vec<SetEntry>, Vec<SetFolder>)> {
     Ok((library.sets().list()?, library.set_folders().list()?))
-}
-
-pub(super) fn change_sound(library: &Library, change: SoundChange) -> Result<()> {
-    let sound_tags = library.sound_tags();
-    match change {
-        SoundChange::Save { term } => sound_tags.save(&term).map(drop),
-        SoundChange::Remove { term } => sound_tags.remove(&term).map(drop),
-        SoundChange::Switch { term, track, is_on } => {
-            sound_tags.switch(&term, track, is_on).map(drop)
-        }
-        SoundChange::ClearSwitch { term, track } => sound_tags.clear_switch(&term, track).map(drop),
-    }
 }
 
 pub(super) fn settings_facts(library: &Library) -> Result<SettingsFacts> {

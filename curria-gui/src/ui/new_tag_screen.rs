@@ -24,7 +24,6 @@ use crate::workers::ClosestSongs;
 /// How long the user stops typing before their description is searched for.
 const TYPING_PAUSE: Duration = Duration::from_millis(400);
 const MAIN_BUTTON_HEIGHT: f32 = 56.0;
-const PROBLEM: look::Rgb = 0xffb59c;
 
 /// Names a tag, teaches it, and says what happens next.
 pub struct NewTagScreen {
@@ -158,7 +157,7 @@ impl NewTagScreen {
             .children(draft.problem().map(|problem| {
                 div()
                     .mt(px(10.))
-                    .text_color(rgb(PROBLEM))
+                    .text_color(rgb(look::PROBLEM))
                     .child(problem.to_string())
             }))
             .child(

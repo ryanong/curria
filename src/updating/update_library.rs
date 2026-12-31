@@ -161,12 +161,10 @@ impl<'a> UpdateLibrary<'a> {
     /// listening model changed.
     fn refresh_sound_tags(&self) -> Result<Vec<MembershipChange>> {
         let sound_tags = SoundTags::new(self.db);
-        if sound_tags.saved()?.is_empty() {
-            return Ok(Vec::new());
-        }
-        if sound_tags.needs_term_embeddings()? {
+        let unprepared = sound_tags.unprepared()?;
+        if !unprepared.is_empty() {
             let text_encoder = TextEncoder::load()?;
-            sound_tags.cache_term_embeddings(&|text| text_encoder.encode_text(text))?;
+            sound_tags.prepare(&unprepared, &|text| text_encoder.encode_text(text))?;
         }
         sound_tags.refresh()
     }

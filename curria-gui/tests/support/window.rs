@@ -15,7 +15,7 @@ use gpui_kit::{
     ScrollDelta, WindowBounds, WindowOptions, point, px, size,
 };
 
-use super::{library_of, state_on};
+use super::{library_of, state_encoding, state_on, text_like_example};
 
 pub struct Ui {
     cx: HeadlessAppContext,
@@ -34,7 +34,20 @@ impl Ui {
     }
 
     pub fn sized(library: PathBuf, width: f32, height: f32) -> Self {
-        let (state, events) = state_on(&library);
+        Self::showing(state_on(&library), width, height)
+    }
+
+    /// A window as small as it gets, where every description sounds like
+    /// "example".
+    pub fn small_with_sounds(library: PathBuf) -> Self {
+        Self::showing(state_encoding(&library, text_like_example), 960., 600.)
+    }
+
+    fn showing(
+        (state, events): (LibraryState, flume::Receiver<Event>),
+        width: f32,
+        height: f32,
+    ) -> Self {
         let mut cx = HeadlessAppContext::with_platform(
             gpui_kit::platform::current_platform(true).text_system(),
             std::sync::Arc::new(curria_gui::ui::Assets),

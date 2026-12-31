@@ -558,18 +558,12 @@ mod tests {
     #[test]
     fn songs_switched_on_for_the_searched_sound_tag_come_first() {
         let library = Library::in_memory().unwrap();
-        library
-            .sound_tags()
-            .cache_term_embeddings(&|text| {
-                Ok(match text {
-                    "piano" => vec![1.0, 0.0, 0.0, 0.0],
-                    _ => vec![0.0, 1.0, 0.0, 0.0],
-                })
-            })
-            .unwrap();
         let switched_off = add_track(&library, "switched off", &[[1.0, 0.0, 0.0, 0.0]]);
         let switched_on = add_track(&library, "switched on", &[[0.0, 0.0, 0.0, 1.0]]);
-        library.sound_tags().save("piano").unwrap();
+        library
+            .sound_tags()
+            .save("piano", 0.5, &encode("piano").unwrap())
+            .unwrap();
         library
             .sound_tags()
             .switch("piano", switched_off, false)

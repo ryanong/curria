@@ -1,20 +1,19 @@
-//! The terms a sound tag can be: shipped with the app, each with the group it
-//! is shown under and the likeness a song needs to have it.
+//! Sounds suggested to start a sound tag from, shipped with the app. Each has
+//! the likeness its line starts at; once saved, the tag keeps its own.
 
 use std::collections::HashSet;
 
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 
-/// The vocabulary shipped with this release.
+/// The suggestions shipped with this release.
 const SHIPPED: &str = include_str!("vocabulary.toml");
 
-/// One vetted term.
+/// One suggested sound.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct Term {
     pub text: String,
-    pub group: String,
-    /// The likeness at or above which a song has this sound.
+    /// The likeness its line starts at.
     pub threshold: f32,
 }
 
@@ -34,8 +33,8 @@ impl Vocabulary {
         Self::parse(SHIPPED).expect("the shipped sound vocabulary is valid")
     }
 
-    /// Read a vocabulary file. Every term needs a group and a threshold, and
-    /// no two terms may share a name, ignoring case.
+    /// Read a vocabulary file. Every term needs a threshold, and no two
+    /// terms may share a name, ignoring case.
     pub fn parse(text: &str) -> Result<Self> {
         let file: VocabularyFile =
             toml::from_str(text).context("Failed to read the sound vocabulary")?;
@@ -75,11 +74,9 @@ mod tests {
         let text = r#"
             [[term]]
             text = "piano"
-            group = "Instruments"
             threshold = 0.2
             [[term]]
             text = "Piano"
-            group = "Instruments"
             threshold = 0.3
         "#;
 
@@ -93,7 +90,6 @@ mod tests {
         let text = r#"
             [[term]]
             text = "piano"
-            group = "Instruments"
         "#;
 
         let error = Vocabulary::parse(text).unwrap_err();

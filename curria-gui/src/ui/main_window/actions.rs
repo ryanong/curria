@@ -24,13 +24,16 @@ impl MainWindow {
         let state = self.state.read(cx);
         let can_play = state.has_song_to_play();
         let has_song_in_hand = state.song_in_hand().is_some();
-        let takes_songs = state.navigation().current().song_target().is_some();
+        let moving_line = state.sound_line().is_some();
+        let takes_songs = state.navigation().current().song_target().is_some() && !moving_line;
         let answering = state.is_answering_suggestions();
         let in_a_list = state.navigation().current().lists_songs()
-            && state.navigation().current() != &Area::NewSongs;
+            && state.navigation().current() != &Area::NewSongs
+            && !moving_line;
         frame
             .when(can_play, |frame| self.answer_playback(frame, cx))
             .when(in_a_list, |frame| self.answer_list_keys(frame, cx))
+            .when(moving_line, |frame| self.answer_line_keys(frame, cx))
             .when(has_song_in_hand, |frame| {
                 frame
                     .on_action(cx.listener(Self::show_song_menu))
@@ -136,6 +139,17 @@ impl MainWindow {
                 this.change(cx, |state| state.select_listed_beside(true))
             }))
             .on_action(cx.listener(Self::play_selected))
+    }
+
+    /// The keys that go through a list move a sound's line, a song at a time.
+    fn answer_line_keys(&self, frame: Div, cx: &mut Context<Self>) -> Div {
+        frame
+            .on_action(cx.listener(|this, _: &SelectPrevious, _, cx| {
+                this.change(cx, |state| state.move_sound_line_by_one(false))
+            }))
+            .on_action(cx.listener(|this, _: &SelectNext, _, cx| {
+                this.change(cx, |state| state.move_sound_line_by_one(true))
+            }))
     }
 
     fn play_selected(&mut self, _: &PlaySelected, _: &mut Window, cx: &mut Context<Self>) {

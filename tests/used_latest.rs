@@ -79,12 +79,9 @@ fn ratings_from_playlists_and_genres_do_not_count_as_use() {
 fn a_sound_tag_counts_from_its_latest_switch_or_when_it_was_saved() {
     let library = test_library();
     let song = add_song(&library, "/music/a.mp3");
-    library
-        .sound_tags()
-        .cache_term_embeddings(&|_| Ok(vec![1.0, 0.0]))
-        .unwrap();
-    library.sound_tags().save("piano").unwrap();
-    library.sound_tags().save("tribal drums").unwrap();
+    for term in ["piano", "tribal drums"] {
+        library.sound_tags().save(term, 0.5, &[1.0, 0.0]).unwrap();
+    }
     backdate(
         &library,
         "UPDATE sound_tags SET saved_at = '2026-12-01 10:00:00'",

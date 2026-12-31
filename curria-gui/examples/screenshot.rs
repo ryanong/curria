@@ -13,7 +13,12 @@
 //! `notinset`, which set filters; `sort=COLUMN`, which sorts the songs beside a
 //! set;
 //! `menu`, which opens the
-//! Sets menu; `sounds`, which opens the Sounds screen on "tribal drums";
+//! Sets menu; `sounds`, which opens the page for a new sound tag;
+//! `importsounds`, which opens the last step of the import review;
+//! `describe=PHRASE`, which lists the songs for it on either; `keepline`,
+//! which then makes the sound tag, and `nearmisses`, which opens its
+//! Suggestions; `adjust`, which shows the line of the open sound tag;
+//! `line=N`, which puts the line below the Nth song;
 //! `collapsed`, which collapses the sidebar; `folder=NAME`, which shows that
 //! folder of sets on its own; `find=WORDS`, which finds sets and tags by name
 //! (the box itself stays empty); `select`, which selects the
@@ -169,16 +174,6 @@ fn main() -> Result<()> {
             })
         });
     }
-    if words.iter().any(|word| word == "sounds") {
-        cx.update(|cx| {
-            state.update(cx, |state, cx| {
-                state.open_area(Area::Sounds);
-                state.open_sound("tribal drums".into());
-                cx.notify();
-            })
-        });
-        settle(&mut cx);
-    }
     let has = |word: &str| words.iter().any(|given| given == word);
     let act = |cx: &mut HeadlessAppContext, change: &dyn Fn(&mut LibraryState)| {
         cx.update(|cx| {
@@ -222,6 +217,9 @@ fn main() -> Result<()> {
             }
         });
     }
+    if has("sounds") {
+        act(&mut cx, &|state| state.open_area(Area::Sounds));
+    }
     if has("tags") {
         act(&mut cx, &|state| state.open_area(Area::Tags));
     }
@@ -250,6 +248,32 @@ fn main() -> Result<()> {
                 state.change_import_review(|review| review.next())
             });
         }
+    }
+    if has("importsounds") {
+        act(&mut cx, &|state| state.open_import_review());
+        act(&mut cx, &|state| {
+            for _ in 0..2 {
+                state.change_import_review(|review| review.next());
+            }
+        });
+    }
+    let described = words.iter().find_map(|word| word.strip_prefix("describe="));
+    if let Some(phrase) = described {
+        act(&mut cx, &|state| state.find_sound(phrase));
+    }
+    if has("keepline") {
+        act(&mut cx, &|state| state.keep_sound_line());
+    }
+    if has("nearmisses") {
+        act(&mut cx, &|state| state.open_tag_tab(TagTab::Suggestions));
+    }
+    if has("adjust") {
+        act(&mut cx, &|state| state.adjust_sound());
+    }
+    let line_below = words.iter().find_map(|word| word.strip_prefix("line="));
+    if let Some(nth) = line_below {
+        let nth: usize = nth.parse().context("give a number of songs for line=")?;
+        act(&mut cx, &|state| state.move_sound_line_below(nth));
     }
     if has("models") || has("modelfail") {
         act(&mut cx, &|state| {

@@ -1,8 +1,8 @@
-//! Vet candidate sound terms against a library before they ship.
+//! See how phrases do as sound tags on a library, to choose suggestions.
 //!
 //! For each term it prints how its likeness spreads over the library,
 //! how many songs a threshold would give it, and the songs most and least
-//! like it, so a threshold can be chosen by listening to both ends.
+//! like it, so a line can be chosen by listening to both sides of it.
 //!
 //! ```text
 //! cargo run --release --example vet_sound_terms -- <db> [terms.txt]
@@ -10,8 +10,8 @@
 //!
 //! `terms.txt` holds one candidate per line. A line such as `piano = 94` asks
 //! for the threshold that gives the term 94 songs, and lists the songs on both
-//! sides of it. Without the file the shipped vocabulary is vetted, each term at
-//! its shipped threshold.
+//! sides of it. Without the file the shipped suggestions are vetted, each
+//! at its shipped line.
 //!
 //! The listening model reads a phrase as one idea, so "tribal drums" is not "tribal" plus
 //! "drums". A plain word like "drums" scores almost every dance song alike: it
@@ -28,6 +28,7 @@ use anyhow::{Context, Result, bail};
 use curria::catalog::TrackId;
 use curria::embedding::text_encoder::TextEncoder;
 use curria::embedding::vectors::cosine_similarity;
+use curria::sound_tags::find_sound::songs_above_first_line;
 use curria::sound_tags::vocabulary::Vocabulary;
 use curria::{Config, Library};
 
@@ -182,6 +183,7 @@ fn report(candidate: &Candidate, likeness: &[Likeness], titles: &HashMap<TrackId
             print_song(entry, titles);
         }
     }
+    print_start(likeness, titles);
     println!("  most alike:");
     for entry in likeness.iter().take(SHOWN_SONGS) {
         print_song(entry, titles);
@@ -191,6 +193,14 @@ fn report(candidate: &Candidate, likeness: &[Likeness], titles: &HashMap<TrackId
         print_song(entry, titles);
     }
     println!();
+}
+
+/// Where the line would start for this phrase if a user typed it.
+fn print_start(likeness: &[Likeness], titles: &HashMap<TrackId, String>) {
+    let scores: Vec<f32> = likeness.iter().map(|entry| entry.score).collect();
+    let above = songs_above_first_line(&scores);
+    println!("  if typed, starts with {above} songs, the last:");
+    print_song(&likeness[above - 1], titles);
 }
 
 /// The score `fraction` of the way down the list, most alike first.

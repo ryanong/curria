@@ -25,6 +25,8 @@ pub const ACCENT: Rgb = 0xf3c650;
 /// The mark of a confirmed song.
 pub const CONFIRMED: Rgb = 0x3fb5a8;
 pub const ON_ACCENT: Rgb = 0x1c1603;
+/// Words about something the user has to put right.
+pub const PROBLEM: Rgb = 0xffb59c;
 pub const PARTLY: Rgb = 0x5a4d1c;
 pub const ON_PARTLY: Rgb = 0xffeeb8;
 pub const PARTLY_WORD: Rgb = 0xe6d592;
@@ -72,5 +74,8 @@ pub mod font {
 }
 
 pub const PAGE_MARGIN: f32 = 32.0;
+
+/// In a window lower than this, pages with songs give up room to them.
+pub const LOW_WINDOW: f32 = 700.0;
 
 pub const SMALLEST_WINDOW: (f32, f32) = (960.0, 600.0);

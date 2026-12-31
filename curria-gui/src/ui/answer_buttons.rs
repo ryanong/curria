@@ -4,6 +4,7 @@ use std::rc::Rc;
 
 use curria::catalog::TrackId;
 use gpui_kit::component::button::Button;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{AnyElement, App, IntoElement, SharedString, Styled as _, px, rgb};
 
 use crate::look::{
@@ -11,6 +12,8 @@ use crate::look::{
 };
 use crate::state::{Answer, AnswerKey};
 use crate::ui::controls::{filled_button, key_mark, keyed_button};
+
+const LOW_HEIGHT: f32 = 34.0;
 
 pub type OnAnswer = Rc<dyn Fn(TrackId, Answer, &mut App)>;
 
@@ -23,6 +26,8 @@ pub struct AnswerButtons<'a> {
     pub given: Option<Answer>,
     /// The keys act on this song, so its buttons show them.
     pub shows_keys: bool,
+    /// Its row is low, so the buttons leave a gap to those of the next.
+    pub is_low: bool,
 }
 
 impl AnswerButtons<'_> {
@@ -58,6 +63,7 @@ impl AnswerButtons<'_> {
                 .text_size(px(look::size::SMALL))
         };
         button
+            .when(self.is_low, |button| button.h(px(LOW_HEIGHT)))
             .accessibility_label(format!("{word}, {}", self.title))
             .toggled(chosen)
     }
