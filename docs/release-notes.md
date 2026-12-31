@@ -12,8 +12,8 @@ Curria is free and isn't notarized by Apple, so macOS says it "cannot be verifie
 
 On macOS 14 and earlier, you can also right-click Curria in Applications and choose **Open**.
 
-## Models
+## Model
 
-The first time Curria analyses music, it downloads its models from Hugging Face, about 1.5 GB, and checks each file. After that it works offline. See the README for the models' sources and licences.
+The first time Curria analyses music, it downloads its listening model from Hugging Face, about 2.2 GB, and checks each file. After that it works offline. The model is for non-commercial use only. See the README for its source and licence.
 
 ---
